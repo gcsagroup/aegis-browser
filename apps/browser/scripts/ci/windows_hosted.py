@@ -19,6 +19,8 @@ BROWSER = candidate.BROWSER
 DEPOT_COMMIT = '2fd34a8813b6f34336aad40976cc4223768177f8'
 SDK_VERSION = json.loads(Path(__file__).with_name('windows_sdk.json').read_text())['version']
 CHROMIUM_URL = 'https://chromium.googlesource.com/chromium/src.git'
+TORRENT_TESTS = 'aegis_torrent_unittests'
+TORRENT_BROWSER_CASES = frozenset(['AegisTorrentWinBrowserTest.SandboxedDownloads'])
 ACCESS_CORE_TESTS = 'access_local_core_manager_unittests'
 ACCESS_CORE_CASES = frozenset([
     'AccessCoreLogWindowsTest.KeepsPrivateAndRegularHistorySeparate',
@@ -70,7 +72,7 @@ ASSISTANT_NATIVE_CASES = frozenset([
     'AssistantAttributedPopupBrowserTest.ActorWindowOpenChildLosesAuthorityOnCancelDuringInsertion',
 ])
 TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests',
-           ACCESS_CORE_TESTS, *ROUTING_CASES, 'browser_tests',
+           ACCESS_CORE_TESTS, TORRENT_TESTS, *ROUTING_CASES, 'browser_tests',
            'assistant_page_text_tests', 'assistant_action_browsertests']
 
 
@@ -452,14 +454,20 @@ def build(work, evidence):
         shutil.copy2(BROWSER / 'args/aegis-windows.gn', out / 'args.gn')
         result['status'] = 'building'
         candidate.write_json(evidence / 'result.json', result)
+        runner.run('torrent-dependencies', [sys.executable, '-B',
+                   BROWSER / 'scripts/bootstrap-torrent-deps.py',
+                   '--root', source / 'third_party/aegis_libtorrent'], source, env)
         runner.run('gn', [source / 'buildtools/win/gn.exe', 'gen', out, '--check'], source, env)
         runner.run('build', [source / 'third_party/ninja/ninja.exe', '-C', out, '-j', '28', *TARGETS], source, env)
+        runner.run('product-resources', [sys.executable, '-B', BROWSER / 'scripts/verify-file-viewer-resources.py',
+                   '--product', '--src', source, '--out', out, out / 'resources.pak'], source, env)
         result['build'] = 'passed'
         suites = [
             ('aegis_browser_unittests', None, []),
             (ACCESS_CORE_TESTS, ACCESS_CORE_CASES, []),
-            ('browser_tests', ENHANCEMENT_CASES,
-             ['--gtest_filter=EnhancementBrowserTest.*']),
+            (TORRENT_TESTS, None, []),
+            ('browser_tests', ENHANCEMENT_CASES | TORRENT_BROWSER_CASES,
+             ['--gtest_filter=EnhancementBrowserTest.*:AegisTorrentWinBrowserTest.*']),
             ('assistant_page_text_tests', None, []),
             ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
              ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),

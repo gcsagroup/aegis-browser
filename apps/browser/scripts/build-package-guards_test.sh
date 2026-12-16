@@ -100,14 +100,28 @@ expect_failure "build:release 接受了 .aegis symlink" \
 # 合法的首次路径应安全创建 src/out 并到达 gn，不能因过度约束无条件失败。
 build_reach_root="$TEST_ROOT/build-reach/chromium"
 build_reach_marker="$TEST_ROOT/build-reach/gn-reached"
-mkdir -p "$build_reach_root/src"
+source_bin="$TEST_ROOT/build-reach/tools"
+mkdir -p "$build_reach_root/src" "$source_bin"
+cat > "$source_bin/python3" <<'PYTHON_WRAPPER'
+#!/usr/bin/env bash
+set -eu
+if [[ "$#" == 4 && "$1" == -B && "$2" == */verify-build-source.py && "$3" == --source ]]; then
+  [[ "$4" == "$(cd "$CHROMIUM_ROOT/src" && pwd -P)" ]] || exit 24
+  [[ -d "$4/out/AegisRelease/.aegis/build.lock" ]] || exit 25
+  touch "$FAKE_GN_REACHED.source"
+  exit 0
+fi
+exec "$FAKE_REAL_PYTHON" "$@"
+PYTHON_WRAPPER
+chmod +x "$source_bin/python3"
 expect_failure "build:release 合法路径未到达 gn" \
   "FAKE_GN_STOP" \
-  env PATH="$FAKE_BIN:$PATH" \
+  env PATH="$source_bin:$FAKE_BIN:$PATH" FAKE_REAL_PYTHON="$(command -v python3)" \
     CHROMIUM_ROOT="$build_reach_root" \
     DEPOT_TOOLS_DIR="$TEST_ROOT/no-depot-tools" \
     FAKE_GN_REACHED="$build_reach_marker" \
     bash "$SCRIPT_DIR/build-release.sh"
+[[ -f "$build_reach_marker.source" ]] || fail "合法 build 路径未在锁内执行源码校验"
 [[ -f "$build_reach_marker" ]] || fail "合法 build 路径未调用 gn"
 [[ -d "$build_reach_root/src/out/AegisRelease/.aegis" ]] || \
   fail "合法 build 路径未创建内部 identity 目录"

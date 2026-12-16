@@ -1,0 +1,59 @@
+From 58b88bc521a8192390ccf416aa47cfa13268c6d7 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:23:14 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=9B=B4=E6=8E=A5=E7=BB=91=E5=AE=9A=E4=B8=8B?=
+ =?UTF-8?q?=E8=BD=BD=E6=8C=89=E9=92=AE=E6=93=8D=E4=BD=9C=E5=B9=B6=E6=A0=B8?=
+ =?UTF-8?q?=E5=AF=B9=E5=8A=A9=E6=89=8B=E8=BE=93=E5=85=A5=E6=A1=86=E6=A0=87?=
+ =?UTF-8?q?=E7=AD=BE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts                 | 2 +-
+ .../aegis_downloads/aegis_download_panel.html.ts              | 3 ++-
+ .../cr_components/aegis_downloads/aegis_download_panel.ts     | 4 ----
+ 3 files changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 7028fae20863d290ceb2dd420ec6ef074385cb9b..742ae1add1b3ed143c6096bf38ce2fc3cf097090 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -1642,7 +1642,7 @@ function addBrowserDraftActions(container: HTMLElement,
+   const label = document.createElement('label');
+   const value = document.createElement('input');
+   value.id = 'browser-action-value';
+-  label.htmlFor = value.id;
++  label.setAttribute('for', value.id);
+   value.autocomplete = 'off';
+   const insert = document.createElement('button');
+   insert.type = 'button';
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+index b2612b4a4db4d750b17376bf768d8245a17cfe0b..99801ac8e4cd05ef93a6aa1d2783f5cdfca44331 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+@@ -129,7 +129,8 @@ export function getHtml(this: AegisDownloadPanelElement) {
+         </details>` : nothing}
+       <div class="actions">
+         ${this.taskStatus_?.finished && this.inDownloads_() ? html`
+-          <button class="primary" @click="${this.onShowFolderClick_}">
++          <button class="primary"
++              @click="${() => this.dispatchEvent(new CustomEvent('transfer-folder'))}">
+             ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
+                 '開啟下載資料夾' : '打开下载文件夹') : 'Open downloads folder'}
+           </button>` : nothing}
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 9041ec5c626200e828863c2a7951d8a92cc2414c..51dfdadcc4b463dc9fb5607fee7aa8fb3738968b 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -227,10 +227,6 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     }
+   }
+ 
+-  protected readonly onShowFolderClick_ = () => {
+-    this.dispatchEvent(new CustomEvent('transfer-folder'));
+-  };
+-
+   protected inDownloads_(): boolean {
+     return location.hostname === 'downloads';
+   }

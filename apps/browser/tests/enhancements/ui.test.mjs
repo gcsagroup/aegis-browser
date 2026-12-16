@@ -71,11 +71,15 @@ test('阅读器拒绝非受信来源命令，并按需展开查找和目录', ()
   assert.equal(w.AegisMarkdown.text(), '# 原文');
   dom.window.close();
 });
-async function manager(locale = 'zh-CN', enabled = false, hash = '#tab=second&script=script-1') {
+async function manager(locale = 'zh-CN', enabled = false, target = 'script-1') {
+  // 空目标模拟从设置直接打开列表，其他用例从盾牌深链接进入编辑器。
+  const hash = target ? '#tab=second&script=' + target : '';
   const dom = new JSDOM(settingsToolHtml('enhancement-root'), {url: 'https://settings.invalid/' + hash, runScripts: 'outside-only'});
   const w = dom.window;
   w.TextEncoder = TextEncoder;
   w.confirm = () => true;
+  w.requestAnimationFrame = callback => callback(0);
+  w.HTMLElement.prototype.scrollIntoView = () => {};
   Object.defineProperty(w.navigator, 'language', {value: 'zh-CN'});
   w.loadTimeData = {getString: () => locale};
   w.eval(read('enhancements_shared/i18n.js'));
@@ -230,6 +234,20 @@ test('更多操作仅在有历史时允许回退，点击命令收起浮层并�
   assert.equal(el('export').disabled, false);
 });
 
+test('盾牌新建与 AI 编写都保留当前标签，打开时仅获取状态', async t => {
+  for (const writer of [false, true]) {
+    const {dom, requests} = await manager('zh-CN', false, writer ? 'new&writer=ai' : 'new');
+    t.after(() => dom.window.close());
+    const doc = dom.window.document;
+    assert.equal(doc.getElementById('editor').hidden, false);
+    assert.equal(doc.getElementById('ai-editor').open, writer);
+    if (writer) assert.equal(doc.activeElement.id, 'goal');
+    assert.equal(doc.getElementById('tabs').value, 'second');
+    assert.match(doc.getElementById('source').value, /second\.test/);
+    assert.deepEqual(requests.map(request => request.op), ['state']);
+  }
+});
+
 test('脚本开关只在用户确认权限后提交，保存失败恢复上一次状态', async t => {
   const {dom, requests} = await manager();
   t.after(() => dom.window.close());
@@ -379,4 +397,139 @@ test('设置侧栏离开脚本草稿时尊重取消选择，卸载后移除路�
   } finally {
     dom.window.close();
   }
+});
+
+test('脚本需求变更后丢弃晚到草稿，显式生成后可以回退且不会启用', async t => {
+  const {dom, requests, state} = await manager('zh-CN', false, 'new&writer=ai');
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const el = id => w.document.getElementById(id);
+  const original = el('source').value;
+  const proposal = original + '\n// <img src=x onerror=alert(1)>';
+  state.model = 'local-fixture';
+  state.destination = 'https://fixture.invalid';
+  const pending = Promise.withResolvers();
+  w.sendWithPromise = async (_, request) => {
+    requests.push(structuredClone(request));
+    return pending.promise;
+  };
+  el('goal').value = '标注页面';
+  const run = el('generate').onclick();
+  el('goal').value = '只标注标题';
+  pending.resolve({output: proposal});
+  await run;
+  assert.equal(el('source').value, original);
+  await el('generate').onclick();
+  const review = w.document.querySelector('.script-review');
+  assert.equal(review.hidden, false);
+  assert.match(review.textContent, /onerror/);
+  assert.equal(review.querySelector('img'), null);
+  review.querySelector('button').click();
+  assert.equal(el('source').value, original);
+  assert.equal(review.hidden, true);
+  assert.deepEqual(requests.map(r => r.op), ['state', 'model', 'model']);
+});
+
+test('Markdown 的来源、复制和图片授权跟随界面语言，原文保持不变', t => {
+  const dom = viewer();
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const doc = w.document;
+  const text = '# 本地导入 · 只读\n\n    代码块\n';
+  w.AegisMarkdown.configure({locale: 'en-US'});
+  w.AegisMarkdown.load({title: '例子.md', text, baseURL: ''});
+  assert.equal(doc.getElementById('origin').textContent, 'Local import · read only');
+  assert.equal(doc.getElementById('title').textContent, '例子.md');
+  assert.equal(doc.querySelector('.code-copy').textContent, 'Copy');
+  assert.equal(w.AegisMarkdown.text(), text);
+  assert.match(doc.getElementById('remote-images').textContent, /load/i);
+  w.AegisMarkdown.configure({locale: 'zh-Hant'});
+  assert.equal(doc.getElementById('title').textContent, '例子.md');
+  assert.equal(doc.getElementById('origin').textContent, '本地導入 · 唯讀');
+  assert.equal(doc.querySelector('.code-copy').textContent, '複製');
+});
+
+test('新脚本模板和模型失败提示跟随界面语言，自动网址仅包含来源', async t => {
+  const raw = 'https://user:pass@second.test:8443/private/hidden?token=url-secret#url-frag';
+  const origin = 'https://second.test:8443';
+  const detail = 'model request failed (HTTP 400)';
+  for (const [locale, name, failure] of [
+    ['en-US', 'My site enhancement', 'The model returned no usable result: '],
+    ['zh-TW', '我的網頁增強', '模型未傳回可用結果：'],
+    ['zh-CN', '我的网页增强', '模型未返回可用结果：'],
+  ]) {
+    const {dom, state} = await manager(locale, false, 'new&writer=ai');
+    const w = dom.window;
+    t.after(() => w.close());
+    const el = id => w.document.getElementById(id);
+    assert.ok(el('source').value.includes('// @name ' + name + '\n'));
+    const source = el('source').value.replace('https://second.test/*', 'https://second.test/articles/*') +
+        '\n// 保留用户源码和示例参数 ?q=original';
+    const goal = '用户指令包含 https://other.test/selected?keep=1';
+    el('source').value = source;
+    el('goal').value = goal;
+    state.tabs[1].url = raw;
+    state.model = 'fixture';
+    state.destination = 'https://fixture.invalid';
+    let confirmation, sent;
+    w.confirm = text => { confirmation = text; return true; };
+    w.sendWithPromise = async (_, request) => {
+      if (request.op === 'read-page') {
+        return {result: {result: {value: {url: raw, title: '本地合成标题', structure: []}}}};
+      }
+      sent = request;
+      return {error: '模型未返回可用结果：' + detail};
+    };
+    await el('context').onclick();
+    const preview = el('context-preview').textContent;
+    assert.equal(JSON.parse(preview).url, origin);
+    await el('generate').onclick();
+    assert.equal(el('notice').textContent, failure + detail);
+    assert.equal(sent.op, 'model');
+    assert.equal(sent.url, raw, '浏览器仍用全地址核对当前标签、导航与权限');
+    const input = JSON.parse(sent.input.split('\n').at(-1));
+    assert.equal(input.address, origin);
+    assert.equal(input.goal, goal);
+    assert.equal(input.source, source);
+    assert.ok(input.error.endsWith(preview));
+    for (const value of [preview, confirmation, sent.input]) {
+      assert.ok(value.includes(origin));
+      assert.doesNotMatch(value, /user:pass|private\/hidden|url-secret|url-frag/);
+    }
+    const core = w.AegisEnhancementsCore;
+    assert.equal(core.scriptOrigin('http://[::1]:8080/page'), 'http://[::1]:8080');
+    for (const url of ['file:///tmp/test', 'chrome://settings', 'data:text/plain,test', 'invalid']) {
+      assert.equal(core.scriptOrigin(url), '');
+    }
+    const direct = JSON.parse(core.prompt(goal, raw, 'local', source).split('\n').at(-1));
+    assert.equal(direct.address, origin);
+    assert.equal(direct.source, source);
+  }
+});
+
+test('页面结构不自动附加完整地址，Markdown 仍可解析相对路径', () => {
+  const helper = read('../../aegis/enhancements/enhancement_tab_helper.cc');
+  assert.match(helper, /url:location\.origin,title:document\.title,structure:/);
+  assert.doesNotMatch(helper, /url:location\.href,title:document\.title,structure:/);
+  assert.match(helper, /baseURL: location\.href/);
+});
+
+test('仅翻译内置提示，动态权限名和脚本自身的输出保持不变', async t => {
+  const {dom} = await manager('en-US');
+  t.after(() => dom.window.close());
+  const {errorText} = dom.window.AegisI18n;
+  assert.equal(errorText('不支持的权限：自定义 API'), 'Unsupported permission: 自定义 API');
+  assert.equal(errorText('脚本输出：不支持的权限：测试'), '脚本输出：不支持的权限：测试');
+  assert.equal(errorText('HTTP 502'), 'HTTP 502');
+});
+
+test('试运行拒绝元数据缺失的脚本，错误按界面语言展示且不得执行', async t => {
+  const {dom, requests} = await manager('en-US');
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  doc.getElementById('source').value = '// 用户原始内容';
+  await doc.getElementById('trial').onclick();
+  assert.equal(doc.getElementById('notice').textContent,
+      'Add complete UserScript metadata at the beginning of the script.');
+  assert.deepEqual(requests.map(r => r.op), ['state']);
 });

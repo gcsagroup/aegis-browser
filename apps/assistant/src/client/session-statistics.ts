@@ -78,7 +78,7 @@ export function createSessionStatistics(root: HTMLElement, connection: Pick<Conn
         // TTFT and LLM totals include other samples and cannot replace this denominator.
         const tokensPerSecond = stats.decodeTokens / (stats.decodeMs / 1000);
         if (Number.isFinite(tokensPerSecond)) show(speed, `${Math.round(tokensPerSecond)} tok/s`,
-          uiText('输出速度'));
+          uiText('stats.outputSpeed'));
       }
       const usage = object(usageFace.getSnapshot()) as Partial<TokenUsageProjection> | undefined;
       if (count(usage?.uncachedInputTokens) && count(usage?.cacheReadTokens) && usage.cacheReadTokens > 0 && count(usage?.cacheWriteTokens)) {
@@ -86,7 +86,7 @@ export function createSessionStatistics(root: HTMLElement, connection: Pick<Conn
         if (Number.isSafeInteger(prompt) && prompt > 0) {
           const percent = Math.round(usage.cacheReadTokens / prompt * 100);
           const value = percent === 0 ? '<1' : percent === 100 && usage.cacheReadTokens !== prompt ? '<100' : String(percent);
-          show(cache, uiText('缓存命中 {0}%', {'0': value}), uiText('缓存命中率'));
+          show(cache, uiText('stats.cachePercent', {'0': value}), uiText('stats.cacheRate'));
         }
       }
       const pressure = object(pressureFace.getSnapshot()) as Partial<ContextPressureProjection> | undefined;
@@ -95,7 +95,7 @@ export function createSessionStatistics(root: HTMLElement, connection: Pick<Conn
       // ContextMeter: this is a reference reading, never current-route admission.
       if (count(used) && count(pressure?.contextWindow) && pressure.contextWindow > 0) {
         const percent = Math.min(100, Math.round(used / pressure.contextWindow * 100));
-        show(context, uiText('上下文 {0}%', {'0': percent}), `${used.toLocaleString(uiLocale())} / ${pressure.contextWindow.toLocaleString(uiLocale())} tokens`);
+        show(context, uiText('stats.contextPercent', {'0': percent}), `${used.toLocaleString(uiLocale())} / ${pressure.contextWindow.toLocaleString(uiLocale())} tokens`);
         arc.setAttribute('stroke-dasharray', `${percent} 100`);
       }
     };

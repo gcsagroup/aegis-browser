@@ -1,0 +1,168 @@
+From 096879c571d7bdcba50ae12713a4b831ca5753c2 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:34:11 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=9A=E8=BF=87=E5=8E=9F=E7=94=9F=E7=AA=97?=
+ =?UTF-8?q?=E5=8F=A3=E4=BA=8B=E4=BB=B6=E5=A4=84=E7=90=86=20Mac=20=E5=8A=A9?=
+ =?UTF-8?q?=E6=89=8B=E7=9A=84=E9=80=80=E5=87=BA=E9=94=AE=EF=BC=8C=E4=BF=9D?=
+ =?UTF-8?q?=E6=8C=81=E5=85=B6=E4=BB=96=E7=AA=97=E5=8F=A3=E5=92=8C=E6=99=AE?=
+ =?UTF-8?q?=E9=80=9A=E6=8C=89=E9=94=AE=E8=A1=8C=E4=B8=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/views/side_panel/BUILD.gn   |  3 ++
+ .../aegis_agent/assistant_escape_mac.mm       | 48 +++++++++++++++++++
+ .../aegis_agent/assistant_side_panel_view.cc  | 18 +++++--
+ .../aegis_agent/assistant_side_panel_view.h   |  3 +-
+ 4 files changed, 68 insertions(+), 4 deletions(-)
+ create mode 100644 chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
+
+diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
+index 21dbd424fbe6eadaf0f766b1b9fb39f3a892b3c3..eafecb799ee24fae29f0c7769b40993813fca42d 100644
+--- a/chrome/browser/ui/views/side_panel/BUILD.gn
++++ b/chrome/browser/ui/views/side_panel/BUILD.gn
+@@ -58,6 +58,9 @@ source_set("side_panel") {
+     "tabs_from_other_devices/tabs_from_other_devices_side_panel_metrics.cc",
+     "tabs_from_other_devices/tabs_from_other_devices_side_panel_metrics.h",
+   ]
++  if (is_mac) {
++    sources += [ "aegis_agent/assistant_escape_mac.mm" ]
++  }
+   public_deps = [
+     "//chrome/browser:file_select_helper",
+     "//base",
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdeec5b3cbbe301864c06f3fca3a24d75296b6dc
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
+@@ -0,0 +1,48 @@
++// Copyright 2026 GCSA
++
++#import <Cocoa/Cocoa.h>
++
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h"
++
++#include "ui/events/event.h"
++#include "ui/views/cocoa/native_widget_mac_event_monitor.h"
++#include "ui/views/cocoa/native_widget_mac_ns_window_host.h"
++#include "ui/views/widget/widget.h"
++
++namespace aegis::assistant {
++
++// Mac 窗口没有 Aura 的预分发处理器。与原生菜单使用相同的窗口监听机制，
++// 只把目标窗口尚未处理的退出键交给助手。析构时自动解除监听。
++class AssistantSidePanelView::KeyHandler final
++    : public ui::EventHandler,
++      public views::NativeWidgetMacEventMonitor::Client {
++ public:
++  KeyHandler(views::NativeWidgetMacNSWindowHost* host,
++             base::WeakPtr<AssistantSidePanelView> owner)
++      : owner_(owner), monitor_(host->AddEventMonitor(this)) {}
++
++  void NativeWidgetMacEventMonitorOnEvent(ui::Event* event,
++                                          bool targets_window,
++                                          bool* handled) override {
++    if (*handled || !targets_window || !owner_ || !event->IsKeyEvent() ||
++        event->AsKeyEvent()->key_code() != ui::VKEY_ESCAPE) {
++      return;
++    }
++    owner_->HandleEscape(event->AsKeyEvent());
++    *handled = event->handled();
++  }
++
++ private:
++  base::WeakPtr<AssistantSidePanelView> owner_;
++  std::unique_ptr<views::NativeWidgetMacEventMonitor> monitor_;
++};
++
++void AssistantSidePanelView::StartWatchingKeys() {
++  auto* host = views::NativeWidgetMacNSWindowHost::GetFromNativeWindow(
++      GetWidget()->GetNativeWindow());
++  if (host) {
++    key_handler_ = std::make_unique<KeyHandler>(host, weak_factory_.GetWeakPtr());
++  }
++}
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index 807f6a0a64865b9666cbd9c5983791c91431e56f..3f3f6782243b10ffe167d264c3587010e9766f4d 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -57,7 +57,10 @@
+ #include "ui/views/controls/webview/webview.h"
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/fill_layout.h"
++#include "build/build_config.h"
++#if !BUILDFLAG(IS_MAC)
+ #include "ui/aura/window.h"
++#endif
+ #include "ui/events/event.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/views/widget/widget.h"
+@@ -117,6 +120,7 @@ StartupScript ConsoleScript(const GURL& source, const GURL& page) {
+ 
+ }  // namespace
+ 
++#if !BUILDFLAG(IS_MAC)
+ class AssistantSidePanelView::KeyHandler final : public ui::EventHandler {
+  public:
+   explicit KeyHandler(base::WeakPtr<AssistantSidePanelView> owner) : owner_(owner) {}
+@@ -127,6 +131,12 @@ class AssistantSidePanelView::KeyHandler final : public ui::EventHandler {
+   base::WeakPtr<AssistantSidePanelView> owner_;
+ };
+ 
++void AssistantSidePanelView::StartWatchingKeys() {
++  key_handler_ = std::make_unique<KeyHandler>(weak_factory_.GetWeakPtr());
++  GetWidget()->GetNativeWindow()->AddPreTargetHandler(key_handler_.get());
++}
++#endif
++
+ AssistantSidePanelView::AssistantSidePanelView(
+     base::WeakPtr<BrowserWindowInterface> browser)
+     : profile_(browser ? browser->GetProfile() : nullptr),
+@@ -396,9 +406,8 @@ void AssistantSidePanelView::AddedToWidget() {
+   views::View::AddedToWidget();
+   card_shadow_->SetShadowVisible(true);
+   if (GetWidget() && !key_widget_.IsObserving()) {
+-    key_handler_ = std::make_unique<KeyHandler>(weak_factory_.GetWeakPtr());
+     key_widget_.Observe(GetWidget());
+-    GetWidget()->GetNativeWindow()->AddPreTargetHandler(key_handler_.get());
++    StartWatchingKeys();
+   }
+   SyncPageVisibility();
+ }
+@@ -409,7 +418,10 @@ void AssistantSidePanelView::RemovedFromWidget() {
+ }
+ void AssistantSidePanelView::StopWatchingKeys() {
+   if (key_widget_.IsObserving()) {
+-    if (auto* window = key_widget_.GetSource()->GetNativeWindow()) window->RemovePreTargetHandler(key_handler_.get());
++#if !BUILDFLAG(IS_MAC)
++    if (auto* window = key_widget_.GetSource()->GetNativeWindow())
++      window->RemovePreTargetHandler(key_handler_.get());
++#endif
+     key_widget_.Reset();
+   }
+   key_handler_.reset();
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+index d6d6ebc5fe66a53d36e2e7d7ea1a14d2e1794f28..d9dbe324ab7526a4a55c8975c29439524e168cb2 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+@@ -62,6 +62,7 @@ class AssistantSidePanelView final : public views::View,
+   void DestroyPage();
+   void CheckService();
+   void SyncPageVisibility();
++  void StartWatchingKeys();
+   void StopWatchingKeys();
+   void OnWidgetDestroying(views::Widget* widget) override;
+   void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
+@@ -123,7 +124,7 @@ class AssistantSidePanelView final : public views::View,
+   std::string surface_id_;
+   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
+   base::ScopedObservation<views::Widget, views::WidgetObserver> key_widget_{this};
+-  std::unique_ptr<KeyHandler> key_handler_;
++  std::unique_ptr<ui::EventHandler> key_handler_;
+   bool escape_pressed_ = false;
+   raw_ptr<views::Label> status_ = nullptr;
+   raw_ptr<views::View> loading_view_ = nullptr;

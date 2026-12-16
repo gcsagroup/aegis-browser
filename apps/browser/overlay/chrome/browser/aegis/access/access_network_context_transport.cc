@@ -633,6 +633,8 @@ bool AccessNetworkContextTransport::HasAcknowledgedTestListener(
                                      /*test_listener=*/true);
 }
 
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 bool AccessNetworkContextTransport::HasAcknowledgedFixedHttpsProxy(
     const aegis_access::RegisteredProxyEndpoint& endpoint) const {
   if (endpoint.transport != aegis_access::RegisteredProxyTransport::kHttps ||
@@ -648,6 +650,8 @@ bool AccessNetworkContextTransport::HasAcknowledgedFixedHttpsProxy(
       [&](const auto& published) { return published.registration == endpoint; });
 }
 
+#endif
+#if BUILDFLAG(IS_MAC)
 bool AccessNetworkContextTransport::HasAcknowledgedLegacyProxy(
     const aegis_access::OwnershipKey& owner,
     const aegis_access::GenerationTuple& common, const std::string& group,
@@ -978,9 +982,9 @@ AccessNetworkConfigAckResult AccessNetworkContextTransport::PublishPrivatePolicy
     SettlePrivatePublication(state, false);
     return {AccessNetworkConfigAckStatus::kNoClients, 0};
   }
-  // 只有 macOS 设定安装期限，其他平台直接加入发布等待队列。
+  // 桌面端设定安装期限，其他平台直接加入发布等待队列。
   bool has_expired_install = false;
-  if constexpr (BUILDFLAG(IS_MAC)) {
+  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) {
     has_expired_install = std::ranges::any_of(state.private_contexts,
         [now = base::TimeTicks::Now()](const auto& item) {
           return item.second.InstallExpired(now);
@@ -1014,7 +1018,7 @@ void AccessNetworkContextTransport::PublishPrivateContext(
       entry.possible_listeners.insert(endpoint.registration.registration_id);
   }
   entry.install_attempt = ++private_install_attempt_;
-  if constexpr (BUILDFLAG(IS_MAC)) {
+  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) {
     entry.install_deadline = base::TimeTicks::Now() + kPrivateInstallTimeout;
     entry.install_timer.Start(FROM_HERE, kPrivateInstallTimeout, base::BindOnce(
         &AccessNetworkContextTransport::OnPrivateContextInstallTimeout,
@@ -1048,7 +1052,7 @@ void AccessNetworkContextTransport::OnPrivateContextPublished(
     return;
   auto& install = entry->second;
   bool expired = false;
-  if constexpr (BUILDFLAG(IS_MAC))
+  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN))
     expired = install.InstallExpired(base::TimeTicks::Now());
   install.install_timer.Stop();
   install.install_attempt = 0;

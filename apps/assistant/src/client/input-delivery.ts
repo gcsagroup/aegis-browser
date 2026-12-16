@@ -1,3 +1,4 @@
+import {uiText} from '../ui-locale.ts';
 import {continuationLabel} from '../continuation.ts';
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client';
 import { quotedQuestion } from '../browser/selection.ts';
@@ -30,7 +31,7 @@ export type InputDelivery = 'queue' | 'steer';
 /** Presentation of the official Inbox only. Never stores, resubmits or runs input. */
 export function createInputDelivery(document: Document, changed: () => void) {
   const element = document.createElement('section'); element.id = 'input-delivery'; element.hidden = true;
-  const pending = document.createElement('div'); pending.className = 'input-pending'; pending.setAttribute('aria-label', '待处理的消息'); pending.hidden = true;
+  const pending = document.createElement('div'); pending.className = 'input-pending'; pending.setAttribute('aria-label', uiText('queue.pending')); pending.hidden = true;
   const notice=document.createElement('p');notice.className='input-pending-notice';notice.setAttribute('role','status');notice.hidden=true;element.append(pending,notice);
   const views=new Map<string,ReturnType<typeof createPendingInput>>();
   const batches=new Set<SessionBinding['sessionId']>();
@@ -74,7 +75,13 @@ export function createInputDelivery(document: Document, changed: () => void) {
         if(!item||typeof item!=='object'||item.source?.kind!=='user'||transcriptReceipts.has(item.source.rpcId))continue;
         const content:PendingInput['content']=Array.isArray(item.content)?item.content.filter((p:unknown):p is {type:string;text?:string}=>!!p&&typeof p==='object'&&'type'in p&&typeof p.type==='string'):[];
         if(typeof item.id!=='string'){
-          const line=document.createElement('div');line.className='input-pending-row';line.textContent=continuationLabel(content.map(p=>p.text??'').join('\n'))??(quotedQuestion(content.map(p=>p.text??'').join('\n')).question||'附件消息');rows.push(line);continue;
+          const line = document.createElement('div');
+          line.className = 'input-pending-row';
+          const text = content.map(part => part.text ?? '').join('\n');
+          const command = continuationLabel(text);
+          line.textContent = command ?? (quotedQuestion(text).question || uiText('queue.attachment'));
+          rows.push(line);
+          continue;
         }
         const key=owner.sessionId+':'+item.id;
         let view=views.get(key);
@@ -123,7 +130,7 @@ export function createInputDelivery(document: Document, changed: () => void) {
       try{for(const row of rows){
         const result=await owner.session.updateQueue(row.id,{kind:'steer'});
         if(!result.ok){if(result.error.code==='session/queue-item-not-found')continue;if(result.error.code==='session/steer-unavailable')return;throw Error('queue mutation failed');}
-      }}catch{if(binding?.sessionId===owner.sessionId){notice.textContent='待处理消息未能提前处理，请重试。';notice.hidden=false;}}
+      }}catch{if(binding?.sessionId===owner.sessionId){notice.textContent=uiText('queue.steerFailed');notice.hidden=false;}}
       finally{batches.delete(owner.sessionId);if(binding?.sessionId===owner.sessionId){render();changed();}}
     },
     update(state: { running: boolean; hasDraft: boolean; enabled: boolean; queueEnabled?:boolean; queueOnly?: boolean; paused?: boolean }) {

@@ -4,7 +4,7 @@
 import("//testing/libfuzzer/fuzzer_test.gni")
 import("//testing/test.gni")
 
-if (is_mac) {
+if (is_mac || is_win || is_android) {
   # 将独立的传输回归纳入默认构建图，固定输出可直接构建并运行它。
   group("transport_unittests") {
     testonly = true
@@ -337,9 +337,12 @@ source_set("aegis") {
       "access/access_account_refresh.h",
       "access/access_paid_site_mac.h",
       "aegis_service_access_account.cc",
+      "aegis_torrent_client.cc",
+      "aegis_torrent_client.h",
     ]
     deps += [
       "//chrome/browser:global_features",
+      "//chrome/services/aegis_torrent/public/mojom",
       "//chrome/browser/aegis/access:access_core_log_archive",
       "//chrome/browser/aegis/access:access_network_context_transport",
     ]
@@ -350,10 +353,13 @@ source_set("aegis") {
       "access/access_account_win.h",
       "access/access_paid_site_win.cc",
       "aegis_service_access_account_win.cc",
+      "aegis_torrent_destination_win.cc",
+      "aegis_torrent_destination_win.h",
     ]
     deps += [
       "//chrome/browser/aegis/access:access_private_files_win",
       "//components/constrained_window",
+      "//sandbox/policy",
       "//ui/base",
       "//ui/views",
     ]
@@ -366,12 +372,9 @@ source_set("aegis") {
       "access/access_account_mac.mm",
       "access/access_paid_site_mac.mm",
       "aegis_service_access_account_mac.mm",
-      "aegis_torrent_client.cc",
-      "aegis_torrent_client.h",
     ]
     deps += [
       "//services/network/public/mojom",
-      "//chrome/services/aegis_torrent/public/mojom",
       "//sandbox/mac:seatbelt_extension",
     ]
   }
@@ -405,6 +408,9 @@ if (!is_android) {
       "google_service_prompt_browsertest.cc",
       "webpage_capture_browsertest.cc",
     ]
+    if (is_win) {
+      sources += [ "aegis_torrent_win_browsertest.cc" ]
+    }
     if (is_mac) {
       sources += [
         "access/access_options_browsertest.cc",
@@ -413,6 +419,7 @@ if (!is_android) {
     }
     deps = [
       "//chrome/browser/aegis/access:access_buildflags",
+      "//chrome/services/aegis_torrent/public/mojom",
       "//chrome/common:channel_info",
       "//chrome/browser/aegis/access:access_build_channel",
       "//chrome/browser/aegis/access:access_site_proxy_bubble",
@@ -670,10 +677,14 @@ test("aegis_browser_unittests") {
     sources += [
       "access/access_account_refresh_unittest.cc",
       "aegis_city_presets_unittest.cc",
+      "aegis_torrent_client_unittest.cc",
     ]
   }
   if (is_win) {
-    sources += [ "access/access_account_win_unittest.cc" ]
+    sources += [
+      "access/access_account_win_unittest.cc",
+      "aegis_torrent_destination_win_unittest.cc",
+    ]
     deps += [
       "//chrome/browser/aegis/access:access_private_files_win",
       "//net:test_support",
@@ -690,7 +701,6 @@ test("aegis_browser_unittests") {
     sources += [
       "access/access_paid_site_mac_unittest.mm",
       "aegis_mac_signing_unittest.cc",
-      "aegis_torrent_client_unittest.cc",
     ]
   }
 }

@@ -27,6 +27,26 @@ import WebKit
         XCTAssertFalse(compiled.json.contains("scoped"))
         XCTAssertFalse(compiled.json.contains("sponsor"))
     }
+    func testPopupRulesDoNotWidenScopeAndSurviveUpdateCache() throws {
+        let result = try ContentFilterCompiler.compile(["""
+        ||ads.example.org^$popup
+        @@||ok.ads.example.org^$popup
+        ||scoped.example.org^$popup,third-party
+        ||image.example.org^$3p,xhr
+        """])
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertFalse(result.json.contains("ads"))
+        let saved = try JSONDecoder().decode(ContentFilterCompilation.self, from: JSONEncoder().encode(result))
+        func blocked(_ host: String) -> Bool {
+            TrackingProtection.rejectsPopup(URL(string: "https://" + host)!, blocked: saved.popupHosts ?? [],
+                                             allowed: saved.allowedPopupHosts ?? [])
+        }
+        XCTAssertTrue(blocked("www.ads.example.org"))
+        XCTAssertFalse(blocked("notads.example.org"))
+        XCTAssertFalse(blocked("ok.ads.example.org"))
+        XCTAssertFalse(blocked("scoped.example.org"))
+    }
+
     func testWebKitActuallyBlocksHTTPAndHidesAdsThenRestoresWhenRemoved() async throws {
         let compiled = try ContentFilterCompiler.compile(["||127.0.0.1/download.bin$xmlhttprequest\n##.test-ad"])
         let rule = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "aegis-ad-test-" + UUID().uuidString, encodedContentRuleList: compiled.json)

@@ -1,4 +1,4 @@
-import {uiText} from '../ui-locale.ts';
+import {uiText, uiLocale} from '../ui-locale.ts';
 import {toolPublicImages, type TurnImage} from '../images/public-images.ts';
 import {projectExecutionFacts, isToolCancellation, compactExecutionGroups, executionGroupText, workspaceResultTargets, type ExecutionRecord} from './execution-records.ts';
 import {continuationLabel} from '../continuation.ts';
@@ -14,14 +14,14 @@ import { regenerationInputs, regenerationSource } from '../regeneration.ts';
 import { editOrigin } from '../edit-question.ts';
 import { pageReadingDisplay, type PageReadingDisplay } from './page-reading.ts';
 import { assembleAssistantStream } from '@deepseek-ai/dsh-llm/assistant-stream';
-import { PREPARING_REQUEST, shortLabel, taskProgress, taskProgressPhase, formatElapsedTime, toolProgressDetails, type ToolProgressDetails, type ModelRetryProgress, type ProgressPhase } from './task-progress.ts';
+import { shortLabel, taskProgress, taskProgressPhase, formatElapsedTime, toolProgressDetails, type ToolProgressDetails, type ModelRetryProgress, type ProgressPhase } from './task-progress.ts';
 import { BROWSER_ACTION_TOOLS, BROWSER_FINAL_TOOL_CALL, PLAYWRIGHT_WORKSPACE_TOOL_PREFIX } from '../browser/actions.ts';
 import { PUBLIC_RESEARCH_TIMEOUT_REASON } from '../public-research.ts';
 import {INTERJECTION_REASON} from '../interruption.ts';
 import { orderTranscriptRows } from './transcript-order.ts';
 import {publicReadOutcome} from '../public-read.ts';
 import {toolBudgetSource} from '../tool-budget.ts';
-import {readTaskTabSharingFact, taskTabSharingNotice} from '../browser/session-contract.ts';
+import {readTaskTabSharingFact} from '../browser/session-contract.ts';
 import {stoppedHistoryPublication, publicationMatchesKnownOrigins} from '../stopped-history.ts';
 import {validImageReference, sameImageReference} from '../images/references.ts';
 import {assistantTextParts, type AssistantText} from './assistant-text.ts';
@@ -39,7 +39,7 @@ export type TranscriptRow = { kind: 'user'; key: string; requestId?: string; com
   | { kind: 'turn'; key: string; turn: number; rootTurn?: number; questionId?: string; continued?: true; processScope?: true; endSeq?: number; endKind?: string; elapsedMs?: number; operations?: ExecutionRecord[]; workspaceTargets?: string[]; workspaceSteps?: {step: number; part?: number; targetIds: string[]}[]; workspacePreviewStep?: number; workspacePreviewPart?: number; ended: boolean; notice: string; imageNotice?: string; actionNotice?: string; budgetNotice?: string; answers: AssistantText[]; settlingStep?: number; files?: (DeliveredFile & { callId: string; step?: number })[]; images?: TurnImage[]; evidence: TurnEvidence };
 const textOf = (blocks: readonly { type: string; text?: string }[]) => blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
 const hasAnswerText = (row: Extract<TranscriptRow, { kind: 'turn' }> | undefined) => row?.answers.some(answer => answer.text.trim()) ?? false;
-const skillLabel = (name: string) => ({ 'read-evidence': '网页取证', 'compare-evidence': '资料对比', 'browser-use': '网页操作' } as Record<string, string>)[name] || shortLabel(name);
+const skillLabel = (name: string) => ({ 'read-evidence': uiText('evidence.web'), 'compare-evidence': uiText('evidence.comparison'), 'browser-use': uiText('browser.actions') } as Record<string, string>)[name] || shortLabel(name);
 /** Presentation only. The official tool still validates and executes its arguments. */
 function searchLabel(args: unknown): string | undefined {
   if (typeof args !== 'string' || args.length > 4096) return;
@@ -59,18 +59,18 @@ export interface StopPresentation { readonly turn: number | undefined; readonly 
 /** Classify formal model failures, never provider prose or business admission errors. */
 export function modelFailureNotice(code?: string): string {
   switch (code) {
-    case 'CONTEXT_WINDOW_EXCEEDED': return uiText('当前请求没有足够的模型上下文空间。请减少本次输入或材料；历史过长时请新建对话。');
-    case 'TIMEOUT': return uiText('等待模型输出超时，请稍后重试。');
-    case 'INVALID_CREDENTIAL': return uiText('模型 API Key 格式无效，请打开设置重新填写。');
-    case 'MISSING_CREDENTIAL': return uiText('未找到模型 API Key，请打开设置补充。');
-    case 'AUTH': return uiText('模型服务拒绝了访问，请检查服务的访问权限或连接配置。');
-    case 'RATE_LIMIT': return uiText('模型服务请求过于频繁，请稍后再试。');
-    case 'SERVER': return uiText('模型服务暂时不可用，请稍后再试。');
+    case 'CONTEXT_WINDOW_EXCEEDED': return uiText('model.contextExceeded');
+    case 'TIMEOUT': return uiText('answer.timeout');
+    case 'INVALID_CREDENTIAL': return uiText('answer.invalidKey');
+    case 'MISSING_CREDENTIAL': return uiText('answer.missingKey');
+    case 'AUTH': return uiText('answer.accessDenied');
+    case 'RATE_LIMIT': return uiText('answer.rateLimited');
+    case 'SERVER': return uiText('answer.serviceUnavailable');
     case 'TRANSPORT':
-    case 'STREAM_CLOSED': return uiText('与模型服务的连接未能建立或已中断，请检查网络或代理后重试。已收到的内容会保留。');
-    case 'EMPTY_RESPONSE': return uiText('模型没有返回回答正文，请重试。');
-    case 'PI_AI_ERROR': return uiText('模型请求未正常完成，请检查服务配置或稍后重试。');
-    default: return uiText('这轮回答未能完成，请重试。');
+    case 'STREAM_CLOSED': return uiText('answer.connectionLost');
+    case 'EMPTY_RESPONSE': return uiText('answer.emptyResponse');
+    case 'PI_AI_ERROR': return uiText('answer.requestFailed');
+    default: return uiText('answer.retryFailed');
   }
 }
 export function latestTurnBoundary(entries: readonly { event: TranscriptEvent }[]) {
@@ -102,14 +102,14 @@ export function presentTurnProgress(entries: readonly { event: TranscriptEvent }
     || intent?.turn !== undefined && boundary.data.turn !== intent.turn && boundary.seq > intent.after);
   const stopping = intent !== undefined && state.running && !settled;
   const current = boundary?.type === 'turn/start' && boundary.data.turn === facts.activeTurn;
-  const skills = current ? facts.loadedSkills?.filter(skill => skill !== '网页操作') ?? [] : [];
-  const skill = skills.length ? `${skills.join('、')}：` : '';
+  const skills = current ? facts.loadedSkills?.filter(skill => skill !== uiText('browser.actions')) ?? [] : [];
+  const skill = skills.length ? uiLocale() === 'en' ? `${skills.join(', ')}: ` : `${skills.join('、')}：` : '';
   const seconds = current && boundary && now !== undefined ? Math.max(0, Math.floor((now - boundary.time) / 1000)) : 0;
-  const elapsed = state.showElapsed !== false && seconds >= 5 ? ' 总用时' + formatElapsedTime(seconds * 1000) + '。' : '';
+  const elapsed = state.showElapsed !== false && seconds >= 5 ? uiText('stats.totalTime', {0: formatElapsedTime(seconds * 1000)}) : '';
   const writing = current && !!facts.writingInProgress;
   const generating = state.keepWhileWriting && writing && facts.progressPhase === 'model';
   return { stopping, hidden: !state.connected || !state.running || ended || writing && !stopping && !state.keepWhileWriting,
-    text: stopping ? uiText('正在停止…') : skill + (generating ? uiText('正在生成回答…') : current && facts.progressText || PREPARING_REQUEST) + elapsed };
+    text: stopping ? uiText('progress.stopping') : skill + (generating ? uiText('progress.generating') : current && facts.progressText || uiText('progress.preparing')) + elapsed };
 }
 export function projectTranscript(events: readonly TranscriptEvent[], options: {live?: boolean} = {}) {
   const inputs = regenerationInputs(events);
@@ -171,7 +171,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       .map(block => block.attachment as ImageAttachmentRef);
     const files = content.flatMap(block => { const file = block.type === 'file' ? fileReference(block.attachment) : undefined; return file ? [file] : []; });
     const ready = publishedImages.get(id) ?? [];
-    accepted.add(id); rows.push({ kind: 'user', key: `user:${id}`, text: command ? uiText(command) : quote.question, selections: quote.selections, ...command ? {command: true as const} : {},
+    accepted.add(id); rows.push({ kind: 'user', key: `user:${id}`, text: command ?? quote.question, selections: quote.selections, ...command ? {command: true as const} : {},
       ...typeof requestId === 'string' ? { requestId } : {},
       ...images.length ? { images, imageMaterialReady: images.every(image => validImageReference(image) && ready.some(value => sameImageReference(value, image))) } : {},
       ...files.length ? { files } : {} });
@@ -222,7 +222,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
     } else if (event.type === 'tool/result' && event.data.turn === activeTurn) {
       const key = `${event.data.turn}:${event.data.step}:${event.data.message.toolCallId}`, tool = currentTools.get(key);
       if (tool?.workspaceApproved && event.data.message.isError && event.data.error?.code === 'TOOL_OUTCOME_UNKNOWN') {
-        turn(activeTurn).notice = '已批准的网页操作结果未知。请先核对页面状态，再决定是否重新操作。';
+        turn(activeTurn).notice = uiText('browser.approvedUnknown');
         actionNoticeKeys.add(key);
       }
       if (tool?.skill && !event.data.message.isError) loadedSkills.add(tool.skill);
@@ -242,11 +242,11 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
           const legacySubmitRefusal = result.status === 'requires-user' && result.policyReason === 'submit-control';
           if (tool.name === 'browser_action' && result.approvalOutcome === 'rejected' && result.submissionDispatch === 'not-sent'
               && (result.status === 'submission-rejected' || legacySubmitRefusal)) {
-            turn(activeTurn).actionNotice = '这次提交已被拒绝，助手未提交表单。';
+            turn(activeTurn).actionNotice = uiText('browser.submissionDenied');
             actionNoticeKeys.add(key);
           } else if (legacySubmitRefusal) {
             const row = turn(activeTurn);
-            row.actionNotice ??= '提交按钮需你操作，助手未代为提交。';
+            row.actionNotice ??= uiText('browser.manualSubmission');
             actionNoticeKeys.add(key);
           }
         }
@@ -293,7 +293,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       }
       const sharing = readTaskTabSharingFact(event.data.source);
       if (sharing && turns.has(sharing.turn)) {
-        const notice = taskTabSharingNotice(sharing), key = `sharing:${sharing.turn}:${notice}`;
+        const notice = uiText(sharing.reason === 'limit' ? 'sharing.limitReached' : 'sharing.autoUnconfirmed'), key = `sharing:${sharing.turn}:${sharing.reason}`;
         if (!actionNoticeKeys.has(key)) {
           const row = turn(sharing.turn);
           row.actionNotice = [row.actionNotice, notice].filter(Boolean).join(' '); actionNoticeKeys.add(key);
@@ -313,7 +313,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
         if (previous) row.evidence = { searches: [...previous.searches], ...previous.reads ? { reads: [...previous.reads] } : {},
           ...previous.pageReadFailed ? { pageReadFailed: true } : {}, ...previous.pageReadUnknown ? {pageReadUnknown: true} : {},
           ...previous.unknownReadHosts ? {unknownReadHosts: [...previous.unknownReadHosts]} : {}, ...previous.failedReadHosts ? { failedReadHosts: [...previous.failedReadHosts] } : {}, ...previous.browser ? { browser: { ...previous.browser,
-          scopeNote: ['重新回答沿用原问题当时的网页资料，未重新读取当前页面。', previous.browser.scopeNote].filter(Boolean).join(' ') } } : {} };
+          scopeNote: [uiText('answer.retrySnapshot'), previous.browser.scopeNote].filter(Boolean).join(' ') } } : {} };
       }
       // A server capture receipt can accompany the real user message. Keep its
       // original question row/order; do not turn provenance into another prompt.
@@ -324,13 +324,13 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
           hasCurrentContext = true;
           // No empty "not shared" card on every ordinary chat turn.
           if (notice.pages?.length || notice.invalid || notice.unavailable) turn(activeTurn).evidence.browser = editedTurns.has(activeTurn)
-            ? { ...notice, scopeNote: ['编辑问题沿用原问题的网页历史快照，未重新读取当前页面。', notice.scopeNote].filter(Boolean).join(' ') } : notice;
+            ? { ...notice, scopeNote: [uiText('question.editSnapshot'), notice.scopeNote].filter(Boolean).join(' ') } : notice;
         }
       }
     } else if (event.type === 'image/offload' && activeTurn !== undefined && event.data.targets.length) {
       // The event has no turn field. Group its notice with the active turn in this view;
       // official image refs and the model projection remain owned by DSH.
-      turn(activeTurn).imageNotice = '部分图片已不再发送给模型，历史图片仍可查看。需要重新核对时，请再次添加图片。';
+      turn(activeTurn).imageNotice = uiText('image.historyOnly');
     } else if (event.type === 'assistant/message') {
       if(event.data.turn===activeTurn&&(activeStep===undefined||event.data.step>=activeStep))clearToolPreparation();
       if (event.data.turn === activeTurn && (activeStep === undefined || event.data.step >= activeStep)) { writingInProgress = false; modelRetry = undefined; }
@@ -427,37 +427,37 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       if (started !== undefined && Number.isFinite(event.time) && event.time >= started) row.elapsedMs = event.time - started;
       row.ended = true; row.endKind = event.data.reason.kind; row.endSeq = Number(event.seq); row.settlingStep = undefined;
       switch (event.data.reason.kind) {
-        case 'completed': row.notice ||= !hasAnswerText(row) ? uiText('本轮未返回文字回答。') : ''; break;
+        case 'completed': row.notice ||= !hasAnswerText(row) ? uiText('answer.noText') : ''; break;
         case 'error': {
           const code = event.data.reason.error?.code;
           row.notice = code === BROWSER_FINAL_TOOL_CALL
-            ? [row.notice, uiText('模型未完成收尾答复，额外操作未执行。')].filter(Boolean).join(' ')
+            ? [row.notice, uiText('answer.finalizationFailed')].filter(Boolean).join(' ')
             : modelFailureNotice(code);
           break;
         }
         case 'aborted': row.notice ||= event.data.reason.reason?.kind === 'hook'
           && event.data.reason.reason.reason === PUBLIC_RESEARCH_TIMEOUT_REASON
-          ? uiText('本次查询达到 1 分钟上限，已停止继续搜索和读取。已有资料会保留，答案可能不完整。可以缩小问题后重试。')
+          ? uiText('search.timeLimit')
           : event.data.reason.reason?.kind === 'hook' && event.data.reason.reason.reason === INTERJECTION_REASON
           ? ''
           : event.data.reason.reason?.kind === 'hook'
           && event.data.reason.reason.reason === 'aegis-browser-executor-retired'
-          ? uiText('本轮不再继续网页操作，任务尚未确认完成。已发生的修改不保证撤回。') : uiText('本轮已停止。'); break;
+          ? uiText('browser.incomplete') : uiText('answer.stopped'); break;
         // The official reason covers any capped step, not necessarily the last.
         case 'max-tokens': row.notice = hasAnswerText(row)
-          ? uiText('本轮有生成步骤达到长度限制，已有内容可能不完整。可以要求分段继续。')
-          : uiText('生成达到长度限制，本轮未返回文字回答。请缩小任务范围后重试。'); break;
-        case 'blocked': row.notice = uiText('本轮未能继续，请调整问题后重试。'); break;
-        case 'interrupted': row.notice ||= uiText('这轮回答已中断，可以重新提问。'); break;
-        default: row.notice = uiText('这轮回答已中断，可以重新提问。');
+          ? uiText('answer.truncated')
+          : uiText('answer.emptyAtLimit'); break;
+        case 'blocked': row.notice = uiText('answer.cannotContinue'); break;
+        case 'interrupted': row.notice ||= uiText('answer.interrupted'); break;
+        default: row.notice = uiText('answer.interrupted');
       }
       if (activeTurn === event.data.turn) activeTurn = undefined;
     }
   }
   for (const [id, reason] of budgetReasons) {
     const row = turn(id);
-    row.budgetNotice = reason === 'context-budget' ? '操作已停止：上下文余量不足。'
-      : row.ended ? '本轮操作已收尾，可继续任务。' : '本轮操作正在收尾。';
+    row.budgetNotice = reason === 'context-budget' ? uiText('action.contextExhausted')
+      : row.ended ? uiText('action.finalized') : uiText('action.finalizing');
   }
   // The same formal fold owns record state and pending approval identity.
   const execution = projectExecutionFacts(events, options.live ? activeTurn : undefined);
@@ -479,8 +479,8 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
     thinking: thinkingInProgress, compacting: compactionId !== undefined, browserTask, hasContext: hasCurrentContext};
   let progressPhase = taskProgressPhase(progressFacts);
   let progressText = activeTurn === undefined ? '' : turns.get(activeTurn)?.budgetNotice && !modelRetry
-    ? budgetReasons.get(activeTurn) === 'step-budget' ? uiText('正在整理已有结果…')
-      : turns.get(activeTurn)!.budgetNotice + uiText('正在整理结果…') : taskProgress(progressFacts);
+    ? budgetReasons.get(activeTurn) === 'step-budget' ? uiText('progress.organizing')
+      : turns.get(activeTurn)!.budgetNotice + uiText('progress.consolidating') : taskProgress(progressFacts);
   for (const [id, operations] of execution.records) {
     const row = turn(id); row.operations = operations;
     if (id === activeTurn && !row.budgetNotice && ['tool', 'search', 'read'].includes(progressPhase)) {
@@ -500,7 +500,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       && (operation.state === 'not-dispatched' ? row.ended && !operation.resolved
         : ['failed', 'unknown', 'not-approved'].includes(operation.state) && (operation.settled || row.ended))).map(operation => operation.text);
     if (notices.length) row.actionNotice = [row.actionNotice,
-      uiText('操作记录：{0}', {'0': [...new Set(notices)].join(' ')})].filter(Boolean).join(' ');
+      uiText('action.record', {'0': [...new Set(notices)].join(' ')})].filter(Boolean).join(' ');
   }
   return { rows: ordered.rows.filter(row => row.key === ordered.activeRowKey || row.kind === 'user' || row.rootTurn !== undefined && !row.ended || row.notice || row.imageNotice || row.actionNotice || row.budgetNotice || row.files?.length || row.images?.length || row.operations?.length || hasAnswerText(row) || row.settlingStep !== undefined || row.evidence.browser || row.evidence.searches.length || row.evidence.reads?.length || row.evidence.pageReadFailed || row.evidence.pageReadUnknown),
     activeRowKey: ordered.activeRowKey, finals, hasCurrentContext, activeTurn, progressText, progressPhase, searchInProgress: activeSearches.length > 0, thinkingInProgress,

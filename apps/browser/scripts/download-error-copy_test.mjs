@@ -8,13 +8,39 @@ const ts = createRequire(new URL('../../../packages/core/package.json', import.m
 const source = readFileSync(new URL('../overlay/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts', import.meta.url), 'utf8');
 const tree = ts.createSourceFile('downloads.ts', source, ts.ScriptTarget.Latest, true);
 const product = tree.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'AegisDownloadPanelElement');
-const names = ['errorText_', 'formatPreviewError_', 'descriptorPrompt_', 'onInspectClick_'];
+const names = ['errorText_', 'formatPreviewError_', 'descriptorPrompt_', 'onInspectClick_', 'setMetalinkPreview_'];
 const methods = product.members.filter(n => names.includes(n.name?.getText(tree)));
 assert.equal(methods.length, names.length);
 const code = ts.transpileModule(`class Panel {${methods.map(n => n.getText(tree)).join('\n')}};globalThis.panel = new Panel();`, {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+// 从实际解析器提取每个拒绝原因。新增原因必须同时补齐三种语言。
+const parser = readFileSync(new URL('../overlay/chrome/browser/aegis/metalink_parser.cc', import.meta.url), 'utf8');
+const reasons = [...parser.matchAll(/result\.error = "([^"]+)";/g)].map(match => match[1]);
+assert.equal(reasons.length, 8);
 for (const lang of ['en-US', 'zh-CN', 'zh-TW']) {
   const context = vm.createContext({document:{documentElement:{lang}}});
   vm.runInContext(code, context);
+  for (const error of reasons) {
+    context.panel.setMetalinkPreview_({ok: false, error}, lang.startsWith('zh'));
+    assert.equal(context.panel.errorDetails_, error);
+    const text = context.panel.previewText_;
+    assert.notEqual(text, error);
+    if (lang === 'en-US') {
+      assert.doesNotMatch(text, /[\u3400-\u9fff]|See technical details/);
+    } else {
+      assert.match(text, lang === 'zh-TW' ? /檔/ : /文件/);
+    }
+    for (const unit of error.match(/RFC 5854|SHA-256|SHA-512|HTTP\(S\)|2 TiB|1 MiB|XML/g) || []) {
+      assert.ok(text.includes(unit), unit);
+    }
+    if (error.includes('HTTP(S)')) {
+      assert.match(text, lang === 'en-US' ? /No public HTTP\(S\) mirror/ :
+          lang === 'zh-TW' ? /公開 HTTP\(S\) 鏡像/ : /公开 HTTP\(S\) 镜像/);
+    }
+  }
+  if (lang === 'en-US') {
+    assert.doesNotMatch(context.panel.formatPreviewError_(new Error('未识别的诊断')), /[\u3400-\u9fff]/);
+    assert.equal(context.panel.errorDetails_, '未识别的诊断');
+  }
   for (const error of ['magnet link is invalid or too large', 'network unavailable']) {
     const visible = context.panel.formatPreviewError_(error);
     assert.equal(context.panel.errorDetails_, error);

@@ -471,6 +471,22 @@ test('paths select platforms and commit types select stage depth', () => {
     assert.deepEqual(route(sharedIos), {...iosRoute, macos: true, deep: false});
     const sharedTracker = pr(() => save('packages/core/src/tracker/builtin-rules.ts', 'tracker rules'), 'chore: change shared rules');
     assert.deepEqual(route(sharedTracker), {...iosRoute, macos: true});
+    const sharedLinks = pr(() => save('fixtures/access/share-links/example.json', '{}'), 'test: update shared vectors');
+    assert.equal(sharedLinks.ios, true);
+    for (const file of [
+      'apps/browser/mobile-torrent/build.py', 'apps/browser/mobile-torrent/torrent.cc',
+      'apps/browser/mobile-torrent/aegis_torrent.h', 'apps/browser/mobile-torrent/CMakeLists.txt',
+      'apps/browser/scripts/bootstrap-torrent-deps.py', 'apps/browser/overlay/third_party/aegis_libtorrent/BUILD.gn',
+      'apps/browser/overlay/third_party/aegis_libtorrent/SOURCE_OFFER.txt',
+    ]) {
+      const plans = pr(() => save(file, 'updated'), 'chore: update mobile torrent inputs');
+      assert.equal(plans.ios && plans.android && plans.deep, true, file);
+    }
+    for (const file of ['apps/browser/scripts/build-android-torrent.sh', 'apps/browser/mobile-torrent/android_jni.cc']) {
+      const plans = pr(() => save(file, 'updated'), 'chore: update Android torrent inputs');
+      assert.equal(plans.android, true, file);
+      assert.equal(plans.ios, false, file);
+    }
     for (const file of [
       'scripts/ci/ios-ci-storage.py', 'scripts/release/test_ios_linked_bundle.py',
       'scripts/release/test_ios_profile_trust.py', 'scripts/release/test_development_signing.py',
@@ -479,6 +495,7 @@ test('paths select platforms and commit types select stage depth', () => {
       'apps/ios/scripts/private_test_subscription.py',
       'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/core.js',
       'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/viewer.js',
+      'assets/site-panel/fixture.png',
     ]) assert.equal(pr(() => save(file, 'updated'), 'chore: change archive consumer').deep, true, file);
     for (const file of ['scripts/release/ios-action.py', 'scripts/release/test_ios_action.py',
       'scripts/release/cli.rb', 'scripts/release/verify-ios-dsyms.py',

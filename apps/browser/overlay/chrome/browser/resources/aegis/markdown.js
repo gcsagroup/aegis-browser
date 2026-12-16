@@ -10,6 +10,17 @@ globalThis.AegisI18n.translate(document);
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 const $ = (id) => document.getElementById(id),
   reader = $("reader");
+// 保留可明确选择的中文摘要与翻译目标。自动选择的摘要语言跟随浏览器界面。
+const locale = loadTimeData.getString("aegisLocale");
+const traditional = /^zh[-_](TW|HK|MO|Hant)/i.test(locale);
+if (traditional || !/^zh/i.test(locale)) {
+  const task = $("ai-goal");
+  const action = traditional ? "用繁體中文摘要" : "Summarize in English";
+  task.options[0].text = traditional ? "用簡體中文摘要" : "Summarize in Simplified Chinese";
+  task.options[0].value = "用简体中文总结";
+  task.prepend(new Option(action, action));
+  task.selectedIndex = 0;
+}
 let current = null,
   state = {},
   ready = false,
@@ -28,11 +39,16 @@ const send = (type, value) => {
 };
 async function request(value) {
   const r = await sendWithPromise("aegisEnhancements", value);
-  if (r.error) throw Error(uiText(typeof r.error === "string" ? r.error : r.error.message));
-  if (r.result?.exceptionDetails)
-    throw Error(
-      r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text,
-    );
+  if (r.error) throw Error((globalThis.AegisI18n.errorText || uiText)(typeof r.error === "string" ? r.error : r.error.message));
+  if (r.result?.exceptionDetails) {
+    const detail = r.result.exceptionDetails;
+    const message = detail.exception?.description || detail.text;
+    const unsupported = "当前响应不是 Markdown 或纯文本";
+    if (value.op === "read-markdown" && message?.split("\n", 1)[0] === "Error: " + unsupported) {
+      throw Error(uiText(unsupported));
+    }
+    throw Error(message);
+  }
   return r;
 }
 function action(id, fn) {

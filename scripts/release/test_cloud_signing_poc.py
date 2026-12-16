@@ -21,9 +21,25 @@ def load(name, filename):
 poc = load('cloud_poc', 'cloud-signing-poc.py')
 archive_transfer = load('cloud_archive_arguments', 'cloud-archive.py')
 verifier = load('cloud_verifier', 'verify-signed-ios.py')
+PORTAL_ENV = {'AEGIS_LINK_PRODUCTION_PORTAL': 'https://link.example.com'}
 
 
 class CloudSigningTests(unittest.TestCase):
+    def test_stage_copies_only_tracked_site_artwork_and_share_link_fixtures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            tracked = ('assets/site-panel/city.png', 'fixtures/access/share-links/test.json')
+            for name in (*tracked, 'assets/site-panel/local.png'):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b'fixture')
+            with patch.object(poc, 'ROOT', root), patch.object(poc, 'run') as run:
+                run.side_effect = [('\0'.join(tracked) + '\0').encode(), b'']
+                work = poc.stage(root / 'stage', {}, build_core=False)
+            for name in tracked:
+                self.assertIn(str(Path(name).parent), run.call_args_list[0].args)
+                self.assertEqual((work / name).read_bytes(), b'fixture')
+            self.assertFalse((work / 'assets/site-panel/local.png').exists())
+
     def test_distribution_checks_include_expired_matching_identities(self):
         def lookup(*args, **_options):
             return (b'0 valid identities' if '-v' in args else
@@ -69,7 +85,7 @@ class CloudSigningTests(unittest.TestCase):
         prepared = (signing, ['CODE_SIGN_STYLE=Manual'], proof, access, Path('/owned/development.keychain-db'))
         with patch.object(poc, 'module', side_effect=AssertionError('Prepared selection must not be resolved again')), \
                 patch.object(poc, 'run'):
-            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', {}, {},
+            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', PORTAL_ENV, {},
                                      SimpleNamespace(verify_development=Mock()), prepared)
         signing.resolve.assert_not_called()
         access.prepare.assert_not_called()
@@ -90,8 +106,9 @@ class CloudSigningTests(unittest.TestCase):
                 return access
             return signing if filename == 'development_signing.py' else trust
         with patch.object(poc, 'module', side_effect=modules), patch.object(poc, 'run') as run:
-            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', {}, evidence, transfer)
+            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', PORTAL_ENV, evidence, transfer)
         command = run.call_args.args
+        self.assertIn('AEGIS_LINK_PRODUCTION_PORTAL=https://link.example.com', command)
         self.assertTrue(all(value in command for value in arguments))
         self.assertNotIn('CODE_SIGN_STYLE=Automatic', command)
         self.assertNotIn('PROVISIONING_PROFILE_SPECIFIER=', command)
@@ -121,8 +138,9 @@ class CloudSigningTests(unittest.TestCase):
                                            verify_recorded_archive=Mock())
                 with patch.object(poc, 'module', side_effect=AssertionError('Development configuration is not used')), \
                         patch.object(poc, 'run') as run:
-                    poc.build_inline_archive(Path('/work'), Path('/output'), options, mode, {}, evidence, transfer)
+                    poc.build_inline_archive(Path('/work'), Path('/output'), options, mode, PORTAL_ENV, evidence, transfer)
                 self.assertIn(marker, run.call_args.args)
+                self.assertIn('AEGIS_LINK_PRODUCTION_PORTAL=https://link.example.com', run.call_args.args)
                 transfer.verify_recorded_archive.assert_called_once()
                 self.assertEqual(evidence['archiveSignaturesVerified'], mode)
                 self.assertNotIn('developmentSigning', evidence)
@@ -169,8 +187,11 @@ class CloudSigningTests(unittest.TestCase):
                        'archiveCompleted': True, 'distributionP12Imported': False,
                        'distributionIdentityAbsentBeforeArchive': True}
             poc.write(previous / 'poc-receipt.json', receipt)
-            with patch.object(poc, 'run', return_value=b''):
+            with patch.object(poc, 'run', return_value=b'') as git:
                 self.assertEqual(poc.reusable_archive('first', '1.0.1', '16', 'ABCDEFGHIJ')[1], identity)
+            for scope in ('apps/browser/mobile-torrent', 'apps/browser/scripts/bootstrap-torrent-deps.py',
+                          'apps/browser/overlay/third_party/aegis_libtorrent', 'assets/site-panel', 'fixtures/access/share-links'):
+                self.assertIn(scope, git.call_args.args)
             with patch.object(poc, 'run', return_value=b'native source differs'), self.assertRaisesRegex(ValueError, 'Native inputs'):
                 poc.reusable_archive('first', '1.0.1', '16', 'ABCDEFGHIJ')
             app.write_bytes(b'tampered')

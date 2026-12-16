@@ -12,6 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs, promisify} from 'node:util';
 
 const exec = promisify(execFile);
+const profileFixture = new URL('../testdata/site-language/profile/', import.meta.url);
 const pages = [
   ['default.test', '/baseline'],
   ['shop.alpha.test', '/first'],
@@ -19,6 +20,8 @@ const pages = [
   ['news.alpha.test', '/third'],
   ['follow.alpha.test', '/browser-default'],
   ['help.shop.alpha.test', '/site-default'],
+  ['us.alpha.test', '/english-us'],
+  ['uk.alpha.test', '/english-uk'],
   ['default.test', '/finish'],
 ];
 const marker = 'site-language-fixture-complete';
@@ -108,12 +111,12 @@ async function startFixture() {
 }
 
 function verifyContentScope(values, baseline) {
-  assert.equal(values.document, 'fr', '本站主文档必须采用手选的法语');
-  assert.equal(values.navigatorLanguage, 'fr', '本页脚本必须读到手选的首选内容语言');
-  assert.deepEqual(values.navigatorLanguages, ['fr'], '本页脚本必须读到对应的完整内容语言列表');
-  assert.equal(values.configuredFrameRequest, 'de', '已设置跨站子文档的请求必须采用该站点自己的德语');
-  assert.equal(values.configuredFrameLanguage, 'de', '已设置跨站子文档的脚本必须读取自己的德语');
-  assert.deepEqual(values.configuredFrameLanguages, ['de'], '已设置跨站子文档必须使用自己的语言列表');
+  assert.equal(values.document, 'fr-FR', '本站主文档的法语偏好必须包含地区');
+  assert.equal(values.navigatorLanguage, 'fr-FR', '本页脚本应读到完整的法语地区码');
+  assert.deepEqual(values.navigatorLanguages, ['fr-FR'], '本页语言列表只包含所选地区的法语');
+  assert.equal(values.configuredFrameRequest, 'de-DE', '跨站子文档的请求应采用自己的德语地区码');
+  assert.equal(values.configuredFrameLanguage, 'de-DE', '跨站子文档的脚本应读取自己的德语地区码');
+  assert.deepEqual(values.configuredFrameLanguages, ['de-DE'], '跨站子文档只使用自己的语言列表');
   assert.equal(values.imageRequest, baseline, '图片请求应保留对照请求完整的浏览器语言列表');
   assert.equal(values.frameRequest, baseline, '未配置的跨站子文档请求应保留浏览器语言列表');
 }
@@ -121,13 +124,15 @@ function verifyContentScope(values, baseline) {
 function verify(observations) {
   assert.deepEqual(observations.map(({host, path}) => [host, path]), pages,
     '服务端必须按顺序收到直接导航和全部跳转');
-  const [baseline, shop, otherSite, news, follow, help, final] = observations.map(row => row.language);
+  const [baseline, shop, otherSite, news, follow, help, us, uk, final] = observations.map(row => row.language);
   assert.match(baseline ?? '', /^en-US(?:,|$)/i, '继承对照必须读到临时资料的英语偏好');
-  assert.equal(shop, 'fr', '精确主机的选择优先于主域设置');
-  assert.equal(otherSite, 'de', '跨站重定向必须改用目标站点的偏好');
-  assert.equal(news, 'ja', '同一主域下未配置的子域继承原有主域偏好');
+  assert.equal(shop, 'fr-FR', '精确主机的选择优先于主域设置');
+  assert.equal(otherSite, 'de-DE', '跨站重定向必须改用目标站点的偏好');
+  assert.equal(news, 'ja', '继承旧主域的手动选择时保留短码，不自动补地区');
   assert.equal(follow, baseline, '子域显式跟随浏览器时必须跳过主域语言');
   assert.equal(help, 'ja', '精确主机的选择只作用于该主机');
+  assert.equal(us, 'en-US', '美国英语必须保留美国地区码');
+  assert.equal(uk, 'en-GB', '同为英语的跳转也必须切换到目标主机的英国地区码');
   assert.equal(final, baseline, '跳转到未设置的站点必须恢复浏览器语言');
 }
 
@@ -137,7 +142,7 @@ async function runBrowser(fixture, executable) {
   const profile = await mkdtemp(join(tmpdir(), 'aegis-language-test-'));
   try {
     // 每份浏览器资料由仓库的合成样本复制到新建的私有临时目录。
-    await cp(new URL('../testdata/site-language/profile/', import.meta.url), profile, {recursive: true});
+    await cp(profileFixture, profile, {recursive: true});
     for (const url of [fixture.url(0), fixture.url(1), fixture.scope]) {
       const {stdout} = await exec(binary, [
         '--user-data-dir=' + profile, '--headless=new', '--dump-dom',
@@ -160,7 +165,11 @@ async function runBrowser(fixture, executable) {
 // 自测以手动指定的请求头驱动 HTTP 服务，验证 302 链、断言与失败对照。
 async function selfTest(fixture) {
   const english = 'en-US,en;q=0.9';
-  const values = [english, 'fr', 'de', 'ja', english, 'ja', english];
+  const preferences = JSON.parse(await readFile(new URL('Default/Preferences', profileFixture), 'utf8'));
+  const rules = preferences.aegis.site_content_languages;
+  assert.equal(rules['follow.alpha.test'], '', '样本应包含显式跟随浏览器的空值');
+  const values = [english, rules[contentHost], rules[configuredFrameHost], rules['alpha.test'],
+    english, rules['alpha.test'], rules['us.alpha.test'], rules['uk.alpha.test'], english];
   const localPort = new URL(fixture.scope).port;
   for (const host of ['other.test:' + localPort, contentHost + ':0']) {
     const request = get({hostname: '127.0.0.1', port: localPort, path: '/scope', headers: {Host: host}});
@@ -189,22 +198,22 @@ async function selfTest(fixture) {
   verify(fixture.observations);
   // 手工输入只校验断言。浏览器模式另外记录父页、两个独立子文档和图片的请求。
   const scope = {
-    document: 'fr', imageRequest: english, frameRequest: english,
-    navigatorLanguage: 'fr', navigatorLanguages: ['fr'],
-    configuredFrameRequest: 'de', configuredFrameLanguage: 'de', configuredFrameLanguages: ['de'],
+    document: 'fr-FR', imageRequest: english, frameRequest: english,
+    navigatorLanguage: 'fr-FR', navigatorLanguages: ['fr-FR'],
+    configuredFrameRequest: 'de-DE', configuredFrameLanguage: 'de-DE', configuredFrameLanguages: ['de-DE'],
   };
   verifyContentScope(scope, english);
   const wrongDefault = 'en-US,fr;q=0.9';
   for (const wrong of [
-    {document: 'de'}, {imageRequest: wrongDefault}, {frameRequest: wrongDefault},
-    {navigatorLanguage: 'de'}, {navigatorLanguages: ['fr', 'en-US']},
-    {configuredFrameRequest: 'fr'}, {configuredFrameLanguage: 'fr'},
-    {configuredFrameLanguages: ['de', 'en-US']},
+    {document: 'fr'}, {imageRequest: wrongDefault}, {frameRequest: wrongDefault},
+    {navigatorLanguage: 'fr'}, {navigatorLanguages: ['fr']}, {navigatorLanguages: ['fr-FR', 'en-US']},
+    {configuredFrameRequest: 'de'}, {configuredFrameLanguage: 'de'},
+    {configuredFrameLanguages: ['de']}, {configuredFrameLanguages: ['de-DE', 'en-US']},
   ]) {
     assert.throws(() => verifyContentScope({...scope, ...wrong}, english), assert.AssertionError);
   }
-  for (const [index, wrong] of [[0, null], [1, 'ja'], [2, 'ja'], [3, 'fr'],
-    [4, 'ja'], [5, 'fr'], [6, 'ja']]) {
+  for (const [index, wrong] of [[0, null], [1, 'fr'], [2, 'de'], [3, 'ja-JP'],
+    [4, 'ja'], [5, 'fr-FR'], [6, 'en'], [7, 'en-US'], [8, 'en-GB']]) {
     const rows = fixture.observations.map((row, position) =>
       position === index ? {...row, language: wrong} : row);
     assert.throws(() => verify(rows), assert.AssertionError);

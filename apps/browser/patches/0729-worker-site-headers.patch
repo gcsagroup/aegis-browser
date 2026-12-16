@@ -1,0 +1,220 @@
+From 743983fb03597011211522912f9f11c4c85c0c4b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:36:41 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=E5=90=84=E7=B1=BB=E5=B7=A5=E4=BD=9C?=
+ =?UTF-8?q?=E7=BA=BF=E7=A8=8B=E8=84=9A=E6=9C=AC=E8=AF=B7=E6=B1=82=E5=BA=94?=
+ =?UTF-8?q?=E7=94=A8=E6=9C=AC=E7=AB=99=E8=AF=AD=E8=A8=80=E5=92=8C=E6=B5=8F?=
+ =?UTF-8?q?=E8=A7=88=E5=99=A8=E6=A0=87=E8=AF=86?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/help/aegis_github_update.h       |  4 +--
+ .../browser_initiated_resource_request.cc     | 26 +++++++++++++++++++
+ .../browser_initiated_resource_request.h      |  7 +++++
+ .../service_worker_loader_helpers.cc          | 14 +---------
+ .../worker_host/worker_script_fetcher.cc      | 15 ++---------
+ .../worker_host/worker_script_loader.cc       | 14 ++++++++++
+ 6 files changed, 52 insertions(+), 28 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b98641ffce54ac7e7ebfdcdaf2a8a123f012a34b..0559d3309670c46db846aac46051c22bf10c0e98 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.4.0.415";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.4 (415)";
++inline constexpr char kProductVersion[] = "10.4.0.422";
++inline constexpr char kProductVersionLabel[] = "Ver 10.4 (422)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/content/browser/loader/browser_initiated_resource_request.cc b/content/browser/loader/browser_initiated_resource_request.cc
+index 5615000e36d933c318f3fc9e0671df09302742b9..acf936f6ab572108c2a8af40d687daf8bd02caa9 100644
+--- a/content/browser/loader/browser_initiated_resource_request.cc
++++ b/content/browser/loader/browser_initiated_resource_request.cc
+@@ -4,17 +4,43 @@
+ 
+ #include "content/browser/loader/browser_initiated_resource_request.h"
+ 
++#include <string>
++
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/content_browser_client.h"
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/common/content_client.h"
+ #include "net/http/http_request_headers.h"
+ #include "third_party/blink/public/common/global_privacy_control/global_privacy_control_util.h"
+ #include "third_party/blink/public/common/loader/loader_constants.h"
+ #include "third_party/blink/public/common/renderer_preferences/renderer_preferences.h"
++#include "url/gurl.h"
++#include "url/origin.h"
+ 
+ namespace content {
+ 
++void ApplyWorkerSiteHeaders(BrowserContext* browser_context,
++                            const GURL& url,
++                            net::HttpRequestHeaders* headers) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++  auto* delegate = browser_context->GetReduceAcceptLanguageControllerDelegate();
++  if (!delegate) {
++    return;
++  }
++  const url::Origin origin = url::Origin::Create(url);
++  const std::string language = delegate->GetSiteContentLanguage(origin);
++  const std::string user_agent = delegate->GetSiteUserAgent(origin);
++  if (!language.empty()) {
++    headers->SetHeader(net::HttpRequestHeaders::kAcceptLanguage, language);
++  }
++  if (!user_agent.empty()) {
++    headers->SetHeader(net::HttpRequestHeaders::kUserAgent, user_agent);
++  }
++}
++
+ void UpdateAdditionalHeadersForBrowserInitiatedRequest(
+     net::HttpRequestHeaders* headers,
+     BrowserContext* browser_context,
+diff --git a/content/browser/loader/browser_initiated_resource_request.h b/content/browser/loader/browser_initiated_resource_request.h
+index 7f978af35c53fe0c28e1f27e2f34527f48c00fb7..38ebec3808759a1ef50169a866401d6ed750d552 100644
+--- a/content/browser/loader/browser_initiated_resource_request.h
++++ b/content/browser/loader/browser_initiated_resource_request.h
+@@ -5,6 +5,8 @@
+ #ifndef CONTENT_BROWSER_LOADER_BROWSER_INITIATED_RESOURCE_REQUEST_H_
+ #define CONTENT_BROWSER_LOADER_BROWSER_INITIATED_RESOURCE_REQUEST_H_
+ 
++class GURL;
++
+ namespace net {
+ class HttpRequestHeaders;
+ }  // namespace net
+@@ -17,6 +19,11 @@ namespace content {
+ 
+ class BrowserContext;
+ 
++// 按脚本自己的站点设置请求头，不继承创建页面的例外。
++void ApplyWorkerSiteHeaders(BrowserContext* browser_context,
++                            const GURL& url,
++                            net::HttpRequestHeaders* headers);
++
+ // Sets request headers appropriate for browser-initiated resource requests,
+ // i.e., requests for navigations and dedicated/shared/service worker
+ // scripts.
+diff --git a/content/browser/service_worker/service_worker_loader_helpers.cc b/content/browser/service_worker/service_worker_loader_helpers.cc
+index 0dc5eaf217f3e7e6cbb0b5c84eaaba56ae38ebbd..5b1d43485e88c0a887e3154da58739fe3cf51994 100644
+--- a/content/browser/service_worker/service_worker_loader_helpers.cc
++++ b/content/browser/service_worker/service_worker_loader_helpers.cc
+@@ -26,7 +26,6 @@
+ #include "content/browser/storage_partition_impl.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_context.h"
+-#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/storage_partition.h"
+@@ -301,18 +300,7 @@ network::ResourceRequest CreateRequestForServiceWorkerScript(
+       &request.headers, &browser_context,
+       /*should_update_existing_headers=*/false, renderer_preferences,
+       /*is_for_worker_script=*/true);
+-  // 服务工作线程脚本按自己的地址取语言，不继承注册页面。
+-  if (request.url.SchemeIsHTTPOrHTTPS()) {
+-    if (auto* delegate =
+-            browser_context.GetReduceAcceptLanguageControllerDelegate()) {
+-      const std::string language =
+-          delegate->GetSiteContentLanguage(url::Origin::Create(request.url));
+-      if (!language.empty()) {
+-        request.headers.SetHeader(net::HttpRequestHeaders::kAcceptLanguage,
+-                                  language);
+-      }
+-    }
+-  }
++  ApplyWorkerSiteHeaders(&browser_context, request.url, &request.headers);
+ 
+   // Set the accept header to '*/*'.
+   // https://fetch.spec.whatwg.org/#concept-fetch
+diff --git a/content/browser/worker_host/worker_script_fetcher.cc b/content/browser/worker_host/worker_script_fetcher.cc
+index 2d34f2918369d8f463e51dbe22af17435bc4ebd9..e6046bd55d1e4b4c2efcf28313b8c837a0c9891f 100644
+--- a/content/browser/worker_host/worker_script_fetcher.cc
++++ b/content/browser/worker_host/worker_script_fetcher.cc
+@@ -33,7 +33,6 @@
+ #include "content/browser/worker_host/worker_script_loader_factory.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_context.h"
+-#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/child_process_host.h"
+ #include "content/public/browser/content_browser_client.h"
+@@ -127,18 +126,8 @@ void AddAdditionalRequestHeaders(network::ResourceRequest* resource_request,
+       &resource_request->headers, browser_context,
+       /*should_update_existing_headers=*/false, renderer_preferences,
+       /*is_for_worker_script=*/true);
+-  // 按脚本最终发给的站点写语言，不用创建页面的语言覆盖别的站点。
+-  if (resource_request->url.SchemeIsHTTPOrHTTPS()) {
+-    if (auto* delegate =
+-            browser_context->GetReduceAcceptLanguageControllerDelegate()) {
+-      const std::string language = delegate->GetSiteContentLanguage(
+-          url::Origin::Create(resource_request->url));
+-      if (!language.empty()) {
+-        resource_request->headers.SetHeader(
+-            net::HttpRequestHeaders::kAcceptLanguage, language);
+-      }
+-    }
+-  }
++  ApplyWorkerSiteHeaders(browser_context, resource_request->url,
++                         &resource_request->headers);
+ }
+ 
+ // Build `PolicyContainerPolicies` from the worker script response headers or
+diff --git a/content/browser/worker_host/worker_script_loader.cc b/content/browser/worker_host/worker_script_loader.cc
+index 9844e1cdaf74ec0e5455b8da9f714f9ab4596b2b..7545e695337f2cfe95f5aa03090b59171188fa00 100644
+--- a/content/browser/worker_host/worker_script_loader.cc
++++ b/content/browser/worker_host/worker_script_loader.cc
+@@ -5,6 +5,7 @@
+ #include "content/browser/worker_host/worker_script_loader.h"
+ 
+ #include "base/functional/bind.h"
++#include "content/browser/loader/browser_initiated_resource_request.h"
+ #include "content/browser/loader/navigation_loader_interceptor.h"
+ #include "content/browser/loader/response_head_update_params.h"
+ #include "content/browser/service_worker/service_worker_client.h"
+@@ -16,11 +17,13 @@
+ #include "net/base/ip_endpoint.h"
+ #include "net/base/load_timing_info.h"
+ #include "net/base/net_errors.h"
++#include "net/http/http_request_headers.h"
+ #include "net/url_request/redirect_util.h"
+ #include "services/network/public/cpp/record_ontransfersizeupdate_utils.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "services/network/public/cpp/url_loader_completion_status.h"
+ #include "services/network/public/mojom/early_hints.mojom.h"
++#include "url/origin.h"
+ 
+ namespace content {
+ 
+@@ -184,6 +187,17 @@ void WorkerScriptLoader::FollowRedirect(
+     resource_request_.cors_exempt_headers.RemoveHeader(name);
+   }
+ 
++  // 重新发起跨站请求前清除源站标识，目标没有例外时由网络层补默认值。
++  if (!url::Origin::Create(resource_request_.url)
++           .IsSameOriginWith(redirect_info_->new_url)) {
++    resource_request_.headers.RemoveHeader(
++        net::HttpRequestHeaders::kAcceptLanguage);
++    resource_request_.headers.RemoveHeader(net::HttpRequestHeaders::kUserAgent);
++    if (auto* context = browser_context_getter_.Run()) {
++      ApplyWorkerSiteHeaders(context, redirect_info_->new_url,
++                             &resource_request_.headers);
++    }
++  }
+   resource_request_.url = redirect_info_->new_url;
+   resource_request_.method = redirect_info_->new_method;
+   resource_request_.site_for_cookies = redirect_info_->new_site_for_cookies;
+-- 
+2.52.0
+

@@ -1124,3 +1124,221 @@ body.mobile-agent-shell input:not([type='checkbox']) {
 body.settings-only[data-settings-section='experiments'] .reading-experiment-link {
   display: none;
 }
+
+/* 侧栏的主要阅读顺序与键盘顺序一致，设置嵌入页继续使用宿主主题。 */
+body.central-settings {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #202124);
+  --surface: var(--bg);
+  --surface-strong: light-dark(#f4f6f9, #2c2d31);
+  --text: light-dark(#202124, #edf0f5);
+  --muted: light-dark(#555f70, #bfc6d4);
+  --primary: light-dark(#185abc, #a8c7fa);
+  --primary-hover: light-dark(#154c9b, #c4dbff);
+  --shadow: none;
+  background: var(--bg);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+.central-settings main {
+  gap: 10px;
+  padding: 14px;
+}
+
+.central-settings .mark,
+.central-settings #subtitle {
+  display: none;
+}
+
+.central-settings .hero {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.central-settings h1 {
+  font-size: 16px;
+}
+
+.central-settings .status {
+  max-width: 65%;
+  font-size: 12px;
+}
+
+#tool-drawer summary,
+#more-label {
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 6px 0;
+}
+
+#tool-drawer .workspace-tabs {
+  grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr));
+}
+
+#tool-drawer .workspace-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+#tool-drawer a {
+  color: var(--primary);
+  text-underline-offset: 3px;
+  font-size: 13px;
+}
+
+.central-settings #target-card,
+.central-settings .composer {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.central-settings #target-card {
+  font-size: 13px;
+}
+
+.central-settings #goal {
+  min-height: 108px;
+  font: inherit;
+}
+
+.central-settings #goal-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.central-settings :is(.scenario-grid, .controls) {
+  grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr));
+}
+
+.central-settings :is(button, summary, textarea, a):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.central-settings :is(.primary, #setup-action) {
+  background-color: var(--primary);
+  color: light-dark(white, #102d51);
+  text-align: center;
+  font-size: 14px;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 10px 14px;
+}
+
+.central-settings :is(.primary, #setup-action):hover {
+  background-color: var(--primary-hover);
+}
+
+.central-settings .card {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 12px 0;
+}
+
+#result-title {
+  scroll-margin-top: 12px;
+}
+
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#default-connection {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+#default-connection .model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#default-connection .connection-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface-strong);
+  padding-block: 8px;
+  justify-content: end;
+  border-block-start: 1px solid var(--line);
+}
+
+#default-connection :is(input, select) {
+  scroll-margin-block: 72px;
+}
+
+#model-feedback:empty,
+#clear-model-key-button:disabled {
+   display: none;
+}
+
+#clear-model-key-button {
+  color: var(--danger);
+  justify-self: start;
+  border-color: transparent;
+}
+
+.reading-entry summary small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.reading-entry summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.reading-view,
+.reading-editor {
+   min-width: 0;
+}
+
+.reading-compare {
+  justify-self: start;
+}
+
+#reading-found {
+  color: var(--muted);
+}
+
+@media (max-width: 520px) {
+  .reading-pairs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reading-pairs > h4 {
+    display: none;
+  }
+  .reading-pairs > div {
+    border-inline-start: 3px solid var(--primary);
+    padding-inline-start: 10px;
+  }
+}
+
+.central-settings .scenario-grid button {
+  min-height: 40px;
+  padding-block: 8px;
+  text-align: center;
+}
+
+.central-settings #target-value {
+  overflow-wrap: anywhere;
+}
+
+.central-settings #plan-card:not([hidden]) {
+  scroll-margin-top: 12px;
+}

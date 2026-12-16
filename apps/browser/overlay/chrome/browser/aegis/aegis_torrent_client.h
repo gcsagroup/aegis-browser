@@ -6,15 +6,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "base/files/file_path.h"
 #include "base/no_destructor.h"
+#include "build/build_config.h"
 #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
 #include "mojo/public/cpp/bindings/remote.h"
 
 namespace aegis {
+
+#if BUILDFLAG(IS_WIN)
+class TorrentDestinationWin;
+#endif
 
 // Browser-side ownership policy for torrent tasks. Owner identifiers are
 // random, Profile-scoped session capabilities and are never sent to the
@@ -30,6 +36,7 @@ class TorrentTaskRegistry {
   };
 
   bool BeginStart(const std::string& owner_id);
+  bool CanDeliverStart(const std::string& owner_id) const;
   StartDisposition CompleteStart(const std::string& owner_id,
                                  bool ok,
                                  const std::string& task_id);
@@ -53,6 +60,7 @@ class TorrentTaskRegistry {
 class AegisTorrentClient {
  public:
   static AegisTorrentClient* GetInstance();
+  static bool IsSupported();
 
   AegisTorrentClient(const AegisTorrentClient&) = delete;
   AegisTorrentClient& operator=(const AegisTorrentClient&) = delete;
@@ -96,6 +104,19 @@ class AegisTorrentClient {
   ~AegisTorrentClient();
 
   mojom::AegisTorrentService* GetRemote();
+  mojom::AegisTorrentService* TaskRemote(const std::string& owner_id);
+#if BUILDFLAG(IS_WIN)
+  struct Transfer;
+  void OnDestinationReady(
+      std::string owner_id,
+      std::vector<uint8_t> torrent_data,
+      std::string magnet_uri,
+      std::vector<uint32_t> selected_files,
+      mojom::TorrentOptionsPtr options,
+      mojom::AegisTorrentService::StartTorrentCallback callback,
+      std::unique_ptr<TorrentDestinationWin> directory);
+  std::map<std::string, std::unique_ptr<Transfer>> transfers_;
+#endif
   void OnTorrentStarted(
       std::string owner_id,
       mojom::AegisTorrentService::StartTorrentCallback callback,

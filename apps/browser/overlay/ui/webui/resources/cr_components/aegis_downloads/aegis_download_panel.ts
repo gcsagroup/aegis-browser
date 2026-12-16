@@ -5,6 +5,7 @@ import '//resources/cr_elements/cr_toggle/cr_toggle.js';
 
 import type {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
+import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {getCss} from './aegis_download_panel.css.js';
@@ -165,6 +166,22 @@ export class AegisDownloadPanelElement extends CrLitElement {
 
   // 共享面板只处理界面；宿主页面提供资料受限的浏览器通信入口。
   private requestReady_ = false;
+  private transferVisible_ = false;
+  private readonly handleSource_ = () => {
+    if (!this.isConnected || !this.profileAvailable_ || this.working_ ||
+        location.hostname !== 'downloads') return;
+    const hash = location.hash;
+    if (hash !== '#magnet' && hash !== '#torrent' && hash !== '#metalink') return;
+    if (hash !== '#metalink' && !this.torrentSupported_) return;
+    // 深链接仅定位，不从地址栏导入内容、不选择文件、不开始传输。
+    this.expanded_ = true;
+    void this.updateComplete.then(() => {
+      if (location.hash !== hash || !this.isConnected || !this.expanded_) return;
+      this.shadowRoot.querySelector<HTMLElement>(
+          hash === '#magnet' ? '#magnet' : '#descriptor')?.focus();
+    });
+  };
+
   private request_: DownloadRequest = () =>
       Promise.reject(new Error('download page is not connected'));
 
@@ -188,6 +205,7 @@ export class AegisDownloadPanelElement extends CrLitElement {
   override connectedCallback() {
     super.connectedCallback();
     document.addEventListener('visibilitychange', this.visibilityListener_);
+    window.addEventListener('hashchange', this.handleSource_);
     if (this.requestReady_) {
       void this.restoreTask_();
     }
@@ -196,7 +214,25 @@ export class AegisDownloadPanelElement extends CrLitElement {
   override disconnectedCallback() {
     window.clearTimeout(this.pollTimer_);
     document.removeEventListener('visibilitychange', this.visibilityListener_);
+    window.removeEventListener('hashchange', this.handleSource_);
     super.disconnectedCallback();
+  }
+
+  override updated(changed: PropertyValues<this>) {
+    super.updated(changed);
+    const visible = !!(this.taskId_ || this.taskStatus_ || this.expanded_);
+    if (visible !== this.transferVisible_) {
+      this.transferVisible_ = visible;
+      this.dispatchEvent(new CustomEvent('transfer-visibility', {detail: visible}));
+    }
+  }
+
+  protected readonly onOpenDownloadsFolderClick_ = () => {
+    this.dispatchEvent(new CustomEvent('transfer-folder'));
+  };
+
+  protected inDownloads_(): boolean {
+    return location.hostname === 'downloads';
   }
 
   protected isZh_(): boolean {
@@ -228,6 +264,49 @@ export class AegisDownloadPanelElement extends CrLitElement {
 
   private formatPreviewError_(error: unknown): string {
     this.errorDetails_ = String(error).replace(/^Error:\s*/, '');
+    // 解析器返回固定诊断。普通提示按界面语言展示，技术详情保留原文。
+    const reasons = new Map<string, [string, string, string]>([
+      ['不是 RFC 5854 Metalink 文档', [
+        '请选择符合 RFC 5854 的 Metalink 文件。',
+        '請選擇符合 RFC 5854 的 Metalink 檔案。',
+        'Choose a Metalink file that follows RFC 5854.']],
+      ['第一版只接受恰好一个 file', [
+        '请选择只包含一个文件的 Metalink 描述文件。',
+        '請選擇只包含一個檔案的 Metalink 描述檔。',
+        'Choose a Metalink document that lists exactly one file.']],
+      ['文件名不安全', [
+        '文件名不安全，请更换描述文件。',
+        '檔案名稱不安全，請更換描述檔。',
+        'The file name is unsafe. Choose another Metalink document.']],
+      ['文件大小无效或超过 2 TiB', [
+        '文件大小无效或超过 2 TiB，请更换描述文件。',
+        '檔案大小無效或超過 2 TiB，請更換描述檔。',
+        'The file size is invalid or exceeds 2 TiB. Choose another Metalink document.']],
+      ['缺少有效的 SHA-256 或 SHA-512', [
+        '请选择带有有效 SHA-256 或 SHA-512 校验值的描述文件。',
+        '請選擇具有有效 SHA-256 或 SHA-512 校驗值的描述檔。',
+        'Choose a document with a valid SHA-256 or SHA-512 checksum.']],
+      ['没有可用的公开 HTTP(S) 镜像', [
+        '未找到可用的公开 HTTP(S) 镜像，请更换描述文件。',
+        '找不到可用的公開 HTTP(S) 鏡像，請更換描述檔。',
+        'No public HTTP(S) mirror is available. Choose another Metalink document.']],
+      ['Metalink XML 解析失败', [
+        '无法解析 Metalink 文件，请检查 XML 格式。',
+        '無法解析 Metalink 檔案，請檢查 XML 格式。',
+        'Could not read the Metalink file. Check the XML format.']],
+      ['Metalink 文档为空或超过 1 MiB', [
+        '描述文件为空或超过 1 MiB，请更换文件。',
+        '描述檔為空或超過 1 MiB，請更換檔案。',
+        'The Metalink document is empty or exceeds 1 MiB. Choose another file.']],
+    ]);
+    const locale = document.documentElement.lang;
+    const reason = reasons.get(this.errorDetails_);
+    if (reason) {
+      return reason[!locale.startsWith('zh') ? 2 : /^zh-(?:TW|HK|Hant)/i.test(locale) ? 1 : 0];
+    }
+    if (!locale.startsWith('zh') && /[\u3400-\u9fff]/.test(this.errorDetails_)) {
+      return 'Could not complete the download request. See technical details and try again.';
+    }
     return this.errorText_(error);
   }
 
@@ -522,6 +601,7 @@ export class AegisDownloadPanelElement extends CrLitElement {
         this.resetPreview_();
         return;
       }
+      this.handleSource_();
       this.disclosureAcknowledged_ =
           status.torrentDisclosureAcknowledged === true;
       if (this.torrentSupported_ && status.torrentTaskId) {
@@ -557,6 +637,7 @@ export class AegisDownloadPanelElement extends CrLitElement {
         this.schedulePoll_();
       }
     } catch (error) {
+      if (requestedId !== this.taskId_) return;
       this.taskStatus_ = {found: false, error: String(error)};
     }
   }

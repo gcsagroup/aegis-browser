@@ -1,0 +1,1225 @@
+From beecaca43d7b39d713c46b6d65e116b6167c3eda Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?feat(android)=EF=BC=9A=E6=8E=A5=E5=85=A5=20BT?=
+ =?UTF-8?q?=20=E4=BB=BB=E5=8A=A1=E3=80=81=E7=A3=81=E5=8A=9B=E9=93=BE?=
+ =?UTF-8?q?=E6=8E=A5=E4=B8=8E=E4=B8=8B=E8=BD=BD=E6=96=87=E4=BB=B6=E5=AF=BC?=
+ =?UTF-8?q?=E5=87=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/chrome_java_sources.gni        |   2 +
+ chrome/android/java/AndroidManifest.xml       |   4 +
+ chrome/android/java/res/values/ids.xml        |   1 +
+ .../chrome/browser/ChromeTabbedActivity.java  |   7 +
+ .../browser/TabbedModeTabDelegateFactory.java |  22 +-
+ .../download/AegisTorrentActivity.java        | 898 ++++++++++++++++++
+ .../browser/download/DownloadUtils.java       |   7 +
+ .../browser/settings/AegisSettings.java       |  13 +
+ .../TabbedAppMenuPropertiesDelegate.java      |  13 +
+ .../download/settings/DownloadSettings.java   |  16 +
+ .../resources/aegis/mobile_settings.ts        |  16 +-
+ 11 files changed, 993 insertions(+), 6 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 812505a0d5d961fbb910544515cac4124bd88e66..a2d52dded05b5c738e56b2f4c8ae6c52cfb43d64 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -673,6 +673,8 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/download/DownloadSharedPreferenceEntry.java",
+   "java/src/org/chromium/chrome/browser/download/DownloadSharedPreferenceHelper.java",
+   "java/src/org/chromium/chrome/browser/download/DownloadSnackbarController.java",
++  "java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java",
++  "java/src/org/chromium/chrome/browser/download/AegisTorrentEngine.java",
+   "java/src/org/chromium/chrome/browser/download/DownloadUpdate.java",
+   "java/src/org/chromium/chrome/browser/download/DownloadUserInitiatedTaskManager.java",
+   "java/src/org/chromium/chrome/browser/download/DownloadUtils.java",
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 9a38e371bcabb24221e967b6ec0c97c70f73d63a..7219ced50000970e26d17cea7118c60a09be4207 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -971,6 +971,10 @@ by a child template that "extends" this file.
+             android:name="org.chromium.chrome.browser.webapps.WebApkInstallBroadcastReceiver"
+             android:exported="false" />
+ 
++        <activity
++            android:name="org.chromium.chrome.browser.download.AegisTorrentActivity"
++            android:theme="@android:style/Theme.Material.NoActionBar"
++            android:exported="false" />
+         <activity
+             android:name="org.chromium.chrome.browser.aegis.AegisPdfPreview"
+             android:theme="@android:style/Theme.Material.Light"
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index 1cb8bbc95e7d455af087855e9ce9b556998cce75..979c1d28d9a0642f80b638873df1ec015758948e 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -314,6 +314,7 @@ found in the LICENSE file.
+     <item type="id" name="toggle_bookmarks_bar_menu_id" />
+     <item type="id" name="aegis_access_options_menu_id" />
+     <item type="id" name="aegis_agent_menu_id" />
++    <item type="id" name="aegis_torrent_menu_id" />
+     <item type="id" name="aegis_file_menu_id" />
+     <item type="id" name="aegis_pdf_notes_menu_id" />
+     <item type="id" name="aegis_capture_page_menu_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 8201a5566bc19dd44fc20afc0a04be35e32bda1a..4f375cf7199c2003be4189ddfce52c00e6208869 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -259,6 +259,7 @@ import org.chromium.chrome.browser.safety_hub.SafetyHubMagicStackBuilder;
+ import org.chromium.chrome.browser.search_engines.SearchEngineChoiceNotification;
+ import org.chromium.chrome.browser.searchwidget.SearchActivityClientImpl;
+ import org.chromium.chrome.browser.selection.ChromeSelectionDropdownMenuDelegate;
++import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.settings.AegisAccessOptionsFragment;
+ import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+ import org.chromium.chrome.browser.setup_list.SetupListModuleUtils;
+@@ -4589,6 +4590,12 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         } else if (id == R.id.aegis_pdf_notes_menu_id) {
+             if (currentTab != null) AegisFilePreview.annotate(this, currentTab);
+             return true;
++        } else if (id == R.id.aegis_torrent_menu_id) {
++            if (!getCurrentTabModel().isIncognito()
++                    && (currentTab == null || !currentTab.isIncognito())) {
++                AegisTorrentActivity.open(this, null, null);
++            }
++            return true;
+         } else if (id == R.id.aegis_file_menu_id) {
+             AegisFilePreview.pick(this);
+             return true;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/TabbedModeTabDelegateFactory.java b/chrome/android/java/src/org/chromium/chrome/browser/TabbedModeTabDelegateFactory.java
+index 61a80e35104550ca3bbfd2a648b94e3c5235093c..ea48aa94e536ff174f0d6523b564c04633078e5e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/TabbedModeTabDelegateFactory.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/TabbedModeTabDelegateFactory.java
+@@ -18,6 +18,7 @@ import org.chromium.chrome.browser.compositor.CompositorViewHolder;
+ import org.chromium.chrome.browser.contextmenu.ChromeContextMenuPopulator;
+ import org.chromium.chrome.browser.contextmenu.ChromeContextMenuPopulatorFactory;
+ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
++import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.externalnav.ExternalNavigationDelegateImpl;
+ import org.chromium.chrome.browser.flags.ActivityType;
+ import org.chromium.chrome.browser.fullscreen.BrowserControlsManager;
+@@ -51,6 +52,7 @@ import org.chromium.components.browser_ui.util.BrowserControlsVisibilityDelegate
+ import org.chromium.components.browser_ui.util.ComposedBrowserControlsVisibilityDelegate;
+ import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulatorFactory;
+ import org.chromium.components.external_intents.ExternalNavigationHandler;
++import org.chromium.components.external_intents.ExternalNavigationParams;
+ import org.chromium.ui.base.ActivityResultTracker;
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+@@ -178,7 +180,25 @@ public class TabbedModeTabDelegateFactory implements TabDelegateFactory {
+ 
+     @Override
+     public ExternalNavigationHandler createExternalNavigationHandler(Tab tab) {
+-        return new ExternalNavigationHandler(new ExternalNavigationDelegateImpl(tab));
++        return new ExternalNavigationHandler(new ExternalNavigationDelegateImpl(tab)) {
++            @Override
++            public OverrideUrlLoadingResult shouldOverrideUrlLoading(ExternalNavigationParams params) {
++                if (!"magnet".equals(params.getUrl().getScheme())) {
++                    return super.shouldOverrideUrlLoading(params);
++                }
++                // 网页只可预填；拒绝无痕、后台、子框架和未经用户点击的外部协议调用。
++                if (!params.isMainFrame() || params.isRedirect() || params.isIncognito()
++                        || !params.hasUserGesture() || params.isBackgroundTabNavigation()
++                        || tab.isDestroyed() || tab.isIncognito() || !mActivity.hasWindowFocus()
++                        || !(mActivity instanceof ChromeTabbedActivity browser)
++                        || browser.getActivityTab() != tab) {
++                    return OverrideUrlLoadingResult.forNoOverride();
++                }
++                return AegisTorrentActivity.open(mActivity, params.getUrl().getSpec(), null)
++                        ? OverrideUrlLoadingResult.forExternalIntent()
++                        : OverrideUrlLoadingResult.forNoOverride();
++            }
++        };
+     }
+ 
+     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..da603681b9142a275dd0f9746f5d84c4575fafc7
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+@@ -0,0 +1,898 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.download;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.Intent;
++import android.content.res.Configuration;
++import android.graphics.Typeface;
++import android.net.Uri;
++import android.os.Build;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.InputFilter;
++import android.text.InputType;
++import android.text.format.Formatter;
++import android.view.Gravity;
++import android.view.View;
++import android.view.WindowInsets;
++import android.view.WindowManager;
++import android.widget.Button;
++import android.widget.CheckBox;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ProgressBar;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import org.chromium.base.ContentUriUtils;
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.profiles.ProfileManager;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.ByteArrayOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.util.ArrayList;
++import java.util.Locale;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/** 普通模式的 BT 下载。所有引擎调用、清理与导出在同一个串行队列执行。 */
++public final class AegisTorrentActivity extends Activity {
++    private static final int PICK = 1;
++    private static final int SAVE = 2;
++    private static final int MAX_TORRENT_BYTES = 4 * 1024 * 1024;
++    private static final int MAX_MAGNET_BYTES = 16 * 1024;
++    private static final String ID_PATTERN = "[0-9a-f]{32}";
++    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
++    // 与桌面一样一次管理一个活动任务。进程退出后不保存磁力地址、种子和 Tracker。
++    private static String sActive = ""; // 仅 WORKER 访问
++    private final Handler mUi = new Handler(Looper.getMainLooper());
++    private final Runnable mRefresh = this::refresh;
++    private File mRoot;
++    private volatile boolean mForeground;
++    private boolean mPolling;
++    private boolean mBusy;
++
++    private LinearLayout mForm;
++    private EditText mMagnet;
++    private EditText mDownload;
++    private EditText mUpload;
++    private EditText mMaxSize;
++    private CheckBox mDht;
++    private CheckBox mPex;
++    private Button mPick;
++    private Button mParse;
++    private Button mChoose;
++    private Button mStart;
++    private TextView mSummary;
++    private TextView mNotice;
++    private TextView mTask;
++    private LinearLayout mCurrent;
++    private ProgressBar mProgress;
++    private Button mToggle;
++    private Button mRemove;
++    private LinearLayout mSaved;
++
++    private byte[] mSource = new byte[0];
++    private String mLink = "";
++    private JSONObject mPreview;
++    private boolean[] mSelected;
++    private String mActive = "";
++    private SavedFile mExport;
++    private Uri mIncoming;
++    private boolean mPreviewLink;
++
++    public static String title(Context context) {
++        return text(context, "BT 与磁力下载", "BT & magnet downloads", "BT 與磁力下載");
++    }
++
++    public static boolean isTorrent(String name, String mime) {
++        return "application/x-bittorrent".equalsIgnoreCase(mime)
++                || (name != null && name.toLowerCase(Locale.ROOT).endsWith(".torrent"));
++    }
++
++    private static boolean allowed() {
++        if (!ProfileManager.isInitialized()) return false;
++        Profile profile = ProfileManager.getLastUsedRegularProfile();
++        return !profile.isOffTheRecord() && !profile.isChild()
++                && !DownloadUtils.isDownloadRestrictedByPolicy(profile);
++    }
++
++    /** 仅在 Aegis 自己的界面内传递。外部应用不能借用浏览器的读取权限。 */
++    public static boolean open(Context context, String magnet, Uri torrent) {
++        if (!allowed() || (magnet != null && (magnet.length() > MAX_MAGNET_BYTES
++                || !magnet.regionMatches(true, 0, "magnet:?", 0, 8)))) return false;
++        Intent intent = new Intent(context, AegisTorrentActivity.class);
++        if (torrent != null) intent.setData(torrent);
++        if (magnet != null) intent.putExtra("magnet", magnet);
++        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        context.startActivity(intent);
++        return true;
++    }
++
++    private static String text(Context context, String zh, String en, String tw) {
++        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
++        if (!"zh".equals(locale.getLanguage())) return en;
++        return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
++                || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry()) ? tw : zh;
++    }
++
++    private String t(String zh, String en, String tw) {
++        return text(this, zh, en, tw);
++    }
++
++    @Override
++    protected void onCreate(Bundle saved) {
++        if ((getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                != Configuration.UI_MODE_NIGHT_YES) {
++            setTheme(android.R.style.Theme_Material_Light_NoActionBar);
++        }
++        super.onCreate(saved);
++        if (!allowed()) {
++            Toast.makeText(this, t("请从允许下载的普通窗口打开。", "Use a regular window with downloads allowed.",
++                    "請從允許下載的一般視窗開啟。"), Toast.LENGTH_LONG).show();
++            finish();
++            return;
++        }
++        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
++        mRoot = new File(getNoBackupFilesDir(), "aegis-bt");
++        setTitle(title(this));
++        buildPage();
++        if (saved == null) {
++            mIncoming = getIntent().getData();
++            String link = getIntent().getStringExtra("magnet");
++            if (link != null) {
++                mMagnet.setText(link);
++                mPreviewLink = true;
++            }
++        }
++        setIntent(new Intent());
++    }
++
++    private int dp(int n) {
++        return Math.round(getResources().getDisplayMetrics().density * n);
++    }
++
++    private LinearLayout group(LinearLayout parent, boolean row) {
++        LinearLayout layout = new LinearLayout(this);
++        layout.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
++        if (row) layout.setGravity(Gravity.CENTER_VERTICAL);
++        if (parent != null) parent.addView(layout, -1, -2);
++        return layout;
++    }
++
++    private TextView label(LinearLayout parent, String message, int size) {
++        TextView text = new TextView(this);
++        text.setText(message);
++        text.setTextSize(size);
++        if (size >= 17) text.setTypeface(Typeface.DEFAULT_BOLD);
++        text.setPadding(dp(4), dp(8), dp(4), dp(6));
++        parent.addView(text, -1, -2);
++        return text;
++    }
++
++    private Button button(LinearLayout parent, String title, Runnable run) {
++        Button button = new Button(this);
++        button.setAllCaps(false);
++        button.setText(title);
++        button.setFilterTouchesWhenObscured(true);
++        button.setOnClickListener(v -> run.run());
++        if (parent.getOrientation() == LinearLayout.HORIZONTAL) {
++            parent.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
++        } else {
++            parent.addView(button, -1, -2);
++        }
++        return button;
++    }
++
++    private EditText number(LinearLayout row, String name, int value) {
++        LinearLayout field = group(null, false);
++        row.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
++        label(field, name, 13);
++        EditText input = new EditText(this);
++        input.setContentDescription(name);
++        input.setInputType(InputType.TYPE_CLASS_NUMBER);
++        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(7)});
++        input.setText(String.valueOf(value));
++        input.setSingleLine(true);
++        field.addView(input, -1, -2);
++        return input;
++    }
++
++    private CheckBox check(LinearLayout row, String name, boolean enabled) {
++        CheckBox box = new CheckBox(this);
++        box.setText(name);
++        box.setChecked(enabled);
++        row.addView(box, new LinearLayout.LayoutParams(0, -2, 1));
++        return box;
++    }
++
++    private void buildPage() {
++        ScrollView scroll = new ScrollView(this);
++        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++                var edge = insets.getInsets(WindowInsets.Type.systemBars()
++                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
++                v.setPadding(edge.left, edge.top, edge.right, edge.bottom);
++            }
++            return insets;
++        });
++        LinearLayout body = group(null, false);
++        body.setPadding(dp(16), dp(10), dp(16), dp(24));
++        scroll.addView(body);
++        label(body, title(this), 22);
++        label(body, t("仅在此页面下载，离开或锁屏即暂停。完成后自动停止上传，可将文件另存到手机。",
++                "Downloads pause outside this page or when locked. Uploading stops on completion. Export files to your device.",
++                "僅在此頁面下載，離開或鎖定螢幕即暫停。完成後自動停止上傳，可將檔案另存到手機。"), 14);
++        mNotice = label(body, "", 14);
++        mNotice.setVisibility(View.GONE);
++        mNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        mCurrent = group(body, false);
++        mCurrent.setVisibility(View.GONE);
++        mTask = label(mCurrent, "", 16);
++        mProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
++        mProgress.setMax(1000);
++        mCurrent.addView(mProgress, -1, dp(10));
++        LinearLayout controls = group(mCurrent, true);
++        mToggle = button(controls, "", () -> {});
++        mRemove = button(controls, t("移除任务", "Remove", "移除工作"), () -> confirmDelete(mActive, true));
++
++        mForm = group(body, false);
++        mMagnet = new EditText(this);
++        mMagnet.setHint(t("粘贴 magnet:? 链接", "Paste magnet:? link", "貼上 magnet:? 連結"));
++        mMagnet.setSaveEnabled(false);
++        mMagnet.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
++        mMagnet.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
++        mMagnet.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        mMagnet.setFilters(new InputFilter[] {new InputFilter.LengthFilter(MAX_MAGNET_BYTES + 1)});
++        mMagnet.setSingleLine(true);
++        mForm.addView(mMagnet, -1, -2);
++        LinearLayout sources = group(mForm, true);
++        mPick = button(sources, t("选择种子文件", "Choose .torrent", "選擇種子檔案"),
++                () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), PICK));
++        mParse = button(sources, t("解析磁力链接", "Preview magnet", "解析磁力連結"), this::parseLink);
++        mSummary = label(mForm, "", 15);
++        mChoose = button(mForm, "", this::selectFiles);
++        LinearLayout flags = group(mForm, true);
++        var options = getPreferences(MODE_PRIVATE);
++        mDht = check(flags, "DHT", options.getBoolean("dht", true));
++        mPex = check(flags, "PEX", options.getBoolean("pex", true));
++        LinearLayout sizes = group(mForm, true);
++        mDownload = number(sizes, t("下载 KiB/s", "Down KiB/s", "下載 KiB/s"),
++                options.getInt("down", 0));
++        mUpload = number(sizes, t("上传 KiB/s", "Up KiB/s", "上傳 KiB/s"),
++                options.getInt("up", 256));
++        mMaxSize = number(sizes, t("总量 MiB", "Size MiB", "總量 MiB"),
++                options.getInt("cap", 0));
++        label(mForm, t("0 表示不限制。DHT 和 PEX 用于向其他节点发现下载来源。",
++                "0 means unlimited. DHT and PEX discover other peers.",
++                "0 表示不限制。DHT 和 PEX 用於向其他節點尋找下載來源。"), 13);
++        mStart = button(mForm, t("检查并下载", "Review download", "檢查並下載"), this::confirmStart);
++        mSaved = group(body, false);
++        resetPreview();
++        setContentView(scroll);
++    }
++
++    private void notice(String message) {
++        mNotice.setText(message);
++        mNotice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
++    }
++
++    private void resetPreview() {
++        mPreview = null;
++        mSource = new byte[0];
++        mLink = "";
++        mSelected = new boolean[0];
++        mSummary.setVisibility(View.GONE);
++        mChoose.setVisibility(View.GONE);
++        mStart.setEnabled(false);
++    }
++
++    private void setBusy(boolean busy) {
++        mBusy = busy;
++        mPick.setEnabled(!busy);
++        mParse.setEnabled(!busy);
++        boolean selected = mSelected.length == 0;
++        for (boolean item : mSelected) selected |= item;
++        mStart.setEnabled(!busy && mPreview != null && selected);
++        mChoose.setEnabled(!busy);
++        mToggle.setEnabled(!busy);
++        mRemove.setEnabled(!busy);
++    }
++
++    private void parseLink() {
++        String link = mMagnet.getText().toString().trim();
++        if (!link.regionMatches(true, 0, "magnet:?", 0, 8)
++                || link.getBytes(StandardCharsets.UTF_8).length > MAX_MAGNET_BYTES) {
++            resetPreview();
++            notice(t("磁力链接无效或过长。", "Invalid or oversized magnet link.", "磁力連結無效或過長。"));
++            return;
++        }
++        preview(link, null);
++    }
++
++    private void pick(Intent intent, int code) {
++        try {
++            startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), code);
++        } catch (RuntimeException unavailable) {
++            notice(t("无法打开系统文件选择器。", "File picker unavailable.", "無法開啟系統檔案選擇器。"));
++        }
++    }
++
++    @Override
++    protected void onActivityResult(int request, int result, Intent data) {
++        super.onActivityResult(request, result, data);
++        if (result != RESULT_OK || data == null || mRoot == null || !allowed()) {
++            if (request == SAVE) mExport = null;
++            return;
++        }
++        Uri uri = data.getData();
++        if (uri == null || !"content".equals(uri.getScheme()) || ContentUriUtils.isUriFromThisApp(uri, this)) {
++            notice(t("文件位置无效。", "Invalid file location.", "檔案位置無效。"));
++            return;
++        }
++        if (request == PICK) {
++            mMagnet.setText("");
++            preview("", uri);
++        } else if (request == SAVE && mExport != null) {
++            export(mExport, uri);
++            mExport = null;
++        }
++    }
++
++    private byte[] readTorrent(Uri source) throws IOException {
++        if (!"content".equals(source.getScheme())) throw new IOException();
++        try (InputStream in = getContentResolver().openInputStream(source);
++                ByteArrayOutputStream out = new ByteArrayOutputStream()) {
++            if (in == null) throw new IOException();
++            byte[] buffer = new byte[32768];
++            int n;
++            while ((n = in.read(buffer)) > 0) {
++                if (out.size() + n > MAX_TORRENT_BYTES) throw new IOException();
++                out.write(buffer, 0, n);
++            }
++            if (out.size() == 0) throw new IOException();
++            return out.toByteArray();
++        }
++    }
++
++    private void preview(String link, Uri source) {
++        resetPreview();
++        setBusy(true);
++        notice(t("正在本机解析…", "Reading locally…", "正在本機解析…"));
++        WORKER.execute(() -> {
++            try {
++                byte[] bytes = source == null ? new byte[0] : readTorrent(source);
++                JSONObject result = success(AegisTorrentEngine.preview(bytes, link));
++                JSONArray files = result.getJSONArray("files");
++                if (files.length() > 2048) throw new IOException();
++                mUi.post(() -> {
++                    if (isDestroyed()) return;
++                    mPreview = result;
++                    mLink = link;
++                    mSource = bytes;
++                    mSelected = new boolean[files.length()];
++                    java.util.Arrays.fill(mSelected, true);
++                    setBusy(false);
++                    notice("");
++                    showSelection();
++                });
++            } catch (Exception | LinkageError e) {
++                failure(t("请检查磁力链接或种子文件。种子文件最大 4 MiB，路径必须安全。",
++                        "Check the link or torrent. The file must be safe and at most 4 MiB.",
++                        "請檢查磁力連結或種子檔案。種子檔案最大 4 MiB，路徑必須安全。"));
++            }
++        });
++    }
++
++    private String bytes(long value) {
++        return Formatter.formatFileSize(this, Math.max(0L, value));
++    }
++
++    private String name(JSONObject object) {
++        String label = object.optString("name", "").replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").trim();
++        if (label.length() > 150) label = label.substring(0, 150) + "…";
++        return label.isEmpty() ? t("磁力任务", "Magnet", "磁力工作") : label;
++    }
++
++    private void showSelection() {
++        mSummary.setVisibility(View.VISIBLE);
++        mSummary.setText(name(mPreview) + " · " + (mSelected.length == 0
++                ? t("确认后获取元数据并下载全部文件", "Fetch metadata and all files after confirmation",
++                        "確認後取得中繼資料並下載全部檔案")
++                : bytes(mPreview.optLong("totalBytes"))) + "\nTracker · " + mPreview.optInt("trackerCount"));
++        if (mSelected.length > 0) {
++            int count = 0;
++            for (boolean selected : mSelected) if (selected) count++;
++            mChoose.setText(t("选择文件", "Select files", "選擇檔案") + " · " + count + " / " + mSelected.length);
++            mChoose.setVisibility(View.VISIBLE);
++            mStart.setEnabled(count > 0);
++        }
++    }
++
++    private static String[] names(JSONArray files) {
++        String[] labels = new String[files.length()];
++        for (int i = 0; i < labels.length; i++) {
++            labels[i] = files.optJSONObject(i).optString("path").replaceAll("[\\p{Cntrl}\\p{Cf}]", " ");
++        }
++        return labels;
++    }
++
++    private void selectFiles() {
++        if (mPreview == null) return;
++        boolean[] selection = mSelected.clone();
++        new AlertDialog.Builder(this)
++                .setTitle(t("选择要下载的文件", "Files to download", "選擇要下載的檔案"))
++                .setMultiChoiceItems(names(mPreview.optJSONArray("files")), selection,
++                        (dialog, i, checked) -> selection[i] = checked)
++                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                    mSelected = selection;
++                    showSelection();
++                })
++                .setNegativeButton(android.R.string.cancel, null).show();
++    }
++
++    private static JSONObject success(String response) throws JSONException, IOException {
++        JSONObject object = new JSONObject(response);
++        if (!object.optBoolean("ok")) throw new IOException();
++        return object;
++    }
++
++    private static int limit(EditText field) {
++        int value = Integer.parseInt(field.getText().toString());
++        if (value < 0 || value > 1_000_000) throw new NumberFormatException();
++        return value;
++    }
++
++    private void confirmStart() {
++        if (mBusy || mPreview == null || !mForeground || !allowed()) return;
++        if (!mLink.equals(mMagnet.getText().toString().trim())) {
++            resetPreview();
++            notice(t("链接已更改，请重新解析。", "Preview the edited link first.", "連結已變更，請重新解析。"));
++            return;
++        }
++        int down;
++        int up;
++        int cap;
++        try {
++            down = limit(mDownload);
++            up = limit(mUpload);
++            cap = limit(mMaxSize);
++        } catch (NumberFormatException invalid) {
++            notice(t("请输入 0 到 1000000 的整数。", "Enter an integer from 0 to 1000000.",
++                    "請輸入 0 到 1000000 的整數。"));
++            return;
++        }
++        JSONArray files = mPreview.optJSONArray("files");
++        StringBuilder selected = new StringBuilder();
++        long total = 0;
++        for (int i = 0; i < mSelected.length; i++) {
++            if (!mSelected[i]) continue;
++            if (selected.length() != 0) selected.append(',');
++            selected.append(files.optJSONObject(i).optInt("index", -1));
++            total += files.optJSONObject(i).optLong("size");
++        }
++        if (files.length() != 0 && selected.length() == 0) return;
++        if (cap > 0 && total > cap * 1048576L) {
++            notice(t("所选文件超过总量限制。", "Selected files exceed the size limit.", "所選檔案超過總量限制。"));
++            return;
++        }
++        String summary = files.length() == 0
++                ? t("将下载磁力链接中的全部文件。", "All files in this magnet will be downloaded.",
++                        "將下載磁力連結中的所有檔案。")
++                : t("已选", "Selected", "已選") + " · " + bytes(total);
++        boolean dht = mDht.isChecked();
++        boolean pex = mPex.isChecked();
++        String warning = t("BT 直接连接其他节点，不使用本站代理。对方可见你的 IP 地址，下载时会上传分片。请只下载有权获取的内容。",
++                "BT connects directly, outside the site proxy. Peers can see your IP and receive pieces while you download. Only download content you have rights to.",
++                "BT 直接連線其他節點，不使用本站代理。對方可見你的 IP 位址，下載時會上傳分片。請只下載有權取得的內容。");
++        new AlertDialog.Builder(this)
++                .setTitle(t("确认使用点对点下载", "Allow peer-to-peer transfer?", "確認使用點對點下載"))
++                .setMessage(warning + "\n\n" + summary + "\n" + name(mPreview))
++                .setPositiveButton(t("同意并下载", "Allow & download", "同意並下載"), (dialog, which) ->
++                        start(selected.toString(), dht, pex, down, up, cap))
++                .setNegativeButton(android.R.string.cancel, null).show();
++    }
++
++    private void start(String selected, boolean dht, boolean pex, int down, int up, int cap) {
++        if (mBusy || mPreview == null || !mForeground || !allowed()) return;
++        byte[] data = mSource;
++        String link = mLink;
++        setBusy(true);
++        notice(t("正在创建下载…", "Starting…", "正在建立下載…"));
++        WORKER.execute(() -> {
++            try {
++                if (!sActive.isEmpty() || !mForeground) throw new IOException();
++                if (!mRoot.isDirectory() && !mRoot.mkdirs()) throw new IOException();
++                JSONObject started = success(AegisTorrentEngine.start(data, link,
++                        mRoot.getAbsolutePath(), selected, dht, pex, down, up, cap * 1048576L));
++                String id = started.getString("id");
++                if (!id.matches(ID_PATTERN)) throw new IOException();
++                sActive = id;
++                if (!mForeground) pauseCurrentTask();
++                mUi.post(() -> {
++                    if (isDestroyed()) return;
++                    getPreferences(MODE_PRIVATE).edit().putInt("down", down).putInt("up", up)
++                            .putInt("cap", cap).putBoolean("dht", dht).putBoolean("pex", pex).apply();
++                    mMagnet.setText("");
++                    resetPreview();
++                    setBusy(false);
++                    notice("");
++                    refresh();
++                });
++            } catch (Exception | LinkageError e) {
++                failure(t("无法启动。请检查可用空间、文件大小和当前任务。",
++                        "Cannot start. Check free space, file size and active task.",
++                        "無法啟動。請檢查可用空間、檔案大小與目前工作。"));
++            }
++        });
++    }
++
++    private void failure(String message) {
++        mUi.post(() -> {
++            if (isDestroyed()) return;
++            setBusy(false);
++            notice(message);
++        });
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        if (mRoot == null || isFinishing()) return;
++        if (!allowed()) {
++            finish();
++            return;
++        }
++        mForeground = true;
++        if (mIncoming != null) {
++            Uri uri = mIncoming;
++            mIncoming = null;
++            preview("", uri);
++        } else if (mPreviewLink) {
++            mPreviewLink = false;
++            parseLink();
++        }
++        refresh();
++        loadSaved();
++    }
++
++    @Override
++    protected void onPause() {
++        mForeground = false;
++        mUi.removeCallbacks(mRefresh);
++        if (mRoot != null) WORKER.execute(AegisTorrentActivity::pauseCurrentTask);
++        super.onPause();
++    }
++
++    private static void pauseCurrentTask() {
++        if (sActive.isEmpty()) return;
++        try {
++            success(AegisTorrentEngine.task(sActive, "pause"));
++        } catch (Exception | LinkageError e) {
++            // 暂停失败时中止传输，避免退入后台后继续交换数据。
++            try {
++                success(AegisTorrentEngine.task(sActive, "remove"));
++                sActive = "";
++            } catch (Exception | LinkageError ignored) {
++                // 不释放本地目录，下一次进入时仍能查看并清理。
++            }
++        }
++    }
++
++    private void control(String id, String action) {
++        if (mBusy || !mForeground || !allowed()) return;
++        setBusy(true);
++        WORKER.execute(() -> {
++            try {
++                if (!id.equals(sActive) || (!mForeground && "resume".equals(action))) {
++                    throw new IOException();
++                }
++                success(AegisTorrentEngine.task(id, action));
++                mUi.post(() -> {
++                    if (isDestroyed()) return;
++                    setBusy(false);
++                    notice("");
++                    refresh();
++                });
++            } catch (Exception | LinkageError e) {
++                failure(t("操作失败，请检查任务。", "Cannot update task.", "操作失敗，請檢查工作。"));
++            }
++        });
++    }
++
++    private void refresh() {
++        if (!mForeground || mPolling || isDestroyed()) return;
++        if (!allowed()) {
++            finish();
++            return;
++        }
++        mUi.removeCallbacks(mRefresh);
++        mPolling = true;
++        WORKER.execute(() -> {
++            try {
++                String id = sActive;
++                JSONObject status = id.isEmpty() ? null : success(AegisTorrentEngine.task(id, "status"));
++                boolean finished = status != null && status.optBoolean("finished");
++                if (finished) {
++                    // 只持久化经引擎确认的选中文件清单，不保存磁力地址或未校验分片。
++                    writeReceipt(id, status);
++                    success(AegisTorrentEngine.task(id, "remove"));
++                    sActive = "";
++                }
++                mUi.post(() -> {
++                    mPolling = false;
++                    if (!mForeground || isDestroyed()) return;
++                    if (finished) {
++                        notice(t("下载完成，已停止上传。", "Completed. Uploading stopped.", "下載完成，已停止上傳。"));
++                        loadSaved();
++                    }
++                    showTask(finished ? "" : id, finished ? null : status);
++                });
++            } catch (Exception | LinkageError error) {
++                pauseCurrentTask();
++                String id = sActive;
++                mUi.post(() -> {
++                    mPolling = false;
++                    if (!mForeground || isDestroyed()) return;
++                    showTask(id, null);
++                    notice(t("无法读取或保存下载进度，请检查存储空间。",
++                            "Cannot read or save progress. Check storage.",
++                            "無法讀取或儲存下載進度，請檢查儲存空間。"));
++                });
++            }
++        });
++    }
++
++    private void showTask(String id, JSONObject status) {
++        mActive = id;
++        boolean active = !id.isEmpty();
++        mCurrent.setVisibility(active ? View.VISIBLE : View.GONE);
++        mForm.setVisibility(active ? View.GONE : View.VISIBLE);
++        if (!active) return;
++        mToggle.setVisibility(status == null ? View.GONE : View.VISIBLE);
++        if (status == null) {
++            mTask.setText(t("任务异常", "Task unavailable", "工作異常"));
++            return;
++        }
++        String state = status.optString("state");
++        boolean paused = status.optBoolean("paused") || state.equals("paused");
++        boolean error = state.equals("error") || !status.optString("error").isEmpty();
++        long total = status.optLong("totalBytes");
++        long received = status.optLong("completedBytes");
++        mProgress.setIndeterminate(total < 1);
++        if (total > 0) mProgress.setProgress((int) (received * 1000L / total));
++        String caption = error ? t("下载失败，请检查来源、容量和路径。", "Failed. Check source, size and paths.",
++                "下載失敗，請檢查來源、容量和路徑。")
++                : paused ? t("已暂停", "Paused", "已暫停")
++                : "metadata".equals(state) ? t("获取元数据", "Fetching metadata", "取得中繼資料")
++                : "checking".equals(state) ? t("校验中", "Checking", "校驗中")
++                : t("下载中", "Downloading", "下載中");
++        mTask.setText(name(status) + "\n" + caption + " · " + bytes(received) + " / "
++                + (total > 0 ? bytes(total) : "—") + "\n↓ " + bytes(status.optLong("downloadRate"))
++                + "/s　↑ " + bytes(status.optLong("uploadRate")) + "/s\n"
++                + t("节点", "Peers", "節點") + " " + status.optInt("peers") + "　"
++                + t("种子", "Seeds", "種子") + " " + status.optInt("seeds"));
++        mToggle.setText(paused ? t("继续下载", "Resume", "繼續下載") : t("暂停", "Pause", "暫停"));
++        mToggle.setVisibility(error ? View.GONE : View.VISIBLE);
++        mToggle.setOnClickListener(v -> control(id, paused ? "resume" : "pause"));
++        if (!paused && !error) mUi.postDelayed(mRefresh, 1000);
++    }
++
++    private static final class SavedFile {
++        final String id;
++        final String path;
++        final long size;
++
++        SavedFile(String id, JSONObject entry) throws JSONException {
++            this.id = id;
++            path = entry.getString("path");
++            size = entry.getLong("size");
++        }
++    }
++
++    private File taskFolder(String id) throws IOException {
++        if (!id.matches(ID_PATTERN)) throw new IOException();
++        File folder = new File(mRoot.getCanonicalFile(), id);
++        if (!folder.isDirectory() || !folder.equals(folder.getCanonicalFile())) throw new IOException();
++        return folder;
++    }
++
++    private File checkedFile(SavedFile item) throws IOException {
++        File folder = taskFolder(item.id);
++        File file = new File(folder, item.path);
++        if (item.size < 0 || item.path.startsWith("/") || item.path.contains("\\")
++                || !file.equals(file.getCanonicalFile()) || !file.isFile()
++                || !file.getPath().startsWith(folder.getPath() + File.separator)
++                || file.length() != item.size) {
++            throw new IOException();
++        }
++        return file;
++    }
++
++    private void writeReceipt(String id, JSONObject status) throws JSONException, IOException {
++        JSONArray files = status.getJSONArray("files");
++        if (files.length() == 0 || files.length() > 2048) throw new IOException();
++        for (int i = 0; i < files.length(); i++) {
++            checkedFile(new SavedFile(id, files.getJSONObject(i)));
++        }
++        JSONObject receipt = new JSONObject().put("name", name(status)).put("files", files);
++        File temp = new File(mRoot, id + ".tmp");
++        try (FileOutputStream output = new FileOutputStream(temp)) {
++            output.write(receipt.toString().getBytes(StandardCharsets.UTF_8));
++            output.getFD().sync();
++        }
++        if (!temp.renameTo(new File(mRoot, id + ".json"))) throw new IOException();
++    }
++
++    private void loadSaved() {
++        WORKER.execute(() -> {
++            ArrayList<JSONObject> items = new ArrayList<>();
++            File[] dirs = mRoot.listFiles();
++            if (dirs != null) {
++                for (File dir : dirs) {
++                    String id = dir.getName();
++                    if (!id.matches(ID_PATTERN) || id.equals(sActive) || !dir.isDirectory()) continue;
++                    File receipt = new File(mRoot, id + ".json");
++                    JSONObject item = new JSONObject();
++                    try {
++                        if (receipt.length() > 4 * 1024 * 1024) throw new IOException();
++                        JSONObject saved = new JSONObject(new String(
++                                Files.readAllBytes(receipt.toPath()), StandardCharsets.UTF_8));
++                        saved.getJSONArray("files");
++                        item = saved;
++                    } catch (IOException | JSONException noReceipt) {
++                        // 进程意外退出，未完成数据只能清理，绝不能作为已校验文件导出。
++                    }
++                    try {
++                        items.add(item.put("id", id));
++                    } catch (JSONException impossible) {
++                        throw new AssertionError(impossible);
++                    }
++                }
++            }
++            mUi.post(() -> {
++                if (!mForeground || isDestroyed()) return;
++                mSaved.removeAllViews();
++                if (items.isEmpty()) return;
++                label(mSaved, t("本机文件", "On this device", "本機檔案"), 17);
++                for (JSONObject item : items) {
++                    String id = item.optString("id");
++                    JSONArray files = item.optJSONArray("files");
++                    label(mSaved, files == null
++                            ? t("未完成的任务", "Interrupted download", "未完成的工作")
++                                    + " · " + id.substring(0, 8)
++                            : name(item) + " · " + files.length(), 15);
++                    LinearLayout row = group(mSaved, true);
++                    if (files != null) {
++                        button(row, t("导出文件", "Export file", "匯出檔案"), () -> {
++                            if (!mBusy) chooseExport(id, files);
++                        });
++                    }
++                    button(row, t("清理", "Delete", "清理"), () -> confirmDelete(id, false));
++                }
++            });
++        });
++    }
++
++    private void chooseExport(String id, JSONArray files) {
++        if (files.length() == 1) {
++            prepareExport(id, files.optJSONObject(0));
++            return;
++        }
++        new AlertDialog.Builder(this)
++                .setTitle(t("选择要导出的文件", "Choose a file", "選擇要匯出的檔案"))
++                .setItems(names(files), (dialog, index) -> prepareExport(id, files.optJSONObject(index)))
++                .setNegativeButton(android.R.string.cancel, null).show();
++    }
++
++    private void prepareExport(String id, JSONObject entry) {
++        try {
++            mExport = new SavedFile(id, entry);
++            String name = new File(mExport.path).getName().replaceAll("[\\p{Cntrl}\\p{Cf}]", "_");
++            pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
++                    .putExtra(Intent.EXTRA_TITLE, name), SAVE);
++        } catch (JSONException invalid) {
++            notice(t("文件信息无效。", "Invalid entry.", "檔案資料無效。"));
++        }
++    }
++
++    private void export(SavedFile item, Uri destination) {
++        setBusy(true);
++        notice(t("正在导出…", "Exporting…", "正在匯出…"));
++        WORKER.execute(() -> {
++            try (InputStream in = new FileInputStream(checkedFile(item));
++                    OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
++                if (out == null) throw new IOException();
++                byte[] buffer = new byte[65536];
++                int n;
++                long count = 0;
++                while ((n = in.read(buffer)) > 0) {
++                    count += n;
++                    if (count > item.size) throw new IOException();
++                    out.write(buffer, 0, n);
++                }
++                if (count != item.size) throw new IOException();
++            } catch (IOException | RuntimeException e) {
++                failure(t("导出失败，请检查文件和存储空间。", "Export failed. Check file and storage.",
++                        "匯出失敗，請檢查檔案與儲存空間。"));
++                return;
++            }
++            mUi.post(() -> {
++                if (isDestroyed()) return;
++                setBusy(false);
++                notice(t("文件已导出。", "File exported.", "檔案已匯出。"));
++            });
++        });
++    }
++
++    private void confirmDelete(String id, boolean active) {
++        if (mBusy || !id.matches(ID_PATTERN)) return;
++        new AlertDialog.Builder(this).setTitle(t("删除本机下载？", "Delete local download?", "刪除本機下載？"))
++                .setMessage(t("会移除任务和应用内的文件，已导出的副本会保留。",
++                        "Removes this task and its in-app files. Exported copies are kept.",
++                        "會移除工作與應用程式內的檔案，已匯出的副本會保留。"))
++                .setPositiveButton(t("确认删除", "Delete", "確認刪除"),
++                        (dialog, which) -> deleteTask(id, active))
++                .setNegativeButton(android.R.string.cancel, null).show();
++    }
++
++    private static void clean(File file) throws IOException {
++        // 不跟随损坏目录里的符号链接。
++        if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory()) {
++            File[] children = file.listFiles();
++            if (children == null) throw new IOException();
++            for (File child : children) clean(child);
++        }
++        Files.deleteIfExists(file.toPath());
++    }
++
++    private void deleteTask(String id, boolean active) {
++        setBusy(true);
++        WORKER.execute(() -> {
++            try {
++                if (active) {
++                    if (!id.equals(sActive)) throw new IOException();
++                    success(AegisTorrentEngine.task(id, "remove"));
++                    sActive = "";
++                } else if (id.equals(sActive)) {
++                    throw new IOException();
++                }
++                clean(taskFolder(id));
++                clean(new File(mRoot, id + ".json"));
++                clean(new File(mRoot, id + ".tmp"));
++                mUi.post(() -> {
++                    if (isDestroyed()) return;
++                    setBusy(false);
++                    notice("");
++                    refresh();
++                    loadSaved();
++                });
++            } catch (Exception | LinkageError e) {
++                failure(t("无法清理，请重新检查任务。", "Cannot delete. Check task status.",
++                        "無法清理，請重新檢查工作。"));
++                mUi.post(() -> {
++                    if (!isDestroyed()) {
++                        refresh();
++                        loadSaved();
++                    }
++                });
++            }
++        });
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+index f687b04a74a08b383754a3fe01d097ccb7f621da..2750010811b2506a56d215fc3411642064d6c07a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+@@ -445,6 +445,13 @@ public class DownloadUtils {
+ 
+         DownloadMetrics.recordDownloadOpen(req.mSource, req.mMimeType);
+ 
++        if (AegisTorrentActivity.isTorrent(req.mFileName, req.mMimeType)) {
++            if (req.mSource == DownloadOpenSource.AUTO_OPEN
++                    || OtrProfileId.isOffTheRecord(req.mOtrProfileId)) {
++                return false;
++            }
++            return AegisTorrentActivity.open(req.mContext, null, getUriForItem(req.mFilePath));
++        }
+         if (req.mSource != DownloadOpenSource.AUTO_OPEN
+                 && AegisFilePreview.canHandleDownload(req.mFileName, req.mMimeType)
+                 && AegisFilePreview.openDownload(req.mContext, getUriForItem(req.mFilePath),
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 4f17dc8e1d8b1266aa92c4e735c17e5f2b46ad6c..3a963450c5683f2d56c4ed270c0da66a6f5c54af 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -19,6 +19,7 @@ import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.components.browser_ui.settings.SettingsFragment;
+ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+@@ -94,6 +95,18 @@ public final class AegisSettings extends Fragment
+                 new WebContentsObserver(contents) {
+                     @Override
+                     public void didFinishNavigationInPrimaryMainFrame(NavigationHandle handle) {
++                        GURL target = handle.getUrl();
++                        if (handle.isSameDocument() && handle.hasUserGesture() && isResumed()
++                                && "chrome".equals(target.getScheme())
++                                && "aegis".equals(target.getHost())
++                                && "torrent".equals(target.getRef())
++                                && mProfile != null && !mProfile.isOffTheRecord()) {
++                            if (contents.getNavigationController().canGoBack()) {
++                                contents.getNavigationController().goBack();
++                            }
++                            AegisTorrentActivity.open(activity, null, null);
++                            return;
++                        }
+                         updateBackState();
+                     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index 5c64f01e00cc855cab7278c54f3fb9ac8dc38403..f47457937224acf8100176fac0a4cc8747444e4b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -64,6 +64,7 @@ import org.chromium.chrome.browser.recent_tabs.ForeignSessionHelper;
+ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedEntriesManager;
+ import org.chromium.chrome.browser.share.ShareUtils;
+ import org.chromium.chrome.browser.supervised_user.AndroidParentalControlsBridge;
++import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.settings.AegisAccessOptionsFragment;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab_group_sync.TabGroupSyncServiceFactory;
+@@ -565,6 +566,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             notes.set(AppMenuItemProperties.TITLE, AegisFilePreview.notesTitle());
+             modelList.add(new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, notes));
+         }
++        if (!isIncognitoShowing()) modelList.add(buildAegisTorrentItem());
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+@@ -774,6 +776,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             notes.set(AppMenuItemProperties.TITLE, AegisFilePreview.notesTitle());
+             modelList.add(new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, notes));
+         }
++        if (!isIncognitoShowing()) modelList.add(buildAegisTorrentItem());
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+@@ -842,6 +845,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         modelList.add(buildCloseAllTabsItem());
+         if (shouldShowSelectTabsItem()) modelList.add(buildSelectTabsItem());
+         if (shouldShowQuickDeleteItem()) modelList.add(buildQuickDeleteItem());
++        if (!isIncognitoShowing()) modelList.add(buildAegisTorrentItem());
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         modelList.add(buildSettingsItem());
+@@ -859,6 +863,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         } else {
+             modelList.add(buildNewIncognitoTabItem());
+         }
++        if (!isIncognitoShowing()) modelList.add(buildAegisTorrentItem());
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         modelList.add(buildSettingsItem());
+@@ -1427,6 +1432,14 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         isMenuIconAtStart()));
+     }
+ 
++    private ListItem buildAegisTorrentItem() {
++        PropertyModel model = AppMenuItemUtils.buildModelForStandardMenuItem(
++                mContext, getAppMenuItemTheme(), R.id.aegis_torrent_menu_id,
++                R.string.menu_aegis_open_file, Resources.ID_NULL, isMenuIconAtStart());
++        model.set(AppMenuItemProperties.TITLE, AegisTorrentActivity.title(mContext));
++        return new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, model);
++    }
++
+     private ListItem buildAegisFileItem() {
+         return new ListItem(AppMenuHandler.AppMenuItemType.STANDARD,
+                 AppMenuItemUtils.buildModelForStandardMenuItem(
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+index 14ba929ceb7e9c0bf9e81f1dbaef2578453f5dea..9161b2e378db985266a65ecbbb47ed887fa91eee 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+@@ -5,6 +5,7 @@
+ package org.chromium.chrome.browser.download.settings;
+ 
+ import android.content.Context;
++import android.content.Intent;
+ import android.os.Bundle;
+ 
+ import androidx.preference.Preference;
+@@ -53,6 +54,21 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+         mPageTitle.set(getString(R.string.menu_downloads));
+         SettingsUtils.addPreferencesFromResource(this, R.xml.download_preferences);
+ 
++        if (!getProfile().isOffTheRecord() && !getProfile().isChild()) {
++            Context context = requireContext();
++            var locale = context.getResources().getConfiguration().getLocales().get(0);
++            boolean traditional = "Hant".equals(locale.getScript())
++                    || "TW".equals(locale.getCountry()) || "HK".equals(locale.getCountry());
++            Preference torrent = new Preference(context);
++            torrent.setKey("aegis_torrent_downloads");
++            torrent.setTitle(!"zh".equals(locale.getLanguage()) ? "BT & magnet downloads"
++                    : traditional ? "BT 與磁力下載" : "BT 与磁力下载");
++            // 此设置模块不依赖 Chrome 浏览器上层，显式指定包内的非导出页面。
++            torrent.setIntent(new Intent().setClassName(context,
++                    "org.chromium.chrome.browser.download.AegisTorrentActivity"));
++            getPreferenceScreen().addPreference(torrent);
++        }
++
+         mLocationPromptEnabledPref =
+                 (ChromeSwitchPreference) findPreference(PREF_LOCATION_PROMPT_ENABLED);
+         mLocationPromptEnabledPrefDelegate =
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index aff7c189de7e33b3b8a85833b117446ba34537f1..f4aa896506bcfe80bc6b22306fbf74eb1b8f6b95 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -35,7 +35,7 @@ export function initializeMobileSettings(
+     {id: 'userjs', title: text('用户脚本', 'User scripts', '使用者腳本'),
+       hint: text('管理 UserJS、导入脚本或用 AI 编写', 'Manage, import or draft UserJS with AI', '管理 UserJS、匯入腳本或用 AI 撰寫'), selectors: ''},
+     {id: 'downloads', title: text('下载增强', 'Download enhancements', '下載增強'),
+-      hint: text('Metalink 下载任务与下载记录', 'Metalink tasks and download history', 'Metalink 下載工作與下載記錄'), selectors: '.downloads'},
++      hint: text('BT、磁力链接与 Metalink', 'Torrents, magnets and Metalink', 'BT、磁力連結與 Metalink'), selectors: '.downloads'},
+     {id: 'ocr', title: text('图片文字识别', 'Image text recognition', '圖片文字辨識'),
+       hint: text('设置本机识别与服务器兜底', 'Choose a server for OCR fallback', '設定本機辨識與伺服器備援'), selectors: '#image-ocr-settings'},
+     {id: 'experiments', title: text('实验功能', 'Experiments', '實驗功能'),
+@@ -48,9 +48,15 @@ export function initializeMobileSettings(
+   main.querySelector<HTMLElement>('.ai-control')?.setAttribute('hidden', '');
+   const downloadDescription = main.querySelector('.downloads > .meta');
+   if (downloadDescription) downloadDescription.textContent = text(
+-      '管理普通下载、Metalink 镜像下载与下载记录。Android 版暂不支持种子或磁力链接。',
+-      'Manage downloads, Metalink mirrors and download history. Torrents and magnet links are not supported on Android.',
+-      '管理一般下載、Metalink 鏡像下載與下載記錄。Android 版暫不支援種子或磁力連結。');
++      '管理普通下载、Metalink 镜像和下载记录。BT 仅在普通模式下使用，需单独确认。',
++      'Manage downloads and Metalink mirrors. Torrents require confirmation in regular mode.',
++      '管理一般下載、Metalink 鏡像和下載記錄。BT 僅在一般模式下使用，需另行確認。');
++  if (downloadDescription) {
++    const torrent = document.createElement('a');
++    torrent.href = '#torrent';
++    torrent.textContent = text('BT 与磁力下载', 'BT & magnet downloads', 'BT 與磁力下載');
++    downloadDescription.after(torrent);
++  }
+   const back = document.createElement('a');
+   back.className = 'mobile-settings-back';
+   back.href = '#home';
+@@ -115,7 +121,7 @@ export function initializeMobileSettings(
+   const render = (focus: boolean) => {
+     const fragment = location.hash.slice(1);
+     const legacy: Record<string, string> = {'overview-title': 'privacy', 'activity-log': 'privacy', 'fp-probe': 'privacy', 'privacy-result': 'ai'};
+-    const id = legacy[fragment] || fragment;
++    const id = fragment === 'torrent' ? 'downloads' : legacy[fragment] || fragment;
+     const group = groups.find(candidate => candidate.id === id && pages.has(id));
+     back.hidden = !group;
+     nav.hidden = !!group;

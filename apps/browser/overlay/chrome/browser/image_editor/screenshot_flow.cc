@@ -10,18 +10,21 @@
 
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
+#include "base/i18n/rtl.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
-#include "base/task/sequenced_task_runner.h"
 #include "base/supports_user_data.h"
+#include "base/task/sequenced_task_runner.h"
 #include "build/build_config.h"
 #include "cc/paint/paint_flags.h"
 #include "content/public/browser/render_widget_host.h"
+#include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
-#include "content/public/browser/visibility.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/cursor/cursor.h"
+#include "ui/base/models/image_model.h"
+#include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/compositor/layer_textured.h"
 #include "ui/compositor/paint_recorder.h"
 #include "ui/events/event_target.h"
@@ -33,8 +36,8 @@
 #include "ui/gfx/native_ui_types.h"
 #include "ui/gfx/render_text.h"
 #include "ui/snapshot/snapshot.h"
-#include "ui/views/background.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/background.h"
 #include "ui/views/border.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/button/label_button.h"
@@ -43,8 +46,6 @@
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/vector_icons.h"
 #include "ui/views/widget/widget.h"
-#include "ui/base/models/image_model.h"
-#include "ui/base/mojom/dialog_button.mojom.h"
 
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/image_editor/event_capture_mac.h"
@@ -58,6 +59,20 @@
 #endif
 
 namespace image_editor {
+namespace {
+const char16_t* SelectionText(const char16_t* simplified,
+                              const char16_t* english,
+                              const char16_t* traditional) {
+  const auto locale = base::i18n::GetConfiguredLocale();
+  if (!locale.starts_with("zh")) {
+    return english;
+  }
+  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
+             ? traditional
+             : simplified;
+}
+}  // namespace
 
 // Colors for semitransparent overlay.
 static constexpr SkColor kColorSemitransparentOverlayMask =
@@ -282,7 +297,8 @@ void ScreenshotFlow::ShowAssistantGuide() {
   guide->set_close_on_deactivate(false); guide->set_corner_radius(20);
   guide->SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
   guide->SetShowTitle(false); guide->SetShowCloseButton(false);
-  guide->SetAccessibleTitle(u"框选网页内容");
+  guide->SetAccessibleTitle(
+      SelectionText(u"框选网页内容", u"Select web content", u"框選網頁內容"));
   guide->SetBackgroundColor(SkColorSetRGB(0xEA, 0xF2, 0xFF));
   guide->set_margins(gfx::Insets::VH(6, 12));
   guide->SetCancelCallback(base::BindOnce(&ScreenshotFlow::RequestAssistantFinish, weak_this_));
@@ -292,14 +308,25 @@ void ScreenshotFlow::ShowAssistantGuide() {
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
   content->AddChildView(std::make_unique<views::ImageView>(ui::ImageModel::FromVectorIcon(
       views::kDragGeneralSelectionCustomIcon, SkColorSetRGB(0x17, 0x3B, 0x63), 18)));
-  auto* label = content->AddChildView(std::make_unique<views::Label>(u"点击或拖动，选取网页内容"));
+  auto* label =
+      content->AddChildView(std::make_unique<views::Label>(SelectionText(
+          u"点击或拖动，选取网页内容", u"Click or drag to select web content",
+          u"按一下或拖曳，選取網頁內容")));
   label->SetMultiLine(false); label->SetElideBehavior(gfx::ELIDE_TAIL);
-  label->SetTooltipText(u"点击或拖动，选取网页内容；点击完成或按 Esc 结束");
+  label->SetTooltipText(
+      SelectionText(u"点击或拖动，选取网页内容；点击完成或按 Esc 结束",
+                    u"Click or drag to select web content. Choose Done or "
+                    u"press Esc to finish.",
+                    u"按一下或拖曳，選取網頁內容。按「完成」或 Esc 結束。"));
   label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   label->SetEnabledColor(SkColorSetRGB(0x17, 0x3B, 0x63)); layout->SetFlexForView(label, 1);
   auto* done = content->AddChildView(std::make_unique<views::LabelButton>(
-      base::BindRepeating(&ScreenshotFlow::RequestAssistantFinish, weak_this_), u"完成"));
-  done->GetViewAccessibility().SetName(u"结束框选并保留已选择的图片");
+      base::BindRepeating(&ScreenshotFlow::RequestAssistantFinish, weak_this_),
+      SelectionText(u"完成", u"Done", u"完成")));
+  done->GetViewAccessibility().SetName(
+      SelectionText(u"结束框选并保留已选择的图片",
+                    u"Finish selecting and keep the selected images",
+                    u"結束框選並保留所選圖片"));
   done->SetEnabledTextColors(SkColorSetRGB(0x17, 0x3B, 0x63));
   done->SetHorizontalAlignment(gfx::ALIGN_CENTER);
   done->SetBorder(views::CreateRoundedRectBorder(1, 12, SkColorSetRGB(0xA8, 0xC7, 0xFA)));

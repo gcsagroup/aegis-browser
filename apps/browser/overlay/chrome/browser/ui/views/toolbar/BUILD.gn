@@ -170,6 +170,7 @@ source_set("toolbar_button") {
 
 source_set("impl") {
   sources = [
+    "aegis_city_art.h",
     "aegis_shield_icon.cc",
     "aegis_toolbar_button.cc",
     "ai_overlay_toolbar_button.cc",
@@ -394,7 +395,7 @@ source_set("impl") {
     "//ui/native_theme",
     "//ui/views/controls/webview",
   ]
-  if (is_mac) {
+  if (is_mac || is_win) {
     deps += [ "//chrome/browser/aegis/access:access_build_channel" ]
   }
 

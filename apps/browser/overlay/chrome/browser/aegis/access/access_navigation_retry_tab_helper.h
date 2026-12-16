@@ -30,7 +30,7 @@ class AccessNavigationRetryTabHelper
   // a newly attached observer with that browser-owned navigation identity.
   static void ObservePendingNavigation(content::WebContents* contents,
                                        int64_t navigation_id);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   static void TrackRequiredProxyNavigation(content::NavigationHandle& navigation);
   static GURL RequiredProxySourceForFrame(content::RenderFrameHost* frame);
   GURL RequiredProxySourceForNavigation(int64_t id, const GURL& target);
@@ -72,7 +72,7 @@ class AccessNavigationRetryTabHelper
   void CancelPendingPreparation();
   void UpdateStopControl();
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   std::map<int64_t, GURL> required_proxy_navigations_;
 #endif
   AccessNavigationRetryState state_;

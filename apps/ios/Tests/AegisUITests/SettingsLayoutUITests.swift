@@ -27,6 +27,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertEqual(icon.value as? String, "位置保护不可用")
 
         openSettings(app)
+        enterCategory("aegis-privacy-settings", app)
         let entry = app.buttons["site-location-privacy-link"]
         XCTAssertTrue(reveal(entry, app))
         entry.tap()
@@ -58,7 +59,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertFalse((failedHost.value as? String ?? "").contains("127.0.0.1"))
         capture("加载失败-隐藏地理位置", app)
         app.buttons["page-protection"].tap()
-        app.buttons["site-details"].tap()
+        app.buttons["site-proxy"].tap(); app.buttons["site-proxy-more"].tap()
         let toggle = app.switches["access-site-proxy-toggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.label, "隐藏地理位置")
@@ -76,6 +77,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-test-node-options"]
         XCTAssertTrue(reveal(entry, app))
@@ -167,13 +169,14 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
                                "-AppleLocale", "zh_CN"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let diagnostics = app.buttons["access-diagnostics-settings"]
         XCTAssertTrue(reveal(diagnostics, app))
         XCTAssertEqual(diagnostics.label, "日志诊断")
         XCTAssertLessThan(app.buttons["access-usage-link"].frame.midY, diagnostics.frame.midY)
-        XCTAssertLessThan(diagnostics.frame.midY, app.buttons["site-location-privacy-link"].frame.midY)
+        XCTAssertFalse(app.buttons["site-location-privacy-link"].exists)
 
         diagnostics.tap()
         XCTAssertTrue(app.navigationBars["日志诊断"].waitForExistence(timeout: 5))
@@ -191,6 +194,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchEnvironment["AEGIS_ACCOUNT_SIM_ORIGIN"] = "http://127.0.0.1:1"
         app.launchEnvironment["AEGIS_ACCOUNT_SIM_ACTION"] = "clear"
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-usage-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -225,6 +229,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["domestic-acceleration-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -265,12 +270,14 @@ final class SettingsLayoutUITests: XCTestCase {
         let more = app.buttons["browser-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         openSettings(app)
+        enterCategory("network-settings", app)
         let domestic = app.buttons["domestic-acceleration-link"]
         XCTAssertTrue(reveal(domestic, app))
         domestic.tap()
         let automatic = app.buttons["website-acceleration-automatic"]
         XCTAssertTrue(reveal(automatic, app))
         app.navigationBars["网站加速"].buttons.element(boundBy: 0).tap()
+        returnToDirectory(app)
         app.buttons["settings-done"].tap()
 
         more.tap()
@@ -283,6 +290,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertEqual(app.buttons["page-protection"].value as? String, "私密浏览：不记录历史，保存和发送资料前需确认")
         openSettings(app)
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 10))
+        enterCategory("network-settings", app)
         XCTAssertFalse(domestic.exists)
         XCTAssertFalse(app.buttons["access-region-link"].exists)
         XCTAssertFalse(app.buttons["website-acceleration-categories"].exists)
@@ -294,6 +302,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "--ui-testing-geosite-cache",
                                "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         func openAutomatic() {
@@ -354,6 +363,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.terminate()
         app.launchArguments.append("--ui-testing-geosite-cache-keep")
         app.launch()
+        enterCategory("network-settings", app)
         openAutomatic()
         openRegionFromAutomatic(app)
         XCTAssertTrue(reveal(outside, app))
@@ -374,6 +384,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] =
             "outsideMainland,mainland,outsideMainland,outsideMainland"
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let regionEntry = app.buttons["access-region-link"]
@@ -462,6 +473,7 @@ final class SettingsLayoutUITests: XCTestCase {
         func open(expectAwaitingConfirmation: Bool) {
             app.launch()
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 10))
+            enterCategory("network-settings", app)
             let entry = app.buttons["domestic-acceleration-link"]
             XCTAssertTrue(reveal(entry, app))
             entry.tap()
@@ -529,6 +541,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "--ui-testing-overseas-fixture",
                                "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["domestic-acceleration-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -678,6 +691,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let entry = app.buttons["domestic-acceleration-link"]
@@ -696,6 +710,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["domestic-acceleration-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -739,6 +754,7 @@ final class SettingsLayoutUITests: XCTestCase {
 
         func openRoutingSettings() {
             openSettings(app)
+            enterCategory("network-settings", app)
             let entry = app.buttons["domestic-acceleration-link"]
             XCTAssertTrue(reveal(entry, app))
             entry.tap()
@@ -746,6 +762,7 @@ final class SettingsLayoutUITests: XCTestCase {
 
         func closeRoutingSettings() {
             app.navigationBars["网站加速"].buttons.element(boundBy: 0).tap()
+            returnToDirectory(app)
             app.buttons["settings-done"].tap()
         }
 
@@ -793,6 +810,57 @@ final class SettingsLayoutUITests: XCTestCase {
 
     #endif
 
+    func testUnifiedSearchRoutesAndPreservesQuery() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let search = app.textFields["settings-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("magnet")
+        let add = app.buttons["settings-add-torrent"]
+        let preferences = app.buttons["settings-torrent-preferences"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(preferences.exists)
+        XCTAssertLessThan(add.frame.midY, preferences.frame.midY)
+        capture("搜索磁力链接与偏好", app)
+        preferences.tap()
+        XCTAssertTrue(app.switches["torrent-dht"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["torrent-pex"].exists)
+        returnToDirectory(app)
+        XCTAssertEqual(search.value as? String, "magnet")
+        app.buttons["settings-clear-search"].tap()
+        for (keyword, route, control) in [
+            ("API Key", "model-service-settings", "model-endpoint"),
+            ("OCR", "image-ocr-settings", "image-ocr-mode"),
+            ("UserJS", "enhancement-settings", "enhance-new-script")
+        ] {
+            search.tap()
+            search.typeText(keyword)
+            let result = app.buttons[route]
+            XCTAssertTrue(result.waitForExistence(timeout: 5))
+            result.tap()
+            let target = app.descendants(matching: .any)[control].firstMatch
+            XCTAssertTrue(reveal(target, app))
+            if keyword == "UserJS" {
+                XCTAssertTrue(app.navigationBars["脚本与网站增强"].exists)
+                for (identifier, label) in [("enhance-new-script", "新建脚本"), ("enhance-ai-script", "AI 编写"),
+                                            ("enhance-import-script", "导入 .user.js 文件")] {
+                    let action = app.buttons[identifier]
+                    XCTAssertTrue(action.isHittable)
+                    XCTAssertEqual(action.label, label)
+                    XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+                    XCTAssertLessThanOrEqual(action.frame.height, 80)
+                }
+            }
+            capture("搜索直达" + keyword, app)
+            returnToDirectory(app)
+            XCTAssertEqual(search.value as? String, keyword)
+            app.buttons["settings-clear-search"].tap()
+        }
+        XCTAssertTrue(app.buttons["general-browser-settings"].waitForExistence(timeout: 5))
+    }
+
     func testSettingsPagesAtStandardSize() {
         inspectSettings(largeText: false)
     }
@@ -817,11 +885,12 @@ final class SettingsLayoutUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
         app.launch()
         XCTAssertTrue(app.navigationBars[largeText ? "设置" : "Settings"].waitForExistence(timeout: 10))
+        enterCategory("about-settings", app)
         let appName = "Aegis Browser"
         let appField = largeText ? "应用" : "App"
         let nameLabels = NSPredicate(format: "label == %@ OR (label BEGINSWITH %@ AND label ENDSWITH %@)",
                                      appName, appField, appName)
-        let name = app.collectionViews.firstMatch.staticTexts.matching(nameLabels).firstMatch
+        let name = app.staticTexts.matching(nameLabels).firstMatch
         XCTAssertTrue(reveal(name, app), "The About app name must remain visible at the requested text size")
         XCTAssertEqual(app.label, appName)
         XCTAssertTrue(name.label.hasSuffix(appName))
@@ -840,6 +909,7 @@ final class SettingsLayoutUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 10))
+        enterCategory("about-settings", app)
         for identifier in ["aegis-website-link", "aegis-support-link", "aegis-privacy-policy-link", "third-party-notices-link"] {
             let link = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
             // iPad 的最大字体表单会在中央命中主题菜单，沿列表右边缘滚动。
@@ -881,6 +951,7 @@ final class SettingsLayoutUITests: XCTestCase {
             XCTAssertTrue(app.buttons["browser-more"].waitForExistence(timeout: 10))
             openSettings(app, title: language == "en" ? "Settings" : "设置")
         }
+        enterCategory("about-settings", app)
         let entry = app.buttons["third-party-notices-link"]
         // Reaching About in the iPad settings sheet can take more drags at maximum Dynamic Type.
         XCTAssertTrue(reveal(entry, app, maxDrags: largeText ? 32 : 14))
@@ -1073,8 +1144,7 @@ final class SettingsLayoutUITests: XCTestCase {
         } else {
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 10))
         }
-        enterFeatureSettings(app)
-        app.buttons["aegis-privacy-settings"].tap()
+        enterCategory("aegis-privacy-settings", app)
         let entry = app.buttons["firebase-data-collection-details"]
         XCTAssertTrue(reveal(entry, app))
         assertInsideWindow(entry, app)
@@ -1130,6 +1200,7 @@ final class SettingsLayoutUITests: XCTestCase {
         address.typeText("http://127.0.0.1:8768/article\n")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 10))
         openSettings(app)
+        enterCategory("aegis-privacy-settings", app)
         let website = app.buttons["website-settings"]
         XCTAssertTrue(reveal(website, app)); website.tap()
         app.buttons["current-site-settings"].tap()
@@ -1145,7 +1216,7 @@ final class SettingsLayoutUITests: XCTestCase {
         }
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        enterFeatureSettings(app)
+        returnToDirectory(app)
         let enhancements = app.buttons["enhancement-settings"]
         XCTAssertTrue(reveal(enhancements, app)); enhancements.tap()
         let newScript = app.buttons["enhance-new-script"]
@@ -1156,9 +1227,8 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(reveal(world, app)); assertInsideWindow(world, app)
         capture("脚本执行设置", app)
         app.navigationBars["编辑用户脚本"].buttons["完成"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["完成"].tap()
+        returnToDirectory(app)
+        app.buttons["settings-done"].tap()
         if !app.buttons["downloads-button"].isHittable { app.buttons["browser-more"].tap() }
         app.buttons["downloads-button"].tap()
         let storage = app.buttons["下载设置与存储"]
@@ -1192,18 +1262,10 @@ final class SettingsLayoutUITests: XCTestCase {
             ("protection-options", "mining-protection", "保护选项"),
             ("content-filter-settings", "filter-network-count", "广告过滤")
         ] {
-            let feature = !["general-browser-settings", "website-settings", "website-data-settings"].contains(entry)
-            var depth = 1
-            if feature {
-                enterFeatureSettings(app)
-                depth += 1
-                let parent = entry == "reading-preferences-settings" ? "aegis-reading-settings" :
-                    ["protection-options", "content-filter-settings"].contains(entry) ? "aegis-privacy-settings" : nil
-                if let parent {
-                    let group = app.buttons[parent]
-                    XCTAssertTrue(reveal(group, app)); group.tap()
-                    depth += 1
-                }
+            if entry == "reading-preferences-settings" {
+                enterCategory("aegis-reading-settings", app)
+            } else if ["website-settings", "website-data-settings", "protection-options", "content-filter-settings"].contains(entry) {
+                enterCategory("aegis-privacy-settings", app)
             }
             let link = app.buttons[entry]
             XCTAssertTrue(reveal(link, app), "设置入口必须可达：\(entry)")
@@ -1216,43 +1278,60 @@ final class SettingsLayoutUITests: XCTestCase {
             if entry == "model-service-settings" {
                 for identifier in ["model-endpoint", "model-name", "save-model"] {
                     let field = app.descendants(matching: .any)[identifier].firstMatch
-                    XCTAssertTrue(reveal(field, app))
+                    if identifier == "save-model" { XCTAssertTrue(field.isHittable) }
+                    else { XCTAssertTrue(reveal(field, app)) }
                     assertInsideWindow(field, app)
                 }
                 capture("模型服务底部", app)
             }
-            for _ in 0..<depth {
-                let back = app.navigationBars.buttons.element(boundBy: 0)
-                XCTAssertTrue(back.isHittable)
-                back.tap()
-            }
+            returnToDirectory(app)
         }
-        enterFeatureSettings(app)
         XCTAssertFalse(app.buttons["aegis-gestures-settings"].exists)
         XCTAssertFalse(app.buttons["aegis-tools-settings"].exists)
+        XCTAssertFalse(app.buttons["aegis-feature-settings"].exists)
+        let search = app.textFields["settings-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("严格指纹")
         let experiments = app.buttons["aegis-experiments-settings"]
-        XCTAssertTrue(reveal(experiments, app))
-        assertInsideWindow(experiments, app)
+        XCTAssertTrue(experiments.waitForExistence(timeout: 5))
         experiments.tap()
-        XCTAssertTrue(app.navigationBars["实验功能"].waitForExistence(timeout: 5))
-        app.buttons["网站设置与权限"].tap()
-        XCTAssertTrue(app.staticTexts["已保存的网站设置"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        let downloads = app.buttons["aegis-downloads-settings"]
-        XCTAssertTrue(reveal(downloads, app)); downloads.tap()
+        let strict = app.switches["strict-fingerprinting"]
+        XCTAssertTrue(reveal(strict, app))
+        assertInsideWindow(strict, app)
+        capture("搜索直达严格指纹", app)
+        returnToDirectory(app)
+        XCTAssertEqual(search.value as? String, "严格指纹")
+        app.buttons["settings-clear-search"].tap()
+        enterCategory("aegis-downloads-settings", app)
+        let limit = app.buttons["download-size-limit"]
+        XCTAssertTrue(reveal(limit, app))
+        capture("统一入口-下载偏好", app)
+        let center = app.buttons["settings-download-center"]
+        XCTAssertTrue(reveal(center, app, scrollDown: true))
+        center.tap()
         XCTAssertTrue(app.textFields["download-url"].waitForExistence(timeout: 5))
         capture("统一入口-下载增强", app)
         app.navigationBars["下载"].buttons["完成"].tap()
-        XCTAssertTrue(app.navigationBars["Aegis 设置"].waitForExistence(timeout: 5))
+        XCTAssertTrue(center.waitForExistence(timeout: 5))
         app.terminate()
     }
 
-    private func enterFeatureSettings(_ app: XCUIApplication) {
-        let entry = app.buttons["aegis-feature-settings"]
-        XCTAssertTrue(reveal(entry, app)); assertInsideWindow(entry, app); entry.tap()
-        XCTAssertTrue(app.navigationBars["Aegis 设置"].waitForExistence(timeout: 5))
-        capture("Aegis 设置入口", app)
+    private func enterCategory(_ id: String, _ app: XCUIApplication) {
+        let category = app.buttons[id]
+        XCTAssertTrue(reveal(category, app), id)
+        category.tap()
+    }
+
+    private func returnToDirectory(_ app: XCUIApplication) {
+        // iPad 双栏保留目录，紧凑布局逐层返回，保持搜索词。
+        for _ in 0..<3 {
+            if app.textFields["settings-search"].isHittable { return }
+            let back = app.navigationBars.buttons.firstMatch
+            XCTAssertTrue(back.isHittable)
+            back.tap()
+        }
+        XCTAssertTrue(app.textFields["settings-search"].isHittable)
     }
 
     private func openSettings(_ app: XCUIApplication, title: String = "设置") {
@@ -1317,6 +1396,7 @@ final class SettingsLayoutUITests: XCTestCase {
                                "-AppleLocale", "en_US"]
         app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "SG,JP"
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -1378,6 +1458,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)", "-AppleLocale", "zh_CN", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "XK,unavailable,SG"
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -1426,6 +1507,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -1467,6 +1549,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.terminate()
         app.launchArguments.append("--ui-testing-geosite-cache-keep")
         app.launch()
+        enterCategory("network-settings", app)
         XCTAssertTrue(reveal(entry, app))
         entry.tap()
         XCTAssertTrue(manual.isSelected)
@@ -1481,10 +1564,12 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launch()
         let entry = app.buttons["access-region-link"]
         openSettings(app)
+        enterCategory("network-settings", app)
         XCTAssertTrue(reveal(entry, app))
         entry.tap()
         XCTAssertTrue(app.buttons["access-region-source-automatic"].isSelected)
         app.buttons["access-region-cancel"].tap()
+        returnToDirectory(app)
         app.buttons["settings-done"].tap()
         app.terminate()
 
@@ -1501,6 +1586,7 @@ final class SettingsLayoutUITests: XCTestCase {
         address.typeText("https://protected.example.invalid/\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         openSettings(app)
+        enterCategory("network-settings", app)
         XCTAssertTrue(reveal(entry, app))
         entry.tap()
 
@@ -1537,6 +1623,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
                                "-browser.websiteAcceleration.mode", "manual"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let entry = app.buttons["domestic-acceleration-link"]
@@ -1583,6 +1670,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let entry = app.buttons["domestic-acceleration-link"]
@@ -1632,6 +1720,7 @@ final class SettingsLayoutUITests: XCTestCase {
                                "-browser.websiteAcceleration.mode", "smart",
                                "-browser.websiteAcceleration.categories", "(DEBIAN)"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let entry = app.buttons["domestic-acceleration-link"]
@@ -1674,6 +1763,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let regionEntry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(regionEntry, app))
@@ -1701,6 +1791,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
         let entry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(entry, app))
@@ -1738,6 +1829,7 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "outsideMainland"
         app.launch()
+        enterCategory("network-settings", app)
         defer { app.terminate() }
 
         let entry = app.buttons["access-region-link"]

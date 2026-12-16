@@ -26,6 +26,27 @@ public final class TrackingProtection: ObservableObject {
     @Published public private(set) var failure: String?
     @Published public private(set) var revision = 0
     public private(set) var currentList: WKContentRuleList?
+    private var popupHosts = Set<String>()
+    private var allowedPopupHosts = Set<String>()
+
+    static func rejectsPopup(_ target: URL, blocked: Set<String>, allowed: Set<String>) -> Bool {
+        guard ["http", "https"].contains(target.scheme?.lowercased() ?? ""), let host = target.host else { return false }
+        var suffix = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))[...]
+        var rejected = false
+        while !suffix.isEmpty {
+            if allowed.contains(String(suffix)) { return false }
+            if blocked.contains(String(suffix)) { rejected = true }
+            guard let dot = suffix.firstIndex(of: ".") else { break }
+            suffix = suffix[suffix.index(after: dot)...]
+        }
+        return rejected
+    }
+
+    func blocksPopup(_ target: URL, from source: URL?) -> Bool {
+        guard Self.enabled, let source, !Self.isExcepted(source) else { return false }
+        return Self.rejectsPopup(target, blocked: popupHosts, allowed: allowedPopupHosts)
+    }
+
     private var loading: Task<WKContentRuleList, Error>?
     private let persistenceURL: URL
 
@@ -119,7 +140,156 @@ public final class TrackingProtection: ObservableObject {
         return list
     }
     private func accept(_ value: ContentFilterCompilation, list: WKContentRuleList, date: Date?) {
+        popupHosts = value.popupHosts ?? []
+        allowedPopupHosts = value.allowedPopupHosts ?? []
         currentList = list; networkCount = value.networkCount; cosmeticCount = value.cosmeticCount
         skippedCount = value.skippedCount; updatedAt = date; revision += 1; failure = nil
+    }
+}
+
+// 与桌面 cookie_classify.cc 保持相同的精确项、前缀、域名边界和同分优先级。
+enum TrackingCookiePolicy {
+    private static let exactAdvertising = [
+        "ide", "dsid", "anid", "fr", "_fbp",
+        "_fbc", "personalization_id", "muc_ads", "muid", "muidb",
+        "tuuid", "tuuid_lu", "cto_bundle", "_gcl_au", "_gcl_aw"
+    ]
+    private static let exactAnalytics = [
+        "_ga", "_gid", "_gat", "__utma", "__utmb",
+        "__utmc", "__utmz", "__utmt", "_hjid", "ajs_anonymous_id",
+        "ajs_user_id", "ajs_group_id", "_clck", "_clsk", "_pk_id",
+        "_pk_ses", "_ym_uid", "_ym_d", "_vwo_uuid"
+    ]
+    private static let prefixAdvertising = [
+        "_gcl_"
+    ]
+    private static let prefixAnalytics = [
+        "_ga_", "_gat_", "__utm", "mp_", "_hj",
+        "amp_"
+    ]
+    private static let adNetworkDomains = [
+        "doubleclick.net", "googlesyndication.com", "adnxs.com", "criteo.com", "taboola.com",
+        "outbrain.com", "amazon-adsystem.com", "adsrvr.org", "pubmatic.com", "casalemedia.com",
+        "scorecardresearch.com", "quantserve.com", "moatads.com", "openx.net", "rubiconproject.com"
+    ]
+    private static let adHints = [
+        "ads", "ad_", "_ad", "advert", "doubleclick",
+        "personalization_id", "muc_ads"
+    ]
+    private static let analyticsHints = [
+        "_ga", "_gid", "_gat", "mixpanel", "amplitude",
+        "hotjar", "optimizely", "segment", "analytics"
+    ]
+    private static let functionalityHints = [
+        "lang", "locale", "theme", "timezone", "prefs",
+        "preference", "sidebar", "consent", "cookie_consent"
+    ]
+    private static let necessaryHints = [
+        "session", "sess", "csrf", "xsrf", "auth",
+        "token", "sid", "login", "secure", "__host-",
+        "__secure-"
+    ]
+    private static let loginPreservedNames = [
+        "c_user", "datr", "sb", "xs", "presence"
+    ]
+    private static let loginPreservedDomains = [
+        "facebook.com", "messenger.com"
+    ]
+
+    static func rejects(name: String, domain: String) -> Bool {
+        let key = name.lowercased()
+        let host = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        func matches(_ suffix: String) -> Bool { host == suffix || host.hasSuffix("." + suffix) }
+        if loginPreservedNames.contains(key) && loginPreservedDomains.contains(where: matches) { return false }
+        if exactAdvertising.contains(key) || exactAnalytics.contains(key) ||
+            prefixAdvertising.contains(where: key.hasPrefix) || prefixAnalytics.contains(where: key.hasPrefix) ||
+            adNetworkDomains.contains(where: matches) { return true }
+        let text = key + " " + host
+        func score(_ hints: [String]) -> Int { hints.filter { text.contains($0) }.count }
+        return max(score(analyticsHints), score(adHints)) > max(score(necessaryHints), score(functionalityHints))
+    }
+}
+
+// WebKit 只通知存储已变化。合并同一存储的连续通知，不把隐私存储留在浏览会话之外。
+@MainActor final class TrackingCookieCleaner: NSObject, WKHTTPCookieStoreObserver {
+    private let stores = NSMapTable<WKWebsiteDataStore, WKHTTPCookieStore>.weakToStrongObjects()
+    private var pending = Set<ObjectIdentifier>()
+    private var running = Set<ObjectIdentifier>()
+    private var sweep: Task<Void, Never>?
+    private var foregroundWindows = Set<UUID>()
+    private var activeStores: [WKHTTPCookieStore] {
+        stores.objectEnumerator()?.allObjects.compactMap { $0 as? WKHTTPCookieStore } ?? []
+    }
+    var enabled = false {
+        didSet {
+            guard enabled != oldValue else { return }
+            for store in activeStores {
+                if enabled { start(store) } else { store.remove(self) }
+            }
+            refreshSweep()
+        }
+    }
+
+    func setForeground(_ active: Bool, window: UUID) {
+        if active { foregroundWindows.insert(window) } else { foregroundWindows.remove(window) }
+        refreshSweep()
+    }
+
+    // 某些 WebKit 存储写入后没有变化回调。前台启动时补查一次，随后每分钟复查。
+    private func refreshSweep() {
+        sweep?.cancel()
+        guard enabled, !foregroundWindows.isEmpty else { sweep = nil; return }
+        sweep = Task { @MainActor [weak self] in
+            while !Task.isCancelled, self != nil {
+                self?.sweepActiveStores()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
+    }
+
+    private func sweepActiveStores() {
+        for store in activeStores { cookiesDidChange(in: store) }
+    }
+
+    isolated deinit {
+        sweep?.cancel()
+        if enabled {
+            for store in activeStores { store.remove(self) }
+        }
+    }
+
+    func track(_ data: WKWebsiteDataStore) {
+        guard stores.object(forKey: data) == nil else { return }
+        let store = data.httpCookieStore
+        stores.setObject(store, forKey: data)
+        if enabled { start(store) }
+    }
+
+    private func start(_ store: WKHTTPCookieStore) {
+        store.add(self)
+        cookiesDidChange(in: store)
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        guard enabled, TrackingProtection.enabled else { return }
+        let id = ObjectIdentifier(cookieStore)
+        guard running.insert(id).inserted else { pending.insert(id); return }
+        Task { @MainActor [weak self, weak cookieStore] in
+            guard let self else { return }
+            defer { running.remove(id); pending.remove(id) }
+            guard let cookieStore else { return }
+            repeat {
+                pending.remove(id)
+                let cookies = await cookieStore.allCookies()
+                for cookie in cookies {
+                    guard enabled, TrackingProtection.enabled else { return }
+                    let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    guard !TrackingProtection.exceptionHosts.contains(where: {
+                        $0 == domain || (cookie.domain.hasPrefix(".") && $0.hasSuffix("." + domain))
+                    }), TrackingCookiePolicy.rejects(name: cookie.name, domain: domain) else { continue }
+                    await cookieStore.deleteCookie(cookie)
+                }
+            } while pending.contains(id) && enabled
+        }
     }
 }

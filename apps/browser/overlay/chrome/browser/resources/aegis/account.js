@@ -11,84 +11,97 @@ import {
   syncKinds,
   toggleKind,
 } from "./account_catalog.js";
-const zh = navigator.language.startsWith("zh");
+const locale = /^[a-z]{2,3}(?:[-_]|$)/i.test(document.documentElement.lang)
+  ? document.documentElement.lang : navigator.language;
+const zh = /^zh/i.test(locale);
+const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
 const words = new Map(
   Object.entries({
-    back: ["Back to settings", "返回设置"],
-    heading: ["Sign in to Aegis", "登录 Aegis"],
-    signed: ["Aegis", "Aegis"],
-    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis"],
+    back: ["Back to settings", "返回设置", "返回設定"],
+    heading: ["Sign in to Aegis", "登录 Aegis", "登入 Aegis"],
+    signed: ["Aegis", "Aegis", "Aegis"],
+    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis", "歡迎使用 Aegis"],
     intro: [
       "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
       "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
+      "登入 Aegis Link，在不同裝置上同步書籤、瀏覽記錄和設定。",
     ],
-    automatic: ["Automatic encrypted sync", "自动加密同步"],
+    automatic: ["Automatic encrypted sync", "自动加密同步", "自動加密同步"],
     automaticHint: [
       "Bookmarks, reading list and settings sync by default.",
       "书签、阅读清单和设置等默认开启同步。",
+      "預設自動同步書籤、閱讀清單與設定等項目。",
     ],
     historyChoice: [
       "Browsing history syncs by default. Turn this off in your browser account.",
       "默认同步浏览记录，可在浏览器账号页关闭。",
+      "預設同步瀏覽記錄，可在瀏覽器帳號頁關閉。",
     ],
-    existing: ["First sign-in", "首次登录"],
+    existing: ["First sign-in", "首次登录", "首次登入"],
     existingHint: [
       "Enabled categories sync automatically with this account. You can change them in account settings.",
       "已开启的类别会自动同步到此账号，可在账号设置中调整。",
+      "已開啟的類別會自動同步到此帳號，可在帳號設定中調整。",
     ],
-    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
-    reconnect: ["Retry connection", "重试连接"],
+    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link", "登入 Aegis Link"],
+    reconnect: ["Retry connection", "重试连接", "重試連線"],
     offline: [
       "Aegis Link is unavailable. Try again or continue without signing in.",
       "暂时无法连接 Aegis Link。你可以重试或暂不登录。",
+      "暫時無法連線至 Aegis Link。你可以重試或暫不登入。",
     ],
-    signIn: ["Sign in", "登录"],
-    skip: ["Not now", "暂不登录"],
-    choose: ["Sync on this device", "在此设备同步"],
+    signIn: ["Sign in", "登录", "登入"],
+    skip: ["Not now", "暂不登录", "暫不登入"],
+    choose: ["Sync on this device", "在此设备同步", "在此裝置同步"],
     activeHint: [
       "Enabled items sync automatically with your account and are encrypted.",
       "已开启的项目会自动加密同步到你的账号。",
+      "已開啟的項目會自動加密同步到你的帳號。",
     ],
-    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？"],
-    mergeLocal: ["Merge this category", "合并此类别"],
-    storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
-    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？", "要將此裝置的現有資料合併到目前帳號嗎？"],
+    mergeLocal: ["Merge this category", "合并此类别", "合併此類別"],
+    storage: ["Could not save your selection.", "无法保存本机选择，请重试。", "無法儲存本機選擇，請重試。"],
+    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步", "將舊資料移轉到帳號同步"],
     legacyHint: [
       "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
       "输入当时加密这份资料的口令。迁移后，在其他设备登录同一账号即可同步。",
+      "輸入當時加密這份資料的密碼。移轉後，在其他裝置登入同一帳號即可同步。",
     ],
-    oldPass: ["Previous passphrase", "旧同步口令"],
-    migrate: ["Migrate", "迁移"],
-    checking: ["Checking account…", "正在确认账号…"],
-    resolve: ["Resolve sync issues", "处理同步问题"],
-    retry: ["Retry", "重试"],
-    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
-    local: ["Use this device", "使用本机副本"],
-    cloud: ["Use cloud copy", "使用云端副本"],
-    cancel: ["Cancel", "取消"],
+    oldPass: ["Previous passphrase", "旧同步口令", "舊同步密碼"],
+    migrate: ["Migrate", "迁移", "移轉"],
+    checking: ["Checking account…", "正在确认账号…", "正在確認帳號…"],
+    resolve: ["Resolve sync issues", "处理同步问题", "處理同步問題"],
+    retry: ["Retry", "重试", "重試"],
+    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化", "兩台裝置上的資料都有變更"],
+    local: ["Use this device", "使用本机副本", "使用本機副本"],
+    cloud: ["Use cloud copy", "使用云端副本", "使用雲端副本"],
+    cancel: ["Cancel", "取消", "取消"],
     network: [
       "Cannot reach the account service. Try again.",
       "无法连接账号服务，请重试。",
+      "無法連線至帳號服務，請重試。",
     ],
-    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。"],
-    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。"],
-    account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。"],
-    invalid: ["Unsupported data in this collection.", "资料格式不受支持。"],
-    limit: ["This collection is too large.", "同步资料超出上限。"],
-    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。"],
-    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。"],
+    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。", "同步密碼無法解開雲端副本。"],
+    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。", "資料已變更，請重新同步。"],
+    account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。", "帳號已變更，請重新登入。"],
+    invalid: ["Unsupported data in this collection.", "资料格式不受支持。", "不支援此資料格式。"],
+    limit: ["This collection is too large.", "同步资料超出上限。", "同步資料超出上限。"],
+    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。", "暫時無法使用書籤，請重試。"],
+    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。", "此設定由管理員管理。"],
     unavailable: [
       "Browser data is not ready. Try again.",
       "浏览器资料尚未就绪，请重试。",
+      "瀏覽器資料尚未就緒，請重試。",
     ],
     approval: [
       "Review the item in your browser’s extensions manager.",
       "请在浏览器的扩展管理页确认安装或启用。",
+      "請在瀏覽器的擴充功能管理頁確認安裝或啟用。",
     ],
     ...catalog,
   }),
 );
-const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
+const tr = (key) => (words.get(key) ?? words.get("network"))[traditional ? 2 : zh ? 1 : 0];
 const el = (id) => document.getElementById(id);
 // 只有原生设置页挂载的固定视图使用父页桥接；欢迎窗、退出窗和后台文档仍直接调用原生接口。
 const embedded = window.parent !== window && location.hash === "#settings";
@@ -155,7 +168,7 @@ const redirectToSettings = !embedded && !welcomeWindow && !background && !locati
   location.hash !== "#login-recovery";
 let user,
   busy = false;
-document.documentElement.lang = zh ? "zh-CN" : "en";
+document.documentElement.lang = traditional ? "zh-TW" : zh ? "zh-CN" : "en";
 document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
@@ -376,7 +389,7 @@ if (redirectToSettings) {
   else location.replace("chrome://settings/aegisLink");
 } else if (dedicatedSignout) {
   document.body.classList.add("signout-window");
-  void openSignoutDialog({ call, zh });
+  void openSignoutDialog({ call, zh, traditional });
 } else {
   if (welcomeWindow && location.hash === "#welcome") show(null);
   else el("heading").textContent = tr("checking");

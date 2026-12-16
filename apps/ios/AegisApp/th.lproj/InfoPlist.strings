@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Aegis จะขออนุญาตก่อนที่เว็บไซต์จะใช้ไมโครโฟนของคุณ";
 "Markdown 文档" = "เอกสาร Markdown";
 "NSLocationWhenInUseUsageDescription" = "เมื่อคุณอนุญาต เว็บไซต์จะใช้ตำแหน่งของคุณได้ขณะที่คุณใช้ Aegis";
+"文件预览" = "ตัวอย่างไฟล์";

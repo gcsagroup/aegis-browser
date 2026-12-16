@@ -6,6 +6,14 @@
 
 不带证书的试跑使用手动操作 `ad-hoc`。它即使在正式开关关闭时也能调度：编译后在托管 `macos-15` 上用 `codesign -` 生成 `GCSA-aegis-<版本>-mac-arm64-ad-hoc.dmg`，不导入 Developer ID，不公证，不签名 Sparkle，也不发布。正式 `package` 作业仍要求证书。
 
+## 本机签名与测试包
+
+本机日常构建和发行打包共用 [Developer ID 证书指纹与团队](../../scripts/release/macos-developer-id.py)。默认从登录钥匙串选择唯一匹配且有效的身份。找不到证书时停止签名。更换证书前应核实团队、签名要求与旧版钥匙串访问权限，再更新固定指纹并运行签名回归。
+
+未公证的 Developer ID 测试包使用独立预发布标签，文件名标注 `unnotarized`。不嵌入 Sparkle 更新配置，不上传更新清单，不改动正式发布标签。发布前核对 App 和 DMG 的签名，挂载后用独立资料启动，随包提供 SHA-256。系统可能阻止用户打开未公证的包。
+
+本机 Sparkle 签名工具可通过 `--account` 访问专用钥匙串账户。用 `generate_keys --account app.gcsa.aegis -p` 读出公钥核对。公钥可以作为环境变量保存，私钥保留在钥匙串。本机配置不会给 GitHub 托管作业提供签名权限。正式发行仍须通过下列公证与验收流程。
+
 ## 首次配置
 
 | 位置 | 名称 | 用途 |

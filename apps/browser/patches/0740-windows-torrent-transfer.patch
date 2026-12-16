@@ -1,0 +1,1499 @@
+From cc4308769966a727118c34e221b65291de668f01 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:49:35 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E5=9C=A8=E5=8D=95=E7=8B=AC=E7=9A=84?=
+ =?UTF-8?q?=E7=BD=91=E7=BB=9C=E6=B2=99=E7=AE=B1=E4=B8=AD=E6=8E=A5=E5=85=A5?=
+ =?UTF-8?q?=20BT=20=E5=92=8C=E7=A3=81=E5=8A=9B=E4=B8=8B=E8=BD=BD=E5=B9=B6?=
+ =?UTF-8?q?=E9=99=90=E5=88=B6=E4=BB=BB=E5=8A=A1=E7=9B=AE=E5=BD=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  21 ++-
+ chrome/browser/aegis/aegis_service.cc         |   4 +-
+ chrome/browser/aegis/aegis_torrent_client.cc  | 163 ++++++++++++++++--
+ chrome/browser/aegis/aegis_torrent_client.h   |  21 +++
+ .../aegis/aegis_torrent_client_unittest.cc    |  12 ++
+ .../aegis/aegis_torrent_destination_win.cc    | 102 +++++++++++
+ .../aegis/aegis_torrent_destination_win.h     |  39 +++++
+ .../aegis_torrent_destination_win_unittest.cc |  57 ++++++
+ .../aegis/aegis_torrent_win_browsertest.cc    |  66 +++++++
+ .../aegis/aegis_ui_handler_unittest.cc        |   2 +-
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  23 ++-
+ .../browser/ui/webui/aegis/aegis_ui_handler.h |  14 +-
+ chrome/services/aegis_torrent/BUILD.gn        |   4 +-
+ .../aegis_torrent/aegis_torrent_service.cc    | 107 +++++++++++-
+ .../services/aegis_torrent/torrent_safety.cc  |  18 ++
+ .../aegis_torrent/torrent_safety_unittest.cc  |  15 ++
+ .../torrent_transfer_unittest.cc              |   4 +-
+ chrome/utility/BUILD.gn                       |   5 +-
+ chrome/utility/services.cc                    |  14 +-
+ .../utility_sandbox_delegate_win.cc           |  35 +++-
+ third_party/aegis_libtorrent/BUILD.gn         |  41 ++++-
+ 21 files changed, 713 insertions(+), 54 deletions(-)
+ create mode 100644 chrome/browser/aegis/aegis_torrent_destination_win.cc
+ create mode 100644 chrome/browser/aegis/aegis_torrent_destination_win.h
+ create mode 100644 chrome/browser/aegis/aegis_torrent_destination_win_unittest.cc
+ create mode 100644 chrome/browser/aegis/aegis_torrent_win_browsertest.cc
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 69f645aef697d3b4ac0e4dc8133e53c594bc48b5..02a913ba7d2aa167c61112682de15296daa705f1 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -337,9 +337,12 @@ source_set("aegis") {
+       "access/access_account_refresh.h",
+       "access/access_paid_site_mac.h",
+       "aegis_service_access_account.cc",
++      "aegis_torrent_client.cc",
++      "aegis_torrent_client.h",
+     ]
+     deps += [
+       "//chrome/browser:global_features",
++      "//chrome/services/aegis_torrent/public/mojom",
+       "//chrome/browser/aegis/access:access_core_log_archive",
+       "//chrome/browser/aegis/access:access_network_context_transport",
+     ]
+@@ -350,10 +353,14 @@ source_set("aegis") {
+       "access/access_account_win.h",
+       "access/access_paid_site_win.cc",
+       "aegis_service_access_account_win.cc",
++      "aegis_torrent_destination_win.cc",
++      "aegis_torrent_destination_win.h",
+     ]
+     deps += [
+       "//chrome/browser/aegis/access:access_private_files_win",
++      "//chrome/browser/net",
+       "//components/constrained_window",
++      "//sandbox/policy",
+       "//ui/base",
+       "//ui/views",
+     ]
+@@ -366,12 +373,9 @@ source_set("aegis") {
+       "access/access_account_mac.mm",
+       "access/access_paid_site_mac.mm",
+       "aegis_service_access_account_mac.mm",
+-      "aegis_torrent_client.cc",
+-      "aegis_torrent_client.h",
+     ]
+     deps += [
+       "//services/network/public/mojom",
+-      "//chrome/services/aegis_torrent/public/mojom",
+       "//sandbox/mac:seatbelt_extension",
+     ]
+   }
+@@ -405,6 +409,9 @@ if (!is_android) {
+       "google_service_prompt_browsertest.cc",
+       "webpage_capture_browsertest.cc",
+     ]
++    if (is_win) {
++      sources += [ "aegis_torrent_win_browsertest.cc" ]
++    }
+     if (is_mac) {
+       sources += [
+         "access/access_options_browsertest.cc",
+@@ -413,6 +420,7 @@ if (!is_android) {
+     }
+     deps = [
+       "//chrome/browser/aegis/access:access_buildflags",
++      "//chrome/services/aegis_torrent/public/mojom",
+       "//chrome/common:channel_info",
+       "//chrome/browser/aegis/access:access_build_channel",
+       "//chrome/browser/aegis/access:access_site_proxy_bubble",
+@@ -663,10 +671,14 @@ test("aegis_browser_unittests") {
+     sources += [
+       "access/access_account_refresh_unittest.cc",
+       "aegis_city_presets_unittest.cc",
++      "aegis_torrent_client_unittest.cc",
+     ]
+   }
+   if (is_win) {
+-    sources += [ "access/access_account_win_unittest.cc" ]
++    sources += [
++      "access/access_account_win_unittest.cc",
++      "aegis_torrent_destination_win_unittest.cc",
++    ]
+     deps += [
+       "//chrome/browser/aegis/access:access_private_files_win",
+       "//net:test_support",
+@@ -683,7 +695,6 @@ test("aegis_browser_unittests") {
+     sources += [
+       "access/access_paid_site_mac_unittest.mm",
+       "aegis_mac_signing_unittest.cc",
+-      "aegis_torrent_client_unittest.cc",
+     ]
+   }
+ }
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 3e7cb0653ddd2a90bff4d49d10314600df87fb4d..fc4560855ed167d3cba4bc064c2e270e221b853e 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -39,7 +39,7 @@
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/aegis_torrent_client.h"
+ #endif
+ #include "chrome/browser/aegis/filter_list_updater.h"
+@@ -681,7 +681,7 @@ void AegisService::ShutdownForProfile() {
+     profile_ = nullptr;
+     return;
+   }
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // The utility process outlives chrome://aegis pages. Revoke this Profile's
+   // capability before clearing any state so a late StartTorrent callback is
+   // immediately cancelled. Already-written user files are intentionally kept.
+diff --git a/chrome/browser/aegis/aegis_torrent_client.cc b/chrome/browser/aegis/aegis_torrent_client.cc
+index 204cc61bbf406a9ec9f79e301deadf1015a2df38..22873130cdcf69eb7480be11d529c9d6cfd08466 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.cc
++++ b/chrome/browser/aegis/aegis_torrent_client.cc
+@@ -8,7 +8,18 @@
+ #include "base/functional/bind.h"
+ #include "content/public/browser/service_process_host.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
++#if BUILDFLAG(IS_WIN)
++#include "base/command_line.h"
++#include "base/task/thread_pool.h"
++#include "base/unguessable_token.h"
++#include "chrome/browser/aegis/aegis_torrent_destination_win.h"
++#include "chrome/browser/net/system_network_context_manager.h"
++#include "content/public/common/content_switches.h"
++#include "sandbox/policy/features.h"
++#include "sandbox/policy/switches.h"
++#else
+ #include "sandbox/mac/seatbelt_extension.h"
++#endif
+ 
+ namespace aegis {
+ 
+@@ -27,6 +38,12 @@ bool TorrentTaskRegistry::BeginStart(const std::string& owner_id) {
+   return true;
+ }
+ 
++bool TorrentTaskRegistry::CanDeliverStart(const std::string& owner_id) const {
++  auto owner = owners_.find(owner_id);
++  return owner != owners_.end() && owner->second.accepting &&
++         owner->second.pending_starts == 1;
++}
++
+ TorrentTaskRegistry::StartDisposition TorrentTaskRegistry::CompleteStart(
+     const std::string& owner_id,
+     bool ok,
+@@ -96,23 +113,79 @@ AegisTorrentClient* AegisTorrentClient::GetInstance() {
+   return instance.get();
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++struct AegisTorrentClient::Transfer {
++  std::unique_ptr<TorrentDestinationWin> directory;
++  mojo::Remote<mojom::AegisTorrentService> remote;
++};
++
++namespace {
++
++mojo::Remote<mojom::AegisTorrentService> LaunchWindowsTorrentService(
++    const std::string& id) {
++  return content::ServiceProcessHost::Launch<mojom::AegisTorrentService>(
++      content::ServiceProcessHost::Options()
++          .WithDisplayName("Aegis Torrent Service")
++          .WithExtraCommandLineSwitchKeyValues(
++              {{"aegis-torrent-directory-id", id}})
++          .Pass());
++}
++
++}  // namespace
++#endif
++
++bool AegisTorrentClient::IsSupported() {
++#if BUILDFLAG(IS_WIN)
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  return !command->HasSwitch(sandbox::policy::switches::kNoSandbox) &&
++         !command->HasSwitch(switches::kSingleProcess) &&
++         sandbox::policy::features::IsNetworkSandboxSupported() &&
++         SystemNetworkContextManager::IsNetworkSandboxEnabled();
++#else
++  return true;
++#endif
++}
++
+ AegisTorrentClient::AegisTorrentClient() = default;
+ AegisTorrentClient::~AegisTorrentClient() = default;
+ 
+ mojom::AegisTorrentService* AegisTorrentClient::GetRemote() {
+   if (!remote_.is_bound()) {
++#if BUILDFLAG(IS_WIN)
++    // 预览服务使用独立能力，不分配任何磁盘目录。
++    remote_ = LaunchWindowsTorrentService(
++        base::UnguessableToken::Create().ToString());
++#else
+     remote_ = content::ServiceProcessHost::Launch<mojom::AegisTorrentService>(
+         content::ServiceProcessHost::Options()
+             .WithDisplayName("Aegis Torrent Service")
+             .Pass());
++#endif
+     remote_.reset_on_disconnect();
+   }
+   return remote_.get();
+ }
+ 
++mojom::AegisTorrentService* AegisTorrentClient::TaskRemote(
++    const std::string& owner_id) {
++#if BUILDFLAG(IS_WIN)
++  auto it = transfers_.find(owner_id);
++  CHECK(it != transfers_.end());
++  return it->second->remote.get();
++#else
++  return GetRemote();
++#endif
++}
++
+ void AegisTorrentClient::ValidateTorrent(
+     std::vector<uint8_t> torrent_data,
+     mojom::AegisTorrentService::ValidateTorrentCallback callback) {
++  if (!IsSupported()) {
++    auto preview = mojom::TorrentPreview::New();
++    preview->error = "torrent sandbox unavailable";
++    std::move(callback).Run(std::move(preview));
++    return;
++  }
+   GetRemote()->ValidateTorrent(
+       std::move(torrent_data),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+@@ -122,6 +195,12 @@ void AegisTorrentClient::ValidateTorrent(
+ void AegisTorrentClient::ValidateMagnet(
+     std::string magnet_uri,
+     mojom::AegisTorrentService::ValidateMagnetCallback callback) {
++  if (!IsSupported()) {
++    auto preview = mojom::TorrentPreview::New();
++    preview->error = "torrent sandbox unavailable";
++    std::move(callback).Run(std::move(preview));
++    return;
++  }
+   GetRemote()->ValidateMagnet(
+       std::move(magnet_uri),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+@@ -140,6 +219,42 @@ void AegisTorrentClient::StartTorrent(
+     std::move(callback).Run(false, "torrent profile is no longer active", "");
+     return;
+   }
++#if BUILDFLAG(IS_WIN)
++  if (!IsSupported()) {
++    task_registry_.CompleteStart(owner_id, false, {});
++    std::move(callback).Run(false, "torrent sandbox unavailable", "");
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(&TorrentDestinationWin::Create, destination),
++      base::BindOnce(&AegisTorrentClient::OnDestinationReady,
++                     base::Unretained(this), owner_id, std::move(torrent_data),
++                     std::move(magnet_uri), std::move(selected_files),
++                     std::move(options), std::move(callback)));
++}
++
++void AegisTorrentClient::OnDestinationReady(
++    std::string owner_id,
++    std::vector<uint8_t> torrent_data,
++    std::string magnet_uri,
++    std::vector<uint32_t> selected_files,
++    mojom::TorrentOptionsPtr options,
++    mojom::AegisTorrentService::StartTorrentCallback callback,
++    std::unique_ptr<TorrentDestinationWin> directory) {
++  // 磁盘操作期间可能已关闭原资料或撤销权限，不能继续启动网络请求。
++  if (!directory || !task_registry_.CanDeliverStart(owner_id) ||
++      !IsSupported()) {
++    task_registry_.CompleteStart(owner_id, false, {});
++    std::move(callback).Run(false, "download directory permission denied", "");
++    return;
++  }
++  auto transfer = std::make_unique<Transfer>();
++  transfer->remote = LaunchWindowsTorrentService(directory->id());
++  const base::FilePath destination = directory->path();
++  transfer->directory = std::move(directory);
++  transfers_.emplace(owner_id, std::move(transfer));
++#else
+   std::unique_ptr<sandbox::SeatbeltExtensionToken> token =
+       sandbox::SeatbeltExtension::Issue(
+           sandbox::SeatbeltExtension::FILE_READ_WRITE, destination.value());
+@@ -148,15 +263,19 @@ void AegisTorrentClient::StartTorrent(
+     std::move(callback).Run(false, "download directory permission denied", "");
+     return;
+   }
++#endif
+   auto tracked_callback =
+       base::BindOnce(&AegisTorrentClient::OnTorrentStarted,
+                      base::Unretained(this), owner_id, std::move(callback));
+-  GetRemote()->StartTorrent(std::move(torrent_data), std::move(magnet_uri),
+-                            destination, std::move(selected_files),
+-                            std::move(options), std::move(*token),
+-                            mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+-                                std::move(tracked_callback), false,
+-                                "torrent service disconnected", ""));
++  TaskRemote(owner_id)->StartTorrent(
++      std::move(torrent_data), std::move(magnet_uri), destination,
++      std::move(selected_files), std::move(options),
++#if BUILDFLAG(IS_MAC)
++      std::move(*token),
++#endif
++      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++          std::move(tracked_callback), false, "torrent service disconnected",
++          ""));
+ }
+ 
+ void AegisTorrentClient::OnTorrentStarted(
+@@ -167,10 +286,18 @@ void AegisTorrentClient::OnTorrentStarted(
+     const std::string& task_id) {
+   const TorrentTaskRegistry::StartDisposition disposition =
+       task_registry_.CompleteStart(owner_id, ok, task_id);
++#if BUILDFLAG(IS_WIN)
++  if (disposition == TorrentTaskRegistry::StartDisposition::kCancel || !ok ||
++      task_id.empty()) {
++    transfers_.erase(owner_id);
++  }
++#endif
+   if (disposition == TorrentTaskRegistry::StartDisposition::kCancel) {
++#if BUILDFLAG(IS_MAC)
+     if (ok && !task_id.empty() && remote_.is_bound()) {
+       remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
+     }
++#endif
+     std::move(callback).Run(false, "torrent profile closed before start", "");
+     return;
+   }
+@@ -190,7 +317,7 @@ void AegisTorrentClient::GetStatus(
+   auto tracked_callback = base::BindOnce(&AegisTorrentClient::OnTorrentStatus,
+                                          base::Unretained(this), owner_id,
+                                          task_id, std::move(callback));
+-  GetRemote()->GetStatus(
++  TaskRemote(owner_id)->GetStatus(
+       std::move(task_id),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(tracked_callback),
+                                                   mojom::TorrentStatus::New()));
+@@ -204,12 +331,17 @@ void AegisTorrentClient::OnTorrentStatus(
+   if (status && task_registry_.OwnsTask(owner_id, task_id) &&
+       (!status->found || status->finished)) {
+     task_registry_.ForgetTask(owner_id, task_id);
++#if BUILDFLAG(IS_WIN)
++    // 单独的任务进程随管道关闭，不复用签发给旧任务的目录权限。
++    transfers_.erase(owner_id);
++#else
+     if (status->found && status->finished && remote_.is_bound()) {
+       // Completion is terminal: stop the paused seed and release the utility
+       // task without deleting the user's completed files. Mojo ordering keeps
+       // this cleanup ahead of a subsequent StartTorrent on the same Remote.
+       remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
+     }
++#endif
+   }
+   std::move(callback).Run(std::move(status));
+ }
+@@ -222,7 +354,7 @@ void AegisTorrentClient::Pause(
+     std::move(callback).Run(false);
+     return;
+   }
+-  GetRemote()->Pause(
++  TaskRemote(owner_id)->Pause(
+       std::move(task_id),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
+ }
+@@ -235,7 +367,7 @@ void AegisTorrentClient::Resume(
+     std::move(callback).Run(false);
+     return;
+   }
+-  GetRemote()->Resume(
++  TaskRemote(owner_id)->Resume(
+       std::move(task_id),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
+ }
+@@ -252,7 +384,7 @@ void AegisTorrentClient::Cancel(
+   auto tracked_callback = base::BindOnce(
+       &AegisTorrentClient::OnTorrentCancelled, base::Unretained(this), owner_id,
+       task_id, std::move(callback));
+-  GetRemote()->Cancel(std::move(task_id), delete_files,
++  TaskRemote(owner_id)->Cancel(std::move(task_id), delete_files,
+                       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                           std::move(tracked_callback), false));
+ }
+@@ -262,20 +394,29 @@ void AegisTorrentClient::OnTorrentCancelled(
+     std::string task_id,
+     mojom::AegisTorrentService::CancelCallback callback,
+     bool ok) {
+-  if (ok) {
++  if (ok && task_registry_.OwnsTask(owner_id, task_id)) {
+     task_registry_.ForgetTask(owner_id, task_id);
++#if BUILDFLAG(IS_WIN)
++    transfers_.erase(owner_id);
++#endif
+   }
+   std::move(callback).Run(ok);
+ }
+ 
+ void AegisTorrentClient::RevokeOwnerTasks(const std::string& owner_id) {
+   const std::vector<std::string> tasks = task_registry_.RevokeOwner(owner_id);
++#if BUILDFLAG(IS_WIN)
++  if (!tasks.empty()) {
++    transfers_.erase(owner_id);
++  }
++#else
+   if (!remote_.is_bound()) {
+     return;
+   }
+   for (const std::string& task_id : tasks) {
+     remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
+   }
++#endif
+ }
+ 
+ std::string AegisTorrentClient::CurrentTaskId(
+diff --git a/chrome/browser/aegis/aegis_torrent_client.h b/chrome/browser/aegis/aegis_torrent_client.h
+index cbc213c19f3904f69febacbfd6f5946261cf7220..e7e734d9be5d7c243a40f12fbbde17268caf7c1b 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.h
++++ b/chrome/browser/aegis/aegis_torrent_client.h
+@@ -6,16 +6,22 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <map>
++#include <memory>
+ #include <string>
+ #include <vector>
+ 
+ #include "base/files/file_path.h"
+ #include "base/no_destructor.h"
++#include "build/build_config.h"
+ #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ 
+ namespace aegis {
+ 
++#if BUILDFLAG(IS_WIN)
++class TorrentDestinationWin;
++#endif
++
+ // Browser-side ownership policy for torrent tasks. Owner identifiers are
+ // random, Profile-scoped session capabilities and are never sent to the
+ // sandboxed service.
+@@ -30,6 +36,7 @@ class TorrentTaskRegistry {
+   };
+ 
+   bool BeginStart(const std::string& owner_id);
++  bool CanDeliverStart(const std::string& owner_id) const;
+   StartDisposition CompleteStart(const std::string& owner_id,
+                                  bool ok,
+                                  const std::string& task_id);
+@@ -53,6 +60,7 @@ class TorrentTaskRegistry {
+ class AegisTorrentClient {
+  public:
+   static AegisTorrentClient* GetInstance();
++  static bool IsSupported();
+ 
+   AegisTorrentClient(const AegisTorrentClient&) = delete;
+   AegisTorrentClient& operator=(const AegisTorrentClient&) = delete;
+@@ -96,6 +104,19 @@ class AegisTorrentClient {
+   ~AegisTorrentClient();
+ 
+   mojom::AegisTorrentService* GetRemote();
++  mojom::AegisTorrentService* TaskRemote(const std::string& owner_id);
++#if BUILDFLAG(IS_WIN)
++  struct Transfer;
++  void OnDestinationReady(
++      std::string owner_id,
++      std::vector<uint8_t> torrent_data,
++      std::string magnet_uri,
++      std::vector<uint32_t> selected_files,
++      mojom::TorrentOptionsPtr options,
++      mojom::AegisTorrentService::StartTorrentCallback callback,
++      std::unique_ptr<TorrentDestinationWin> directory);
++  std::map<std::string, std::unique_ptr<Transfer>> transfers_;
++#endif
+   void OnTorrentStarted(
+       std::string owner_id,
+       mojom::AegisTorrentService::StartTorrentCallback callback,
+diff --git a/chrome/browser/aegis/aegis_torrent_client_unittest.cc b/chrome/browser/aegis/aegis_torrent_client_unittest.cc
+index dd2db7cadd100fef232fc18a859b07622f6a8d09..629c43688d457fb0b09be27614a7f5b2bdb2597d 100644
+--- a/chrome/browser/aegis/aegis_torrent_client_unittest.cc
++++ b/chrome/browser/aegis/aegis_torrent_client_unittest.cc
+@@ -6,6 +6,18 @@
+ 
+ namespace aegis {
+ 
++TEST(TorrentTaskRegistryTest, RevocationDuringDirectoryCreationPreventsLaunch) {
++  TorrentTaskRegistry registry;
++  ASSERT_TRUE(registry.BeginStart("first"));
++  EXPECT_TRUE(registry.CanDeliverStart("first"));
++  EXPECT_FALSE(registry.CanDeliverStart("other"));
++  EXPECT_TRUE(registry.RevokeOwner("first").empty());
++  EXPECT_FALSE(registry.CanDeliverStart("first"));
++  EXPECT_EQ(registry.CompleteStart("first", false, {}),
++            TorrentTaskRegistry::StartDisposition::kCancel);
++  EXPECT_TRUE(registry.CurrentTaskId("first").empty());
++}
++
+ TEST(TorrentTaskRegistryTest, KeepsTasksWithinTheirProfileOwner) {
+   TorrentTaskRegistry registry;
+ 
+diff --git a/chrome/browser/aegis/aegis_torrent_destination_win.cc b/chrome/browser/aegis/aegis_torrent_destination_win.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa3bba9d5f938d00db3647ff74c33f4a02885604
+--- /dev/null
++++ b/chrome/browser/aegis/aegis_torrent_destination_win.cc
+@@ -0,0 +1,102 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/aegis/aegis_torrent_destination_win.h"
++
++#include <windows.h>
++
++#include <utility>
++
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "base/unguessable_token.h"
++#include "base/win/security_descriptor.h"
++#include "base/win/sid.h"
++
++namespace aegis {
++namespace {
++
++bool UpdatePermission(HANDLE directory, const std::string& id, bool grant) {
++  using base::win::SecurityAccessMode;
++  using base::win::SecurityObjectType;
++  auto descriptor = base::win::SecurityDescriptor::FromHandle(
++      directory, SecurityObjectType::kFile, DACL_SECURITY_INFORMATION);
++  const auto sid = base::win::Sid::FromNamedCapability(
++      L"lpacAegisTorrent" + base::ASCIIToWide(id));
++  return descriptor &&
++         descriptor->SetDaclEntry(
++             sid,
++             grant ? SecurityAccessMode::kGrant : SecurityAccessMode::kRevoke,
++             grant ? FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE : 0,
++             grant ? CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE : 0) &&
++         descriptor->WriteToHandle(directory, SecurityObjectType::kFile,
++                                   DACL_SECURITY_INFORMATION);
++}
++
++}  // namespace
++
++std::unique_ptr<TorrentDestinationWin> TorrentDestinationWin::Create(
++    const base::FilePath& parent) {
++  if (!parent.IsAbsolute() || parent.ReferencesParent() ||
++      parent.IsNetwork() || parent.value().size() < 3 ||
++      parent.value()[1] != L':' ||
++      ::GetDriveTypeW(parent.value().substr(0, 3).c_str()) != DRIVE_FIXED) {
++    return nullptr;
++  }
++  // 拒绝联接点及重定向目录，不向其他卷或网络共享写入。
++  for (base::FilePath current = parent;; current = current.DirName()) {
++    DWORD attrs = ::GetFileAttributesW(current.value().c_str());
++    if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) ||
++        (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
++      return nullptr;
++    }
++    if (current == current.DirName()) {
++      break;
++    }
++  }
++
++  base::FilePath path;
++  if (!base::CreateTemporaryDirInDir(parent, L"Aegis BT ", &path)) {
++    return nullptr;
++  }
++  base::win::ScopedHandle handle(::CreateFileW(
++      path.value().c_str(), READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES,
++      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
++      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
++  const std::string id = base::UnguessableToken::Create().ToString();
++  BY_HANDLE_FILE_INFORMATION info{};
++  if (!handle.is_valid() ||
++      !::GetFileInformationByHandle(handle.get(), &info) ||
++      !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
++      (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
++      !UpdatePermission(handle.get(), id, true)) {
++    handle.Close();
++    // 只清理本次创建的空目录。
++    ::RemoveDirectoryW(path.value().c_str());
++    return nullptr;
++  }
++  return std::unique_ptr<TorrentDestinationWin>(
++      new TorrentDestinationWin(std::move(path), id, std::move(handle)));
++}
++
++TorrentDestinationWin::TorrentDestinationWin(base::FilePath path,
++                                             std::string id,
++                                             base::win::ScopedHandle directory)
++    : path_(std::move(path)),
++      id_(std::move(id)),
++      directory_(std::move(directory)) {}
++
++TorrentDestinationWin::~TorrentDestinationWin() {
++  // 不按路径重新打开，也不删除用户已收到的字节。关闭任务的沙箱进程后，
++  // 即使此时系统正退出，本次随机能力也不会再分配给后续进程。
++  base::ThreadPool::PostTask(
++      FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
++      base::BindOnce(
++          [](base::win::ScopedHandle handle, std::string id) {
++            UpdatePermission(handle.get(), id, false);
++          },
++          std::move(directory_), id_));
++}
++
++}  // namespace aegis
+diff --git a/chrome/browser/aegis/aegis_torrent_destination_win.h b/chrome/browser/aegis/aegis_torrent_destination_win.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..fceec467b0f780bad9209931f8b2a43c8e940e0a
+--- /dev/null
++++ b/chrome/browser/aegis/aegis_torrent_destination_win.h
+@@ -0,0 +1,39 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_AEGIS_AEGIS_TORRENT_DESTINATION_WIN_H_
++#define CHROME_BROWSER_AEGIS_AEGIS_TORRENT_DESTINATION_WIN_H_
++
++#include <memory>
++#include <string>
++
++#include "base/files/file_path.h"
++#include "base/win/scoped_handle.h"
++
++namespace aegis {
++
++// 每个任务使用新建子目录，句柄在传输期间阻止目录被改名或替换。
++// 能力只用于一次进程启动，不对用户整个下载目录授权。
++class TorrentDestinationWin {
++ public:
++  static std::unique_ptr<TorrentDestinationWin> Create(
++      const base::FilePath& parent);
++  TorrentDestinationWin(const TorrentDestinationWin&) = delete;
++  TorrentDestinationWin& operator=(const TorrentDestinationWin&) = delete;
++  ~TorrentDestinationWin();
++
++  const base::FilePath& path() const { return path_; }
++  const std::string& id() const { return id_; }
++
++ private:
++  TorrentDestinationWin(base::FilePath path,
++                        std::string id,
++                        base::win::ScopedHandle directory);
++
++  const base::FilePath path_;
++  const std::string id_;
++  base::win::ScopedHandle directory_;
++};
++
++}  // namespace aegis
++
++#endif  // CHROME_BROWSER_AEGIS_AEGIS_TORRENT_DESTINATION_WIN_H_
+diff --git a/chrome/browser/aegis/aegis_torrent_destination_win_unittest.cc b/chrome/browser/aegis/aegis_torrent_destination_win_unittest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..449c0b527d2262af34d81915b4ded06b1b64e060
+--- /dev/null
++++ b/chrome/browser/aegis/aegis_torrent_destination_win_unittest.cc
+@@ -0,0 +1,57 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/aegis/aegis_torrent_destination_win.h"
++
++#include <windows.h>
++
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/test/task_environment.h"
++#include "base/win/security_util.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace aegis {
++namespace {
++
++TEST(TorrentDestinationWinTest, OnlyGrantsTheNewTaskDirectory) {
++  base::test::TaskEnvironment environment;
++  base::ScopedTempDir downloads;
++  ASSERT_TRUE(downloads.CreateUniqueTempDir());
++  auto first = TorrentDestinationWin::Create(downloads.GetPath());
++  auto second = TorrentDestinationWin::Create(downloads.GetPath());
++  ASSERT_TRUE(first);
++  ASSERT_TRUE(second);
++  EXPECT_NE(first->id(), second->id());
++  EXPECT_NE(first->path(), second->path());
++  const auto sid = base::win::Sid::FromNamedCapabilityVector(
++      {L"lpacAegisTorrent" + base::ASCIIToWide(first->id())});
++  const auto path = first->path();
++  const auto data = path.AppendASCII("single.bin");
++  ASSERT_TRUE(base::WriteFile(data, "payload"));
++  EXPECT_TRUE(base::win::HasAccessToPath(
++      path, sid, FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
++      CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE));
++  EXPECT_TRUE(base::win::HasAccessToPath(data, sid, FILE_WRITE_DATA, 0));
++  EXPECT_FALSE(base::win::HasAccessToPath(data, sid, FILE_EXECUTE, 0));
++  EXPECT_FALSE(base::win::HasAccessToPath(downloads.GetPath(), sid,
++                                         FILE_WRITE_DATA, 0));
++  EXPECT_FALSE(base::win::HasAccessToPath(second->path(), sid,
++                                         FILE_WRITE_DATA, 0));
++  first.reset();
++  second.reset();
++  environment.RunUntilIdle();
++  EXPECT_TRUE(base::PathExists(data));
++  EXPECT_FALSE(base::win::HasAccessToPath(path, sid, FILE_WRITE_DATA, 0));
++}
++
++TEST(TorrentDestinationWinTest, RejectsRelativePathsAndShares) {
++  EXPECT_FALSE(TorrentDestinationWin::Create(base::FilePath(L"relative")));
++  EXPECT_FALSE(TorrentDestinationWin::Create(
++      base::FilePath(LR"(C:\Downloads\..\System)")));
++  EXPECT_FALSE(TorrentDestinationWin::Create(
++      base::FilePath(LR"(\\server\share\downloads)")));
++}
++
++}  // namespace
++}  // namespace aegis
+diff --git a/chrome/browser/aegis/aegis_torrent_win_browsertest.cc b/chrome/browser/aegis/aegis_torrent_win_browsertest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb26ec75e1720c89a154f0d8ffb55ce3ed95b643
+--- /dev/null
++++ b/chrome/browser/aegis/aegis_torrent_win_browsertest.cc
+@@ -0,0 +1,66 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/aegis/aegis_torrent_client.h"
++
++#include "base/files/scoped_temp_dir.h"
++#include "base/test/test_future.h"
++#include "base/threading/thread_restrictions.h"
++#include "chrome/test/base/in_process_browser_test.h"
++#include "content/public/test/browser_test.h"
++
++namespace aegis {
++
++class AegisTorrentWinBrowserTest : public InProcessBrowserTest {};
++
++// 不使用公网、外部 Tracker 或绕过沙箱的测试开关。
++IN_PROC_BROWSER_TEST_F(AegisTorrentWinBrowserTest, SandboxedDownloads) {
++  base::ScopedAllowBlockingForTesting allow_files;
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  ASSERT_TRUE(AegisTorrentClient::IsSupported());
++  auto* client = AegisTorrentClient::GetInstance();
++  const std::string magnet =
++      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
++  const std::string encoded =
++      "d4:infod6:lengthi4e4:name8:test.bin12:piece lengthi4e6:pieces20:" +
++      std::string(20, 'a') + "ee";
++  const std::vector<uint8_t> bytes(encoded.begin(), encoded.end());
++  base::test::TestFuture<mojom::TorrentPreviewPtr> preview;
++  client->ValidateTorrent(bytes, preview.GetCallback());
++  ASSERT_TRUE(preview.Take()->ok);
++  client->ValidateMagnet(magnet, preview.GetCallback());
++  ASSERT_TRUE(preview.Take()->ok);
++
++  for (bool use_magnet : {false, true}) {
++    auto options = mojom::TorrentOptions::New();
++    options->enable_dht = false;
++    options->enable_pex = false;
++    options->download_limit_kib = 64;
++    options->upload_limit_kib = 32;
++    base::test::TestFuture<bool, std::string, std::string> result;
++    client->StartTorrent(
++        "regular", use_magnet ? std::vector<uint8_t>() : bytes,
++        use_magnet ? magnet : "", root.GetPath(), {}, std::move(options),
++        result.GetCallback<bool, const std::string&, const std::string&>());
++    auto [success, error, id] = result.Take();
++    ASSERT_TRUE(success) << error;
++    ASSERT_FALSE(id.empty());
++    EXPECT_EQ(client->CurrentTaskId("regular"), id);
++    base::test::TestFuture<mojom::TorrentStatusPtr> status;
++    client->GetStatus("regular", id, status.GetCallback());
++    EXPECT_TRUE(status.Take()->found);
++    client->GetStatus("private", id, status.GetCallback());
++    EXPECT_FALSE(status.Take()->found);
++
++    base::test::TestFuture<bool> result_bool;
++    client->Pause("regular", id, result_bool.GetCallback());
++    EXPECT_TRUE(result_bool.Take());
++    client->Resume("regular", id, result_bool.GetCallback());
++    EXPECT_TRUE(result_bool.Take());
++    client->Cancel("regular", id, false, result_bool.GetCallback());
++    EXPECT_TRUE(result_bool.Take());
++    EXPECT_TRUE(client->CurrentTaskId("regular").empty());
++  }
++}
++
++}  // namespace aegis
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index e464f742a98b81fbff60bd21ab2baba0124a00cf..4807709f9d97605d50c889d40705c0977911b09c 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -764,7 +764,7 @@ TEST_F(AegisUIHandlerTest, AdvancedDownloadsRejectUnsupportedProfiles) {
+     start_metalink.Append("start-metalink");
+     start_metalink.Append("request-id");
+     messages.emplace_back("startMetalinkDownload", std::move(start_metalink));
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     base::ListValue parse_torrent;
+     parse_torrent.Append("parse-torrent");
+     parse_torrent.Append("AA==");
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 9884fdc1cf9f79cdeb4f4c25e1f85ac0df3c3717..5cd3b76a89d57fc06bb7469ea14ca50afa9b3664 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -30,6 +30,8 @@
+ #include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
+ #include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
+ #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/aegis_torrent_client.h"
+ #endif
+ #include "chrome/browser/aegis/agent/aegis_agent_service.h"
+@@ -80,12 +82,14 @@ namespace {
+ 
+ constexpr base::TimeDelta kSummaryRequestTtl = base::Minutes(1);
+ constexpr base::TimeDelta kMetalinkRequestTtl = base::Minutes(1);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ constexpr base::TimeDelta kTorrentRequestTtl = base::Minutes(1);
+ constexpr size_t kMaxTorrentBytes = 4 * 1024 * 1024;
+ constexpr size_t kMaxMagnetBytes = 16 * 1024;
+ constexpr size_t kMaxTorrentFiles = 2048;
+ 
++#endif
++#if BUILDFLAG(IS_MAC)
+ const char* AccessTestNodePreviewState(
+     aegis::access::TestNodePreviewStatus status) {
+   using Status = aegis::access::TestNodePreviewStatus;
+@@ -500,7 +504,7 @@ base::DictValue MetalinkToPreview(const aegis::MetalinkParseResult& result) {
+   return dict;
+ }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ base::DictValue TorrentToPreview(const aegis::mojom::TorrentPreview& preview) {
+   base::DictValue dict;
+   dict.Set("ok", preview.ok);
+@@ -661,7 +665,7 @@ void AegisUIHandler::RegisterMessages() {
+       "startMetalinkDownload",
+       base::BindRepeating(&AegisUIHandler::HandleStartMetalinkDownload,
+                           base::Unretained(this)));
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   web_ui()->RegisterMessageCallback(
+       "parseTorrent", base::BindRepeating(&AegisUIHandler::HandleParseTorrent,
+                                           base::Unretained(this)));
+@@ -698,7 +702,7 @@ bool AegisUIHandler::RequireSupportedProfile(const base::Value& callback_id) {
+   }
+ 
+   pending_metalink_.reset();
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   pending_torrent_.reset();
+ #endif
+   base::DictValue response;
+@@ -754,8 +758,9 @@ base::DictValue AegisUIHandler::BuildStatus() {
+   status.Set("browserAgentEnabled",
+              browser_agent_available &&
+                  profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled));
+-#if BUILDFLAG(IS_MAC)
+-  status.Set("torrentSupported", service != nullptr);
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  status.Set("torrentSupported",
++             service && aegis::AegisTorrentClient::IsSupported());
+   status.Set("torrentTaskId",
+              service ? aegis::AegisTorrentClient::GetInstance()->CurrentTaskId(
+                            service->torrent_owner_id())
+@@ -2019,7 +2024,7 @@ void AegisUIHandler::OnMetalinkStarted(std::string callback_id,
+   ResolveJavascriptCallback(base::Value(callback_id), response);
+ }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ void AegisUIHandler::HandleParseTorrent(const base::ListValue& args) {
+   AllowJavascript();
+   if (args.size() != 2 || !args[0].is_string() || !args[1].is_string()) {
+@@ -2160,7 +2165,9 @@ void AegisUIHandler::HandleStartTorrent(const base::ListValue& args) {
+       ReadInteger(source_options, "downloadLimitKib");
+   const std::optional<int> upload_limit =
+       ReadInteger(source_options, "uploadLimitKib");
+-  if (!enable_dht || !enable_pex || !download_limit || !upload_limit) {
++  if (!enable_dht || !enable_pex || !download_limit || !upload_limit ||
++      !aegis::IsValidTorrentRateLimit(*download_limit) ||
++      !aegis::IsValidTorrentRateLimit(*upload_limit)) {
+     fail("torrent options are invalid");
+     return;
+   }
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+index fb6751e9a857ff2d97a08158608babd08f15a7c7..f401b942309bd1028ac2d7c26519966e19d9965c 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+@@ -17,8 +17,10 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_service.h"
+ #include "chrome/browser/aegis/metalink_parser.h"
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
++#endif
++#if BUILDFLAG(IS_MAC)
+ namespace aegis::access {
+ struct AccessOptionsSnapshot;
+ struct AccessLocalCoreReady;
+@@ -100,6 +102,8 @@ class AegisUIHandler : public content::WebUIMessageHandler,
+ #if BUILDFLAG(IS_MAC)
+   void DidFinishNavigation(content::NavigationHandle* navigation) override;
+   bool IsAccessOptionsDocument() const;
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   void HandleParseTorrent(const base::ListValue& args);
+   void HandleParseMagnet(const base::ListValue& args);
+   void HandleStartTorrent(const base::ListValue& args);
+@@ -163,7 +167,7 @@ class AegisUIHandler : public content::WebUIMessageHandler,
+   void HandleSetAccessAccountUsageVisible(const base::ListValue& args);
+   void OnAccessAccountStatus(std::string callback_id, base::DictValue account);
+ #endif
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   void OnTorrentValidated(std::string callback_id,
+                           std::vector<uint8_t> torrent_data,
+                           std::string magnet_uri,
+@@ -197,7 +201,7 @@ class AegisUIHandler : public content::WebUIMessageHandler,
+     base::TimeTicks created;
+   };
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   struct PendingTorrent {
+     std::string request_id;
+     std::vector<uint8_t> torrent_data;
+@@ -209,8 +213,10 @@ class AegisUIHandler : public content::WebUIMessageHandler,
+   std::optional<PendingSummary> pending_summary_;
+   std::optional<std::string> active_model_request_id_;
+   std::optional<PendingMetalink> pending_metalink_;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   std::optional<PendingTorrent> pending_torrent_;
++#endif
++#if BUILDFLAG(IS_MAC)
+   content::WeakDocumentPtr access_options_document_;
+   base::WeakPtr<aegis::access::AccessOptionsService> access_test_node_service_;
+   std::string access_test_node_editor_;
+diff --git a/chrome/services/aegis_torrent/BUILD.gn b/chrome/services/aegis_torrent/BUILD.gn
+index a2f54286358717626fbc26950ef0692c114d994c..1de2f64261808d5b9e9fdd58fe668a0dc0989e56 100644
+--- a/chrome/services/aegis_torrent/BUILD.gn
++++ b/chrome/services/aegis_torrent/BUILD.gn
+@@ -27,9 +27,11 @@ source_set("service") {
+     "//base",
+     "//chrome/services/aegis_torrent/public/mojom",
+     "//mojo/public/cpp/bindings",
+-    "//sandbox/mac:seatbelt_extension",
+     "//third_party/aegis_libtorrent:libtorrent",
+   ]
++  if (is_mac) {
++    deps += [ "//sandbox/mac:seatbelt_extension" ]
++  }
+ }
+ 
+ test("aegis_torrent_unittests") {
+diff --git a/chrome/services/aegis_torrent/aegis_torrent_service.cc b/chrome/services/aegis_torrent/aegis_torrent_service.cc
+index c3a51bf0b295af493c607d105a7a6845b1fba776..17075e1604a6d3353d66b9d354205f3e52447a06 100644
+--- a/chrome/services/aegis_torrent/aegis_torrent_service.cc
++++ b/chrome/services/aegis_torrent/aegis_torrent_service.cc
+@@ -11,6 +11,9 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/functional/bind.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
+ #include "base/unguessable_token.h"
+ #include "build/build_config.h"
+ #include "chrome/services/aegis_torrent/torrent_safety.h"
+@@ -25,8 +28,14 @@
+ #include "libtorrent/settings_pack.hpp"
+ #include "libtorrent/torrent_flags.hpp"
+ #include "libtorrent/torrent_status.hpp"
++#include "libtorrent/torrent_info.hpp"
++#if BUILDFLAG(IS_MAC)
+ #include "sandbox/mac/seatbelt_extension.h"
+ #include "sandbox/mac/seatbelt_extension_token.h"
++#elif BUILDFLAG(IS_WIN)
++#include "base/files/file.h"
++#include "base/win/access_token.h"
++#endif
+ 
+ namespace aegis::torrent {
+ namespace {
+@@ -78,16 +87,67 @@ struct AegisTorrentService::State {
+   struct Task {
+     std::string name;
+     libtorrent::torrent_handle handle;
++    bool checking_magnet = false;
++    bool enable_dht = false;
++    std::string metadata_error;
++#if BUILDFLAG(IS_MAC)
+     std::unique_ptr<sandbox::SeatbeltExtension> destination_extension;
++#endif
+   };
+ 
+   std::unique_ptr<libtorrent::session> session;
+   std::unordered_map<std::string, Task> tasks;
++  base::RepeatingTimer monitor;
++
++  // 元数据来自节点。检查完整的原始文件树后才能接收文件内容。
++  void CheckMetadata(Task& task) {
++    auto info = task.handle.torrent_file();
++    if (!info || !info->is_valid()) {
++      return;
++    }
++    const auto section = info->info_section();
++    std::vector<uint8_t> bytes = {'d', '4', ':', 'i', 'n', 'f', 'o'};
++    bytes.insert(bytes.end(), section.begin(), section.end());
++    bytes.push_back('e');
++    const auto preview = ValidateTorrentBytes(bytes);
++    task.checking_magnet = false;
++    if (!preview.ok) {
++      task.metadata_error = preview.error;
++      task.handle.pause();
++      return;
++    }
++    task.handle.unset_flags(libtorrent::torrent_flags::upload_mode);
++  }
++
++  // 不依赖下载页轮询。用户关掉面板后，任务完成也须停止做种。
++  void Monitor() {
++    for (auto& [id, task] : tasks) {
++      if (!task.handle.is_valid() || !task.metadata_error.empty()) {
++        continue;
++      }
++      const auto status = task.handle.status();
++      if (task.checking_magnet && status.has_metadata) {
++        CheckMetadata(task);
++      }
++      if (!task.checking_magnet && (status.is_finished || status.is_seeding) &&
++          !(status.flags & libtorrent::torrent_flags::paused)) {
++        task.handle.pause();
++      }
++    }
++  }
+ };
+ 
+ AegisTorrentService::AegisTorrentService(
+     mojo::PendingReceiver<mojom::AegisTorrentService> receiver)
+-    : receiver_(this, std::move(receiver)), state_(std::make_unique<State>()) {}
++    : receiver_(this, std::move(receiver)), state_(std::make_unique<State>()) {
++#if BUILDFLAG(IS_WIN)
++  // 受策略或系统限制未实际进入沙箱时，拒绝解析和传输。
++  auto token = base::win::AccessToken::FromCurrentProcess();
++  if (!token || !token->IsAppContainer()) {
++    receiver_.reset();
++  }
++#endif
++}
+ 
+ AegisTorrentService::~AegisTorrentService() = default;
+ 
+@@ -110,6 +170,8 @@ void AegisTorrentService::EnsureSession(const mojom::TorrentOptions& options) {
+   settings.set_bool(libtorrent::settings_pack::enable_natpmp, false);
+   settings.set_bool(libtorrent::settings_pack::enable_lsd, false);
+   settings.set_bool(libtorrent::settings_pack::enable_dht, options.enable_dht);
++  settings.set_bool(libtorrent::settings_pack::ssrf_mitigation, true);
++  settings.set_int(libtorrent::settings_pack::max_metadata_size, 4 * 1024 * 1024);
+   settings.set_int(libtorrent::settings_pack::connections_limit, 80);
+   settings.set_int(libtorrent::settings_pack::active_downloads, 3);
+   settings.set_int(libtorrent::settings_pack::active_seeds, 0);
+@@ -163,6 +225,18 @@ void AegisTorrentService::StartTorrent(
+     std::move(callback).Run(false, "download directory permission denied", "");
+     return;
+   }
++#elif BUILDFLAG(IS_WIN)
++  // 在连接任何节点之前，由目标沙箱实际验证此子目录可创建和删除新文件。
++  {
++    base::File probe(
++        destination.AppendASCII(base::UnguessableToken::Create().ToString()),
++        base::File::FLAG_CREATE | base::File::FLAG_WRITE |
++            base::File::FLAG_DELETE_ON_CLOSE);
++    if (!probe.IsValid()) {
++      std::move(callback).Run(false, "download directory permission denied", "");
++      return;
++    }
++  }
+ #endif
+ 
+   libtorrent::error_code error;
+@@ -189,6 +263,10 @@ void AegisTorrentService::StartTorrent(
+ 
+   params.flags &= ~libtorrent::torrent_flags::paused;
+   params.flags &= ~libtorrent::torrent_flags::auto_managed;
++  if (torrent_data.empty()) {
++    // 禁用自动管理，保持纯元数据模式直到 CheckMetadata 明确放行。
++    params.flags |= libtorrent::torrent_flags::upload_mode;
++  }
+   params.save_path = destination.AsUTF8Unsafe();
+   params.extensions.push_back(&libtorrent::create_ut_metadata_plugin);
+   params.extensions.push_back(&libtorrent::create_smart_ban_plugin);
+@@ -218,11 +296,17 @@ void AegisTorrentService::StartTorrent(
+   const std::string task_id = base::UnguessableToken::Create().ToString();
+   State::Task task;
+   task.name = preview.name;
++  task.checking_magnet = torrent_data.empty();
++  task.enable_dht = options->enable_dht;
+   task.handle = std::move(handle);
+ #if BUILDFLAG(IS_MAC)
+   task.destination_extension = std::move(destination_extension);
+ #endif
+   state_->tasks.emplace(task_id, std::move(task));
++  if (!state_->monitor.IsRunning()) {
++    state_->monitor.Start(FROM_HERE, base::Milliseconds(500), state_.get(),
++                          &State::Monitor);
++  }
+   std::move(callback).Run(true, "", task_id);
+ }
+ 
+@@ -236,7 +320,16 @@ void AegisTorrentService::GetStatus(const std::string& task_id,
+     return;
+   }
+   const libtorrent::torrent_status status = task->second.handle.status();
+-  if (status.is_seeding) {
++  if (task->second.checking_magnet && status.has_metadata) {
++    state_->CheckMetadata(task->second);
++  }
++  if (!task->second.metadata_error.empty()) {
++    result->error = task->second.metadata_error;
++    Cancel(task_id, false, base::BindOnce([](bool) {}));
++    std::move(callback).Run(std::move(result));
++    return;
++  }
++  if (status.is_seeding || status.is_finished) {
+     task->second.handle.pause();
+   }
+   result->found = true;
+@@ -294,7 +387,16 @@ void AegisTorrentService::Resume(const std::string& task_id,
+                                  ResumeCallback callback) {
+   auto task = state_->tasks.find(task_id);
+   const bool ok = task != state_->tasks.end() && task->second.handle.is_valid();
++  if (ok && !task->second.metadata_error.empty()) {
++    std::move(callback).Run(false);
++    return;
++  }
+   if (ok) {
++    if (task->second.enable_dht) {
++      libtorrent::settings_pack active;
++      active.set_bool(libtorrent::settings_pack::enable_dht, true);
++      state_->session->apply_settings(std::move(active));
++    }
+     task->second.handle.resume();
+   }
+   std::move(callback).Run(ok);
+@@ -314,6 +416,7 @@ void AegisTorrentService::Cancel(const std::string& task_id,
+   const bool should_reset_session = state_->tasks.empty();
+   std::move(callback).Run(true);
+   if (should_reset_session) {
++    state_->monitor.Stop();
+     state_->session.reset();
+   } else {
+     state_->session->remove_torrent(
+diff --git a/chrome/services/aegis_torrent/torrent_safety.cc b/chrome/services/aegis_torrent/torrent_safety.cc
+index e53be9d9147e7b2f7934c67c02fb03c94348ebc9..acebec1070b4eec0f1a00ffc9f4f0863fbb90cc8 100644
+--- a/chrome/services/aegis_torrent/torrent_safety.cc
++++ b/chrome/services/aegis_torrent/torrent_safety.cc
+@@ -11,6 +11,8 @@
+ #include <utility>
+ 
+ #include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "build/build_config.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "libtorrent/bdecode.hpp"
+@@ -35,6 +37,15 @@ bool IsUnsafeComponent(libtorrent::string_view component) {
+       component == "." || component == "..") {
+     return true;
+   }
++#if BUILDFLAG(IS_WIN)
++  // 先检查原始元数据，避免规范化掩盖 NTFS 数据流、设备名和路径别名。
++  if (!base::IsStringUTF8(component) ||
++      component.find_first_of(":*?\"<>|") != std::string_view::npos ||
++      component.back() == ' ' || component.back() == '.' ||
++      base::IsReservedNameOnWindows(base::UTF8ToWide(component))) {
++    return true;
++  }
++#endif
+   for (char value : component) {
+     const unsigned char byte = static_cast<unsigned char>(value);
+     if (byte == 0 || byte < 0x20 || value == '/' || value == '\\') {
+@@ -128,6 +139,13 @@ bool IsSafeNormalizedPath(const std::string& path) {
+   }
+   const std::vector<base::FilePath::StringType> components =
+       file_path.GetComponents();
++#if BUILDFLAG(IS_WIN)
++  for (const auto& component : components) {
++    if (IsUnsafeComponent(base::WideToUTF8(component))) {
++      return false;
++    }
++  }
++#endif
+   return !components.empty() &&
+          static_cast<int>(components.size()) <= kMaxDirectoryDepth + 1;
+ }
+diff --git a/chrome/services/aegis_torrent/torrent_safety_unittest.cc b/chrome/services/aegis_torrent/torrent_safety_unittest.cc
+index 22972225d34e9d88774d41a8e7a96c1b865cd028..74fb878571a9c4841dd73e21bc4c451b3cbaae86 100644
+--- a/chrome/services/aegis_torrent/torrent_safety_unittest.cc
++++ b/chrome/services/aegis_torrent/torrent_safety_unittest.cc
+@@ -6,6 +6,7 @@
+ #include <string>
+ #include <vector>
+ 
++#include "build/build_config.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ namespace aegis::torrent {
+@@ -44,6 +45,20 @@ TEST(AegisTorrentSafetyTest, RejectsParentTraversalBeforeSanitization) {
+   EXPECT_EQ("torrent contains an unsafe file path", result.error);
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++TEST(AegisTorrentSafetyTest, RejectsWindowsAliasesAndStreams) {
++  for (const std::string name : {"CON", "file:stream", "Nul.txt", "aux",
++                                 "LPT1.bin", "desktop.ini", "file.", "end "}) {
++    const auto encoded = "d4:infod6:lengthi4e4:name" +
++                         std::to_string(name.size()) + ":" + name +
++                         "12:piece lengthi4e6:pieces20:" + PieceHash() + "ee";
++    const auto result = ValidateTorrentBytes(Bytes(encoded));
++    EXPECT_FALSE(result.ok) << name;
++    EXPECT_EQ("torrent contains an unsafe file path", result.error) << name;
++  }
++}
++#endif
++
+ TEST(AegisTorrentSafetyTest, RejectsSymlinkEntry) {
+   const std::string encoded =
+       "d4:infod5:filesld4:attr1:l6:lengthi0e4:pathl8:link.bine"
+diff --git a/chrome/services/aegis_torrent/torrent_transfer_unittest.cc b/chrome/services/aegis_torrent/torrent_transfer_unittest.cc
+index 80b9f7438b6f47346fdd5cfb1c8456a3015b19c7..192ead1acbf617ea40d282d8ba33b83d042b9903 100644
+--- a/chrome/services/aegis_torrent/torrent_transfer_unittest.cc
++++ b/chrome/services/aegis_torrent/torrent_transfer_unittest.cc
+@@ -47,7 +47,7 @@ libtorrent::torrent_handle AddTorrent(
+     bool seed_mode) {
+   libtorrent::add_torrent_params params;
+   params.ti = info;
+-  params.save_path = save_path.value();
++  params.save_path = save_path.AsUTF8Unsafe();
+   params.flags &= ~libtorrent::torrent_flags::paused;
+   params.flags &= ~libtorrent::torrent_flags::auto_managed;
+   if (seed_mode) {
+@@ -84,7 +84,7 @@ TEST(AegisTorrentTransferTest, DownloadsIdenticalPayloadFromTwoLocalSeeds) {
+   libtorrent::create_torrent creator(std::move(files), 16 * 1024,
+                                      libtorrent::create_torrent::v1_only);
+   libtorrent::error_code error;
+-  libtorrent::set_piece_hashes(creator, seed_one.value(), error);
++  libtorrent::set_piece_hashes(creator, seed_one.AsUTF8Unsafe(), error);
+   ASSERT_FALSE(error) << error.message();
+   std::vector<char> metadata = creator.generate_buf();
+   libtorrent::add_torrent_params loaded = libtorrent::load_torrent_buffer(
+diff --git a/chrome/utility/BUILD.gn b/chrome/utility/BUILD.gn
+index 54fe4c30829bd01e05d34d6c24f4b63e916c9343..426e557606a7b94cb078d67ec4d7c706ea131f36 100644
+--- a/chrome/utility/BUILD.gn
++++ b/chrome/utility/BUILD.gn
+@@ -85,9 +85,12 @@ static_library("utility") {
+     ]
+   }
+ 
++  if (is_mac || is_win) {
++    deps += [ "//chrome/services/aegis_torrent:service" ]
++  }
++
+   if (is_mac) {
+     deps += [
+-      "//chrome/services/aegis_torrent:service",
+       "//chrome/services/mac_notifications",
+       "//services/proxy_resolver_mac",
+     ]
+diff --git a/chrome/utility/services.cc b/chrome/utility/services.cc
+index 9e92293b78a1be8fe2b86620944edfd7244a9370..42d45c298a1363775b4ffb48e7082e8cb970b804 100644
+--- a/chrome/utility/services.cc
++++ b/chrome/utility/services.cc
+@@ -53,8 +53,11 @@
+ #include "services/proxy_resolver_win/windows_system_proxy_resolver_impl.h"
+ #endif  // BUILDFLAG(IS_WIN)
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/services/aegis_torrent/aegis_torrent_service.h"
++#endif
++
++#if BUILDFLAG(IS_MAC)
+ #include "chrome/services/mac_notifications/mac_notification_provider_impl.h"
+ #include "chrome/services/system_signals/mac/mac_system_signals_service.h"
+ #include "services/proxy_resolver/public/mojom/system_proxy_resolver.mojom.h"
+@@ -213,13 +216,16 @@ auto RunWindowsSystemProxyResolver(
+ }
+ #endif  // BUILDFLAG(IS_WIN)
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ auto RunAegisTorrentService(
+     mojo::PendingReceiver<aegis::mojom::AegisTorrentService> receiver) {
+   return std::make_unique<aegis::torrent::AegisTorrentService>(
+       std::move(receiver));
+ }
+ 
++#endif
++
++#if BUILDFLAG(IS_MAC)
+ auto RunMacNotificationService(
+     mojo::PendingReceiver<mac_notifications::mojom::MacNotificationProvider>
+         receiver) {
+@@ -549,8 +555,10 @@ void RegisterMainThreadServices(mojo::ServiceFactory& services) {
+   services.Add(RunSystemSignalsService);
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   services.Add(RunAegisTorrentService);
++#endif
++#if BUILDFLAG(IS_MAC)
+   services.Add(RunMacNotificationService);
+ #endif  // BUILDFLAG(IS_MAC)
+ 
+diff --git a/content/browser/service_host/utility_sandbox_delegate_win.cc b/content/browser/service_host/utility_sandbox_delegate_win.cc
+index 12edeffaff5cf573540e122c2069348719cb66cd..8e1cda9151c07f801809226ff58a0944deb80f16 100644
+--- a/content/browser/service_host/utility_sandbox_delegate_win.cc
++++ b/content/browser/service_host/utility_sandbox_delegate_win.cc
+@@ -75,8 +75,14 @@ bool AudioInitializeConfig(sandbox::TargetConfig* config) {
+   return true;
+ }
+ 
+-// Sets the sandbox policy for the network service process.
+-bool NetworkInitializeConfig(sandbox::TargetConfig* config) {
++// BT 只能使用浏览器为本次传输签发的独立能力，不能读取常规网络缓存。
++bool IsAegisTorrent(const base::CommandLine& command) {
++  return command.GetSwitchValueASCII(switches::kUtilitySubType) ==
++         "aegis.mojom.AegisTorrentService";
++}
++
++bool NetworkInitializeConfig(sandbox::TargetConfig* config,
++                             const base::CommandLine& command) {
+   CHECK(!config->IsConfigured(), base::NotFatalUntil::M159);
+   // LPAC sandbox is enabled, so do not use a restricted token.
+   auto result = config->SetTokenLevel(sandbox::USER_UNPROTECTED,
+@@ -86,8 +92,19 @@ bool NetworkInitializeConfig(sandbox::TargetConfig* config) {
+   }
+   // Network Sandbox in LPAC sandbox needs access to its data files. These
+   // files are marked on disk with an ACE that permits this access.
+-  auto lpac_capability =
+-      GetContentClient()->browser()->GetLPACCapabilityNameForNetworkService();
++  std::wstring lpac_capability;
++  if (IsAegisTorrent(command)) {
++    const std::string id =
++        command.GetSwitchValueASCII("aegis-torrent-directory-id");
++    if (id.size() != 32 ||
++        id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) {
++      return false;
++    }
++    lpac_capability = L"lpacAegisTorrent" + base::ASCIIToWide(id);
++  } else {
++    lpac_capability =
++        GetContentClient()->browser()->GetLPACCapabilityNameForNetworkService();
++  }
+   if (lpac_capability.empty()) {
+     return false;
+   }
+@@ -97,6 +114,10 @@ bool NetworkInitializeConfig(sandbox::TargetConfig* config) {
+   }
+   app_container->AddCapability(lpac_capability);
+ 
++  if (IsAegisTorrent(command)) {
++    return true;
++  }
++
+   // Add capability SID for 'network_service' for loopback access for testing.
+   // Run 'checkNetIsolation.exe loopbackExempt -a -n=network_service' while
+   // elevated to allow network service loopback access.
+@@ -358,6 +379,10 @@ bool PlatformRuntimeInitializeConfig(sandbox::TargetConfig* config,
+ }  // namespace
+ 
+ std::string UtilitySandboxedProcessLauncherDelegate::GetSandboxTag() {
++  // 否则多个任务会复用第一个进程的目录权限。
++  if (IsAegisTorrent(cmd_line_)) {
++    return {};
++  }
+   return sandbox::policy::SandboxWin::GetSandboxTagForDelegate(
+       "utility", GetSandboxType());
+ }
+@@ -418,7 +443,7 @@ bool UtilitySandboxedProcessLauncherDelegate::InitializeConfig(
+     }
+   }
+   if (sandbox_type_ == sandbox::mojom::Sandbox::kNetwork) {
+-    if (!NetworkInitializeConfig(config)) {
++    if (!NetworkInitializeConfig(config, cmd_line_)) {
+       return false;
+     }
+   }
+diff --git a/third_party/aegis_libtorrent/BUILD.gn b/third_party/aegis_libtorrent/BUILD.gn
+index 6213a706417263c56453e905b0e1a475605c78e1..46f098372aa6d20a1880207918f577adbddb9e6c 100644
+--- a/third_party/aegis_libtorrent/BUILD.gn
++++ b/third_party/aegis_libtorrent/BUILD.gn
+@@ -1,8 +1,12 @@
+ # Copyright 2026 GCSA
+ 
+-assert(is_mac, "Aegis libtorrent local integration is currently macOS-only")
++assert(is_mac || is_win)
+ 
+-_boost_include_dir = "/opt/homebrew/opt/boost/include"
++if (is_win) {
++  _boost_include_dir = rebase_path("boost_1_89_0", root_build_dir)
++} else {
++  _boost_include_dir = "/opt/homebrew/opt/boost/include"
++}
+ _libtorrent_sources = [
+   "source/deps/try_signal/signal_error_code.cpp",
+   "source/deps/try_signal/try_signal.cpp",
+@@ -186,10 +190,13 @@ _libtorrent_sources = [
+ ]
+ 
+ config("public_config") {
++  _include_flag = "-isystem"
++  if (is_win) {
++    _include_flag = "/imsvc"
++  }
+   cflags_cc = [
+-    "-isystem" + rebase_path("//third_party/aegis_libtorrent/source/include",
+-                             root_build_dir),
+-    "-isystem$_boost_include_dir",
++    _include_flag + rebase_path("source/include", root_build_dir),
++    _include_flag + _boost_include_dir,
+   ]
+   defines = [
+     "BOOST_ASIO_ENABLE_CANCELIO",
+@@ -203,10 +210,26 @@ config("public_config") {
+     "TORRENT_USE_I2P=0",
+     "TORRENT_USE_RTC=0",
+   ]
+-  frameworks = [
+-    "CoreFoundation.framework",
+-    "SystemConfiguration.framework",
+-  ]
++  if (is_mac) {
++    frameworks = [
++      "CoreFoundation.framework",
++      "SystemConfiguration.framework",
++    ]
++  } else {
++    defines += [
++      "BOOST_ALL_NO_LIB",
++      "_CRT_SECURE_NO_DEPRECATE",
++      "_SCL_SECURE_NO_DEPRECATE",
++    ]
++    libs = [
++      "bcrypt.lib",
++      "crypt32.lib",
++      "dbghelp.lib",
++      "iphlpapi.lib",
++      "mswsock.lib",
++      "ws2_32.lib",
++    ]
++  }
+ }
+ 
+ static_library("libtorrent") {

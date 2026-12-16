@@ -26,10 +26,10 @@ settings:
   base:
     CLANG_ENABLE_MODULES: YES
     AEGIS_EMBEDDED_CORE_PRODUCTS: $(PROJECT_DIR)/../../.artifacts/ios-embedded-core
-    CURRENT_PROJECT_VERSION: 194
+    CURRENT_PROJECT_VERSION: 450
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     IPHONEOS_DEPLOYMENT_TARGET: "18.4"
-    MARKETING_VERSION: "1.5"
+    MARKETING_VERSION: "12.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_VERSION: "6.0"
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -54,6 +54,9 @@ targets:
     sources:
       - path: Shared/AppLocalization.swift
       - path: ../browser/overlay/chrome/browser/resources/aegis/file_viewer
+        type: folder
+        buildPhase: resources
+      - path: ../../assets/site-panel
         type: folder
         buildPhase: resources
       - path: AegisApp
@@ -100,6 +103,13 @@ targets:
         # AccessKit owns the static Go runtime and callback registry exactly once.
         link: false
     postBuildScripts:
+      - name: Install BT notices
+        script: |
+          /bin/cp "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
+        inputFiles:
+          - $(AEGIS_TORRENT_PRODUCTS)/AegisTorrentNotices.txt
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisTorrentNotices.txt
       - name: Select private Access subscription
         script: |
           /usr/bin/python3 -B "${SRCROOT}/scripts/private_test_subscription.py"
@@ -177,7 +187,12 @@ targets:
         AEGIS_INTERNAL_BETA_ENVELOPE_FILE: /dev/null
         AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE: /dev/null
         AEGIS_PRIVATE_TEST_NODE_FILE: /dev/null
-        OTHER_LDFLAGS: "$(inherited) -ObjC -lresolv"
+        AEGIS_TORRENT_PRODUCTS: $(AEGIS_EMBEDDED_CORE_PRODUCTS)/../AegisTorrent
+        SWIFT_OBJC_BRIDGING_HEADER: $(AEGIS_TORRENT_PRODUCTS)/aegis_torrent.h
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - $(AEGIS_TORRENT_PRODUCTS)/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: "$(inherited) -ObjC -lresolv -lAegisTorrent -lc++ -framework SystemConfiguration"
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
           - $(AEGIS_EMBEDDED_CORE_PRODUCTS)

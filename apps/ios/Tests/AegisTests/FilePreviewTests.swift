@@ -29,6 +29,22 @@ import XCTest
             }
             XCTAssertNil(failure)
             XCTAssertTrue(body.contains(expected), body)
+            for (language, label, source) in [("en-GB", "Find next", "On device · Read-only"),
+                                              ("zh-Hant-HK", "尋找下一個", "本機預覽 · 唯讀"),
+                                              ("zh-Hans", "查找下一个", "本机预览 · 只读")] {
+                let controls = try await web.callAsyncJavaScript("""
+                    const name = document.getElementById("filename").textContent;
+                    AegisFiles.setLocale(language);
+                    return [document.querySelector("#find button").textContent,
+                            document.getElementById("filename").textContent === name ? "same" : "changed",
+                            document.getElementById("read-only").textContent,
+                            document.getElementById("page").innerText];
+                    """, arguments: ["language": language], in: nil, contentWorld: .page) as? [String]
+                XCTAssertEqual(controls?.first, label)
+                XCTAssertEqual(controls?[1], "same")
+                XCTAssertEqual(controls?[2], source)
+                XCTAssertTrue(controls?.last?.contains(expected) == true)
+            }
             if ext == "docx" {
                 let value = try await web.evaluateJavaScript("document.querySelector('td')?.textContent || ''") as? String
                 XCTAssertEqual(value, expected)
@@ -42,6 +58,23 @@ import XCTest
                 XCTAssertTrue(selected?.contains("上期明细") == true)
             }
         }
+    }
+
+    func testPDFNoteImportChecksActualSizeAndRejectsSymlinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("example.PDF")
+        let bytes = Data("PDF".utf8)
+        try bytes.write(to: url)
+        XCTAssertEqual(try FilePreviewItem(url).readPDFForNotes(), bytes)
+        let link = root.appendingPathComponent("alias.pdf")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        XCTAssertThrowsError(try FilePreviewItem(link).readPDFForNotes())
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 20_000_001)
+        try handle.close()
+        XCTAssertThrowsError(try FilePreviewItem(url).readPDFForNotes())
     }
 
     func test已下载的RTF仍能使用系统预览() throws {

@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -10,12 +11,47 @@ from unittest.mock import Mock, patch
 from contextlib import contextmanager, nullcontext
 import zipfile
 
+import ios_link_portal
+
 spec = importlib.util.spec_from_file_location('development_transfer', Path(__file__).with_name('cloud-archive.py'))
 archive = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(archive)
+PORTAL = 'https://link.example.com:8443'
+PORTAL_ENV = {'AEGIS_LINK_PRODUCTION_PORTAL': PORTAL}
 
 
 class CloudArchiveTests(unittest.TestCase):
+    def test_distribution_archive_rejects_missing_and_unsafe_portals_before_native_work(self):
+        self.assertEqual(ios_link_portal.production_portal(PORTAL_ENV), PORTAL)
+        for address in (None, '', 'http://link.example.com', 'https://localhost', 'https://127.0.0.1',
+                        'https://service.local', 'https://service.test', 'https://service.invalid',
+                        'https://service.example', 'https://service.localhost', 'https://bad-.com',
+                        'https://link.example.com:0', 'https://link.example.com:65536', 'https://Link.example.com',
+                        'https://link.example.com/path', 'https://link.example.com?token=hidden',
+                        'https://link.example.com#page', 'https://user:secret@link.example.com'):
+            with self.subTest(address=address):
+                environment = {} if address is None else {'AEGIS_LINK_PRODUCTION_PORTAL': address}
+                native = Mock()
+                with self.assertRaisesRegex(ValueError, 'AEGIS_LINK_PRODUCTION_PORTAL') as error:
+                    archive.create(None, '1.0.2', '16', 'ABCDEFGHIJ', 'release', environment, native=native)
+                self.assertFalse(native.mock_calls)
+                self.assertNotIn('secret', str(error.exception))
+
+    def test_archive_requires_exact_portal_in_the_main_app(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            plist = archive.archive_bundles(root)[0] / 'Info.plist'
+            plist.parent.mkdir(parents=True)
+            for value in (None, '', '$(AEGIS_LINK_PRODUCTION_PORTAL)', 'https://other.example.com', PORTAL):
+                with self.subTest(value=value):
+                    info = {} if value is None else {'AegisLinkPortal': value}
+                    plist.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+                    if value == PORTAL:
+                        ios_link_portal.verify_archive(root, PORTAL)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'AegisLinkPortal'):
+                            ios_link_portal.verify_archive(root, PORTAL)
+
     def test_key_activation_precedes_isolation_and_private_probe_runs_before_the_archive(self):
         events = []
         @contextmanager
@@ -25,6 +61,7 @@ class CloudArchiveTests(unittest.TestCase):
         def run(*arguments, **_options):
             if '-version' in arguments:
                 return b'Xcode 27.2\nBuild version 27B52'
+            self.assertIn('AEGIS_LINK_PRODUCTION_PORTAL=' + PORTAL, arguments)
             events.append('archive')
             raise ValueError('stop at archive boundary')
         signing = SimpleNamespace(resolve=Mock(return_value=([], {'style': 'manual'})),
@@ -39,7 +76,7 @@ class CloudArchiveTests(unittest.TestCase):
                                      run=run, stage=Mock(return_value=output / 'work'), module=module,
                                      isolated_keychain=isolated, key_access_runtime=lambda _env: native)
             with patch.object(archive, 'engine', return_value=native), self.assertRaisesRegex(ValueError, 'archive boundary'):
-                archive.create(output, '1.0.2', '16', 'ABCDEFGHIJ', 'beta', {})
+                archive.create(output, '1.0.2', '16', 'ABCDEFGHIJ', 'beta', PORTAL_ENV)
         self.assertEqual(events, ['prepare', 'isolate', 'identity', 'probe', 'archive'])
 
     def test_verification_binds_configuration_before_unlock_and_relocks_after_cancelled_export(self):
@@ -139,8 +176,10 @@ class CloudArchiveTests(unittest.TestCase):
                                          require_identity=Mock(), verify_archive=Mock()) if file == 'development_signing.py'
                                          else SimpleNamespace(prepare=Mock(return_value=None), verify=Mock(), verified_profile=Mock())))
             with patch.object(archive, 'engine', return_value=native), patch.object(archive, 'verify_development'), \
+                    patch.object(ios_link_portal, 'verify_archive') as check_portal, \
                     self.assertRaisesRegex(ValueError, 'Source changed'):
-                archive.create(output, '1.0.0', '20', 'ABCDEFGHIJ', 'alpha', {})
+                archive.create(output, '1.0.0', '20', 'ABCDEFGHIJ', 'alpha', PORTAL_ENV)
+            check_portal.assert_called_once_with(output / 'work/Aegis.xcarchive', PORTAL)
             self.assertFalse((output / 'archive-manifest.json').exists())
             self.assertFalse((output / 'archive.zip').exists())
 

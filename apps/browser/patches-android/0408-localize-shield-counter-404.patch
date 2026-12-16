@@ -1,0 +1,46 @@
+From 08cb212c9973a5b8e76023a702d3244b446654b5 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 08:37:48 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20=E4=BF=AE=E6=AD=A3=E7=9B=BE=E7=89=8C?=
+ =?UTF-8?q?=E8=8B=B1=E6=96=87=E8=AE=A1=E6=95=B0=E6=96=87=E6=A1=88=EF=BC=88?=
+ =?UTF-8?q?404=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h            | 4 ++--
+ .../android/java/res/values/aegis_site_content_language.xml   | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 56b1e1b97d4a9ca8ca52754908c70254bc7f523f..fd54ab1eb3a1bc7e1230d9944acf63f023ab01c5 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.403";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (403)";
++inline constexpr char kProductVersion[] = "10.2.0.404";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (404)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+index a02ed236272fa5f2d45302134b70f290ceca1aa7..f12818beb44cd8daea2586b871e998214a1c96b9 100644
+--- a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -123,7 +123,7 @@
+     <string name="aegis_region_action_apply">Apply</string>
+     <string name="aegis_region_action_edit">Edit</string>
+     <string name="aegis_region_action_delete">Delete</string>
+-    <string name="aegis_panel_processed">%1$d actions</string>
++    <string name="aegis_panel_processed">Processed %1$d</string>
+     <string name="aegis_panel_details">Protection details</string>
+     <string name="aegis_panel_city">City settings</string>
+     <string name="aegis_panel_device">Use device settings</string>
+-- 
+2.43.0
+

@@ -15,7 +15,8 @@ export function getHtml(this: AegisDownloadPanelElement) {
           (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? (this.torrentSupported_ ? '映象、種子與磁力連結' : '可校驗的映象下載') : (this.torrentSupported_ ? '镜像、种子与磁力链接' : '可校验的镜像下载')) :
           (this.torrentSupported_ ? 'Mirrors, torrents and magnet links' : 'Verified mirror downloads')}</div>
     </div>
-    <button ?disabled="${!this.profileAvailable_}"
+    <button aria-expanded="${String(this.expanded_)}"
+        ?disabled="${!this.profileAvailable_ || this.working_}"
         @click="${this.onToggleClick_}">
       ${this.expanded_ ? (this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '收起' : '收起') : 'Close') :
                         (this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '新建下載' : '新建下载') : 'New advanced download')}
@@ -72,6 +73,11 @@ export function getHtml(this: AegisDownloadPanelElement) {
                 <span>${file.path} · ${this.formatBytes_(file.size)}</span>
               </label></li>`)}
           </ul>` : nothing}
+        <p class="hint">${this.isZh_() ?
+            (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
+             '儲存至預設下載資料夾。傳輸中可能上傳資料。請保持瀏覽器運行。' :
+             '保存到默认下载目录。传输时可能上传数据。请保持浏览器运行。') :
+            'Saves to your default downloads folder. Data may be uploaded. Keep the browser running.'}</p>
         <div class="options">
           <div class="toggle" @click="${this.onProtocolOptionClick_}">
             <span id="dhtLabel">${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '透過 DHT 查詢節點' : '通过 DHT 查找节点') : 'Enable DHT'}</span>
@@ -114,7 +120,7 @@ export function getHtml(this: AegisDownloadPanelElement) {
         <span class="title">${this.taskStatus_?.name ||
             (this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在恢復任務' : '正在恢复任务') : 'Restoring task')}</span>
       </div>
-      <progress max="1000000" value="${this.taskStatus_?.progressPpm || 0}"></progress>
+      <progress aria-label="${this.taskStatus_?.name || 'BT'}" max="1000000" value="${this.taskStatus_?.progressPpm || 0}"></progress>
       <div class="task-status">${this.formatTaskStatus_(this.isZh_(), this.taskStatus_)}</div>
       ${this.taskStatus_?.error ? html`
         <details>
@@ -122,19 +128,27 @@ export function getHtml(this: AegisDownloadPanelElement) {
           <div class="preview">${this.taskStatus_.error}</div>
         </details>` : nothing}
       <div class="actions">
-        <button ?disabled="${!this.taskStatus_?.found ||
+        ${this.taskStatus_?.finished && this.inDownloads_() ? html`
+          <button class="primary" @click="${this.onOpenDownloadsFolderClick_}">
+            ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
+                '開啟下載資料夾' : '打开下载文件夹') : 'Open downloads folder'}
+          </button>` : nothing}
+        <button ?hidden="${!!this.taskStatus_?.finished || !!this.taskStatus_?.paused}"
+            ?disabled="${!this.taskStatus_?.found ||
                             !!this.taskStatus_.paused ||
                             !!this.taskStatus_.finished || this.controlPending_}"
             @click="${this.onPauseClick_}">
           ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '暫停' : '暂停') : 'Pause'}
         </button>
-        <button ?disabled="${!this.taskStatus_?.found ||
+        <button ?hidden="${!!this.taskStatus_?.finished || !this.taskStatus_?.paused}"
+            ?disabled="${!this.taskStatus_?.found ||
                             !this.taskStatus_.paused ||
                             !!this.taskStatus_.finished || this.controlPending_}"
             @click="${this.onResumeClick_}">
           ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '繼續' : '继续') : 'Resume'}
         </button>
-        <button ?disabled="${!this.taskStatus_?.found ||
+        <button ?hidden="${!!this.taskStatus_?.finished}"
+            ?disabled="${!this.taskStatus_?.found ||
                             !!this.taskStatus_.finished ||
                             this.controlPending_}"
             @click="${this.onCancelClick_}">

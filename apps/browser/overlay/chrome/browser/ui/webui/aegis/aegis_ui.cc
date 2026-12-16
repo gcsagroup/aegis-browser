@@ -140,7 +140,8 @@ struct AegisStrings {
 };
 
 AegisStrings StringsForLocale(const std::string& locale) {
-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
+  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
     return {
         .title = "Aegis",
         .subtitle = "防護中心",

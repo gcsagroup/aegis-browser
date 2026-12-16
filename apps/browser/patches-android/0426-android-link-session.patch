@@ -1,0 +1,201 @@
+From 424a6db13fe7110949c9238816cc8fccde30a26c Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:00:09 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=89=8B=E5=8A=A8=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=E4=B8=8E=E5=A5=97=E9=A4=90=E5=88=B7=E6=96=B0=E4=BE=9D=E6=AC=A1?=
+ =?UTF-8?q?=E6=89=A7=E8=A1=8C=EF=BC=8C=E6=8D=A2=E5=8F=B7=E4=B8=8E=E9=80=80?=
+ =?UTF-8?q?=E5=87=BA=E6=97=B6=E6=92=A4=E9=94=80=E6=97=A7=E6=93=8D=E4=BD=9C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/account_bookmark_sync.js  | 13 +++--
+ .../browser/resources/aegis/account_proxy.js  | 48 +++++++++++--------
+ chrome/browser/resources/aegis/proxy.js       | 13 +----
+ 3 files changed, 39 insertions(+), 35 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 575f665a57849f6984fccbd926b0c6634b552e9f..1379ff803025ddbe5a556ca6c61bec3b79488793 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -202,7 +202,7 @@ export async function commitBookmarks(call, user, preview, selected) {
+   }
+ }
+ 
+-export function bookmarkPanel(root, signal, call, lang) {
++export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSession) {
+   const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|Hant)/i.test(lang) ? tw : zh;
+   const panel = document.createElement("section");
+   const add = (parent, tag, text = "") => {
+@@ -283,11 +283,11 @@ export function bookmarkPanel(root, signal, call, lang) {
+     status.textContent = t("请稍候…", "Please wait…", "請稍候…");
+     try {
+       if (commit) {
+-        await commitBookmarks(request, current, before, wanted);
++        await exclusive(() => commitBookmarks(request, current, before, wanted));
+         if (valid()) status.textContent = t("已同步所选内容。", "Selected items synced.", "已同步所選內容。");
+         return;
+       }
+-      const next = await compareBookmarks(request, current, picker.value);
++      const next = await exclusive(() => compareBookmarks(request, current, picker.value));
+       if (!valid()) return;
+       plan = next;
+       const empty = !plan.upload.length && !plan.download.length;
+@@ -298,7 +298,12 @@ export function bookmarkPanel(root, signal, call, lang) {
+       save.disabled = true;
+       save.hidden = empty;
+     } catch (error) {
+-      if (valid()) status.textContent = error?.message === "legacy"
++      if (!valid()) return;
++      if ((error?.message ?? error) === "signin") {
++        recheckSession();
++        return;
++      }
++      status.textContent = error?.message === "legacy"
+         ? t("请先在桌面版迁移旧资料。", "Migrate older data on desktop first.", "請先在桌面版移轉舊資料。")
+         : t("操作未完成，请重新比较。", "Incomplete. Compare again.", "操作未完成，請重新比較。");
+     } finally {
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 69fe4341fafe6fa2995a6ce12f28c6bb4c3713ba..f0b340b58f9a92e75c77722b301ad857a3c16449 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -752,7 +752,7 @@ export function quotaDetails(summary) {
+ 
+ // 统一驱动桌面代理/额度分区与 Android 原生设置「账号与额度」卡片：
+ // 常驻展示已用流量与剩余流量（缺失或不一致回退「—」），非 Windows x64 绝不暴露任何节点控件。
+-export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN", setSigninRequired) {
++export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN", setSigninRequired, createSyncPanel) {
+   const lang = typeof language === "string" && language ? language : "zh-CN";
+   const zh = lang.startsWith("zh");
+   const isTraditional = /^zh-(?:TW|HK|Hant)/i.test(lang);
+@@ -853,10 +853,18 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   }
+ 
+   let account;
+-  let pending = false;
+-  let queued = false;
+   let revision = 0;
+   let timer;
++  // 原生账号只有一个请求槽。整次比较或提交完成后再核验套餐，避免刷新打断用户确认。
++  // 登录、诊断等依赖即时用户手势的操作不经过这里。
++  let idle = Promise.resolve();
++  function exclusive(task) {
++    const result = idle.then(task);
++    // 排队只等待结束，不保留上次预览，也不让失败阻断下一次身份核验。
++    idle = result.then(() => {}, () => {});
++    return result;
++  }
++  const showSync = createSyncPanel?.(root, signal, call, lang, exclusive, () => recheckSession(0));
+ 
+   function setQuota(details = { used: "—", remaining: "—" }, visible = false) {
+     if (!quotaRows) return;
+@@ -876,6 +884,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+     setQuota(undefined, false);
+     if (accountActions) accountActions.hidden = true;
+     show(null);
++    showSync?.(null);
+   }
+ 
+   function showSignedOut() {
+@@ -896,6 +905,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   function recheckSession(delay) {
+     revision++;
+     clear();
++    showWebsiteAccel(signedOutWebsiteAccel);
+     plan.textContent = checking;
+     schedule(delay);
+   }
+@@ -905,8 +915,13 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       if (!account || signOut.disabled) return;
+       const targetAccount = account;
+       signOut.disabled = true;
++      // 立即撤销旧预览和排队中的提交，等当前原生请求结束后再退出。
++      revision++;
++      clearTimeout(timer);
++      clear();
++      showWebsiteAccel(signedOutWebsiteAccel);
+       try {
+-        await call("logout", { account: targetAccount });
++        await exclusive(() => !signal.aborted && call("logout", { account: targetAccount }));
+         if (signal.aborted) return;
+         revision++;
+         clearTimeout(timer);
+@@ -923,6 +938,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+             "Sign-out failed. Check your connection and retry.",
+             "登出失敗，請檢查網路後重試。",
+           );
++          schedule(10000);
+         }
+       } finally {
+         signOut.disabled = false;
+@@ -930,15 +946,14 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+     };
+   }
+ 
+-  // 原生会话和套餐读取共用一个请求槽；切回标签时合并待执行的核验。
+-  async function refresh() {
+-    if (signal.aborted || document.hidden) return;
+-    if (pending) {
+-      queued = true;
+-      return;
+-    }
+-    pending = true;
++  function refresh() {
+     const request = revision;
++    return exclusive(() => {
++      if (request === revision && !signal.aborted && !document.hidden) return checkAccount(request);
++    });
++  }
++
++  async function checkAccount(request) {
+     let delay = 60000;
+     let verified = false;
+     try {
+@@ -955,6 +970,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       setQuota(undefined, true);
+       if (accountActions) accountActions.hidden = proxyControls;
+       show(proxyControls ? user : null);
++      showSync?.(user);
+       showWebsiteAccel(Boolean(user.websiteAcceleration), account);
+       const subscription = await call("subscription", { account });
+       if (request !== revision) return;
+@@ -1000,13 +1016,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+         delay = 10000;
+       }
+     } finally {
+-      pending = false;
+-      if (queued) {
+-        queued = false;
+-        schedule(0);
+-      } else if (request === revision) {
+-        schedule(delay);
+-      }
++      if (request === revision) schedule(delay);
+     }
+   }
+ 
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 6a77ec290b70b9ef134cf41c01aef1758f86266a..b001df8d761d93d229bb50beccb7327a2e25486d 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -6,18 +6,7 @@ import { bookmarkPanel } from "./account_bookmark_sync.js";
+ export function initializeProxy(root, signal) {
+   const lang = document.documentElement.lang || navigator.language || "zh-CN";
+   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+-  const showAccount = bookmarkPanel(root, signal, call, lang);
+-  initializeAccountQuotaCard(root, signal, async (action, input = {}) => {
+-    try {
+-      const data = await call(action, input);
+-      if (!signal.aborted && action === "session") showAccount(data);
+-      if (!signal.aborted && action === "logout") showAccount(null);
+-      return data;
+-    } catch (error) {
+-      if (!signal.aborted && (error === "signin" || action === "session")) showAccount(null);
+-      throw error;
+-    }
+-  }, lang);
++  return initializeAccountQuotaCard(root, signal, call, lang, undefined, bookmarkPanel);
+ }
+ 
+ if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {

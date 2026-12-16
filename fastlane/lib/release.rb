@@ -295,6 +295,7 @@ module AegisRelease
         AegisRelease.require!(/\A[0-9A-Fa-f]{40}\z/.match?(certificate), 'Provide AEGIS_IOS_CERT_SHA1')
         ios_profiles
       end
+      verify_link_portal
       run('python3', File.join(request.root, 'scripts/release/safari_manifest.py'), File.join(request.root, 'apps/ios/SharedWebExtension'))
       if ENV['GITHUB_ACTIONS'] == 'true'
         if ENV['RELEASE_RECOVERABLE'] == 'true'
@@ -397,11 +398,11 @@ module AegisRelease
                          skip_profile_detection: true, disable_package_automatic_updates: true,
                          xcargs: ["MARKETING_VERSION=#{request.version} CURRENT_PROJECT_VERSION=#{request.build}",
                                   "AEGIS_FIREBASE_CHANNEL=#{request.profile} AEGIS_ACCESS_RELEASE_CHANNEL=#{request.profile}",
-                                  geosite_policy_xcode_arguments.shelljoin, @private_beta_xcargs].reject { |argument| argument.to_s.empty? }.join(' '),
+                                  archive_xcode_arguments.shelljoin, @private_beta_xcargs].reject { |argument| argument.to_s.empty? }.join(' '),
                          export_options: { method: 'app-store-connect', teamID: team, signingStyle: 'manual',
                                            provisioningProfiles: profiles, manageAppVersionAndBuildNumber: false,
                                            testFlightInternalTestingOnly: internal_testing_only })
-      verify_bundled_geosite(work)
+      verify_archive_settings(work)
       ipa = File.join(request.directory, name)
       run('python3', firebase_script, 'verify-ipa', *firebase_args, '--artifact', ipa)
       audience_args = private_beta ? ['--external-beta'] : []
@@ -433,20 +434,27 @@ module AegisRelease
       output
     end
 
-    def verify_bundled_geosite(work)
+    def verify_link_portal(*args)
+      run('python3', '-B', File.join(request.root, 'scripts/release/ios_link_portal.py'), *args)
+    end
+
+    def verify_archive_settings(work)
+      verify_link_portal('--archive', File.join(work, 'Aegis.xcarchive'))
       run('python3', '-B', File.join(request.root, 'scripts/release/verify-geosite-release.py'), '--app',
           File.join(work, 'Aegis.xcarchive/Products/Applications/Aegis.app'))
     end
 
-    def geosite_policy_xcode_arguments
-      %w[AEGIS_GEOSITE_POLICY_URL AEGIS_GEOSITE_POLICY_PUBLIC_KEY].filter_map do |key|
+    def archive_xcode_arguments
+      optional = %w[AEGIS_GEOSITE_POLICY_URL AEGIS_GEOSITE_POLICY_PUBLIC_KEY].filter_map do |key|
         "#{key}=#{ENV[key]}" unless ENV[key].to_s.empty?
       end
+      ["AEGIS_LINK_PRODUCTION_PORTAL=#{required('AEGIS_LINK_PRODUCTION_PORTAL')}", *optional]
     end
 
     def stage_ios_package(work, firebase_script, firebase_args)
       # Copy only committed inputs; ignored local files must not enter the archive.
       tracked = AegisRelease.command('git', 'ls-files', '-z', 'apps/ios', 'scripts/release/ios_embedded_core.py',
+                                     'assets/site-panel', 'fixtures/access/share-links',
                                      'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
                                      'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                                      'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json', cwd: request.root).split("\0")

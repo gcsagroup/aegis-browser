@@ -31,7 +31,26 @@ constexpr COLORREF kAccent = RGB(0, 128, 160);
 constexpr COLORREF kTrack = RGB(231, 238, 244);
 constexpr COLORREF kError = RGB(176, 55, 49);
 constexpr wchar_t kWindowClass[] = L"GCSAAegisInstallProgress";
-constexpr wchar_t kTitle[] = L"Aegis Browser 安装程序";
+// 安装程序未加载浏览器资源包，跟随 Windows 界面语言。仅使用系统 API
+// 和静态字面量。
+const wchar_t* InstallerText(const wchar_t* simplified,
+                             const wchar_t* english,
+                             const wchar_t* traditional) {
+  const LANGID language = ::GetUserDefaultUILanguage();
+  if (PRIMARYLANGID(language) != LANG_CHINESE)
+    return english;
+  const WORD region = SUBLANGID(language);
+  return region == SUBLANG_CHINESE_TRADITIONAL ||
+                 region == SUBLANG_CHINESE_HONGKONG ||
+                 region == SUBLANG_CHINESE_MACAU
+             ? traditional
+             : simplified;
+}
+
+const wchar_t* InstallTitle() {
+  return InstallerText(L"Aegis Browser 安装程序", L"Aegis Browser Setup",
+                       L"Aegis Browser 安裝程式");
+}
 
 // 使用系统 GDI+ 抗锯齿；资源不足时退回 GDI，不影响安装或文字可读性。
 // 图形对象在本次绘制内释放，文字仍使用 ClearType，不缩放整块位图。
@@ -165,16 +184,27 @@ void AegisInstallUi::Finish(DWORD exit_code, bool restart_required) {
                   restart_required || manual_launch_);
   } else if (interactive_ && operation_ == Operation::kUninstall) {
     if (exit_code || restart_required) {
-      ::MessageBox(nullptr,
-                   exit_code ? L"卸载未完成。" : L"请重启 Windows 以完成卸载。",
-                   L"Aegis Browser 卸载程序",
-                   MB_OK | (exit_code ? MB_ICONERROR : MB_ICONINFORMATION));
+      ::MessageBox(
+          nullptr,
+          exit_code
+              ? InstallerText(L"卸载未完成。", L"Uninstall did not finish.",
+                              L"解除安裝未完成。")
+              : InstallerText(L"请重启 Windows 以完成卸载。",
+                              L"Restart Windows to finish uninstalling.",
+                              L"請重新啟動 Windows 以完成解除安裝。"),
+          InstallerText(L"Aegis Browser 卸载程序", L"Uninstall Aegis Browser",
+                        L"解除安裝 Aegis Browser"),
+          MB_OK | (exit_code ? MB_ICONERROR : MB_ICONINFORMATION));
     }
   } else if (interactive_ && exit_code != 0 &&
              exit_code != kExistingVersionLaunched) {
     // 窗口创建失败也不能把安装失败变成无声退出；不改变安装器原有退出码。
-    ::MessageBox(nullptr, L"安装未完成，请重新运行安装程序。", kTitle,
-                 MB_OK | MB_ICONERROR);
+    ::MessageBox(
+        nullptr,
+        InstallerText(L"安装未完成，请重新运行安装程序。",
+                      L"Installation did not finish. Run the installer again.",
+                      L"安裝未完成，請重新執行安裝程式。"),
+        InstallTitle(), MB_OK | MB_ICONERROR);
   }
 }
 
@@ -192,16 +222,20 @@ void AegisInstallUi::CreateControls() {
   logo_ = ::CreateWindow(L"STATIC", nullptr, WS_CHILD | WS_VISIBLE | SS_ICON, 0,
                          0, 0, 0, window_, nullptr, nullptr, nullptr);
   title_ = label(L"Aegis Browser");
-  status_ = label(operation_ == Operation::kUninstall ? L"正在准备卸载"
-                                                      : L"正在安装  0%");
+  status_ = label(
+      operation_ == Operation::kUninstall
+          ? InstallerText(L"正在准备卸载", L"Preparing to uninstall",
+                          L"正在準備解除安裝")
+          : InstallerText(L"正在安装  0%", L"Installing  0%", L"正在安裝  0%"));
   progress_ = ::CreateWindow(PROGRESS_CLASS, nullptr, WS_CHILD | WS_VISIBLE, 0,
                              0, 0, 0, window_, nullptr, nullptr, nullptr);
   ::SetWindowSubclass(progress_, ProgressProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
   // 正常安装和成功态没有窗口按钮；失败时才出现可键盘操作的关闭入口。
-  close_ = ::CreateWindow(
-      L"BUTTON", L"关闭", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-      window_, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+  close_ =
+      ::CreateWindow(L"BUTTON", InstallerText(L"关闭", L"Close", L"關閉"),
+                     WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window_,
+                     reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
   ::SetWindowSubclass(close_, CloseButtonProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
   if (prompt_) {
@@ -318,12 +352,23 @@ void AegisInstallUi::ShowUninstallStage(aegis_installer::UninstallStage stage) {
     int percent;
     const wchar_t* text;
   };
-  static constexpr Step steps[] = {
-      {Stage::kPreparing, 0, L"正在准备卸载"},
-      {Stage::kRegistration, 20, L"正在移除快捷方式和注册信息"},
-      {Stage::kFiles, 50, L"正在删除程序文件"},
-      {Stage::kProfile, 75, L"正在清理浏览数据"},
-      {Stage::kFinishing, 90, L"正在完成卸载"}};
+  const Step steps[] = {
+      {Stage::kPreparing, 0,
+       InstallerText(L"正在准备卸载", L"Preparing to uninstall",
+                     L"正在準備解除安裝")},
+      {Stage::kRegistration, 20,
+       InstallerText(L"正在移除快捷方式和注册信息",
+                     L"Removing shortcuts and registration",
+                     L"正在移除捷徑與登錄資訊")},
+      {Stage::kFiles, 50,
+       InstallerText(L"正在删除程序文件", L"Removing application files",
+                     L"正在刪除程式檔案")},
+      {Stage::kProfile, 75,
+       InstallerText(L"正在清理浏览数据", L"Clearing browsing data",
+                     L"正在清除瀏覽資料")},
+      {Stage::kFinishing, 90,
+       InstallerText(L"正在完成卸载", L"Finishing uninstall",
+                     L"正在完成解除安裝")}};
   if (complete_ || operation_ != Operation::kUninstall)
     return;
   for (const auto& step : steps) {
@@ -351,7 +396,10 @@ void AegisInstallUi::RefreshProgress() {
   displayed_rollback_ = rolling_back;
   wchar_t value[80] = {};
   DWORD_PTR arguments[] = {
-      reinterpret_cast<DWORD_PTR>(rolling_back ? L"正在回滚" : L"正在安装"),
+      reinterpret_cast<DWORD_PTR>(
+          rolling_back
+              ? InstallerText(L"正在回滚", L"Rolling back", L"正在復原")
+              : InstallerText(L"正在安装", L"Installing", L"正在安裝")),
       static_cast<DWORD_PTR>(percent)};
   ::FormatMessage(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
                   L"%1!s!  %2!u!%%", 0, 0, value, _countof(value),
@@ -519,8 +567,10 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
   ::SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
   self->window_ = ::CreateWindowEx(
       WS_EX_APPWINDOW, kWindowClass,
-      self->operation_ == Operation::kUninstall ? L"Aegis Browser 卸载程序"
-                                                : kTitle,
+      self->operation_ == Operation::kUninstall
+          ? InstallerText(L"Aegis Browser 卸载程序", L"Uninstall Aegis Browser",
+                          L"解除安裝 Aegis Browser")
+          : InstallTitle(),
       style,
       work.left + (work.right - work.left - (bounds.right - bounds.left)) / 2,
       work.top + (work.bottom - work.top - (bounds.bottom - bounds.top)) / 2,
@@ -691,17 +741,31 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
         ::InvalidateRect(self->progress_, nullptr, FALSE);
       }
       if (!self->failed_) {
-        const wchar_t* status = existing_version
-                                    ? L"已打开现有版本（本次未执行安装）"
-                                    : L"安装完成";
+        const wchar_t* status =
+            existing_version
+                ? InstallerText(
+                      L"已打开现有版本（本次未执行安装）",
+                      L"Opened existing version. No installation performed.",
+                      L"已開啟現有版本（本次未執行安裝）")
+                : InstallerText(L"安装完成", L"Installation complete",
+                                L"安裝完成");
         if (uninstall) {
-          status = lparam ? L"请重启 Windows 以完成卸载" : L"卸载完成";
+          status =
+              lparam ? InstallerText(L"请重启 Windows 以完成卸载",
+                                     L"Restart Windows to finish uninstalling",
+                                     L"請重新啟動 Windows 以完成解除安裝")
+                     : InstallerText(L"卸载完成", L"Uninstall complete",
+                                     L"解除安裝完成");
         }
         ::SetWindowText(self->status_, status);
         if (lparam && !existing_version) {
           if (!uninstall)
-            ::SetWindowText(self->status_,
-                            L"安装完成，请从桌面或开始菜单打开 Aegis Browser");
+            ::SetWindowText(
+                self->status_,
+                InstallerText(
+                    L"安装完成，请从桌面或开始菜单打开 Aegis Browser",
+                    L"Installed. Open Aegis Browser from the desktop or Start.",
+                    L"安裝完成，請從桌面或開始功能表開啟 Aegis Browser"));
           ::ShowWindow(self->close_, SW_SHOW);
           return 0;
         }
@@ -714,16 +778,29 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
         DWORD_PTR code = wparam;
         ::FormatMessage(
             FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-            uninstall ? L"卸载未完成（错误代码：%1!u!）"
-                      : L"安装未完成（错误代码：%1!u!）",
+            uninstall ? InstallerText(L"卸载未完成（错误代码：%1!u!）",
+                                      L"Uninstall failed (error %1!u!)",
+                                      L"解除安裝未完成（錯誤碼 %1!u!）")
+                      : InstallerText(L"安装未完成（错误代码：%1!u!）",
+                                      L"Installation failed (error %1!u!)",
+                                      L"安裝未完成（錯誤碼 %1!u!）"),
             0, 0, detail, sizeof(detail) / sizeof(detail[0]),
             reinterpret_cast<va_list*>(&code));
-        ::SetWindowText(self->status_,
-                        uninstall && wparam == ERROR_BUSY
-                            ? L"请关闭 Aegis Browser 后重新卸载"
-                        : detail[0]
-                            ? detail
-                            : (uninstall ? L"卸载未完成" : L"安装未完成"));
+        ::SetWindowText(
+            self->status_,
+            uninstall && wparam == ERROR_BUSY
+                ? InstallerText(
+                      L"请关闭 Aegis Browser 后重新卸载",
+                      L"Close Aegis Browser and try uninstalling again",
+                      L"請關閉 Aegis Browser 後重新解除安裝")
+            : detail[0]
+                ? detail
+                : (uninstall ? InstallerText(L"卸载未完成",
+                                             L"Uninstall did not finish",
+                                             L"解除安裝未完成")
+                             : InstallerText(L"安装未完成",
+                                             L"Installation did not finish",
+                                             L"安裝未完成")));
         ::ShowWindow(self->close_, SW_SHOW);
         ::SetFocus(self->close_);
       }

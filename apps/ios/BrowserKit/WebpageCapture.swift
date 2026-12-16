@@ -8,6 +8,22 @@ public enum WebpageCaptureError: Error, Equatable {
 
 @MainActor
 extension BrowserTab {
+    public func captureVisiblePage() async throws -> UIImage {
+        guard let scheme = url?.scheme, ["http", "https"].contains(scheme),
+              protectionIncident == nil, !isLoading else { throw WebpageCaptureError.unavailable }
+        let view = webView
+        let epoch = navigationEpoch
+        let viewport = view.bounds.inset(by: view.scrollView.adjustedContentInset)
+        guard viewport.width > 1, viewport.height > 1 else { throw WebpageCaptureError.unavailable }
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = viewport
+        configuration.afterScreenUpdates = true
+        let image = try await view.takeSnapshot(configuration: configuration)
+        guard !Task.isCancelled, !isDisposed, epoch == navigationEpoch, view === webView,
+              protectionIncident == nil else { throw WebpageCaptureError.unavailable }
+        return image
+    }
+
     public func captureFullPage() async throws -> UIImage {
         guard let scheme = url?.scheme, ["http", "https"].contains(scheme),
               protectionIncident == nil, !isLoading else {

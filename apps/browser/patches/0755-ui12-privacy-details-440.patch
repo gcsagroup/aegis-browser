@@ -1,0 +1,256 @@
+From 39dbbaf415992219accdddd50f79c4b2c2fabbe3 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:46:02 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=9C=A8=E6=9C=AC=E6=AC=A1=E4=BC=9A=E8=AF=9D?=
+ =?UTF-8?q?=E8=A7=A3=E9=87=8A=E8=B7=B3=E8=BD=AC=E7=AB=99=E7=82=B9=E4=B8=8E?=
+ =?UTF-8?q?=E7=BD=91=E9=A1=B5=E7=94=B5=E6=B1=A0=E4=BF=9D=E6=8A=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_bounce_observer.cc |  3 +-
+ chrome/browser/aegis/aegis_service.cc         | 23 +++++++++++++-
+ chrome/browser/aegis/aegis_service.h          |  4 ++-
+ .../browser/aegis/aegis_service_unittest.cc   | 30 +++++++++++++++++++
+ chrome/browser/aegis/privacy_event_store.cc   |  2 ++
+ .../aegis/privacy_event_store_unittest.cc     | 18 +++++++++++
+ chrome/browser/resources/aegis/aegis.ts       | 20 ++++++++++++-
+ .../settings/aegis_page/settings_catalog.ts   |  2 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 12 ++++++++
+ 9 files changed, 109 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_bounce_observer.cc b/chrome/browser/aegis/aegis_bounce_observer.cc
+index 442e350d89622d70494b2bb2d6d106f6e9e385d5..42d086e042fad90a8f75f15b2540c0df39a3b58b 100644
+--- a/chrome/browser/aegis/aegis_bounce_observer.cc
++++ b/chrome/browser/aegis/aegis_bounce_observer.cc
+@@ -88,7 +88,8 @@ void BounceObserver::OnChainHandled(
+     // Browser logs can outlive an Incognito session; keep site identity only
+     // in the Profile-scoped in-memory event store.
+     LOG(INFO) << "Aegis: clearing cookies for a bounce tracker";
+-    service->RecordBounceClear(redirect->site);
++    service->RecordBounceClear(redirect->site, chain->initial_site,
++                               chain->final_site);
+     DeleteSiteCookies(redirect->site);
+   }
+ }
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index fc4560855ed167d3cba4bc064c2e270e221b853e..7762d3bbed1f1b754bc4932dd819e90623eac9c9 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -69,6 +69,7 @@
+ #include "content/public/browser/global_routing_id.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+ #include "url/gurl.h"
+ 
+@@ -2774,7 +2775,9 @@ void AegisService::RecordDeletedCookie(const std::string& name,
+   PushPrivacyEvent(std::move(event));
+ }
+ 
+-void AegisService::RecordBounceClear(const std::string& site) {
++void AegisService::RecordBounceClear(const std::string& site,
++                                     const std::string& initial_site,
++                                     const std::string& final_site) {
+   if (site.empty()) {
+     return;
+   }
+@@ -2783,6 +2786,24 @@ void AegisService::RecordBounceClear(const std::string& site) {
+   event.kind = "bounce";
+   event.reason = "storage-clear";
+   event.display_domain = SiteKeyForHost(site);
++  // 只给普通资料本次会话的详情补充首尾站点。不保留 IP、内网单标签、
++  // 子域名或带路径、查询参数的输入。缺一端时仍显示原有的清理记录。
++  if (profile_ && profile_->IsRegularProfile() && !profile_->IsOffTheRecord()) {
++    const auto registrable = [](const std::string& value) -> std::string {
++      if (value.empty() || value.size() > 253 ||
++          !std::ranges::all_of(value, [](char c) {
++            return base::IsAsciiAlphaNumeric(c) || c == '.' || c == '-';
++          })) {
++        return {};
++      }
++      return net::registry_controlled_domains::GetDomainAndRegistry(
++          value, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++    };
++    auto from = registrable(initial_site);
++    auto to = registrable(final_site);
++    if (!from.empty() && !to.empty())
++      event.details = {from, to};
++  }
+   event.first_unix_seconds = NowUnixSeconds();
+   event.last_unix_seconds = event.first_unix_seconds;
+   PushPrivacyEvent(std::move(event));
+diff --git a/chrome/browser/aegis/aegis_service.h b/chrome/browser/aegis/aegis_service.h
+index e0b658402859aaea43dfab014179af0150810885..e1f9321010607c8aa3cb2dcfb810a7048584130f 100644
+--- a/chrome/browser/aegis/aegis_service.h
++++ b/chrome/browser/aegis/aegis_service.h
+@@ -346,7 +346,9 @@ class AegisService : public KeyedService,
+   void RecordDeletedCookie(const std::string& name,
+                            const std::string& domain,
+                            const std::string& category);
+-  void RecordBounceClear(const std::string& site);
++  void RecordBounceClear(const std::string& site,
++                         const std::string& initial_site,
++                         const std::string& final_site);
+   void RecordBlockedRequest(const GURL& url,
+                             const std::string& reason,
+                             const std::string& cname_alias,
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index 7639a3f1fb3d1d4520d6c5f73659dfd3cfa8e5e6..9b0c2dffbdeb204632765d7e62e667bb2fdaf99e 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -398,6 +398,36 @@ TEST_F(AegisServiceModelSettingsTest,
+             off_the_record_service->RecentPrivacyEvents()[0].site_key);
+ }
+ 
++TEST_F(AegisServiceModelSettingsTest,
++       BounceDetailsOnlyExposeRegistrableSitesInRegularSession) {
++  auto* regular = service();
++  regular->RecordBounceClear("cdn.redirect.example", "news.start.example",
++                             "shop.end.example");
++  auto events = regular->RecentPrivacyEvents();
++  ASSERT_EQ(1u, events.size());
++  EXPECT_EQ("redirect.example", events.front().display_domain);
++  EXPECT_EQ((std::vector<std::string>{"start.example", "end.example"}),
++            events.front().details);
++  regular->RecordBounceClear("other.example", "start.example/path?token=test",
++                             "end.example");
++  regular->RecordBounceClear("ip.example", "start.example", "192.0.2.1");
++  regular->RecordBounceClear("missing.example", "", "end.example");
++  events = regular->RecentPrivacyEvents();
++  ASSERT_EQ(4u, events.size());
++  for (const auto& event : events) {
++    if (event.display_domain != "redirect.example")
++      EXPECT_TRUE(event.details.empty());
++  }
++  auto* priv = AegisServiceFactory::GetForProfile(
++      profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true));
++  ASSERT_TRUE(priv);
++  priv->RecordBounceClear("redirect.example", "a.example", "b.example");
++  const auto private_events = priv->RecentPrivacyEvents();
++  ASSERT_EQ(1u, private_events.size());
++  EXPECT_TRUE(private_events.front().details.empty());
++  EXPECT_EQ(4u, regular->RecentPrivacyEvents().size());
++}
++
+ TEST_F(AegisServiceModelSettingsTest,
+        IncognitoDisablesAiControlWithoutAutomaticReenable) {
+   AegisService* regular = service();
+diff --git a/chrome/browser/aegis/privacy_event_store.cc b/chrome/browser/aegis/privacy_event_store.cc
+index c667cf5db3584b4dfb625d8e53bc3906ff64ae83..d20557cb9e4c4b8fb129365d6c318e8ca3f14904 100644
+--- a/chrome/browser/aegis/privacy_event_store.cc
++++ b/chrome/browser/aegis/privacy_event_store.cc
+@@ -73,6 +73,8 @@ bool PrivacyEventStore::SameGroup(const PrivacyEvent& left,
+   return left.document_id == right.document_id &&
+          left.site_key == right.site_key && left.kind == right.kind &&
+          left.reason == right.reason &&
++         // 跳转详情是有顺序的两个站点，不能把经过同一个中转站的不同页面拼在一起。
++         (left.kind != "bounce" || left.details == right.details) &&
+          left.display_domain == right.display_domain;
+ }
+ 
+diff --git a/chrome/browser/aegis/privacy_event_store_unittest.cc b/chrome/browser/aegis/privacy_event_store_unittest.cc
+index ad87bc4b92c49ab945a45d35b0f876ea6045bcd3..810219e15681fc979f9a0b511c3c3f8fdf0b0d33 100644
+--- a/chrome/browser/aegis/privacy_event_store_unittest.cc
++++ b/chrome/browser/aegis/privacy_event_store_unittest.cc
+@@ -41,6 +41,24 @@ TEST(PrivacyEventStoreTest, AggregatesOnlyWithinSameDocumentAndWindow) {
+   EXPECT_EQ(2, recent[2].count);
+ }
+ 
++TEST(PrivacyEventStoreTest, KeepsBounceEndpointsPairedAcrossAggregation) {
++  PrivacyEventStore store;
++  auto event = Event("", "middle.test", "bounce", "middle.test", 10);
++  event.details = {"from.test", "to.test"};
++  store.Record(event);
++  store.Record(event);
++  event.details = {"to.test", "from.test"};
++  store.Record(event);
++  event.details.clear();
++  store.Record(event);
++  const auto events = store.Recent();
++  ASSERT_EQ(3u, events.size());
++  EXPECT_TRUE(events[0].details.empty());
++  EXPECT_EQ((std::vector<std::string>{"to.test", "from.test"}), events[1].details);
++  EXPECT_EQ((std::vector<std::string>{"from.test", "to.test"}), events[2].details);
++  EXPECT_EQ(2, events[2].count);
++}
++
+ TEST(PrivacyEventStoreTest, FiltersDocumentAndSiteScopedEvents) {
+   PrivacyEventStore store;
+   store.Record(Event("doc-a", "a.test", "block", "tracker.test", 10));
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index f3d4da93ed1aa56995dded43c03742527574cb68..59033be7eabb9847e38729d634775f988067370e 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1169,7 +1169,19 @@ function fillActivityLog(events: PrivacyEvent[]) {
+     }
+     li.append(kind, ' ', target);
+ 
+-    const description = [event.reason, event.details?.join(', ')].filter(Boolean).join(' · ');
++    let description = [event.reason, event.details?.join(', ')].filter(Boolean).join(' · ');
++    if (event.kind === 'bounce') {
++      // 仅显示同一条完整链的站点。旧记录或私密资料不推断来源和去向。
++      const chain = event.details;
++      description = settingsText('请求清理跳转站点的 Cookie',
++          'Requested cookie cleanup for the redirect site', '已要求清除跳轉網站的 Cookie');
++      if (chain?.length === 2 && [chain[0], event.domain, chain[1]].every(
++          site => site && /^[a-z0-9.-]+$/i.test(site))) {
++        description += ' · ' + settingsText('来源', 'From', '來源') + ' ' + chain[0] +
++            ' → ' + settingsText('跳转', 'Redirect', '跳轉') + ' ' + event.domain +
++            ' → ' + settingsText('最终站点', 'Destination', '最終網站') + ' ' + chain[1];
++      }
++    }
+     if (description) {
+       const reason = document.createElement('span');
+       reason.className = 'event-reason';
+@@ -1670,6 +1682,12 @@ async function init() {
+     return;
+   }
+   initializeFingerprintMode();
++  if (embeddedSettings && settingsSection === 'privacy') {
++    getRequiredElement('fingerprint-hint').append(' ', settingsText(
++        '网页读取电池信息也受顶层网站的指纹防护控制。要撤销本站例外，请在盾牌里选择“跟随全局”并重新加载。',
++        'Battery access follows the top-level site’s fingerprint protection. To remove an exception, choose “Use global setting” in the shield and reload.',
++        '網頁讀取電池資訊也受頂層網站的指紋防護控制。要撤銷本站例外，請在盾牌中選擇「跟隨全域」並重新載入。'));
++  }
+   const status: AegisStatus =
+       withRendererPolicyWorkerStatus(await requestSettings('getStatus'));
+   applyStatus(status);
+diff --git a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+index 10772ac8b69b66b34284d97849081940e2bc44c9..d4660b29d03e3fd4e490be1264c516d987913b69 100644
+--- a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
++++ b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+@@ -53,7 +53,7 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+ 
+   section('settings:security', '隐私与网站权限', '隱私與網站權限', 'Privacy and permissions');
+   add('protection', '/aegisPrivacy', '隐私与网站权限', '隱私與網站權限', 'Privacy and site permissions', '跟踪器拦截 追蹤器攔截 钓鱼网站防护 網路釣魚 挖矿脚本检测 清理跟踪参数 自动更新过滤列表 廣告 過濾規則 广告与跟踪过滤规则 隱私 清除追蹤參數 本地隐私处理 伪装跟踪防护 跳转跟踪防护 Cookie tracking phishing mining filter lists');
+-  add('fingerprint', '/aegisPrivacy#fingerprint', '指纹防护 · 本站严格模式在盾牌中设置', '指紋防護 · 本站嚴格模式在盾牌中設定', 'Fingerprint protection · Strict mode is in the site shield', '严格指纹 嚴格指紋 指纹严格 指紋嚴格 指纹保护 指紋保護 strict fingerprinting', true);
++  add('fingerprint', '/aegisPrivacy#fingerprint', '指纹防护 · 本站严格模式在盾牌中设置', '指紋防護 · 本站嚴格模式在盾牌中設定', 'Fingerprint protection · Strict mode is in the site shield', '严格指纹 嚴格指紋 指纹严格 指紋嚴格 指纹保护 指紋保護 网页电池信息 網頁電池資訊 battery access strict fingerprinting', true);
+   add('privacy', '/privacy', '隐私和安全', '隱私權和安全性', 'Privacy and security', '清除浏览数据 清除瀏覽資料 cookie 安全检查');
+   add('permissions', '/content', '网站权限与例外', '網站權限與例外', 'Site permissions and exceptions', '位置 摄像头 麦克风 相機 麥克風');
+ 
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 4cfa2389631a90fbdc60295064e4d4e338aef9d3..9df1b7d16e594b52c340299fb075b161de671caf 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -2217,6 +2217,18 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     rule->SetPreferredSize(gfx::Size(0, 1));
+     rule->SetBackground(views::CreateSolidBackground(ui::kColorSeparator));
+     AddSiteFingerprintControl(parent, true);
++    // 电池 API 使用顶层主机的指纹策略，没有独立的授权或到期计时。
++    const auto battery = service->IsFingerprintGuardDisabledForHost(address_)
++        ? Copy(u"本站电池读取保护已关闭。选“跟随全局”并重新加载可撤销例外。",
++               u"Battery protection is off for this site. Choose “Use global setting” and reload to remove the exception.",
++               u"本站電池讀取防護已關閉。選「跟隨全域」並重新載入可撤銷例外。")
++        : Copy(u"网页电池信息跟随本站指纹防护，暂停防护时也会暂停。",
++               u"Battery access follows this site’s fingerprint protection, including pauses.",
++               u"網頁電池資訊跟隨本站指紋防護，暫停防護時也會暫停。");
++    auto* hint = PanelText(parent, battery, 12, false,
++                           ui::kColorLabelForegroundSecondary);
++    hint->SetMultiLine(true);
++    hint->SetAllowCharacterBreak(true);
+     const auto ua = service->SiteUserAgent(address_);
+     SiteRow(parent, vector_icons::kDevicesIcon, u"User Agent", Section("ua"),
+             ua.empty() ? Copy(u"系统默认", u"System default", u"系統預設")

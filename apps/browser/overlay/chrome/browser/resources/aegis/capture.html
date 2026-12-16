@@ -11,7 +11,9 @@
   <header>
     <h1 id="title"></h1>
     <div id="actions" hidden>
-      <button id="crop"></button>
+      <button id="crop" aria-pressed="false"></button>
+      <button id="mask" aria-pressed="false"></button>
+      <button id="undo-mask" hidden></button>
       <button id="reset" hidden></button>
       <label id="zoom-label"><span id="zoom-text"></span>
         <input id="zoom" type="range" min="50" max="230" value="100">
@@ -23,11 +25,12 @@
     <p id="status" role="status"></p>
   </header>
   <main id="preview" hidden>
-    <div id="paper"><img id="source" alt="" draggable="false"><div id="outline" hidden></div></div>
+    <div id="paper"><img id="source" alt="" draggable="false"><div id="outline" hidden></div><div id="masks" aria-hidden="true"></div></div>
   </main>
   <section id="ocr" hidden>
     <textarea id="text" readonly rows="5"></textarea>
     <button id="copy-text" hidden></button>
+    <button id="local-retry"></button>
     <button id="server" hidden></button>
   </section>
   <dialog id="confirmation">

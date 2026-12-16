@@ -1,16 +1,16 @@
-From d261f9084d377517ce048c02440451854ec74da3 Mon Sep 17 00:00:00 2001
+From c694035f9fd4ff7ba927440cfde2715cf25526ec Mon Sep 17 00:00:00 2001
 From: Aegis <dev@localhost>
-Date: Mon, 14 Dec 2026 12:31:10 +0800
+Date: Wed, 16 Dec 2026 12:39:02 +0800
 Subject: [PATCH] Keep userscript page details and editor actions in place
 
 ---
  .../browser/resources/aegis/enhancements.css  | 41 ++++++++++++-
- .../browser/resources/aegis/enhancements.js   | 57 ++++++++++++++-----
- .../settings/aegis_page/aegis_page.html       | 51 ++++++++++++++---
- 3 files changed, 125 insertions(+), 24 deletions(-)
+ .../browser/resources/aegis/enhancements.js   | 61 +++++++++++++------
+ .../settings/aegis_page/aegis_page.html       | 51 +++++++++++++---
+ 3 files changed, 127 insertions(+), 26 deletions(-)
 
 diff --git a/chrome/browser/resources/aegis/enhancements.css b/chrome/browser/resources/aegis/enhancements.css
-index 03a481e7aa0e6dafd48cd7c816f2fe9aca22bebe..6563edb5c81d9848adaef73d1bdff13f9fd5695e 100644
+index ce130323b3d0a36b84ab2f0f8664655ebd86e26a..785a0092b7fc3096b5106523595aa89cc41ea5e6 100644
 --- a/chrome/browser/resources/aegis/enhancements.css
 +++ b/chrome/browser/resources/aegis/enhancements.css
 @@ -39,8 +39,45 @@ button.danger { color: light-dark(#b3261e, #f2b8b5); }
@@ -62,10 +62,10 @@ index 03a481e7aa0e6dafd48cd7c816f2fe9aca22bebe..6563edb5c81d9848adaef73d1bdff13f
  .item:first-child { padding-top: 0; }
  .item:last-child { border: 0; padding-bottom: 0; }
 diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
-index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca8702c71c 100644
+index 2f2cd420af9df545a79364d8393132cdcaf2cb5f..c78610a1ec7133450f311209c02ae574a9fc4f1c 100644
 --- a/chrome/browser/resources/aegis/enhancements.js
 +++ b/chrome/browser/resources/aegis/enhancements.js
-@@ -39,14 +39,14 @@ const pageRequest = (op) => {
+@@ -101,14 +101,14 @@ const pageRequest = (op) => {
    if (!t) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
    return { op, tab: t.id, url: t.url, document: t.document };
  };
@@ -82,14 +82,16 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
      } finally { $(id).disabled = false; }
    };
  }
-@@ -93,11 +93,15 @@ function scriptSwitch(script) {
+@@ -155,6 +155,8 @@ function scriptSwitch(script) {
  function edit(script) {
    generation++;
    record = script;
 +  // 列表和编辑器共用选择器，保留盾牌深链接以及用户随后选中的标签。
 +  $("editor-target").append($("target-panel"));
-   $("manager").hidden = true;
-   $("editor").hidden = false;
+   $("generate").disabled = false;
+   $("goal").value = "";
+   context = "";
+@@ -167,6 +169,8 @@ function edit(script) {
    $("source").value = script?.source || core.template(target()?.url);
    $("world").value = script?.world || "isolated";
    $("frames").checked = script?.allFrames || false;
@@ -98,7 +100,7 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
    $("editor-title").textContent = script
      ? script.metadata.name + uiText(" · 第 ") + script.revision + uiText(" 版")
      : uiText("新脚本草稿");
-@@ -129,7 +133,9 @@ function check() {
+@@ -200,7 +204,9 @@ function check() {
  }
  function render(next) {
    state = next;
@@ -109,14 +111,14 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
    $("tabs").replaceChildren();
    const choose = document.createElement("option"); choose.value = ""; choose.textContent = uiText("选择目标网页"); $("tabs").append(choose);
    for (const t of state.tabs || []) {
-@@ -221,21 +227,33 @@ function renderEditorRuntime() {
- }
+@@ -293,21 +299,33 @@ function renderEditorRuntime() {
  function selectTarget() {
    const t = target();
+   showTarget();
 -  $("scope").textContent = t?.url || uiText("请在另一个标签打开目标网页，然后刷新列表。");
 +  $("scope").textContent = t?.url ||
 +    (state.tabs?.length ? "" : uiText("请在另一个标签打开目标网页，然后刷新列表。"));
-+  $("target-status").textContent = t?.error || "";
++  $("target-status").textContent = errorText(t?.error || "");
 +  $("choose-recovery-target").hidden = !!t;
 +  $("recovery-actions").hidden = !t;
 +  $("recovery-scope").textContent = t?.url || "";
@@ -147,7 +149,7 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
      label.textContent = script.metadata.name + " · " +
        (status?.trial ? uiText("试运行 · ") : "") +
        ({completed: uiText("已执行"), running: uiText("执行中"), failed: uiText("执行失败")}[status?.status] ||
-@@ -243,7 +261,7 @@ function selectTarget() {
+@@ -315,7 +333,7 @@ function selectTarget() {
        (status?.mainFrame === false ? uiText("（子框架）") : "");
      row.append(label);
      if (status?.error) { const error = document.createElement("p"); error.textContent = status.error; row.append(error); }
@@ -156,16 +158,16 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
        row.append(button(menu.label, async () => {
          await request({ ...pageRequest("menu"), id: menu.id });
          notify(uiText("已调用脚本命令，请检查页面。"));
-@@ -251,8 +269,6 @@ function selectTarget() {
+@@ -323,8 +341,6 @@ function selectTarget() {
      $("runtime").append(row);
    }
    if (!$("runtime").childElementCount) $("runtime").textContent = uiText("此页面没有适用脚本。");
 -  renderEditorRuntime();
--  if (t?.error) notify(t.error);
+-  if (t?.error) notify(errorText(t.error));
  }
  async function save() {
    if (editBusy) throw Error(uiText("正在保存，请稍候。"));
-@@ -280,8 +296,9 @@ async function save() {
+@@ -352,8 +368,9 @@ async function save() {
  $("tabs").onchange = selectTarget;
  action("refresh", async () => {
    render(await request({ op: "state" }));
@@ -177,8 +179,8 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
  action("refresh-trial", async () => {
    render(await request({ op: "state" }));
  });
-@@ -299,13 +316,17 @@ action("new", () => { edit(null); $("ai-editor").open = false; });
- if ($("new-ai")) action("new-ai", () => { edit(null); $("ai-editor").open = true; });
+@@ -375,13 +392,17 @@ if ($("new-ai")) action("new-ai", () => {
+ });
  if ($("script-search")) $("script-search").oninput = () => render(state);
  if ($("script-filter")) $("script-filter").onchange = () => render(state);
 -if ($("runtime-panel")) $("runtime-panel").ontoggle = () => { $("target-panel").hidden = !$("runtime-panel").open; };
@@ -196,21 +198,25 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
    $("editor").hidden = true;
    $("manager").hidden = false;
    $("new").focus();
-@@ -333,9 +354,11 @@ action("check", () => {
+@@ -408,11 +429,13 @@ action("check", () => {
+ });
  action("save", save);
  action("trial", async () => {
-   check();
+-  check();
 -  $("target-panel").hidden = false;
++  const metadata = check();
    const t = target();
 -  if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
+-  if (!core.applies(parseMetadata($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
 +  if (!t) {
 +    $("tabs").focus();
 +    throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。"));
 +  }
-   if (!core.applies(core.parse($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
++  if (!core.applies(metadata, t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
    if (
      !confirm(
-@@ -359,6 +382,10 @@ action("trial", async () => {
+       uiText("在以下真实网页试运行？\n") +
+@@ -435,6 +458,10 @@ action("trial", async () => {
      uiText("已安排试运行：") + (r.result?.result?.value || uiText("请检查网页效果，并刷新运行状态。")),
    );
  });
@@ -220,12 +226,12 @@ index f7bda08e52914c07556c45fafda98358923d2e81..ea6244b4bb785cd76e46610e34104cca
 +};
  action("rollback", async () => {
    if (!record) throw Error(uiText("先选择已有脚本。"));
-   const next = await request({
+   if (!confirm(phrase("回退会替换编辑区内容，并将此脚本恢复为未启用草稿。继续？",
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index b59f7b5eb84ddc16aa6a2c1ed0c8d65c7e93b9c5..55ade76adb002b4ff86619d3fd75e3458fc0fd5b 100644
+index 0b50b18974e947dabdb7b2ed6073edb624d3e466..fbe814c72c5beb8acebf7c0d99a155563136d198 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-@@ -234,10 +234,6 @@
+@@ -215,10 +215,6 @@
  <template is="dom-if" if="[[isMode_(mode, 'scripts')]]">
    <div id="enhancement-root">
      <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
@@ -236,7 +242,7 @@ index b59f7b5eb84ddc16aa6a2c1ed0c8d65c7e93b9c5..55ade76adb002b4ff86619d3fd75e345
      <div id="manager">
        <section class="settings-card">
          <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
-@@ -264,12 +260,42 @@
+@@ -249,12 +245,42 @@
          </section>
        </details>
        <div class="settings-card settings-support">
@@ -281,7 +287,7 @@ index b59f7b5eb84ddc16aa6a2c1ed0c8d65c7e93b9c5..55ade76adb002b4ff86619d3fd75e345
        <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
        <details id="ai-editor"><summary>AI 编写与修复</summary>
          <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
-@@ -279,7 +305,18 @@
+@@ -264,7 +290,18 @@
        <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
        <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label class="settings-row">在匹配的子框架运行<input type="checkbox" role="switch" id="frames" /></label></details>
        <p id="permissions" role="status"></p>

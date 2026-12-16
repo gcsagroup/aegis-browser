@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AegisLinkPortal</key>
+	<string>$(AEGIS_LINK_PRODUCTION_PORTAL)</string>
 	<key>AegisReleaseProfile</key>
 	<string>$(AEGIS_ACCESS_RELEASE_CHANNEL)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -108,6 +110,13 @@
     <key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
+			<key>CFBundleTypeName</key><string>BitTorrent</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array><string>org.bittorrent.torrent</string></array>
+		</dict>
+		<dict>
 			<key>CFBundleTypeName</key>
 			<string>Markdown 文档</string>
 			<key>CFBundleTypeRole</key>
@@ -146,6 +155,16 @@
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.bittorrent.torrent</string>
+			<key>UTTypeDescription</key><string>BitTorrent</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key><array><string>torrent</string></array>
+				<key>public.mime-type</key><string>application/x-bittorrent</string>
+			</dict>
+		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>net.daringfireball.markdown</string>

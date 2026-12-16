@@ -45,7 +45,8 @@ def verify_source(source, browser=BROWSER, platform='desktop'):
         if not item.is_file():
             continue
         relative = item.relative_to(browser / 'overlay')
-        if '.DS_Store' in relative.parts:
+        if '.DS_Store' in relative.parts or (
+                item.parent.name == '__pycache__' and item.suffix == '.pyc'):
             continue
         target = source / relative
         if not target.is_file() or item.read_bytes() != target.read_bytes():

@@ -51,10 +51,13 @@ async function setup(t: TestContext, independentView = false) {
   native.addTab({ tabId: 'A', title: 'Capture fixture', url: 'https://capture.test/', activate: true });
   const app = await listenAssistantApp(host, randomBytes(32).toString('hex'), { browser: native.browser }), facilities = imageFacilities();
   const pages: Awaited<ReturnType<typeof openAppTestPage>>[] = [];
-  const open = async (surfaceId: string) => {
-    const scope = await native.open(surfaceId); const page = await openAppTestPage({ origin: app.origin, token: scope.token, initializeWindow: facilities.initializeWindow,
+  const open = async (surfaceId: string, beforeRequest?: (request: Request) => Promise<void>) => {
+    const scope = await native.open(surfaceId); const page = await openAppTestPage({ origin: app.origin, token: scope.token, beforeRequest, initializeWindow: facilities.initializeWindow,
       expectedCloseStatus: () => closed && surfaceId === 'first' ? 403 : 200 }); pages.push(page);
-    await page.wait(() => !!page.sessionId && !page.button('capture-region').disabled, 'native screenshot ready'); return page;
+    // 会话编号先于原生绑定写入。等用户真正能打开添加菜单再切换网页。
+    await page.wait(() => !!page.sessionId && page.element('loading-state').hidden
+      && !page.button('capture-region').hidden && !page.button('capture-region').disabled, 'native screenshot ready');
+    return page;
   };
   t.after(async () => { for (const page of pages) await page.close(); await app.dispose(); await host.fiber.dispose(); await native.close(); await rm(dataRoot, { recursive: true, force: true }); });
   const start = async (page: Awaited<ReturnType<typeof openAppTestPage>>) => { page.button('add-pages').click(); page.button('capture-region').click(); await page.wait(() => serial > 0, 'multi selector started'); };
@@ -89,7 +92,9 @@ test('actual composer retains chat A references on page B, edits them, captures 
   const removal=h.native.requests.find(r=>r.method==='context/capture-release'&&r.payload.regionId==='from-B')!;
   assert.equal(removal.payload.sessionId,other,'removal keeps the original Native B owner');
   h.regions.set('replacement-from-B','ready');await page.wait(()=>count(page)===1,'another B screenshot can replace it in A');
-  h.finish();await page.wait(()=>!page.button('add-pages').disabled,'capture ended');
+  h.finish();
+  await page.wait(() => !page.button('capture-region').disabled
+    && h.native.requests.some(r => r.method === 'context/capture-release' && !r.payload.regionId), 'capture ended');
   page.edit('这张图是什么？');page.button('send').click();
   await page.wait(()=>h.model.calls.length===1&&page.button('stop').hidden,'screenshot sent through actual composer');
   assert.equal(page.sessionId,sid);assert.equal(count(page),0);
@@ -196,4 +201,34 @@ test('a second view cannot send a draft deleted from the first view after select
   second.button('send').click();
   await second.wait(() => second.element('status').classList.contains('error') || count(second) === 0, 'stale draft is refused before upload', true);
   assert.equal(h.model.calls.length, 0);
+});
+
+test('发送截图等待资料准备时原生选择器已经关闭，仍只发送一次并保留图片', {timeout: 35_000}, async t => {
+  const h = await setup(t, true);
+  const release = Promise.withResolvers<void>();
+  let preparing = false, seals = 0;
+  const page = await h.open('first', async request => {
+    const path = new URL(request.url).pathname;
+    if (path === '/bridge/browser/regions/seal') seals++;
+    if (path === '/bridge/browser/workspace-request/prepare') {
+      preparing = true;
+      await release.promise;
+    }
+  });
+  const sessionId = page.sessionId;
+  await h.start(page);
+  h.regions.set('ready-before-send', 'ready');
+  await page.wait(() => count(page) === 1 && !page.button('send').disabled, '截图可发送');
+  page.edit('请描述这张截图');
+  page.button('send').click();
+  try {
+    await page.wait(() => preparing, '开始准备资料');
+    h.finish();
+    await page.wait(() => !page.button('capture-region').disabled
+      && h.native.requests.some(r => r.method === 'context/capture-release' && !r.payload.regionId), '已关闭原生截图选择器');
+  } finally { release.resolve(); }
+  await page.wait(() => h.model.calls.length === 1 && page.button('stop').hidden, '发送完成');
+  assert.equal(page.sessionId, sessionId);
+  assert.equal(seals, 0);
+  assert.equal(h.model.calls[0]!.messages.flatMap(m => m.content).filter(b => b.type === 'image').length, 1);
 });

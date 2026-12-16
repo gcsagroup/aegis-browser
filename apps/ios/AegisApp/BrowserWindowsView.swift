@@ -81,7 +81,11 @@ struct BrowserWindowsView: View {
             .alert("删除已保存窗口？", isPresented: Binding(get: { deletingID != nil }, set: { if !$0 { deletingID = nil } })) {
                 Button("删除", role: .destructive) {
                     guard let deletingID else { return }
-                    do { try windows.removeSavedWindow(deletingID); error = nil }
+                    do {
+                        try windows.removeSavedWindow(deletingID)
+                        browser.preferences.forgetPageWatches(window: deletingID)
+                        error = nil
+                    }
                     catch { self.error = .error(error) }
                     self.deletingID = nil
                 }

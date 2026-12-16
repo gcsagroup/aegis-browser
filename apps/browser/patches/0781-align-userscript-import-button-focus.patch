@@ -1,6 +1,6 @@
-From a82c9e3cb772bc4a9955d448da21453c3c37d98d Mon Sep 17 00:00:00 2001
+From f14e01044e4c2dff92c9cd08f54525f03ce65609 Mon Sep 17 00:00:00 2001
 From: Aegis <dev@localhost>
-Date: Mon, 14 Dec 2026 13:38:30 +0800
+Date: Wed, 16 Dec 2026 12:39:03 +0800
 Subject: [PATCH] Align userscript import focus with the other script actions
 
 ---
@@ -9,10 +9,10 @@ Subject: [PATCH] Align userscript import focus with the other script actions
  2 files changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
-index ea6244b4bb785cd76e46610e34104cca8702c71c..bfb58b9f3f6ca0568666e308f46776982cb4cc76 100644
+index c78610a1ec7133450f311209c02ae574a9fc4f1c..3099aef6a1ad5e7f999f864587a5f959a77ca6f7 100644
 --- a/chrome/browser/resources/aegis/enhancements.js
 +++ b/chrome/browser/resources/aegis/enhancements.js
-@@ -407,6 +407,8 @@ action("export", () => {
+@@ -486,6 +486,8 @@ action("export", () => {
    a.click();
    setTimeout(() => URL.revokeObjectURL(url), 1000);
  });
@@ -22,10 +22,10 @@ index ea6244b4bb785cd76e46610e34104cca8702c71c..bfb58b9f3f6ca0568666e308f4677698
    try {
      const f = $("import").files[0];
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index 55ade76adb002b4ff86619d3fd75e3458fc0fd5b..9d2f781e23a59295fc8d9ae63fe4daf90dc83bfd 100644
+index fbe814c72c5beb8acebf7c0d99a155563136d198..32ceb3f997c35b5453a21e75007ac43483469152 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-@@ -237,7 +237,12 @@
+@@ -218,7 +218,12 @@
      <div id="manager">
        <section class="settings-card">
          <div class="settings-section-head"><div><h2>已安装脚本</h2></div>

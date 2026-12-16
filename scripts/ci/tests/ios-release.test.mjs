@@ -215,6 +215,9 @@ test('archive gets only non-secret settings from the existing environment', () =
   assert.equal(archive.outputs.manifest_sha256, '${{ steps.archive.outputs.manifest_sha256 }}');
   const build = archive.steps.find(step => step.id === 'archive');
   assert(build.run.includes('--github-output "$GITHUB_OUTPUT"'));
+  for (const step of [build, ...['ios-package', 'private-alpha'].map(id => jobs[id].steps.find(s => s.id === 'package'))]) {
+    assert.equal(step.env.AEGIS_LINK_PRODUCTION_PORTAL, '${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}');
+  }
   assert.equal(jobs['ios-package'].steps.find(step => step.id === 'package').env.AEGIS_CLOUD_ARCHIVE_MANIFEST_SHA256,
     '${{ needs.ios-archive.outputs.manifest_sha256 }}');
   const settings = jobs['archive-settings'];
@@ -285,6 +288,8 @@ test('iOS workflow credentials and permissions stay in their protected stage', (
   for (const id of ['impact', 'contracts', 'ios-archive']) assert(!JSON.stringify(validation.jobs[id]).includes('secrets.'));
   const poc = validation.jobs['cloud-poc'];
   assert.equal(poc.environment, 'aegis-ios-cloud-poc');
+  const exportStep = poc.steps.find(step => step.run?.includes('cloud-signing-poc.py'));
+  assert.equal(exportStep.env.AEGIS_LINK_PRODUCTION_PORTAL, '${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}');
   assert(poc.if.includes("github.event_name == 'workflow_dispatch'"));
   assert(poc.steps.find(s => s.run === 'node scripts/ci/ios-cloud-poc-admission.mjs'));
   assert(!JSON.stringify(poc).includes('DISTRIBUTION_P12'));
@@ -333,9 +338,15 @@ test('unsigned archive isolates fork PRs and tolerates missing runner labels', (
   const configured = route.indexOf("vars.AEGIS_IOS_RUNNER_LABEL != ''");
   const trusted = route.indexOf("github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
   const selfHosted = route.indexOf('fromJSON(');
+  assert(route.startsWith("${{ github.run_attempt == '1' && "), '无签名归档重试应使用新托管 Mac');
+  assert(!workflow.jobs['cloud-poc']['runs-on'].includes('run_attempt'), '签名任务不能更改重试路由');
   assert(configured >= 0 && configured < selfHosted, 'empty labels must select the hosted fallback');
   assert(trusted >= 0 && trusted < selfHosted, 'fork PRs must select the hosted fallback');
-  assert(route.endsWith("|| 'macos-26' }}"), 'unsigned validation uses the standard hosted Mac fallback');
+  assert(route.endsWith("|| 'xcode-27' }}"), '托管机须提供支持当前 SDK 的 Xcode');
+  const selection = workflow.jobs['ios-archive'].steps.find(s => s.name === 'Select hosted Xcode for unsigned archive');
+  const sdk = JSON.parse(readFileSync('apps/ios/EmbeddedCore/embedded-core-lock.json', 'utf8')).toolchain.sdkVersions.iphoneos;
+  assert.equal(selection?.if, "runner.environment == 'github-hosted'");
+  assert(selection.run.includes(`export DEVELOPER_DIR=/Applications/Xcode_${sdk}.app/Contents/Developer`));
   assert(!workflow.jobs['ios-archive'].environment, 'unsigned validation must not require a protected signing environment');
   assert(!workflow.jobs['ios-archive'].steps.some(s => String(s.uses ?? '').startsWith('actions/setup-go@')),
     'unsigned archive must keep Go setup inside the supervisor');
@@ -364,6 +375,8 @@ test('archive EmbeddedCore preparation uses the private script, bridge root and 
       }).trim();
       mkdirSync(join(checkout, 'scripts/release'), {recursive: true});
       mkdirSync(join(checkout, 'apps/ios/EmbeddedCore/bridge'), {recursive: true});
+      mkdirSync(join(checkout, 'apps/browser/mobile-torrent'), {recursive: true});
+      copyFileSync('scripts/ci/tests/ios-torrent-fixture.py', join(checkout, 'apps/browser/mobile-torrent/build.py'));
       writeFileSync(join(checkout, lock), '{}\n');
       writeFileSync(join(checkout, 'apps/ios/EmbeddedCore/bridge/origin'), marker);
       writeFileSync(join(checkout, 'scripts/release/prepare-ios-access-core.sh'), `#!/bin/bash

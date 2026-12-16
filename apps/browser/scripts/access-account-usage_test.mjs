@@ -254,12 +254,14 @@ function withFixtureWorkspace(run) {
   }
 }
 
-const runFixture = (workspace, {timeout = 10000, stall = false} = {}) => {
+const runFixture = (workspace, {stall = false} = {}) => {
   const directory = mkdtempSync(join(workspace, 'fixture-'));
   try {
     const args = ['-B', fileURLToPath(new URL('../tests/access-account/usage_fixture.py', import.meta.url)), directory];
     if (stall) args.push('--stall-after-store');
-    return JSON.parse(execFileSync('python3', args, {encoding: 'utf8', timeout, killSignal: 'SIGKILL'}));
+    // 超时从启动 Python 算起。并发时导入和 SQLite 建库也需要时间，
+    // 故意阻塞的用例与普通用例使用相同的进程时限。
+    return JSON.parse(execFileSync('python3', args, {encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL'}));
   } finally {
     // The child cannot run its cleanup after timeout/SIGKILL. Its private
     // store is nested inside this parent-owned directory, never user data.
@@ -316,7 +318,7 @@ test('real service unknown measurement retains bytes without substituting receip
 
 test('fixture timeout cleans the parent-owned directory after the real store was created', () => {
   withFixtureWorkspace(workspace => {
-    assert.throws(() => runFixture(workspace, {timeout: 2500, stall: true}), error => {
+    assert.throws(() => runFixture(workspace, {stall: true}), error => {
       assert.equal(error.code, 'ETIMEDOUT');
       assert.match(String(error.stdout), /fixture-store-created/);
       return true;

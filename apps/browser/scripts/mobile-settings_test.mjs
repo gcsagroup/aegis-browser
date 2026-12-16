@@ -37,7 +37,7 @@ assert.equal(document.querySelectorAll('.mobile-settings-content:not([hidden])')
 assert.equal(document.querySelector('.page-header h1').textContent, 'Aegis 设置');
 assert.equal(document.querySelector('.ai-control').hidden, true);
 assert.equal(document.querySelector('.mobile-settings-nav a[href="#reading"] strong').textContent, '阅读与翻译');
-assert.match(document.querySelector('.downloads > .meta').textContent, /暂不支持种子或磁力链接/);
+assert.match(document.querySelector('.downloads > .meta').textContent, /种子和磁力链接仅在普通模式下使用，需单独确认/);
 function visit(id) {
   dom.window.history.replaceState(null, '', '#' + id);
   dom.window.dispatchEvent(new dom.window.HashChangeEvent('hashchange'));

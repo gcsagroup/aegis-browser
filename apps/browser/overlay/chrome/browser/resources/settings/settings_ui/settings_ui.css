@@ -75,7 +75,7 @@ cr-toolbar:not([narrow]) {
   margin-inline-end: 16px;
 }
 
-cr-toolbar[narrow] #settingsAppIcon {
+cr-toolbar[narrow] #aegisSettingsLink {
   display: none;
 }
 

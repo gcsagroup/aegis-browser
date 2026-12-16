@@ -245,7 +245,7 @@ final class AccessTestNodeEditorTests: XCTestCase {
               case .vlessGRPCReality(let grpc) = try AccessInternalTestNode.parseSingleShareURI(grpcShare) else {
             return XCTFail("Expected two typed transports")
         }
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         let capture = try XCTUnwrap(log.start(level: .info, secrets: tls.diagnosticSecrets + grpc.diagnosticSecrets))
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
         let inputs = [tls.address, tls.serverName, tls.userID, grpc.serverName, grpc.userID, grpc.publicKey, grpc.shortID, grpc.serviceName]

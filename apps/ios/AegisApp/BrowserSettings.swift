@@ -3,7 +3,7 @@ import AccessKit
 import BrowserKit
 import SwiftUI
 
-struct ImageOcrConfiguration: Codable {
+struct ImageOcrConfiguration: Codable, Equatable {
     enum Mode: String, CaseIterable, Codable {
         case official
         case custom
@@ -54,129 +54,282 @@ struct BrowserSettingsView: View {
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @Environment(\.dismiss) private var dismiss
-    @State private var pairedPage: PairedPage?
-
-    private enum PairedPage: Hashable {
-        case usage, diagnostics, websiteSettings
-    }
-
-    // Form 会将同一行中的多个 NavigationLink 当成一个入口；另一列通过自己的按钮导航。
-    private func pairedLink(_ title: LocalizedStringKey, page: PairedPage, identifier: String) -> some View {
-        Button { pairedPage = page } label: { SettingsTileLabel(title, symbol: "chevron.forward") }
-            .accessibilityIdentifier(identifier)
-    }
-
     @Environment(\.locale) private var localizationLocale
+    @Environment(\.dynamicTypeSize) private var size
+    @EnvironmentObject private var downloads: DownloadManager
+    @State private var query = ""
+    @State private var path: [SettingsDestination] = []
+    @State private var dirty = false
+    @State private var leaving = false
+    @State private var pending: SettingsDestination?
+    @State private var showsDownloads = false
+    @State private var showsLibrary = false
+    @State private var lastCategory: SettingsDestination?
+    @State private var scrollAnchor: SettingsDestination?
+    @State private var restoreSearchFocus = false
+    @FocusState private var searching: Bool
+
+    private var routes: [SettingsDestination] {
+        SettingsDestination.matches(query).filter {
+            switch $0 {
+            case .account: browser.profile == .standard && LinkBookmarkSyncView.configuredPortal != nil
+            case .addTorrent, .torrentPreferences: TorrentDownloads.canStart(browser)
+            case .location: browser.activeTab != nil
+            case .region, .acceleration:
+                if let tab = browser.activeTab { hostStores.offersWebsiteAcceleration(for: tab) }
+                else { false }
+            default: true
+            }
+        }
+    }
+
     var body: some View {
         let _ = localizationLocale
-        NavigationStack {
-            Form {
-                Section("浏览") {
-                    SettingsColumns {
-                        NavigationLink {
-                            BrowserGeneralSettingsView(preferences: browser.preferences)
-                        } label: { SettingsTileLabel("浏览设置", detail: AegisLocalization.string("搜索、主页与浏览方式")) }
-                        .accessibilityIdentifier("general-browser-settings")
-                        Button {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        } label: { SettingsTileLabel("打开系统 App 设置", symbol: "arrow.up.forward") }
-                        .accessibilityIdentifier("system-app-settings")
-                    }.buttonStyle(.plain)
+        GeometryReader { proxy in
+            let wide = DirectoryPresentationSize.showsSidebar(
+                width: proxy.size.width, idiom: UIDevice.current.userInterfaceIdiom, textSize: size)
+            HStack(spacing: 0) {
+                if wide {
+                    NavigationStack { directory(wide: true) }
+                        .frame(width: min(330, proxy.size.width * 0.39))
+                    Divider()
                 }
-                Section("网络加速") {
-                    if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
-                        AccessNetworkCountryLink(tab: tab) { AccessRegionSettingsView(tab: tab) }
-                            .accessibilityIdentifier("access-region-link")
+                NavigationStack(path: $path) {
+                    Group {
+                        if wide { about }
+                        else { directory(wide: false) }
                     }
-                    SettingsColumns {
-                        if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
-                            NavigationLink {
-                                WebsiteAccelerationSettingsView(tab: tab)
-                            } label: { SettingsTileLabel("网站加速") }
-                            .accessibilityIdentifier("domestic-acceleration-link")
-                        }
-                        pairedLink("流量管理", page: .usage, identifier: "access-usage-link")
-                    }.buttonStyle(.plain)
-                    SettingsColumns {
-                        AccessTestNodeOptionsLink(isPrivate: browser.profile.isPrivate)
-                        AccessReadyBetaNodesLink(isPrivate: browser.profile.isPrivate)
-                        pairedLink("日志诊断", page: .diagnostics, identifier: "access-diagnostics-settings")
-                    }.buttonStyle(.plain)
-                }
-                Section("隐私保护") {
-                    SettingsColumns {
-                        NavigationLink {
-                            if let tab = browser.activeTab { SiteLocationPrivacySettingsView(tab: tab) }
-                        } label: { SettingsTileLabel("隐藏地理位置") }
-                        .accessibilityIdentifier("site-location-privacy-link")
-                        pairedLink("网站设置与权限", page: .websiteSettings, identifier: "website-settings")
-                    }.buttonStyle(.plain)
-                    NavigationLink("网站数据管理") { WebsiteDataSettingsView() }
-                        .accessibilityIdentifier("website-data-settings")
-                }
-                Section("Aegis 功能") {
-                    NavigationLink { AegisFeatureSettingsView() } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Aegis 设置").font(.headline)
-                            Text("隐私防护、网站增强、阅读、AI 与下载")
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }.padding(.vertical, 5)
-                    }.accessibilityIdentifier("aegis-feature-settings")
-                }
-                Section("外观") {
-                    SettingsColumns {
-                        SettingsPicker("主题", selection: $settings.appearance,
-                                       value: settings.appearance == "dark" ? "深色" : settings.appearance == "light" ? "浅色" : "跟随系统") {
-                            Text("跟随系统").tag("system")
-                            Text("浅色").tag("light")
-                            Text("深色").tag("dark")
-                        }
-                        NavigationLink { LanguageSettingsView() } label: { SettingsTileLabel("语言") }
-                            .accessibilityIdentifier("language-settings-link")
-                    }.buttonStyle(.plain)
-                }
-                Section("关于") {
-                    SettingsColumns {
-                        SettingsField("应用") {
-                            Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Aegis Browser")
-                        }.accessibilityElement(children: .combine)
-                        SettingsField("版本") { Text(verbatim: version) }.accessibilityElement(children: .combine)
+                    .navigationDestination(for: SettingsDestination.self) { target in
+                        destination(target)
+                            .navigationBarBackButtonHidden(dirty || (wide && path.count == 1))
                     }
-                    LabeledContent("网页引擎") { Text("系统 WebKit") }
-                    NavigationLink("开源许可与鸣谢") { ThirdPartyNoticesView() }
-                        .accessibilityIdentifier("third-party-notices-link")
-                    SettingsColumns {
-                        if let website = URL(string: "https://www.gcsa.com/") {
-                            Link(destination: website) { SettingsTileLabel("官方网站", symbol: "arrow.up.forward") }
-                                .accessibilityIdentifier("aegis-website-link")
-                        }
-                        if let support = URL(string: "https://www.gcsa.com/about#contact") {
-                            Link(destination: support) { SettingsTileLabel("技术支持", symbol: "arrow.up.forward") }
-                                .accessibilityIdentifier("aegis-support-link")
-                        }
-                    }.buttonStyle(.plain)
-                    if let privacyPolicy = URL(string: "https://gist.github.com/GCSA-ToolsTeam/7d8772461740216defce94e5be654cc5") {
-                        Link("隐私政策", destination: privacyPolicy)
-                            .accessibilityIdentifier("aegis-privacy-policy-link")
-                    }
-#if DEBUG
-                    Text("开发测试版")
-#endif
-                    Text("私密浏览不自动保存历史和会话。主动保存的收藏、工作区、下载和分析结果会继续保留。")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationDestination(item: $pairedPage) { page in
-                switch page {
-                case .usage: AccessUsagePage(isPrivate: browser.profile.isPrivate)
-                case .diagnostics: AccessDiagnosticsView()
-                case .websiteSettings: WebsiteSettingsView(preferences: browser.preferences)
-                }
-            }
-            .localizedNavigationTitle("设置")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("settings-done") } }
         }
+        .onPreferenceChange(SettingsDraftKey.self) { [binding = $dirty] value in
+            binding.wrappedValue = value
+        }
+        .interactiveDismissDisabled(dirty)
+        .presentationSizing(DirectoryPresentationSize())
+        .onChange(of: path) { _, newPath in
+            if newPath.isEmpty && restoreSearchFocus {
+                searching = true
+                restoreSearchFocus = false
+            }
+        }
+        .sheet(isPresented: $showsDownloads) { DownloadsView() }
+        .sheet(isPresented: $showsLibrary) { ReadingLibraryView() }
+        .alert(interfaceText("放弃未保存的修改？"), isPresented: $leaving) {
+            Button(interfaceText("放弃修改"), role: .destructive) { navigate(pending) }
+            Button("取消", role: .cancel) { pending = nil }
+        }
+    }
+
+    private func select(_ target: SettingsDestination?) {
+        restoreSearchFocus = searching && !query.isEmpty
+        searching = false
+        if let target, path == [target] { return }
+        if dirty { pending = target; leaving = true }
+        else { navigate(target) }
+    }
+
+    private func navigate(_ target: SettingsDestination?) {
+        guard let target else { dismiss(); return }
+        if query.isEmpty { lastCategory = target }
+        path = [target]
+    }
+
+    private func directory(wide: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField(interfaceText("搜索设置"), text: $query, prompt: Text(verbatim: ""))
+                    .visibleHint(interfaceText("搜索设置"), whenEmpty: query.isEmpty)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($searching).accessibilityIdentifier("settings-search")
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text(interfaceText("清除搜索")))
+                    .accessibilityIdentifier("settings-clear-search")
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .background(.background, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            ScrollViewReader { scroll in
+                List {
+                    ForEach(routes) { route in
+                        Button { select(route) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: route.icon).frame(width: 24).foregroundStyle(.tint)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(route.title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                                    if !query.isEmpty && route != route.category {
+                                        Text(route.category.title).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                                if !wide && !size.isAccessibilitySize && query.isEmpty, let value = detail(route) {
+                                    Text(verbatim: value).font(.subheadline).foregroundStyle(.secondary)
+                                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 124, alignment: .trailing)
+                                }
+                                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier(route.id)
+                        .listRowBackground(wide && path.first == route ? Color.browserAccent.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground))
+                        .id(route)
+                    }
+                }
+                .contentMargins(.top, 8, for: .scrollContent)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay {
+                    if routes.isEmpty { ContentUnavailableView.search(text: query) }
+                }
+                .scrollPosition(id: $scrollAnchor, anchor: .top)
+                .onChange(of: query) { previous, new in
+                    if previous.isEmpty && !new.isEmpty { lastCategory = scrollAnchor ?? lastCategory }
+                    if new.isEmpty, let lastCategory { scroll.scrollTo(lastCategory) }
+                }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .localizedNavigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) {
+            Button("完成") { select(nil) }.accessibilityIdentifier("settings-done")
+        } }
+    }
+
+    private func detail(_ target: SettingsDestination) -> String? {
+        switch target {
+        case .account: "Aegis Link"
+        case .browsing: browser.preferences.values.searchEngine?.title
+        case .model: settings.model.model.isEmpty ? interfaceText("未配置") : settings.model.model
+        case .downloads: downloads.storedBytes > 0 ? ByteCountFormatter.string(fromByteCount: downloads.storedBytes, countStyle: .file) : nil
+        case .about: version
+        default: nil
+        }
+    }
+
+    @ViewBuilder private func destination(_ route: SettingsDestination) -> some View {
+        switch route {
+        case .account:
+            if let portal = LinkBookmarkSyncView.configuredPortal { LinkBookmarkSyncView(portal: portal) }
+        case .browsing: BrowserGeneralSettingsView(preferences: browser.preferences)
+        case .privacy: AegisProtectionSettingsView()
+        case .network: network
+        case .region:
+            if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
+                AccessRegionSettingsView(tab: tab)
+            }
+        case .acceleration:
+            if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
+                WebsiteAccelerationSettingsView(tab: tab)
+            }
+        case .model: ModelSettingsView()
+        case .scripts: WebsiteEnhancementsView(embedded: true, fromSettingsDirectory: true)
+        case .downloads:
+            Form {
+                Button("下载", systemImage: "arrow.down.circle") { showsDownloads = true }
+                    .accessibilityIdentifier("settings-download-center")
+                DownloadPreferenceControls()
+                if TorrentDownloads.canStart(browser) {
+                    Section { TorrentPreferenceControls() } header: { Text(interfaceText("BT 下载偏好")) }
+                }
+            }
+            .navigationTitle(route.title).navigationBarTitleDisplayMode(.inline)
+        case .reading:
+            Form {
+                Button(interfaceText("阅读资料库"), systemImage: "books.vertical") { showsLibrary = true }
+                    .accessibilityIdentifier("settings-reading-library")
+                routeLink(.readingAppearance)
+                routeLink(.markdown)
+                routeLink(.ocr)
+            }.navigationTitle(route.title).navigationBarTitleDisplayMode(.inline)
+        case .about: about
+        case .addTorrent:
+            if TorrentDownloads.canStart(browser) { TorrentDownloadsView(initialURL: nil) }
+        case .torrentPreferences:
+            Form { TorrentPreferenceControls() }.navigationTitle(route.title).navigationBarTitleDisplayMode(.inline)
+        case .fingerprint:
+            if let url = browser.activeTab?.url, BrowserPreferences.origin(url) != nil {
+                SitePreferenceEditor(preferences: browser.preferences, url: url, focusFingerprint: true)
+            } else {
+                ProtectionOptionsView(preferences: browser.preferences, focusFingerprint: true)
+            }
+        case .siteList, .markdown: WebsiteSettingsView(preferences: browser.preferences, markdownOnly: route == .markdown)
+        case .siteData: WebsiteDataSettingsView()
+        case .ocr: ImageOcrSettingsView()
+        case .language: LanguageSettingsView()
+        case .usage: AccessUsagePage(isPrivate: browser.profile.isPrivate)
+        case .diagnostics: AccessDiagnosticsView()
+        case .readingAppearance: ReadingPreferencesView()
+        case .filters: ContentFilterSettingsView()
+        case .location:
+            if let tab = browser.activeTab { SiteLocationPrivacySettingsView(tab: tab) }
+        case .security: ProtectionOptionsView(preferences: browser.preferences)
+        case .appearance: Form { AppearanceSettings() }.navigationTitle(route.title).navigationBarTitleDisplayMode(.inline)
+        case .notices: ThirdPartyNoticesView()
+        }
+    }
+
+    private func routeLink(_ route: SettingsDestination) -> some View {
+        NavigationLink(value: route) { Text(route.title) }.accessibilityIdentifier(route.id)
+    }
+
+    private var network: some View {
+        Form {
+            if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
+                AccessNetworkCountryLink(tab: tab) { AccessRegionSettingsView(tab: tab) }
+                    .accessibilityIdentifier("access-region-link")
+                NavigationLink("网站加速", value: SettingsDestination.acceleration)
+                    .accessibilityIdentifier("domestic-acceleration-link")
+            }
+            routeLink(.usage)
+            AccessTestNodeOptionsLink(isPrivate: browser.profile.isPrivate)
+            AccessReadyBetaNodesLink(isPrivate: browser.profile.isPrivate)
+            routeLink(.diagnostics)
+        }.navigationTitle(SettingsDestination.network.title).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var about: some View {
+        Form {
+            Section("关于") {
+                Group {
+                    SettingsField("应用") {
+                        Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Aegis Browser")
+                    }.accessibilityElement(children: .combine)
+                    SettingsField("版本") { Text(verbatim: version) }.accessibilityElement(children: .combine)
+                }
+                LabeledContent("网页引擎") { Text("系统 WebKit") }
+                NavigationLink("开源许可与鸣谢", value: SettingsDestination.notices)
+                    .accessibilityIdentifier("third-party-notices-link")
+                SettingsColumns {
+                    if let website = URL(string: "https://www.gcsa.com/") {
+                        Link(destination: website) { SettingsTileLabel("官方网站", symbol: "arrow.up.forward") }
+                            .accessibilityIdentifier("aegis-website-link")
+                    }
+                    if let support = URL(string: "https://www.gcsa.com/about#contact") {
+                        Link(destination: support) { SettingsTileLabel("技术支持", symbol: "arrow.up.forward") }
+                            .accessibilityIdentifier("aegis-support-link")
+                    }
+                }.buttonStyle(.plain)
+                if let privacyPolicy = URL(string: "https://gist.github.com/GCSA-ToolsTeam/7d8772461740216defce94e5be654cc5") {
+                    Link("隐私政策", destination: privacyPolicy)
+                        .accessibilityIdentifier("aegis-privacy-policy-link")
+                }
+#if DEBUG
+                Text("开发测试版")
+#endif
+                Text("私密浏览不自动保存历史和会话。主动保存的收藏、工作区、下载和分析结果会继续保留。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }.navigationTitle(SettingsDestination.about.title).navigationBarTitleDisplayMode(.inline)
     }
 
     private var version: String {
@@ -195,7 +348,7 @@ private struct WebsiteAccelerationSettingsView: View {
     @State private var ruleUpdateRequestRejected = false
     @State private var isVisible = false
     @State private var modeSaveFailed = false
-    @State private var confirmsOriginal = false
+    @State private var pendingOriginalHost: AccessSiteHost?
 
     private var canEdit: Bool {
         browser.activeTab === tab && hostStores.offersWebsiteAcceleration(for: tab)
@@ -278,11 +431,14 @@ private struct WebsiteAccelerationSettingsView: View {
                     } footer: {
                         Text("站点选择用于此域名的主页面。清除后恢复所选模式和已有隐私设置。")
                     }
-                    .alert("关闭本站的位置保护？", isPresented: $confirmsOriginal) {
+                    .alert("关闭本站的位置保护？", isPresented: Binding(
+                        get: { pendingOriginalHost != nil },
+                        set: { if !$0 { pendingOriginalHost = nil } }
+                    ), presenting: pendingOriginalHost) { confirmedHost in
                         Button("取消", role: .cancel) {}
                         Button("使用原有连接", role: .destructive) {
-                            guard browser.activeTab === tab else { return }
-                            hostStores.setWebsiteRouteChoice(.original, for: tab, displayedHost: host)
+                            guard browser.activeTab === tab, confirmedHost == host else { return }
+                            hostStores.setWebsiteRouteChoice(.original, for: tab, displayedHost: confirmedHost)
                         }
                     }
                 }
@@ -378,7 +534,7 @@ private struct WebsiteAccelerationSettingsView: View {
         choiceButton(title, selected: hostStores.websiteRouteChoice(for: tab) == choice) {
             guard browser.activeTab === tab else { return }
             if choice == .original, hostStores.requiresLocationPrivacy(tab: tab, host: host.rawValue) {
-                confirmsOriginal = true
+                pendingOriginalHost = host
             } else {
                 hostStores.setWebsiteRouteChoice(choice, for: tab, displayedHost: host)
             }
@@ -547,72 +703,6 @@ struct WebsiteCategoriesView: View {
     }
 }
 
-private struct AegisFeatureSettingsView: View {
-    @EnvironmentObject private var browser: BrowserSession
-    @State private var showsDownloads = false
-
-    @Environment(\.locale) private var localizationLocale
-    var body: some View {
-        let _ = localizationLocale
-        Form {
-            Section {
-                NavigationLink { AegisProtectionSettingsView() } label: {
-                    row("隐私与防护", "保护选项、广告过滤与网站数据", "hand.raised")
-                }.accessibilityIdentifier("aegis-privacy-settings")
-                NavigationLink { WebsiteEnhancementsView(embedded: true) } label: {
-                    row("网站增强与脚本", "网站规则与已安装脚本", "puzzlepiece.extension")
-                }.accessibilityIdentifier("enhancement-settings")
-                NavigationLink {
-                    Form {
-                        Section {
-                            NavigationLink("阅读外观与图片权限") { ReadingPreferencesView() }
-                                .accessibilityIdentifier("reading-preferences-settings")
-                            NavigationLink("Markdown 自动预览网站") { WebsiteSettingsView(preferences: browser.preferences) }
-                        }
-                    }.localizedNavigationTitle("阅读与 Markdown").navigationBarTitleDisplayMode(.inline)
-                } label: { row("阅读与 Markdown", "阅读外观、图片权限与自动预览", "doc.text") }
-                    .accessibilityIdentifier("aegis-reading-settings")
-                NavigationLink { ModelSettingsView() } label: {
-                    row("AI 与模型", "模型服务与连接设置", "sparkles")
-                }.accessibilityIdentifier("model-service-settings")
-                Button { showsDownloads = true } label: {
-                    HStack {
-                        row("下载增强", "下载任务、网络选项与存储", "arrow.down.circle")
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                            .foregroundStyle(Color.secondary).accessibilityHidden(true)
-                    }
-                }.accessibilityIdentifier("aegis-downloads-settings")
-                NavigationLink { ImageOcrSettingsView() } label: {
-                    row("图片文字识别", "设置本机识别与服务器兜底", "text.viewfinder")
-                }.accessibilityIdentifier("image-ocr-settings")
-                NavigationLink {
-                    Form {
-                        Section("网站实验选项") {
-                            NavigationLink("网站设置与权限") { WebsiteSettingsView(preferences: browser.preferences) }
-                        }
-                    }.localizedNavigationTitle("实验功能").navigationBarTitleDisplayMode(.inline)
-                } label: { row("实验功能", "严格指纹限制（实验）", "flask") }
-                    .accessibilityIdentifier("aegis-experiments-settings")
-            }
-        }
-        .localizedNavigationTitle("Aegis 设置")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsDownloads) { DownloadsView() }
-    }
-
-    private func row(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, _ icon: String) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            // 装饰图标固定尺寸；辅助字号放大文字时不挤占文本或越出卡片。
-            Image(systemName: icon).font(.system(size: 20)).frame(width: 24)
-                .foregroundStyle(.tint).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).foregroundStyle(Color.primary)
-                Text(subtitle).font(.footnote).foregroundStyle(Color.secondary)
-            }.fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 private struct ImageOcrSettingsView: View {
     @EnvironmentObject private var settings: BrowserSettings
     @State private var draft = ImageOcrConfiguration()
@@ -641,7 +731,6 @@ private struct ImageOcrSettingsView: View {
                         Text("此版本尚未配置 Aegis 服务器。").foregroundStyle(.secondary)
                     }
                 }
-                Button("保存") { save() }.accessibilityIdentifier("image-ocr-save")
                 if let message { Text(message).accessibilityIdentifier("image-ocr-settings-status") }
             } footer: {
                 Text("优先在本机识别。使用服务器时，每次发送前都需要确认。")
@@ -649,6 +738,12 @@ private struct ImageOcrSettingsView: View {
         }
         .localizedNavigationTitle("图片文字识别")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") { save() }.accessibilityIdentifier("image-ocr-save")
+            }
+        }
+        .guardSettingsDraft(draft != settings.imageOCR)
         .onAppear { draft = settings.imageOCR }
     }
 
@@ -678,10 +773,23 @@ private struct AegisProtectionSettingsView: View {
     var body: some View {
         let _ = localizationLocale
         Form {
+            Section {
+                LabeledContent("已保存的网站设置") {
+                    Text(verbatim: String(browser.preferences.values.sites.count))
+                }
+                NavigationLink("网站设置与权限", value: SettingsDestination.siteList)
+                    .accessibilityIdentifier("website-settings")
+                NavigationLink("网站数据管理", value: SettingsDestination.siteData)
+                    .accessibilityIdentifier("website-data-settings")
+                if browser.activeTab != nil {
+                    NavigationLink("隐藏地理位置", value: SettingsDestination.location)
+                        .accessibilityIdentifier("site-location-privacy-link")
+                }
+            }
             Section("隐私与保护") {
-                NavigationLink("保护选项") { ProtectionOptionsView(preferences: browser.preferences) }
+                NavigationLink("保护选项", value: SettingsDestination.security)
                     .accessibilityIdentifier("protection-options")
-                NavigationLink("广告与跟踪过滤") { ContentFilterSettingsView() }
+                NavigationLink("广告与跟踪过滤", value: SettingsDestination.filters)
                     .accessibilityIdentifier("content-filter-settings")
                 if let url = browser.activeTab?.url, ["http", "https"].contains(url.scheme ?? ""), !browser.profile.isPrivate {
                     Button(TrackingProtection.isExcepted(url) ? "恢复当前网站的跟踪拦截" : "为当前网站暂停跟踪拦截") {
@@ -717,7 +825,7 @@ private struct AegisProtectionSettingsView: View {
             }
             if let message { Text(message.text).foregroundStyle(.secondary) }
         }
-        .localizedNavigationTitle("隐私与防护")
+        .navigationTitle(SettingsDestination.privacy.title)
         .navigationBarTitleDisplayMode(.inline)
         .alert("清除网站数据？", isPresented: $clearingWebsites) {
             Button("清除并关闭普通标签", role: .destructive) {
@@ -734,93 +842,8 @@ private struct AegisProtectionSettingsView: View {
             Button("清除历史", role: .destructive) {
                 guard !browser.profile.isPrivate else { return }
                 browser.dataStore.clearHistory()
-                message = .verbatim(browser.dataStore.history.isEmpty ? "浏览历史已清除。" : "浏览历史未能清除，请重启后重试。")
+                message = .verbatim(browser.dataStore.history.isEmpty ? AegisLocalization.string("浏览历史已清除。") : AegisLocalization.string("浏览历史未能清除，请重启后重试。"))
             }
-        }
-    }
-}
-
-struct ModelSettingsView: View {
-    @EnvironmentObject private var settings: BrowserSettings
-    @State private var configuration = ModelConfiguration()
-    @State private var key = ""
-    @State private var models: [String] = []
-    @State private var message: AegisLocalizedMessage?
-    @State private var busy = false
-    @State private var operation: Task<Void, Never>?
-    @FocusState private var editing: Bool
-
-    @Environment(\.locale) private var localizationLocale
-    var body: some View {
-        let _ = localizationLocale
-        Form {
-            Section("连接设置") {
-                SettingsPicker("接口类型", selection: $configuration.provider, value: configuration.provider.title) {
-                    ForEach(ModelProvider.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                SettingsField("服务地址（包含 API 版本路径）") {
-                    TextField("服务地址（包含 API 版本路径）", text: $configuration.endpoint)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("model-endpoint")
-                        .focused($editing)
-                }
-                SettingsField("API 密钥（本机服务可留空）") {
-                    SecureField("API 密钥（本机服务可留空）", text: $key)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($editing)
-                }
-                SettingsField("模型名称") {
-                    TextField("模型名称", text: $configuration.model)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("model-name")
-                        .focused($editing)
-                }
-                Text("兼容接口示例：https://服务地址/v1。密钥保存在系统钥匙串，仅用于当前服务。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Section {
-                Button(busy ? "正在连接…" : "检测可用模型") { detect() }.disabled(busy)
-                    .accessibilityIdentifier("detect-models")
-                ForEach(models, id: \.self) { name in
-                    Button { configuration.model = name } label: {
-                        HStack { Text(name); Spacer(); if name == configuration.model { Image(systemName: "checkmark") } }
-                    }
-                }
-                Button("保存设置") {
-                    editing = false
-                    do {
-                        _ = try configuration.validatedURL()
-                        guard !configuration.model.isEmpty else { throw ModelClientError.missingModel }
-                        try ModelCredentialStore.save(key, for: configuration)
-                        settings.model = configuration
-                        message = .resource("模型设置已保存。")
-                    } catch { message = .error(error) }
-                }.disabled(busy).accessibilityIdentifier("save-model")
-                if let message { Text(message.text).font(.callout).textSelection(.enabled).accessibilityIdentifier("model-status") }
-            }
-        }
-        .localizedNavigationTitle("模型服务")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { configuration = settings.model; key = ModelCredentialStore.read(for: configuration) }
-        .onChange(of: configuration.endpoint) { _, _ in key = ModelCredentialStore.read(for: configuration); models = []; message = nil }
-        .onChange(of: configuration.provider) { _, _ in key = ModelCredentialStore.read(for: configuration); models = []; message = nil }
-        .onDisappear { operation?.cancel() }
-    }
-
-    private func detect() {
-        editing = false
-        busy = true
-        message = nil
-        let client = ModelClient(configuration: configuration, key: key)
-        operation = Task { @MainActor in
-            defer { busy = false }
-            do {
-                let values = try await client.models()
-                try Task.checkCancellation()
-                models = values
-                if configuration.model.isEmpty { configuration.model = values[0] }
-                message = .resource("连接成功，请选择模型并保存。")
-            } catch is CancellationError { } catch { message = .error(error) }
         }
     }
 }
@@ -841,48 +864,48 @@ private struct AccessDiagnosticsView: View {
 
     var body: some View {
         Form {
-            Section("日志级别") {
-                Picker("级别", selection: $level) {
-                    Text("调试 (debug)").tag(AccessLogLevel.debug.rawValue)
-                    Text("信息 (info)").tag(AccessLogLevel.info.rawValue)
-                    Text("警告 (warning)").tag(AccessLogLevel.warning.rawValue)
-                    Text("错误 (error)").tag(AccessLogLevel.error.rawValue)
-                    Text("关闭 (none)").tag(AccessLogLevel.none.rawValue)
+            Section(AegisLocalization.additional("日志级别")) {
+                Picker(AegisLocalization.additional("级别"), selection: $level) {
+                    Text(AegisLocalization.additional("调试 (debug)")).tag(AccessLogLevel.debug.rawValue)
+                    Text(AegisLocalization.additional("信息 (info)")).tag(AccessLogLevel.info.rawValue)
+                    Text(AegisLocalization.additional("警告 (warning)")).tag(AccessLogLevel.warning.rawValue)
+                    Text(AegisLocalization.additional("错误 (error)")).tag(AccessLogLevel.error.rawValue)
+                    Text(AegisLocalization.additional("关闭 (none)")).tag(AccessLogLevel.none.rawValue)
                 }
-                Text("关闭立即生效并清空日志；其他级别在代理核心下次启动时生效。")
+                Text(AegisLocalization.additional("关闭立即生效并清空日志；其他级别在代理核心下次启动时生效。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("诊断日志") {
-                Text("日志保存在本机，重启后可查看，保留最近约 256 KB。为保护凭据，仅显示部分诊断信息和访问目标；普通和私密会话的目标都可能写入磁盘，分享前请确认接收方可信。")
+            Section(AegisLocalization.additional("诊断日志")) {
+                Text("最近约 256 KB 的诊断日志保存在本机。普通和私密浏览的访问地址均已隐藏。")
                     .font(.footnote).foregroundStyle(.secondary)
                 if persistenceProblem {
-                    Text("磁盘日志读取或保存失败；当前内存日志仍可查看。清理后可重试。")
+                    Text(AegisLocalization.additional("磁盘日志读取或保存失败；当前内存日志仍可查看。清理后可重试。"))
                         .foregroundStyle(.secondary)
                 }
                 if archiveCleanupPending {
-                    Text("压缩日志的临时文件清理失败。清理成功后可再次分享。")
+                    Text(AegisLocalization.additional("压缩日志的临时文件清理失败。清理成功后可再次分享。"))
                         .foregroundStyle(.secondary)
-                    Button("重试清理压缩日志", action: retryArchiveCleanup)
+                    Button(AegisLocalization.additional("重试清理压缩日志"), action: retryArchiveCleanup)
                 }
                 if unavailable {
-                    Text("日志接收器不可用；代理仍可使用。请重新启动代理后重试。")
+                    Text(AegisLocalization.additional("日志接收器不可用；代理仍可使用。请重新启动代理后重试。"))
                         .foregroundStyle(.secondary)
                 }
                 if log.isEmpty {
-                    Text("暂无日志").foregroundStyle(.secondary)
+                    Text(AegisLocalization.additional("暂无日志")).foregroundStyle(.secondary)
                 } else {
                     Text(log).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                         .accessibilityIdentifier("access-diagnostics-log")
                 }
-                Button(clearing || storageClearing ? "正在清理…" : "清理内存和磁盘日志", action: clearLogs)
+                Button(clearing || storageClearing ? AegisLocalization.additional("正在清理…") : AegisLocalization.additional("清理内存和磁盘日志"), action: clearLogs)
                     .disabled(clearing || storageClearing)
                     .accessibilityIdentifier("access-diagnostics-clear")
                 if let clearMessage { Text(clearMessage).font(.footnote).foregroundStyle(.secondary) }
-                Button("压缩并分享") { showShareConfirmation = true }
+                Button(AegisLocalization.additional("压缩并分享")) { showShareConfirmation = true }
                     .disabled(log.isEmpty || archiveCleanupPending || presentedShareURL != nil)
                     .accessibilityIdentifier("access-diagnostics-share")
-                    .confirmationDialog("日志可能包含普通和私密会话的访问目标，确认压缩并分享？", isPresented: $showShareConfirmation, titleVisibility: .visible) {
-                        Button("继续分享", action: prepareShare)
+                    .confirmationDialog("日志包含时间和连接状态。确认压缩并分享？", isPresented: $showShareConfirmation, titleVisibility: .visible) {
+                        Button(AegisLocalization.additional("继续分享"), action: prepareShare)
                         Button("取消", role: .cancel) { }
                     }
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
@@ -918,9 +941,9 @@ private struct AccessDiagnosticsView: View {
         } catch AccessDiagnosticArchive.ArchiveError.cleanupRequired {
             archiveCleanupPending = true
         } catch AccessDiagnosticArchive.ArchiveError.shareInProgress {
-            errorMessage = "请先结束另一个窗口中的日志分享。"
+            errorMessage = AegisLocalization.additional("请先结束另一个窗口中的日志分享。")
         } catch {
-            errorMessage = "无法生成压缩日志，请重试。"
+            errorMessage = AegisLocalization.additional("无法生成压缩日志，请重试。")
         }
     }
 
@@ -954,10 +977,10 @@ private struct AccessDiagnosticsView: View {
                 log = AccessDiagnosticLog.shared.snapshot()
                 retryArchiveCleanup()
                 if !archiveCleanupPending {
-                    clearMessage = "已清理历史日志；新日志仍会继续记录。"
+                    clearMessage = AegisLocalization.additional("已清理历史日志；新日志仍会继续记录。")
                 }
             } catch {
-                errorMessage = "未能删除磁盘日志，请重试。"
+                errorMessage = AegisLocalization.additional("未能删除磁盘日志，请重试。")
             }
             clearing = false
         }

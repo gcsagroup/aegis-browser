@@ -212,8 +212,9 @@ jobs:
       - impact
       - contracts
     if: ${{ inputs.exercise != 'cloud-poc' && (github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false') && needs.impact.result == 'success' && needs.contracts.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.impact.outputs.deep == 'true') }}
+    # 自托管机可能在检出前中断。仅无签名归档的重跑使用全新的托管 Mac，沿用相同校验。
     runs-on: >-
-      ${{ vars.AEGIS_IOS_RUNNER_LABEL != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","macOS","ARM64","{0}"]', vars.AEGIS_IOS_RUNNER_LABEL)) || 'macos-26' }}
+      ${{ github.run_attempt == '1' && vars.AEGIS_IOS_RUNNER_LABEL != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","macOS","ARM64","{0}"]', vars.AEGIS_IOS_RUNNER_LABEL)) || 'xcode-27' }}
     # Archive compile often finishes near 20m; artifact upload on the self-hosted
     # link can need another 10–15m. Keep headroom so green archives are not
     # cancelled mid-upload.
@@ -239,6 +240,16 @@ jobs:
           CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
           CI_RUNNER_NAME: ${{ runner.name }}
         run: python3 -I -B scripts/ci/ios-ci-storage.py prepare --runner-environment "$CI_RUNNER_ENVIRONMENT" --runner-name "$CI_RUNNER_NAME"
+      # 托管镜像默认版本可能落后于项目锁定的 SDK。只在当前无签名作业内选择工具链。
+      - name: Select hosted Xcode for unsigned archive
+        if: runner.environment == 'github-hosted'
+        run: |
+          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       # The supervised worker installs the locked Go release on both runner types.
       - name: Prepare locked EmbeddedCore XCFramework
         env:
@@ -323,6 +334,7 @@ jobs:
           cache: false
       - name: Fresh archive and cloud export without Distribution P12
         env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
           AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
           AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
           AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}

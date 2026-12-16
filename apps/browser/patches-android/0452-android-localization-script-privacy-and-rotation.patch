@@ -1,0 +1,2194 @@
+From 7b0aada5714213ca574e4f5503a81a873c5caa06 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:01:06 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E7=BB=9F=E4=B8=80=E5=8F=AF?=
+ =?UTF-8?q?=E8=A7=81=E7=BF=BB=E8=AF=91=E3=80=81=E8=84=9A=E6=9C=AC=E6=9D=A5?=
+ =?UTF-8?q?=E6=BA=90=E4=B8=8E=E6=97=8B=E8=BD=AC=E5=90=8E=E7=9A=84=E7=AB=99?=
+ =?UTF-8?q?=E7=82=B9=E5=BC=B9=E5=B1=82?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../about_settings/AegisAndroidUpdate.java    |  11 +-
+ .../about_settings/AegisUpdatePolicy.java     |  63 ++---
+ .../about_settings/AegisUpdatePreference.java |  54 ++---
+ .../privacy/settings/PrivacySettings.java     |   6 +-
+ .../enhancements/enhancement_tab_helper.cc    |   2 +-
+ .../download/settings/DownloadSettings.java   |   2 +-
+ .../resources/aegis/account_bookmark_sync.js  |   2 +-
+ .../browser/resources/aegis/account_proxy.js  | 217 +++++++++---------
+ chrome/browser/resources/aegis/aegis.ts       | 154 ++++++-------
+ .../browser/resources/aegis/enhancements.js   |  17 +-
+ .../aegis/enhancements_shared/core.js         |  14 +-
+ .../aegis/enhancements_shared/i18n.js         |  87 ++++++-
+ .../resources/aegis/mobile_settings.ts        |   2 +-
+ chrome/browser/resources/aegis_agent/agent.ts |  73 +++++-
+ .../resources/aegis_agent/mobile_settings.ts  |   2 +-
+ .../strings/android_chrome_strings.grd        | 147 ++++++++++++
+ .../android_chrome_strings_zh-CN.xtb          |  49 ++++
+ .../android_chrome_strings_zh-TW.xtb          |  49 ++++
+ .../aegis_site_content_language.xml           |   2 +-
+ .../aegis_site_content_language.xml           |   2 +-
+ .../values/aegis_site_content_language.xml    |   2 +-
+ .../site_settings/SiteLocationDialog.java     |   9 -
+ .../site_settings/SitePanelView.java          |  22 +-
+ .../site_settings/SiteRegionSettings.java     |   2 +-
+ .../components/page_info/PageInfoDialog.java  |   9 +
+ 25 files changed, 716 insertions(+), 283 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+index 4c8dbcc2efbb55767f19b2066743db97fb5d97b5..a8d455cd9069a9ab59217790d88cd8ac282759bf 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+@@ -15,6 +15,7 @@ import org.json.JSONArray;
+ import org.json.JSONObject;
+ 
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.R;
+ import org.chromium.net.ChromiumNetworkAdapter;
+ import org.chromium.net.NetworkTrafficAnnotationTag;
+ 
+@@ -75,13 +76,13 @@ final class AegisAndroidUpdate {
+     static Optional<AegisUpdatePolicy.Update> check(Context context) throws Exception {
+         AegisUpdatePolicy.require(
+                 Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"),
+-                "此更新入口仅支持 Android ARM64");
++                R.string.aegis_update_arm_only);
+         PackageInfo installed = installed(context);
+         String current = AegisUpdatePolicy.fromLabel(installed.versionName);
+         HttpsURLConnection connection = connect(URI.create(API).toURL());
+         try {
+             int status = connection.getResponseCode();
+-            if (status == 404) throw new AegisUpdatePolicy.Failure("暂无可用的正式版更新");
++            if (status == 404) throw new AegisUpdatePolicy.Failure(R.string.aegis_update_none);
+             if (status != 200) throw new IOException("更新服务暂不可用，请稍后重试");
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+             try (InputStream input = connection.getInputStream()) {
+@@ -133,7 +134,7 @@ final class AegisAndroidUpdate {
+             URI uri = URI.create(update.asset.url);
+             long deadline = System.nanoTime() + 600_000_000_000L;
+             for (int redirects = 0; redirects <= 5; redirects++) {
+-                AegisUpdatePolicy.require(AegisUpdatePolicy.allowedDownload(uri), "下载来源无效");
++                AegisUpdatePolicy.require(AegisUpdatePolicy.allowedDownload(uri), R.string.aegis_update_bad_source);
+                 HttpsURLConnection connection = connect(uri.toURL());
+                 try {
+                     int status = connection.getResponseCode();
+@@ -203,11 +204,11 @@ final class AegisAndroidUpdate {
+     }
+ 
+     private static Set<String> signers(PackageInfo info) {
+-        AegisUpdatePolicy.require(info.signingInfo != null, "安装包没有签名信息");
++        AegisUpdatePolicy.require(info.signingInfo != null, R.string.aegis_update_unsigned);
+         Signature[] signatures =
+                 Objects.requireNonNull(
+                         Objects.requireNonNull(info.signingInfo).getApkContentsSigners());
+-        AegisUpdatePolicy.require(signatures != null && signatures.length > 0, "安装包没有签名证书");
++        AegisUpdatePolicy.require(signatures != null && signatures.length > 0, R.string.aegis_update_certificate);
+         Set<String> result = new HashSet<>();
+         for (Signature signature : signatures) result.add(signature.toCharsString());
+         return result;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+index 7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9..1a64fb4ebbb9dc6adc8545b85dadc5fc3fad1897 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+@@ -4,8 +4,11 @@
+ 
+ package org.chromium.chrome.browser.about_settings;
+ 
++import androidx.annotation.StringRes;
++
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
+ 
+ import java.io.File;
+ import java.io.FileInputStream;
+@@ -27,8 +30,10 @@ final class AegisUpdatePolicy {
+     static final class Failure extends IllegalArgumentException {
+         private static final long serialVersionUID = 1L;
+ 
+-        Failure(String message) {
+-            super(message);
++        @StringRes final int messageId;
++
++        Failure(@StringRes int messageId) {
++            this.messageId = messageId;
+         }
+     }
+ 
+@@ -81,23 +86,23 @@ final class AegisUpdatePolicy {
+     }
+ 
+     static void verifyPackage(PackageIdentity current, PackageIdentity candidate, String version) {
+-        require(current.name.equals(candidate.name), "安装包包名不匹配");
+-        require(candidate.code > current.code, "拒绝版本码降级或重复安装");
+-        require(candidate.version.equals(version), "安装包产品版本与发行记录不符");
+-        require(compare(version, current.version) > 0, "拒绝产品版本降级");
++        require(current.name.equals(candidate.name), R.string.aegis_update_name_mismatch);
++        require(candidate.code > current.code, R.string.aegis_update_code_not_newer);
++        require(candidate.version.equals(version), R.string.aegis_update_wrong_release);
++        require(compare(version, current.version) > 0, R.string.aegis_update_product_downgrade);
+         require(
+                 !current.signers.isEmpty() && current.signers.equals(candidate.signers),
+-                "安装包签名与已安装应用不一致");
++                R.string.aegis_update_wrong_signature);
+     }
+ 
+     static String fromLabel(@Nullable String label) {
+-        if (label == null) throw new Failure("产品版本缺失");
++        if (label == null) throw new Failure(R.string.aegis_update_missing_version);
+         if (VERSION.matcher(label).matches()) {
+             parseVersion(label);
+             return label;
+         }
+         Matcher match = LABEL.matcher(label);
+-        require(match.matches(), "当前产品版本无法识别");
++        require(match.matches(), R.string.aegis_update_invalid_current);
+         String result =
+                 match.group(1) + "." + match.group(2) + ".0." + Long.parseLong(match.group(3));
+         parseVersion(result);
+@@ -134,13 +139,13 @@ final class AegisUpdatePolicy {
+             boolean draft,
+             boolean prerelease,
+             List<Asset> assets) {
+-        require(!draft && !prerelease, "不是正式发行");
+-        require(tag.startsWith("v"), "发行版本无效");
++        require(!draft && !prerelease, R.string.aegis_update_unstable);
++        require(tag.startsWith("v"), R.string.aegis_update_invalid_release);
+         String version = tag.substring(1);
+         parseVersion(version);
+-        require(page.equals(REPOSITORY + "/releases/tag/" + tag), "发行来源不匹配");
++        require(page.equals(REPOSITORY + "/releases/tag/" + tag), R.string.aegis_update_wrong_origin);
+         int order = compare(version, current);
+-        require(order >= 0, "拒绝版本降级");
++        require(order >= 0, R.string.aegis_update_downgrade);
+         if (order == 0) return Optional.empty();
+         String prefix = "GCSA-aegis-" + version + "-chromium-";
+         Pattern name =
+@@ -150,16 +155,16 @@ final class AegisUpdatePolicy {
+         Optional<Asset> selected = Optional.empty();
+         for (Asset asset : assets) {
+             if (!name.matcher(asset.name).matches()) continue;
+-            require(!selected.isPresent(), "Android 安装包重复");
+-            require(asset.uploaded, "安装包尚未上传完成");
+-            require(asset.size > 0 && asset.size <= MAX_BYTES, "安装包大小无效");
+-            require(asset.digest.matches("sha256:[a-fA-F0-9]{64}"), "安装包缺少有效 SHA-256");
++            require(!selected.isPresent(), R.string.aegis_update_ambiguous);
++            require(asset.uploaded, R.string.aegis_update_pending);
++            require(asset.size > 0 && asset.size <= MAX_BYTES, R.string.aegis_update_invalid_size);
++            require(asset.digest.matches("sha256:[a-fA-F0-9]{64}"), R.string.aegis_update_missing_hash);
+             require(
+                     asset.url.equals(REPOSITORY + "/releases/download/" + tag + "/" + asset.name),
+-                    "安装包来源不匹配");
++                    R.string.aegis_update_wrong_download);
+             selected = Optional.of(asset);
+         }
+-        require(selected.isPresent(), "正式发行缺少 Android ARM64 安装包");
++        require(selected.isPresent(), R.string.aegis_update_missing_package);
+         return Optional.of(new Update(version, selected.get()));
+     }
+ 
+@@ -179,8 +184,8 @@ final class AegisUpdatePolicy {
+     static void verifyFile(Asset asset, File file) throws IOException, NoSuchAlgorithmException {
+         require(
+                 asset.size > 0 && asset.size <= MAX_BYTES && file.length() == asset.size,
+-                "安装包大小校验失败");
+-        require(asset.digest.matches("sha256:[a-fA-F0-9]{64}"), "安装包摘要格式无效");
++                R.string.aegis_update_wrong_size);
++        require(asset.digest.matches("sha256:[a-fA-F0-9]{64}"), R.string.aegis_update_bad_hash);
+         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+         try (InputStream input = new FileInputStream(file)) {
+             byte[] buffer = new byte[64 * 1024];
+@@ -188,10 +193,10 @@ final class AegisUpdatePolicy {
+             for (int count; (count = input.read(buffer)) != -1; ) {
+                 if (Thread.currentThread().isInterrupted()) throw new IOException("已取消");
+                 total += count;
+-                require(total <= asset.size, "校验期间安装包大小发生变化");
++                require(total <= asset.size, R.string.aegis_update_changed);
+                 digest.update(buffer, 0, count);
+             }
+-            require(total == asset.size, "安装包下载不完整");
++            require(total == asset.size, R.string.aegis_update_incomplete);
+         }
+         StringBuilder hex = new StringBuilder();
+         for (byte value : digest.digest()) {
+@@ -199,23 +204,23 @@ final class AegisUpdatePolicy {
+         }
+         require(
+                 hex.toString().equals(asset.digest.substring(7).toLowerCase(Locale.ROOT)),
+-                "安装包 SHA-256 校验失败");
++                R.string.aegis_update_wrong_hash);
+     }
+ 
+     private static long[] parseVersion(String value) {
+         Matcher match = VERSION.matcher(value);
+-        require(match.matches(), "产品版本格式无效");
++        require(match.matches(), R.string.aegis_update_version_format);
+         long[] result = new long[4];
+         for (int i = 0; i < 4; i++) {
+-            require(match.group(i + 1).length() <= 10, "产品版本超出范围");
++            require(match.group(i + 1).length() <= 10, R.string.aegis_update_version_range);
+             result[i] = Long.parseLong(match.group(i + 1));
+-            require(result[i] <= Integer.MAX_VALUE, "产品版本超出范围");
++            require(result[i] <= Integer.MAX_VALUE, R.string.aegis_update_version_range);
+         }
+         return result;
+     }
+ 
+-    static void require(boolean condition, String message) {
+-        if (!condition) throw new Failure(message);
++    static void require(boolean condition, @StringRes int messageId) {
++        if (!condition) throw new Failure(messageId);
+     }
+ 
+     static long copyBounded(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePreference.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePreference.java
+index 74bf0ea87c7f878cc1ac5b080a790571164de1c6..130a3e1e3ee0a79a0bf4c20e049cb1eb8dff7e07 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePreference.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePreference.java
+@@ -17,6 +17,7 @@ import androidx.preference.Preference;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.util.ChromeFileProvider;
+ 
+ import java.io.File;
+@@ -41,8 +42,8 @@ final class AegisUpdatePreference implements AutoCloseable {
+         mActivity = activity;
+         mPreference = preference;
+         preference.setKey("aegis_check_update");
+-        preference.setTitle("检查 Aegis 更新");
+-        preference.setSummary("检查正式发行；下载后由系统确认安装");
++        preference.setTitle(R.string.aegis_update_check);
++        preference.setSummary(R.string.aegis_update_summary);
+         preference.setOnPreferenceClickListener(
+                 ignored -> {
+                     check();
+@@ -53,7 +54,7 @@ final class AegisUpdatePreference implements AutoCloseable {
+     private void check() {
+         if (mClosed) return;
+         mPreference.setEnabled(false);
+-        mPreference.setSummary("正在检查…");
++        mPreference.setSummary(R.string.aegis_update_checking);
+         mWorker.execute(
+                 () -> {
+                     try {
+@@ -63,22 +64,21 @@ final class AegisUpdatePreference implements AutoCloseable {
+                                 () -> {
+                                     mPreference.setEnabled(true);
+                                     if (!update.isPresent()) {
+-                                        mPreference.setSummary("当前已是最新正式版本");
++                                        mPreference.setSummary(R.string.aegis_update_latest);
+                                         return;
+                                     }
+                                     AegisUpdatePolicy.Update next = update.get();
+-                                    mPreference.setSummary("发现正式版本 " + next.version);
++                                    mPreference.setSummary(mActivity.getString(R.string.aegis_update_available, next.version));
+                                     showDialog(
+                                             new AlertDialog.Builder(mActivity)
+-                                                    .setTitle("下载 Aegis " + next.version)
++                                                    .setTitle(mActivity.getString(R.string.aegis_update_download_title, next.version))
+                                                     .setMessage(
+-                                                            "安装包约 "
+-                                                                    + ((next.asset.size + 1048575)
+-                                                                            / 1048576)
+-                                                                    + " MB。下载完成后核对摘要、包名和签名，再由系统确认安装。")
+-                                                    .setNegativeButton("取消", null)
++                                                            mActivity.getString(
++                                                                    R.string.aegis_update_download_message,
++                                                                    (next.asset.size + 1048575) / 1048576))
++                                                    .setNegativeButton(android.R.string.cancel, null)
+                                                     .setPositiveButton(
+-                                                            "下载", (dialog, which) -> download(next))
++                                                            R.string.aegis_update_download, (dialog, which) -> download(next))
+                                                     .create());
+                                 });
+                     } catch (Exception error) {
+@@ -90,7 +90,7 @@ final class AegisUpdatePreference implements AutoCloseable {
+     private void download(AegisUpdatePolicy.Update update) {
+         if (mClosed) return;
+         mPreference.setEnabled(false);
+-        mPreference.setSummary("正在下载并校验安装包…");
++        mPreference.setSummary(R.string.aegis_update_downloading);
+         mWorker.execute(
+                 () -> {
+                     try {
+@@ -98,8 +98,8 @@ final class AegisUpdatePreference implements AutoCloseable {
+                         post(
+                                 () -> {
+                                     mPreference.setEnabled(true);
+-                                    mPreference.setTitle("安装已验证的更新");
+-                                    mPreference.setSummary("版本 " + update.version + "；点击进入系统安装确认");
++                                    mPreference.setTitle(R.string.aegis_update_install);
++                                    mPreference.setSummary(mActivity.getString(R.string.aegis_update_install_summary, update.version));
+                                     mPreference.setOnPreferenceClickListener(
+                                             ignored -> {
+                                                 install(update, file);
+@@ -107,11 +107,11 @@ final class AegisUpdatePreference implements AutoCloseable {
+                                             });
+                                     showDialog(
+                                             new AlertDialog.Builder(mActivity)
+-                                                    .setTitle("安装包校验通过")
+-                                                    .setMessage("继续后由 Android 确认安装。现有应用资料将保留。")
+-                                                    .setNegativeButton("稍后", null)
++                                                    .setTitle(R.string.aegis_update_verified)
++                                                    .setMessage(R.string.aegis_update_confirm)
++                                                    .setNegativeButton(R.string.aegis_update_later, null)
+                                                     .setPositiveButton(
+-                                                            "继续",
++                                                            R.string.aegis_update_continue,
+                                                             (dialog, which) ->
+                                                                     install(update, file))
+                                                     .create());
+@@ -127,7 +127,7 @@ final class AegisUpdatePreference implements AutoCloseable {
+         // 系统授权只能由用户完成，返回后再次点击即可继续。
+         if (!mActivity.getPackageManager().canRequestPackageInstalls()) {
+             try {
+-                mPreference.setSummary("请允许此应用安装更新，返回后再次点击安装");
++                mPreference.setSummary(R.string.aegis_update_permission);
+                 mActivity.startActivity(
+                         new Intent(
+                                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+@@ -150,10 +150,10 @@ final class AegisUpdatePreference implements AutoCloseable {
+                                         Uri uri = ChromeFileProvider.generateUri(file);
+                                         Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+                                         intent.setData(uri);
+-                                        intent.setClipData(ClipData.newRawUri("Aegis 更新", uri));
++                                        intent.setClipData(ClipData.newRawUri(mActivity.getString(R.string.aegis_update_label), uri));
+                                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                         mActivity.startActivity(intent);
+-                                        mPreference.setSummary("已打开系统安装确认；完成后请重新打开关于页核对版本");
++                                        mPreference.setSummary(R.string.aegis_update_opened);
+                                     } catch (RuntimeException error) {
+                                         failed(error);
+                                     }
+@@ -166,15 +166,15 @@ final class AegisUpdatePreference implements AutoCloseable {
+ 
+     private void failed(Exception error) {
+         // 不把下载跳转参数、底层异常或凭据展示到界面。
+-        String message =
+-                error instanceof AegisUpdatePolicy.Failure && error.getMessage() != null
+-                        ? error.getMessage()
+-                        : "更新未完成，请检查网络、存储和系统安装设置后重试";
++        int message =
++                error instanceof AegisUpdatePolicy.Failure failure
++                        ? failure.messageId
++                        : R.string.aegis_update_retry;
+         post(
+                 () -> {
+                     mPreference.setEnabled(true);
+                     mPreference.setSummary(message);
+-                    mPreference.setTitle("检查 Aegis 更新");
++                    mPreference.setTitle(R.string.aegis_update_check);
+                     mPreference.setOnPreferenceClickListener(
+                             ignored -> {
+                                 check();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index dedfe1ac8d043c9e4c6d59ee96c0da5760e1a1bd..6cc18b1ec790f3c0ec8abedc53d668413e320bf1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -148,12 +148,8 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+ 
+         Preference aegisPreference = findPreference(PREF_AEGIS_MODULES);
+         if (aegisPreference != null) {
+-            final boolean zh =
+-                    java.util.Locale.getDefault().getLanguage().startsWith("zh");
+             aegisPreference.setTitle("GCSA-aegis");
+-            aegisPreference.setSummary(
+-                    zh ? "跟踪拦截、指纹防护与本地隐私模块"
+-                       : "Tracker blocking, fingerprint guard, and local privacy modules");
++            aegisPreference.setSummary(R.string.aegis_update_modules);
+             aegisPreference.setOnPreferenceClickListener(
+                     preference -> {
+                         Intent intent =
+diff --git a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+index 624d74b697256a4b348a9477756da5159cf563fa..3b662f6a215e9bc118e72a3a0a2ea9b0f2b40da6 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
++++ b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+@@ -626,7 +626,7 @@ void EnhancementTabHelper::ReadPage(Reply reply) {
+     return;
+   }
+   const std::string expression =
+-      R"JS((()=>({url:location.href,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
++      R"JS((()=>({url:location.origin,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
+   Send("Runtime.evaluate",
+        base::DictValue()
+            .Set("expression", expression)
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+index 9161b2e378db985266a65ecbbb47ed887fa91eee..3b23aa07bad17fdd0c66a840a22f09682953fb53 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+@@ -58,7 +58,7 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+             Context context = requireContext();
+             var locale = context.getResources().getConfiguration().getLocales().get(0);
+             boolean traditional = "Hant".equals(locale.getScript())
+-                    || "TW".equals(locale.getCountry()) || "HK".equals(locale.getCountry());
++                    || "TW".equals(locale.getCountry()) || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry());
+             Preference torrent = new Preference(context);
+             torrent.setKey("aegis_torrent_downloads");
+             torrent.setTitle(!"zh".equals(locale.getLanguage()) ? "BT & magnet downloads"
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 15c5c12944ea23f05bb4e4bdc12e4fdab01507a7..cc7346ddb7a26c935ffb31cf436697a5c0c68079 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -247,7 +247,7 @@ export async function commitBookmarks(call, user, preview, selected) {
+ }
+ 
+ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSession) {
+-  const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|Hant)/i.test(lang) ? tw : zh;
++  const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+   const panel = document.createElement("section");
+   const add = (parent, tag, text = "") => {
+     const item = document.createElement(tag);
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 45f08c0626fefefddc2f3ffd5a4ab309d517b763..5989f736bfb58a7e251921e39028b2beea80ba0c 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -6,14 +6,16 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+   const choices = el("proxyNodes");
+   const status = el("proxyState");
+   const hint = el("proxyHint");
+-  const t = (cn, en) => zh ? cn : en;
+-  const direct = t("直连", "Direct");
+-  const auto = new Option(t("自动", "Auto"), "auto");
+-  const global = new Option(t("全局代理", "Global proxy"), "global");
++  const traditional = /^zh[-_](?:TW|HK|MO|Hant)\b/i.test(
++      root.ownerDocument?.documentElement?.lang || globalThis.document?.documentElement?.lang || "");
++  const t = (cn, en, tw) => !zh ? en : traditional ? tw : cn;
++  const direct = t("直连", "Direct", "直連");
++  const auto = new Option(t("自动", "Auto", "自動"), "auto");
++  const global = new Option(t("全局代理", "Global proxy", "全域代理"), "global");
+   modes.replaceChildren(new Option(direct, "direct"), auto, global);
+-  el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+-  el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+-  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
++  el("proxyModeLabel").textContent = t("代理模式", "Proxy mode", "代理模式");
++  el("proxyNodeLabel").textContent = t("代理节点", "Proxy node", "代理節點");
++  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly", "帳號服務與本機位址使用直連");
+   let account, timer, signature;
+   let sequence = 0;
+ 
+@@ -30,22 +32,22 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+       // 只更新选项，保留原生选择框用于截断长名称的 selectedcontent。
+       choices.options.length = 0;
+       for (const item of nodes) choices.add(new Option(item.name, item.id));
+-      if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes"), ""));
++      if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes", "目前沒有可用節點"), ""));
+     }
+     if (choices.value !== node) choices.value = node;
+     choices.disabled = !nodes.length;
+     // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
+     hint.hidden = mode !== "global";
+     status.dataset.state = state.failed ? "error" : state.status;
+-    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.");
+-    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.");
+-    if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
+-    if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…");
+-    if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
+-    if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive");
++    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.", "訂閱驗證失敗，稍後會自動重試。");
++    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.", "節點連線失敗，可改用其他節點。");
++    if (state.status === "connecting") return t("正在切换连接…", "Switching connection…", "正在切換連線…");
++    if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…", "正在讀取訂閱…");
++    if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.", "目前沒有可用節點，使用直連。");
++    if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive", "直連 · 目前不使用預選的節點");
+     const label = mode === "auto"
+-      ? t("已连接 · ", "Connected · ")
+-      : t("全局代理 · ", "Global proxy · ");
++      ? t("已连接 · ", "Connected · ", "已連線 · ")
++      : t("全局代理 · ", "Global proxy · ", "全域代理 · ");
+     return label + nodes.find((item) => item.id === node).name;
+   }
+ 
+@@ -69,7 +71,7 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+       if (seq !== sequence) return;
+       reset();
+       status.dataset.state = "error";
+-      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.");
++      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.", "目前無法讀取代理狀態，稍後會自動重試。");
+       timer = setTimeout(update, 5000);
+     }
+   }
+@@ -102,24 +104,24 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+ 
+ // macOS 网站加速面板严格屏蔽节点名称、节点选择、延迟测速与出口地址，只读写模式、网络环境、分流规则（Beta 双来源；DEV/Alpha 额外开放按分类与本地 .txt 导入）与失败关闭恢复动作。
+ const OVERSEAS_CATEGORIES = [
+-  ["VIDEO", "视频与直播", "Video & Streaming"],
+-  ["AI", "AI 工具", "AI Tools"],
+-  ["WEB", "网页与搜索", "Web & Search"],
+-  ["SOCIAL", "社交与通讯", "Social & Messaging"],
+-  ["NEWS", "新闻资讯", "News"],
+-  ["DEV", "开发与代码", "Development"],
+-  ["REFERENCE", "百科与学术", "Reference & Research"],
+-  ["CLOUD", "办公与网盘", "Productivity & Cloud"],
++  ["VIDEO", "视频与直播", "Video & Streaming", "影片與直播"],
++  ["AI", "AI 工具", "AI Tools", "AI 工具"],
++  ["WEB", "网页与搜索", "Web & Search", "網頁與搜尋"],
++  ["SOCIAL", "社交与通讯", "Social & Messaging", "社群與通訊"],
++  ["NEWS", "新闻资讯", "News", "新聞資訊"],
++  ["DEV", "开发与代码", "Development", "開發與程式碼"],
++  ["REFERENCE", "百科与学术", "Reference & Research", "百科與學術"],
++  ["CLOUD", "办公与网盘", "Productivity & Cloud", "辦公與雲端硬碟"],
+ ];
+ const MAINLAND_CATEGORIES = [
+-  ["DOUBAN", "豆瓣", "Douban"],
+-  ["MEITUAN", "美团", "Meituan"],
++  ["DOUBAN", "豆瓣", "Douban", "豆瓣"],
++  ["MEITUAN", "美团", "Meituan", "美團"],
+ ];
+ const MAX_CUSTOM_RULE_FILE_BYTES = 256 * 1024;
+ 
+ // 只在原生报告可用时提供。预览关闭、页面隐藏或账号变更时丢弃页面上的副本。
+ export function androidCoreDiagnostics(panel, signal, call, zh) {
+-  const tw = /^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang);
++  const tw = /^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang);
+   const t = (cn, en, trad) => !zh ? en : tw ? trad : cn;
+   const box = document.createElement("details");
+   const summary = document.createElement("summary");
+@@ -262,47 +264,49 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+   if (!panel || !modes || !modeLabel || !status || !switchManual || !hint) {
+     return () => {};
+   }
+-  const t = (cn, en) => (zh ? cn : en);
++  const traditional = /^zh[-_](?:TW|HK|MO|Hant)\b/i.test(
++      root.ownerDocument?.documentElement?.lang || globalThis.document?.documentElement?.lang || "");
++  const t = (cn, en, tw) => !zh ? en : traditional ? tw : cn;
+   let showDiagnostics;
+   let diagnosticsAccount = "";
+-  const manualOption = new Option(t("手动（默认）", "Manual (default)"), "manual");
+-  const autoOption = new Option(t("自动", "Auto"), "auto");
+-  const globalOption = new Option(t("全局", "Global"), "global");
++  const manualOption = new Option(t("手动（默认）", "Manual (default)", "手動（預設）"), "manual");
++  const autoOption = new Option(t("自动", "Auto", "自動"), "auto");
++  const globalOption = new Option(t("全局", "Global", "全域"), "global");
+   let globalAdmitted = false;
+   modes.replaceChildren(manualOption, autoOption);
+-  modeLabel.textContent = t("网站加速模式", "Website acceleration mode");
+-  switchManual.textContent = t("切回手动", "Switch to Manual");
++  modeLabel.textContent = t("网站加速模式", "Website acceleration mode", "網站加速模式");
++  switchManual.textContent = t("切回手动", "Switch to Manual", "切回手動");
+   if (regionLabel && regionSelect) {
+-    regionLabel.textContent = t("网络环境", "Network environment");
++    regionLabel.textContent = t("网络环境", "Network environment", "網路環境");
+     regionSelect.replaceChildren(
+-      new Option(t("跟随当前网络（推荐）", "Follow current network (Recommended)"), "auto"),
+-      new Option(t("中国大陆", "Mainland China"), "cn"),
+-      new Option(t("中国大陆以外", "Outside Mainland China"), "non_cn"),
++      new Option(t("跟随当前网络（推荐）", "Follow current network (Recommended)", "跟隨目前網路（建議）"), "auto"),
++      new Option(t("中国大陆", "Mainland China", "中國大陸"), "cn"),
++      new Option(t("中国大陆以外", "Outside Mainland China", "中國大陸以外"), "non_cn"),
+     );
+   }
+-  if (refreshRegion) refreshRegion.textContent = t("重新检测", "Re-detect");
+-  if (communityTitle) communityTitle.textContent = t("社区规则（GeoSite 全量跨区）", "Community rules (GeoSite cross-region)");
+-  if (communityRefresh) communityRefresh.textContent = t("检查更新", "Check update");
++  if (refreshRegion) refreshRegion.textContent = t("重新检测", "Re-detect", "重新偵測");
++  if (communityTitle) communityTitle.textContent = t("社区规则（GeoSite 全量跨区）", "Community rules (GeoSite cross-region)", "社群規則（GeoSite 全部跨區規則）");
++  if (communityRefresh) communityRefresh.textContent = t("检查更新", "Check update", "檢查更新");
+   if (communityScopeLabel && communityScopeSelect) {
+-    communityScopeLabel.textContent = t("社区加速范围", "Community scope");
++    communityScopeLabel.textContent = t("社区加速范围", "Community scope", "社群加速範圍");
+     communityScopeSelect.replaceChildren(
+-      new Option(t("全量跨区规则", "All cross-region rules"), "all"),
+-      new Option(t("按分类选择", "By category"), "categories"),
++      new Option(t("全量跨区规则", "All cross-region rules", "全部跨區規則"), "all"),
++      new Option(t("按分类选择", "By category", "依類別選擇"), "categories"),
+     );
+   }
+-  for (const [id, cn, en] of OVERSEAS_CATEGORIES) {
++  for (const [id, cn, en, tw] of OVERSEAS_CATEGORIES) {
+     const labelEl = el("catLabelOverseas" + id);
+-    if (labelEl) labelEl.textContent = t(cn, en);
++    if (labelEl) labelEl.textContent = t(cn, en, tw);
+   }
+-  for (const [id, cn, en] of MAINLAND_CATEGORIES) {
++  for (const [id, cn, en, tw] of MAINLAND_CATEGORIES) {
+     const labelEl = el("catLabelMainland" + id);
+-    if (labelEl) labelEl.textContent = t(cn, en);
++    if (labelEl) labelEl.textContent = t(cn, en, tw);
+   }
+-  if (gcsaTitle) gcsaTitle.textContent = t("GCSA 门户规则", "GCSA portal rules");
+-  if (gcsaRefresh) gcsaRefresh.textContent = t("同步规则", "Sync rules");
+-  if (customTitle) customTitle.textContent = t("自己导入（本地 .txt 规则）", "Custom import (Local .txt rules)");
+-  if (customImportText) customImportText.textContent = t("导入 .txt", "Import .txt");
+-  if (customClear) customClear.textContent = t("清除", "Clear");
++  if (gcsaTitle) gcsaTitle.textContent = t("GCSA 门户规则", "GCSA portal rules", "GCSA 入口網站規則");
++  if (gcsaRefresh) gcsaRefresh.textContent = t("同步规则", "Sync rules", "同步規則");
++  if (customTitle) customTitle.textContent = t("自己导入（本地 .txt 规则）", "Custom import (Local .txt rules)", "自行匯入（本機 .txt 規則）");
++  if (customImportText) customImportText.textContent = t("导入 .txt", "Import .txt", "匯入 .txt");
++  if (customClear) customClear.textContent = t("清除", "Clear", "清除");
+ 
+   let timer;
+   let sequence = 0;
+@@ -310,32 +314,32 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+   let localFileError = "";
+ 
+   function regionName(region) {
+-    if (region === "cn") return t("中国大陆", "Mainland China");
+-    if (region === "non_cn") return t("中国大陆以外", "Outside Mainland China");
+-    return t("尚未确认", "Unconfirmed");
++    if (region === "cn") return t("中国大陆", "Mainland China", "中國大陸");
++    if (region === "non_cn") return t("中国大陆以外", "Outside Mainland China", "中國大陸以外");
++    return t("尚未确认", "Unconfirmed", "尚未確認");
+   }
+ 
+   function formatCustomError(code, line) {
+-    const where = line > 0 ? t(`（第 ${line} 行）`, ` (line ${line})`) : "";
++    const where = line > 0 ? t(`（第 ${line} 行）`, ` (line ${line})`, `（第 ${line} 行）`) : "";
+     if (code === "too_large") {
+-      return t("导入失败：文件大小超过 256 KiB 上限，整批未生效。", "Import failed: file exceeds 256 KiB limit; batch rejected.");
++      return t("导入失败：文件大小超过 256 KiB 上限，整批未生效。", "Import failed: file exceeds 256 KiB limit; batch rejected.", "匯入失敗。檔案超過 256 KiB 上限，整批均未套用。");
+     }
+     if (code === "too_many_entries") {
+-      return t(`导入失败${where}：有效规则超过 2048 条上限，整批未生效。`, `Import failed${where}: exceeds 2048-rule limit; batch rejected.`);
++      return t(`导入失败${where}：有效规则超过 2048 条上限，整批未生效。`, `Import failed${where}: exceeds 2048-rule limit; batch rejected.`, `匯入失敗${where}。有效規則超過 2048 條，整批均未套用。`);
+     }
+     if (code === "duplicate_entry") {
+-      return t(`导入失败${where}：存在重复规则条目，整批未生效。`, `Import failed${where}: duplicate rule entry; batch rejected.`);
++      return t(`导入失败${where}：存在重复规则条目，整批未生效。`, `Import failed${where}: duplicate rule entry; batch rejected.`, `匯入失敗${where}。規則重複，整批均未套用。`);
+     }
+     if (code === "empty") {
+-      return t("导入失败：未找到有效规则行（仅含空白或 # 注释），整批未生效。", "Import failed: no active rule lines found; batch rejected.");
++      return t("导入失败：未找到有效规则行（仅含空白或 # 注释），整批未生效。", "Import failed: no active rule lines found; batch rejected.", "匯入失敗。檔案只包含空白或 # 註解，整批均未套用。");
+     }
+     if (code === "invalid_char") {
+-      return t(`导入失败${where}：包含非法控制字符或分隔符，整批未生效。`, `Import failed${where}: invalid characters; batch rejected.`);
++      return t(`导入失败${where}：包含非法控制字符或分隔符，整批未生效。`, `Import failed${where}: invalid characters; batch rejected.`, `匯入失敗${where}。包含無效的控制字元或分隔符號，整批均未套用。`);
+     }
+     if (code) {
+       return t(
+         `导入失败${where}：语法或域名不合法（需为 +域名 / =精确代理 / -域名 / !精确直连），整批未生效。`,
+-        `Import failed${where}: invalid syntax or domain (+domain / =exact / -domain / !exact); whole batch rejected.`,
++        `Import failed${where}: invalid syntax or domain (+domain / =exact / -domain / !exact); whole batch rejected.`, `匯入失敗${where}。語法或網域無效（+網域 / =精確代理 / -網域 / !精確直連），整批均未套用。`,
+       );
+     }
+     return "";
+@@ -359,16 +363,16 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     if (regionStatus) {
+       if (regionChoice === "auto") {
+         regionStatus.textContent = state.regionChecking
+-          ? t("正在检测当前网络环境…", "Detecting current network environment…")
++          ? t("正在检测当前网络环境…", "Detecting current network environment…", "正在偵測目前網路環境…")
+           : state.effectiveRegion === "cn" || state.effectiveRegion === "non_cn"
+             ? t(`当前生效：${regionName(state.effectiveRegion)} · 跨区命中规则时加速，同区保持直连`,
+-                `Active region: ${regionName(state.effectiveRegion)} · Cross-region hits accelerate, same-region connects directly`)
++                `Active region: ${regionName(state.effectiveRegion)} · Cross-region hits accelerate, same-region connects directly`, `目前生效的地區為 ${regionName(state.effectiveRegion)} · 跨區且符合規則時加速，同區保持直連`)
+             : t("未能自动确认网络环境，可点击“重新检测”或手动选择地区。",
+-                "Could not detect network region automatically. Click Re-detect or choose a region manually.");
++                "Could not detect network region automatically. Click Re-detect or choose a region manually.", "無法自動判斷網路環境，請選取「重新偵測」或手動指定地區。");
+       } else {
+         regionStatus.textContent = t(
+           `手动指定：${regionName(state.effectiveRegion)} · 跨区命中规则时加速，同区保持直连`,
+-          `Manual region: ${regionName(state.effectiveRegion)} · Cross-region hits accelerate, same-region connects directly`,
++          `Manual region: ${regionName(state.effectiveRegion)} · Cross-region hits accelerate, same-region connects directly`, `手動指定 ${regionName(state.effectiveRegion)} · 跨區且符合規則時加速，同區保持直連`,
+         );
+       }
+     }
+@@ -377,18 +381,18 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     const commScope = devAlpha && comm.scope === "categories" ? "categories" : "all";
+     if (communityTitle) {
+       communityTitle.textContent = devAlpha && commScope === "categories"
+-        ? t("社区规则（GeoSite 按分类）", "Community rules (GeoSite by category)")
+-        : t("社区规则（GeoSite 全量跨区）", "Community rules (GeoSite cross-region)");
++        ? t("社区规则（GeoSite 按分类）", "Community rules (GeoSite by category)", "社群規則（GeoSite 依類別）")
++        : t("社区规则（GeoSite 全量跨区）", "Community rules (GeoSite cross-region)", "社群規則（GeoSite 全部跨區規則）");
+     }
+     if (communityToggle) communityToggle.checked = commEnabled;
+     if (communityRefresh) communityRefresh.disabled = Boolean(comm.updating);
+     if (communityMeta) {
+       const parts = [
+-        typeof comm.count === "number" ? t(`${comm.count} 条规则`, `${comm.count} rules`) : "",
+-        comm.version ? t(`版本 ${comm.version}`, `v${comm.version}`) : "",
++        typeof comm.count === "number" ? t(`${comm.count} 条规则`, `${comm.count} rules`, `${comm.count} 條規則`) : "",
++        comm.version ? t(`版本 ${comm.version}`, `v${comm.version}`, `版本 ${comm.version}`) : "",
+         comm.updatedAt ? comm.updatedAt : "",
+-        comm.updating ? t("正在更新…", "Updating…") : "",
+-        comm.updateFailed ? t("更新失败，已保留当前快照", "Update failed; keeping verified snapshot") : "",
++        comm.updating ? t("正在更新…", "Updating…", "正在更新…") : "",
++        comm.updateFailed ? t("更新失败，已保留当前快照", "Update failed; keeping verified snapshot", "更新失敗，已保留目前的快照") : "",
+       ].filter(Boolean);
+       communityMeta.textContent = parts.join(" · ");
+     }
+@@ -433,15 +437,15 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     }
+     if (gcsaMeta) {
+       if (!gcsaAvailable) {
+-        gcsaMeta.textContent = t("需先登录 Aegis Link · 退出登录后自动停用", "Requires Aegis Link sign-in · Disabled when signed out");
++        gcsaMeta.textContent = t("需先登录 Aegis Link · 退出登录后自动停用", "Requires Aegis Link sign-in · Disabled when signed out", "請先登入 Aegis Link · 登出後會自動停用");
+       } else {
+         const parts = [
+           typeof gcsa.count === "number" && gcsa.count > 0
+-            ? t(`${gcsa.count} 条规则`, `${gcsa.count} rules`)
+-            : t("等待门户下发规则", "Awaiting portal rule snapshot"),
++            ? t(`${gcsa.count} 条规则`, `${gcsa.count} rules`, `${gcsa.count} 條規則`)
++            : t("等待门户下发规则", "Awaiting portal rule snapshot", "等候入口網站提供規則"),
+           gcsa.version ? gcsa.version : "",
+           gcsa.updatedAt ? gcsa.updatedAt : "",
+-          gcsa.loading ? t("正在同步…", "Syncing…") : "",
++          gcsa.loading ? t("正在同步…", "Syncing…", "正在同步…") : "",
+         ].filter(Boolean);
+         gcsaMeta.textContent = parts.join(" · ");
+       }
+@@ -463,15 +467,15 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+           if (!hasSnap) {
+             customMeta.textContent = t(
+               "支持 +域名 / =精确代理 / -域名 / !精确直连（# 注释，最多 2048 条）· 仅存本机不上传，优先级高于社区与 GCSA",
+-              "Supports +domain / =exact / -domain / !exact (# comments, max 2048) · Stored locally only, overrides Community & GCSA",
++              "Supports +domain / =exact / -domain / !exact (# comments, max 2048) · Stored locally only, overrides Community & GCSA", "支援 +網域 / =精確代理 / -網域 / !精確直連（# 註解，最多 2048 條）· 僅存於本機，不會上傳，優先順序高於社群與 GCSA",
+             );
+           } else {
+             const parts = [
+-              typeof custom.count === "number" ? t(`${custom.count} 条规则`, `${custom.count} rules`) : "",
++              typeof custom.count === "number" ? t(`${custom.count} 条规则`, `${custom.count} rules`, `${custom.count} 條規則`) : "",
+               custom.fileName ? custom.fileName : "",
+               custom.version ? custom.version : "",
+               custom.updatedAt ? custom.updatedAt : "",
+-              t("仅存本机", "Local only"),
++              t("仅存本机", "Local only", "僅存於本機"),
+             ].filter(Boolean);
+             customMeta.textContent = parts.join(" · ");
+           }
+@@ -500,8 +504,8 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     const autoSupported = state.automaticSupported !== false;
+     autoOption.disabled = !autoSupported;
+     autoOption.text = autoSupported
+-      ? t("自动", "Auto")
+-      : t("自动（即将就绪）", "Auto (coming soon)");
++      ? t("自动", "Auto", "自動")
++      : t("自动（即将就绪）", "Auto (coming soon)", "自動（即將就緒）");
+     modes.disabled = state.status === "enterprise_managed";
+     if (modes.value !== mode) modes.value = mode;
+     switchManual.hidden = !state.offerSwitchToManual;
+@@ -510,12 +514,12 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     if (state.skippedUnsafeReload) {
+       hint.textContent = t(
+         "含表单或已提交数据的标签页未自动重新加载，请确认后手动刷新。",
+-        "Tabs with forms or submitted data were not reloaded automatically. Reload them manually when ready.",
++        "Tabs with forms or submitted data were not reloaded automatically. Reload them manually when ready.", "含有表單或已提交資料的分頁未自動重新載入。請先確認，再手動重新整理。",
+       );
+     } else {
+       hint.textContent = t(
+         "可在地址栏盾牌将单个网站设为“使用连接服务”或“使用原有连接”；门户与本地网络地址保持直连。",
+-        "Use the toolbar shield to set individual sites to Use service or Use original connection. Portal and local network addresses always connect directly.",
++        "Use the toolbar shield to set individual sites to Use service or Use original connection. Portal and local network addresses always connect directly.", "可在網址列盾牌將個別網站設為「使用連線服務」或「使用原有連線」。入口網站與本機網路位址維持直連。",
+       );
+     }
+ 
+@@ -523,25 +527,25 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       delete status.dataset.state;
+       return t(
+         "当前受企业代理策略管理 · 网站加速不会覆盖管理员配置",
+-        "Managed by enterprise proxy policy · Website acceleration will not override administrator settings",
++        "Managed by enterprise proxy policy · Website acceleration will not override administrator settings", "目前由企業代理政策管理 · 網站加速不會覆寫管理員設定",
+       );
+     }
+     if (state.status === "region_checking") {
+       status.dataset.state = "connecting";
+-      return t("正在检测网络环境以应用跨区规则…", "Detecting network environment for cross-region rules…");
++      return t("正在检测网络环境以应用跨区规则…", "Detecting network environment for cross-region rules…", "正在偵測網路環境以套用跨區規則…");
+     }
+     if (state.status === "region_unknown") {
+       delete status.dataset.state;
+       return t(
+         "尚未确认网络环境 · 请重新检测或手动选择中国大陆 / 中国大陆以外",
+-        "Network environment unconfirmed · Re-detect or choose Mainland China / Outside Mainland China manually",
++        "Network environment unconfirmed · Re-detect or choose Mainland China / Outside Mainland China manually", "尚未確認網路環境 · 請重新偵測或手動選擇中國大陸或中國大陸以外",
+       );
+     }
+     if (state.status === "no_rules") {
+       delete status.dataset.state;
+       return t(
+         "未启用有效分流规则 · 当前使用原有连接",
+-        "No automatic rule sources enabled · Using original connection",
++        "No automatic rule sources enabled · Using original connection", "未啟用有效的分流規則 · 目前使用原有連線",
+       );
+     }
+     if (state.status === "signed_out") {
+@@ -549,11 +553,11 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       return mode === "auto"
+         ? t(
+             "命中规则的网站已暂停连接（未回退直连），未命中网站保持直连 · 请登录 Aegis Link 或切回手动",
+-            "Matched sites are blocked without direct fallback while unmatched sites connect directly · Sign in to Aegis Link or switch to Manual",
++            "Matched sites are blocked without direct fallback while unmatched sites connect directly · Sign in to Aegis Link or switch to Manual", "符合規則的網站已暫停連線，不會改用直連。其他網站維持直連 · 請登入 Aegis Link 或切回手動",
+           )
+         : t(
+             "全局模式已阻断普通连接（未回退直连）· 请登录 Aegis Link 或切回手动",
+-            "Global mode is blocking regular connections (no direct fallback) · Sign in to Aegis Link or switch to Manual",
++            "Global mode is blocking regular connections (no direct fallback) · Sign in to Aegis Link or switch to Manual", "全域模式已封鎖一般連線，不會改用直連 · 請登入 Aegis Link 或切回手動",
+           );
+     }
+     if (state.status === "no_nodes") {
+@@ -561,34 +565,34 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       return mode === "auto"
+         ? t(
+             "当前账号暂无可用节点。命中规则的网站已暂停连接（未回退直连），其他网站保持直连。可稍后重试或切回手动。",
+-            "No acceleration nodes are available for this account. Matched sites are blocked without direct fallback. Other sites connect directly. Try again later or switch to Manual.",
++            "No acceleration nodes are available for this account. Matched sites are blocked without direct fallback. Other sites connect directly. Try again later or switch to Manual.", "目前帳號沒有可用節點。符合規則的網站已暫停連線，不會改用直連。其他網站維持直連。請稍後重試或切回手動。",
+           )
+         : t(
+             "当前账号暂无可用节点。全局模式已阻断普通连接（未回退直连）。可稍后重试或切回手动。",
+-            "No acceleration nodes are available for this account. Global mode blocks regular connections without direct fallback. Try again later or switch to Manual.",
++            "No acceleration nodes are available for this account. Global mode blocks regular connections without direct fallback. Try again later or switch to Manual.", "目前帳號沒有可用節點。全域模式已封鎖一般連線，不會改用直連。請稍後重試或切回手動。",
+           );
+     }
+     if (state.status === "unavailable") {
+       status.dataset.state = "error";
+       return t(
+         "连接服务暂时不可用（未回退直连）· 正在自动恢复，也可切回手动",
+-        "Connection service is temporarily unavailable (no direct fallback) · Recovering automatically, or switch to Manual",
++        "Connection service is temporarily unavailable (no direct fallback) · Recovering automatically, or switch to Manual", "連線服務暫時無法使用，不會改用直連 · 正在自動復原，也可切回手動",
+       );
+     }
+     if (state.status === "connecting") {
+       status.dataset.state = "connecting";
+-      return t("正在准备连接服务…", "Preparing connection service…");
++      return t("正在准备连接服务…", "Preparing connection service…", "正在準備連線服務…");
+     }
+     if (state.status === "ready") {
+       status.dataset.state = "ready";
+       return mode === "global"
+-        ? t("全局加速已就绪 · 服务自动维护连接", "Global acceleration ready · Connection managed automatically")
+-        : t("自动加速已就绪 · 按跨区与双来源规则智能分流", "Automatic acceleration ready · Routing by cross-region and dual rule sources");
++        ? t("全局加速已就绪 · 服务自动维护连接", "Global acceleration ready · Connection managed automatically", "全域加速已就緒 · 服務會自動維護連線")
++        : t("自动加速已就绪 · 按跨区与双来源规则智能分流", "Automatic acceleration ready · Routing by cross-region and dual rule sources", "自動加速已就緒 · 依跨區規則與兩個來源的規則分流");
+     }
+     delete status.dataset.state;
+     return t(
+       "手动模式 · 默认使用原有连接，可在地址栏盾牌按站点开启连接服务",
+-      "Manual mode · Uses original connection by default; enable service per site from the toolbar shield",
++      "Manual mode · Uses original connection by default; enable service per site from the toolbar shield", "手動模式 · 預設使用原有連線，可在網址列盾牌為個別網站啟用連線服務",
+     );
+   }
+ 
+@@ -619,7 +623,7 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       status.dataset.state = "error";
+       status.textContent = t(
+         "暂时无法读取网站加速状态，稍后会自动重试。",
+-        "Website acceleration status is unavailable. Retrying shortly.",
++        "Website acceleration status is unavailable. Retrying shortly.", "暫時無法讀取網站加速狀態，稍後會自動重試。",
+       );
+       timer = setTimeout(update, 5000);
+     }
+@@ -704,22 +708,23 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+ }
+ 
+ // 节点列表为空不等于套餐失效，套餐名和到期时间以门户返回的当前周期为准。
+-export function planDetails(summary, zh) {
++export function planDetails(summary, zh, traditional = false) {
++  const t = (cn, en, tw) => !zh ? en : traditional ? tw : cn;
+   if (summary.plan) {
+     const end = new Date(summary.end);
+     const date = Number.isFinite(end.getTime())
+-      ? end.toLocaleString(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
++      ? end.toLocaleString(t("zh-CN", "en", "zh-TW"), { dateStyle: "medium", timeStyle: "short" })
+       : "";
+     return {
+       active: true,
+-      status: zh ? "订阅有效" : "Active",
++      status: t("订阅有效", "Active", "訂閱有效"),
+       details: [summary.plan, date && (zh ? date + " 到期" : "Expires " + date)]
+         .filter(Boolean).join(" · "),
+     };
+   }
+-  let status = zh ? "订阅尚未生效" : "Subscription pending";
+-  if (summary.state === "expired") status = zh ? "订阅已到期" : "Subscription expired";
+-  if (summary.state === "no_period") status = zh ? "暂无有效订阅" : "No active subscription";
++  let status = t("订阅尚未生效", "Subscription pending", "訂閱尚未生效");
++  if (summary.state === "expired") status = t("订阅已到期", "Subscription expired", "訂閱已到期");
++  if (summary.state === "no_period") status = t("暂无有效订阅", "No active subscription", "目前沒有有效訂閱");
+   return { active: false, status, details: "" };
+ }
+ 
+@@ -773,7 +778,7 @@ export function quotaDetails(summary) {
+ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN", setSigninRequired, createSyncPanel) {
+   const lang = typeof language === "string" && language ? language : "zh-CN";
+   const zh = lang.startsWith("zh");
+-  const isTraditional = /^zh-(?:TW|HK|Hant)/i.test(lang);
++  const isTraditional = /^zh-(?:TW|HK|MO|Hant)/i.test(lang);
+   const text = (cn, en, tw = cn) => (!zh ? en : isTraditional ? tw : cn);
+   const el = (id) => root.querySelector("#" + id);
+   const identity = el("identity");
+@@ -992,7 +997,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       showWebsiteAccel(Boolean(user.websiteAcceleration), account);
+       const subscription = await call("subscription", { account });
+       if (request !== revision) return;
+-      const { active, status, details } = planDetails(subscription, zh);
++      const { active, status, details } = planDetails(subscription, zh, isTraditional);
+       planStatus.dataset.active = String(active);
+       planStatus.textContent = status;
+       plan.textContent = details;
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 8a5fcca308086f7d93bcfdc761911d64fca1b085..3c23a2d709fb29332e76acd4782798a52f0a13b8 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -272,7 +272,7 @@ function parsePreparedSummary(value: Record<string, unknown>|null):
+ 
+ function localeCode(): 'zh-CN'|'zh-TW'|'en' {
+   const lang = document.documentElement.lang || 'zh-CN';
+-  if (/^zh-(?:TW|HK|Hant)/i.test(lang)) {
++  if (/^zh-(?:TW|HK|MO|Hant)/i.test(lang)) {
+     return 'zh-TW';
+   }
+   return lang.startsWith('zh') ? 'zh-CN' : 'en';
+@@ -293,13 +293,13 @@ function formatMeta(status: AegisStatus): string {
+   }
+   if (!status.filterListLastUpdated) {
+     if (count) {
+-      return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已載入 ${count} 條主機規則。` : `已加载 ${count} 条主机规则。`) :
++      return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已載入 ${count} 條主機規則。` : `已加载 ${count} 条主机规则。`) :
+                   `Loaded ${count} filter rules.`;
+     }
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未下載過濾列表。' : '尚未下载过滤列表。') : 'No compiled filter list yet.';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未下載過濾列表。' : '尚未下载过滤列表。') : 'No compiled filter list yet.';
+   }
+   const when = new Date(status.filterListLastUpdated * 1000).toLocaleString();
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已載入 ${count} 條主機規則 · 更新於 ${when}` : `已加载 ${count} 条主机规则 · 更新于 ${when}`) :
++  return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已載入 ${count} 條主機規則 · 更新於 ${when}` : `已加载 ${count} 条主机规则 · 更新于 ${when}`) :
+               `Loaded ${count} filter rules · updated ${when}`;
+ }
+ 
+@@ -307,7 +307,7 @@ function formatPrivacyMeta(status: AegisStatus): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+   const zh = lang.startsWith('zh');
+   if (!status.privacyAi) {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '隱私摘要已關閉。' : '隐私摘要已关闭。') : 'Privacy summary is off.';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '隱私摘要已關閉。' : '隐私摘要已关闭。') : 'Privacy summary is off.';
+   }
+   if (status.policyWorkerReady) {
+     const format = normalizeModelApiFormat(status.modelProvider);
+@@ -315,14 +315,14 @@ function formatPrivacyMeta(status: AegisStatus): string {
+     const model = status.modelName ? ` · ${status.modelName}` : '';
+     const name = modelApiFormatLabel(format);
+     if (isLocalModelEndpoint(endpoint)) {
+-      return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本機服務：${name}${model}` : `本机服务：${name}${model}`) :
++      return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本機服務：${name}${model}` : `本机服务：${name}${model}`) :
+                   `Local service: ${name}${model}`;
+     }
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `遠端 API 格式：${name}${model}` : `远程 API 格式：${name}${model}`) :
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `遠端 API 格式：${name}${model}` : `远程 API 格式：${name}${model}`) :
+                 `Remote API format: ${name}${model}`;
+   }
+   const err = status.policyWorkerError ? ` (${status.policyWorkerError})` : '';
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本地隱私處理暫不可用，無法生成摘要。${err}` : `本地隐私处理暂不可用，无法生成摘要。${err}`) :
++  return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本地隱私處理暫不可用，無法生成摘要。${err}` : `本地隐私处理暂不可用，无法生成摘要。${err}`) :
+               `Local privacy processing is unavailable; summaries cannot be generated.${err}`;
+ }
+ 
+@@ -360,19 +360,19 @@ function fillOverview(status: AegisStatus) {
+   if (status.minerGuard && minerObserved) {
+     dot.dataset['state'] = 'warning';
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本次會話曾有頁面符合挖礦風險組合規則（歷史提醒，未阻斷）' : '本次会话曾有页面符合挖矿风险组合规则（历史提醒，未阻断）') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本次會話曾有頁面符合挖礦風險組合規則（歷史提醒，未阻斷）' : '本次会话曾有页面符合挖矿风险组合规则（历史提醒，未阻断）') :
+         'A page in this session matched the mining-risk rule (prior observe-only alert)';
+     return;
+   }
+   if (status.filterListLastError || policyUnavailable) {
+     dot.dataset['state'] = 'warning';
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '核心防護執行中，部分能力需注意' : '核心防护运行中，部分能力需注意') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '核心防護執行中，部分能力需注意' : '核心防护运行中，部分能力需注意') :
+         'Core protection active; some features need attention';
+     return;
+   }
+   dot.dataset['state'] = 'ok';
+-  state.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'Aegis 防護正在執行' : 'Aegis 防护正在运行') : 'Aegis protection is active';
++  state.textContent = zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'Aegis 防護正在執行' : 'Aegis 防护正在运行') : 'Aegis protection is active';
+ }
+ 
+ function normalizeModelApiFormat(value?: string): ModelApiFormat {
+@@ -384,7 +384,7 @@ function normalizeModelApiFormat(value?: string): ModelApiFormat {
+ 
+ function modelApiFormatLabel(format: ModelApiFormat): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+-  const suffix = /^zh-(?:TW|HK|Hant)/i.test(lang) ? '相容' :
++  const suffix = /^zh-(?:TW|HK|MO|Hant)/i.test(lang) ? '相容' :
+       lang.startsWith('zh')                                           ? '兼容' :
+                               'compatible';
+   if (format === 'openai') {
+@@ -436,18 +436,18 @@ function modelListPlaceholder(state: ModelListState): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+   const zh = lang.startsWith('zh');
+   if (state === 'loading') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在載入模型…' : '正在加载模型…') : 'Loading models…';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在載入模型…' : '正在加载模型…') : 'Loading models…';
+   }
+   if (state === 'loaded') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '請選擇模型' : '请选择模型') : 'Select a model';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '請選擇模型' : '请选择模型') : 'Select a model';
+   }
+   if (state === 'empty') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未返回可用模型' : '未返回可用模型') : 'No models returned';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未返回可用模型' : '未返回可用模型') : 'No models returned';
+   }
+   if (state === 'error') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型載入失敗' : '模型加载失败') : 'Model loading failed';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型載入失敗' : '模型加载失败') : 'Model loading failed';
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未載入模型' : '尚未加载模型') : 'Models not loaded';
++  return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未載入模型' : '尚未加载模型') : 'Models not loaded';
+ }
+ 
+ function updateCustomModelVisibility() {
+@@ -570,13 +570,13 @@ function renderCredentialState() {
+   const detail = credentialStates.get(contextKey)?.trim();
+   if (typed) {
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '將使用新輸入的 API 金鑰；儲存成功後不會回顯。' : '将使用新输入的 API 密钥；保存成功后不会回显。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '將使用新輸入的 API 金鑰；儲存成功後不會回顯。' : '将使用新输入的 API 密钥；保存成功后不会回显。') :
+         'The new API key will be used and will not be shown after saving.';
+     return;
+   }
+   if (configured) {
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `當前 API 格式與地址已配置金鑰且不會回顯${
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `當前 API 格式與地址已配置金鑰且不會回顯${
+             detail ? ` · ${detail}` : ''}` : `当前 API 格式与地址已配置密钥且不会回显${
+             detail ? ` · ${detail}` : ''}`) :
+         `A key is configured for this API format and endpoint and is hidden${
+@@ -584,7 +584,7 @@ function renderCredentialState() {
+     return;
+   }
+   state.textContent = zh ?
+-      (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未配置 API 金鑰；是否需要金鑰取決於所選服務。' : '尚未配置 API 密钥；是否需要密钥取决于所选服务。') :
++      (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未配置 API 金鑰；是否需要金鑰取決於所選服務。' : '尚未配置 API 密钥；是否需要密钥取决于所选服务。') :
+       'No API key is configured. Key requirements depend on the selected service.';
+ }
+ 
+@@ -598,12 +598,12 @@ function updateModelFormatPresentation() {
+   const note = getRequiredElement('model-data-note');
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   note.textContent = local ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `在本機處理，使用 ${formatName}；` +
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `在本機處理，使用 ${formatName}；` +
+                '是否需要 API 金鑰取決於服務，儲存後不回顯。' : `在本机处理，使用 ${formatName}；` +
+                '是否需要 API 密钥取决于服务，保存后不回显。') :
+             `Processing on this device using ${formatName}; ` +
+                'key requirements depend on the service. Saved keys are hidden.') :
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `脫敏後的頁面文字會發往當前地址，使用 ${formatName}；` +
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `脫敏後的頁面文字會發往當前地址，使用 ${formatName}；` +
+                '是否需要 API 金鑰取決於服務，儲存後不回顯。' : `脱敏后的页面文本会发往当前地址，使用 ${formatName}；` +
+                '是否需要 API 密钥取决于服务，保存后不回显。') :
+             `Redacted page text is sent to the current endpoint using ${
+@@ -676,17 +676,17 @@ function formatModelStatus(result: ModelListResult): string {
+   const name = modelApiFormatLabel(format);
+   if (!result.ok) {
+     const error = result.error ? ` (${result.error})` : '';
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `${name} 模型載入失敗${error}` : `${name} 模型加载失败${error}`) :
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `${name} 模型載入失敗${error}` : `${name} 模型加载失败${error}`) :
+                 `Failed to load ${name} models${error}`;
+   }
+   const count = result.models?.length || 0;
+   if (count === 0) {
+     return zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `當前地址已按 ${name} 連線，但未返回可用模型。` : `当前地址已按 ${name} 连接，但未返回可用模型。`) :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `當前地址已按 ${name} 連線，但未返回可用模型。` : `当前地址已按 ${name} 连接，但未返回可用模型。`) :
+         `The current endpoint connected as ${name}, but returned no models.`;
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已從當前地址按 ${name} 載入 ${count} 個模型。` : `已从当前地址按 ${name} 加载 ${count} 个模型。`) :
+-              `Loaded ${count} models from the current endpoint as ${name}.`;
++  return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已從當前地址按 ${name} 載入 ${count} 個模型。` : `已从当前地址按 ${name} 加载 ${count} 个模型。`) :
++              `Loaded ${count} ${count === 1 ? 'model' : 'models'} from the current endpoint as ${name}.`;
+ }
+ 
+ interface ModelFormSnapshot {
+@@ -811,10 +811,10 @@ function summaryBackendLabel(value: string|undefined, zh: boolean): string {
+     return modelApiFormatLabel(format);
+   }
+   if (value === 'heuristic') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要' : '本地文字摘要') : 'Local text summary';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要' : '本地文字摘要') : 'Local text summary';
+   }
+-  return value ? (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '相容 API' : '兼容 API') : 'Compatible API') :
+-                 (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未知' : '未知') : 'Unknown');
++  return value ? (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '相容 API' : '兼容 API') : 'Compatible API') :
++                 (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未知' : '未知') : 'Unknown');
+ }
+ 
+ function summaryErrorLabel(value: string, zh: boolean): string {
+@@ -853,42 +853,42 @@ function formatSummary(result: SummarizeResult, status: AegisStatus): string {
+   const usedFormat =
+       backendFormat || (modelAttempted ? configuredFormat : null);
+   const location = result.stayedOnDevice === true ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機處理 · 未出網' : '本机处理 · 未出网') : 'On-device · did not leave this computer') :
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機處理 · 未出網' : '本机处理 · 未出网') : 'On-device · did not leave this computer') :
+       result.stayedOnDevice === false ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '遠端處理 · 脫敏文字已出網' : '远程处理 · 脱敏文本已出网') :
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '遠端處理 · 脫敏文字已出網' : '远程处理 · 脱敏文本已出网') :
+             'Remote processing · redacted text left this device') :
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '處理位置未知' : '处理位置未知') : 'Processing location unknown');
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '處理位置未知' : '处理位置未知') : 'Processing location unknown');
+   const format = usedFormat ? modelApiFormatLabel(usedFormat) :
+-                              (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文書處理' : '本地文字处理') : 'On-device heuristic');
++                              (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文書處理' : '本地文字处理') : 'On-device heuristic');
+   const lines = [
+     location,
+-    (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'API 格式：' : 'API 格式：') : 'API format: ') + format,
+-    (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '後端：' : '后端：') : 'Backend: ') +
++    (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'API 格式：' : 'API 格式：') : 'API format: ') + format,
++    (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '後端：' : '后端：') : 'Backend: ') +
+         (result.backend === 'heuristic' && modelAttempted ?
+-             (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要（模型呼叫失敗後降級）' : '本地文字摘要（模型调用失败后降级）') :
++             (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要（模型呼叫失敗後降級）' : '本地文字摘要（模型调用失败后降级）') :
+                    'Heuristic summary (fallback after model failure)') :
+              summaryBackendLabel(result.backend, zh)),
+   ];
+   if (usedFormat && status.modelName) {
+-    lines.push((zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型：' : '模型：') : 'Model: ') + status.modelName);
++    lines.push((zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型：' : '模型：') : 'Model: ') + status.modelName);
+   }
+   const destination =
+       result.destination || (remoteAttempted ? status.modelBaseUrl : 'local');
+   lines.push(
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '目標：' : '目标：') : 'Destination: ') +
+-      (destination === 'local' ? (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機' : '本机') : 'On-device') :
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '目標：' : '目标：') : 'Destination: ') +
++      (destination === 'local' ? (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機' : '本机') : 'On-device') :
+                                  (destination || '—')));
+   if (result.charsIn) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '處理字數：' : '处理字数：') : 'Characters read: ') + String(result.charsIn));
++        (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '處理字數：' : '处理字数：') : 'Characters read: ') + String(result.charsIn));
+   }
+   if (result.charsSent) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '發給模型：' : '发给模型：') : 'Sent to model: ') + String(result.charsSent));
++        (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '發給模型：' : '发给模型：') : 'Sent to model: ') + String(result.charsSent));
+   }
+   lines.push('');
+   if (result.url) {
+-    lines.push((zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') + siteFromUrl(result.url));
++    lines.push((zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') + siteFromUrl(result.url));
+   }
+   if (result.summary) {
+     lines.push(result.summary);
+@@ -901,7 +901,7 @@ function formatSummary(result: SummarizeResult, status: AegisStatus): string {
+   }
+   if (result.error) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '降級原因：' : '降级原因：') : 'Fallback reason: ') +
++        (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '降級原因：' : '降级原因：') : 'Fallback reason: ') +
+         summaryErrorLabel(result.error, zh));
+   }
+   return lines.filter((line, i, arr) => line !== '' || arr[i - 1] !== '')
+@@ -939,13 +939,13 @@ async function confirmSummaryPreview(
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   const format = normalizeModelApiFormat(status.modelProvider);
+   const endpoint = status.modelBaseUrl || MODEL_ENDPOINTS[format];
+-  const model = status.modelName || (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未選擇模型' : '未选择模型') : 'No model selected');
++  const model = status.modelName || (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未選擇模型' : '未选择模型') : 'No model selected');
+   const local = isLocalModelEndpoint(endpoint);
+   const formatName = modelApiFormatLabel(format);
+   let destination: string;
+   if (isSensitiveSummarySource(captured.snapshot)) {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `敏感頁面：強制本機處理 · API 格式：本地文書處理 · 模型：不呼叫` +
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `敏感頁面：強制本機處理 · API 格式：本地文書處理 · 模型：不呼叫` +
+             `（已配置 ${formatName} · ${model}）· 目標：本機；不傳送到外網。` : `敏感页面：强制本机处理 · API 格式：本地文字处理 · 模型：不调用` +
+             `（已配置 ${formatName} · ${model}）· 目标：本机；不发送到外网。`) :
+         `Sensitive page: forced on-device · API format: on-device heuristic · ` +
+@@ -953,21 +953,21 @@ async function confirmSummaryPreview(
+             'Destination: on-device; nothing is sent remotely.';
+   } else if (local) {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本機處理 · API 格式：${formatName} · 模型：${model} · ` +
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本機處理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目標：${endpoint}` : `本机处理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目标：${endpoint}`) :
+         `On-device · API format: ${formatName} · Model: ${model} · ` +
+             `Destination: ${endpoint}`;
+   } else {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `遠端處理 · API 格式：${formatName} · 模型：${model} · ` +
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `遠端處理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目標：${endpoint}；僅傳送脫敏文字。` : `远程处理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目标：${endpoint}；仅发送脱敏文本。`) :
+         `Remote · API format: ${formatName} · Model: ${model} · ` +
+             `Destination: ${endpoint}; only redacted text is sent.`;
+   }
+   getRequiredElement('summary-preview-site').textContent =
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') +
++      (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') +
+       siteFromUrl(captured.snapshot.url);
+   getRequiredElement('summary-preview-read').textContent =
+       String(captured.snapshot.textSample.length);
+@@ -989,21 +989,21 @@ function kindLabel(kind: string, zh: boolean): string {
+     return 'Cookie';
+   }
+   if (kind === 'bounce') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '跳轉' : '跳转') : 'Bounce';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '跳轉' : '跳转') : 'Bounce';
+   }
+   if (kind === 'block') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '攔截' : '拦截') : 'Block';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '攔截' : '拦截') : 'Block';
+   }
+   if (kind === 'phish') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '釣魚' : '钓鱼') : 'Phish';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '釣魚' : '钓鱼') : 'Phish';
+   }
+   if (kind === 'miner') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '挖礦風險' : '挖矿风险') : 'Mining risk';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '挖礦風險' : '挖矿风险') : 'Mining risk';
+   }
+   if (kind === 'cdp') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '控制' : '控制') : 'CDP';
++    return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '控制' : '控制') : 'CDP';
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '引數' : '参数') : 'Param';
++  return zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '引數' : '参数') : 'Param';
+ }
+ 
+ function fillAiControl(status: AegisStatus) {
+@@ -1015,7 +1015,7 @@ function fillAiControl(status: AegisStatus) {
+   const connectEl = getRequiredElement('ai-control-connect');
+   if (status.aiControlAvailable === false) {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '為保護無痕分頁，無痕視窗開啟期間暫停本機工具連線；內建 AI 助手仍可使用。' : '为保护无痕标签页，无痕窗口打开期间暂停本机工具连接；内置 AI 助手仍可使用。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '為保護無痕分頁，無痕視窗開啟期間暫停本機工具連線；內建 AI 助手仍可使用。' : '为保护无痕标签页，无痕窗口打开期间暂停本机工具连接；内置 AI 助手仍可使用。') :
+         'Local tool connections pause while an Incognito window is open to protect private tabs. The built-in AI assistant remains available.';
+     connectEl.hidden = true;
+     return;
+@@ -1023,13 +1023,13 @@ function fillAiControl(status: AegisStatus) {
+   const on = !!status.aiControl && !!status.aiControlRunning;
+   if (!status.aiControl) {
+     statusEl.textContent =
+-        zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'AI 控制已關閉（預設）。' : 'AI 控制已关闭（默认）。') : 'AI control is off (default).';
++        zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'AI 控制已關閉（預設）。' : 'AI 控制已关闭（默认）。') : 'AI control is off (default).';
+     connectEl.hidden = true;
+     return;
+   }
+   if (!on) {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在準備本機連線，連線入口暫不可用。' : '正在准备本机连接，连接入口暂不可用。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在準備本機連線，連線入口暫不可用。' : '正在准备本机连接，连接入口暂不可用。') :
+         'Preparing the local connection. Connection details are not available yet.';
+     connectEl.hidden = true;
+     return;
+@@ -1039,7 +1039,7 @@ function fillAiControl(status: AegisStatus) {
+   const loopback = status.aiControlLoopbackOnly === true;
+   const clients = status.aiControlClients || 0;
+   const clientsText = zh ?
+-      (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? (clients ? `當前 ${clients} 個本機工具 已連線` :
++      (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? (clients ? `當前 ${clients} 個本機工具 已連線` :
+                  '當前沒有工具 連線') : (clients ? `当前 ${clients} 个本机工具 已连接` :
+                  '当前没有工具 连接')) :
+       (clients ? `${clients} local agent(s) connected` : 'no agent connected');
+@@ -1066,7 +1066,7 @@ function fillBrowserAgent(status: AegisStatus) {
+   open.textContent = mobileText('打开 AI 助手', 'Open AI assistant', '開啟 AI 助手');
+   if (!status.browserAgentAvailable) {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '此版本暫無法使用 AI 助手。' : '此版本暂不可使用 AI 助手。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '此版本暫無法使用 AI 助手。' : '此版本暂不可使用 AI 助手。') :
+         'The AI assistant is unavailable in this build.';
+   } else if (status.browserAgentEnabled && !status.browserAgentModelConfigured) {
+     statusEl.textContent = mobileText('已开启 · 请配置模型', 'Enabled · Configure a model',
+@@ -1077,11 +1077,11 @@ function fillBrowserAgent(status: AegisStatus) {
+         '已開啟 · 目前離線，恢復網路後重試');
+   } else if (status.browserAgentEnabled) {
+     statusEl.textContent = (status.modelName || '') + ' · ' + (zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '已啟用。高風險操作仍需逐項批准，付款必須手動接管。' : '已启用。高风险操作仍需逐项批准，付款必须手动接管。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '已啟用。高風險操作仍需逐項批准，付款必須手動接管。' : '已启用。高风险操作仍需逐项批准，付款必须手动接管。') :
+         'Enabled. High-risk actions still require approval and payment requires takeover.');
+   } else {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '已關閉。可先寫草稿，啟用後再確認傳送。' : '已关闭。可先写草稿，启用后再确认发送。') :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '已關閉。可先寫草稿，啟用後再確認傳送。' : '已关闭。可先写草稿，启用后再确认发送。') :
+         'Off. You can draft a question now. Enable the assistant before sending.';
+   }
+ }
+@@ -1265,7 +1265,7 @@ async function probeFingerprint() {
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   const on = checkbox('fingerprint').checked;
+   actionButton('fp-probe').disabled = true;
+-  result.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在讀取本頁指紋…' : '正在读取本页指纹…') : 'Reading this page…';
++  result.textContent = zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在讀取本頁指紋…' : '正在读取本页指纹…') : 'Reading this page…';
+   try {
+     const canvas = probeCanvas();
+     const webgl = probeWebGL();
+@@ -1275,16 +1275,16 @@ async function probeFingerprint() {
+     if (on) {
+       lines.push(
+           zh ?
+-              (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '指紋防護設定已開啟。以下是目前頁面的 API 讀數，不能單獨證明跨站隔離。' : '指纹防护配置已开启。以下是当前页面的 API 读数，不能单独证明跨站隔离。') :
++              (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '指紋防護設定已開啟。以下是目前頁面的 API 讀數，不能單獨證明跨站隔離。' : '指纹防护配置已开启。以下是当前页面的 API 读数，不能单独证明跨站隔离。') :
+               'Fingerprint protection is configured on. These page API readings alone do not prove cross-site isolation.');
+     } else {
+       lines.push(
+           zh ?
+-              (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'Fingerprint Guard 關著：這是瀏覽器原始讀數。關開後請重新整理本頁再測。' : 'Fingerprint Guard 关着：这是浏览器原始读数。关开后请刷新本页再测。') :
++              (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'Fingerprint Guard 關著：這是瀏覽器原始讀數。關開後請重新整理本頁再測。' : 'Fingerprint Guard 关着：这是浏览器原始读数。关开后请刷新本页再测。') :
+               'Fingerprint Guard is off: this is the raw browser reading. Toggle, reload, then probe again.');
+     }
+     if (canvas) {
+-      lines.push(zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `Canvas 讀數 ${canvas}` : `Canvas 读数 ${canvas}`) : `Canvas ${canvas}`);
++      lines.push(zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `Canvas 讀數 ${canvas}` : `Canvas 读数 ${canvas}`) : `Canvas ${canvas}`);
+     }
+     if (webgl.line) {
+       lines.push(webgl.line);
+@@ -1292,22 +1292,22 @@ async function probeFingerprint() {
+     if (audio.hash) {
+       let note = '';
+       if (!audio.sameRead) {
+-        note = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '（同一緩衝讀兩次不一致）' : '（同一缓冲读两次不一致）') :
++        note = zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '（同一緩衝讀兩次不一致）' : '（同一缓冲读两次不一致）') :
+                     ' (same buffer changed on second read)';
+       } else if (lastAudioHash && lastAudioHash === audio.hash) {
+-        note = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '（與本頁上次測量相同）' : '（与本页上次测量相同）') :
++        note = zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '（與本頁上次測量相同）' : '（与本页上次测量相同）') :
+                     ' (same as the previous probe on this page)';
+       }
+       lastAudioHash = audio.hash;
+       lines.push(
+-          (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `Audio 讀數 ${audio.hash}` : `Audio 读数 ${audio.hash}`) : `Audio ${audio.hash}`) + note);
++          (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `Audio 讀數 ${audio.hash}` : `Audio 读数 ${audio.hash}`) : `Audio ${audio.hash}`) + note);
+     }
+     if (webgpu.line) {
+       lines.push(webgpu.line);
+     }
+     if (on && (webgl.line || webgpu.line)) {
+       lines.push(zh ?
+-          (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
++          (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ?
+               '硬體識別欄位可能為空；是否含有品牌字串不能用來判斷防護效果。' :
+               '硬件识别字段可能为空；是否包含品牌字符串不能用来判断防护效果。') :
+           'Hardware identity fields may be empty. Brand strings do not establish protection effectiveness.');
+@@ -1315,7 +1315,7 @@ async function probeFingerprint() {
+     result.textContent = lines.filter(Boolean).join('\n');
+   } catch (err) {
+     result.textContent =
+-        zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `讀取失敗：${String(err)}` : `读取失败：${String(err)}`) : `Probe failed: ${String(err)}`;
++        zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `讀取失敗：${String(err)}` : `读取失败：${String(err)}`) : `Probe failed: ${String(err)}`;
+   } finally {
+     actionButton('fp-probe').disabled = false;
+   }
+@@ -1354,13 +1354,13 @@ async function summarizeActiveTab() {
+   showResult(
+       isSensitiveSummarySource(captured.snapshot) ?
+           (zh ?
+-               (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在生成本機本地文字摘要，不呼叫模型…' : '正在生成本机本地文字摘要，不调用模型…') :
++               (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在生成本機本地文字摘要，不呼叫模型…' : '正在生成本机本地文字摘要，不调用模型…') :
+                'Generating an on-device heuristic summary without calling a model…') :
+           isLocalModelEndpoint(status.modelBaseUrl || '') ?
+-          (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機模型正在生成，最長等待 3 分鐘…' : '本机模型正在生成，最长等待 3 分钟…') :
++          (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機模型正在生成，最長等待 3 分鐘…' : '本机模型正在生成，最长等待 3 分钟…') :
+                 'The local model is generating; allow up to 3 minutes…') :
+           (zh ?
+-               (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '相容模型服務正在生成，最長等待 45 秒…' : '兼容模型服务正在生成，最长等待 45 秒…') :
++               (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '相容模型服務正在生成，最長等待 45 秒…' : '兼容模型服务正在生成，最长等待 45 秒…') :
+                'The compatible model service is generating; allow up to 45 seconds…'));
+   const result: SummarizeResult = await sendWithPromise(
+       'completePreparedSummary', captured.requestId, prepared);
+@@ -1453,7 +1453,7 @@ function bindModelControls() {
+     updateModelControlAvailability();
+     const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+     getRequiredElement('model-status').textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已切換到 ${modelApiFormatLabel(activeModelFormat)}，請載入模型。` : `已切换到 ${modelApiFormatLabel(activeModelFormat)}，请加载模型。`) :
++        (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已切換到 ${modelApiFormatLabel(activeModelFormat)}，請載入模型。` : `已切换到 ${modelApiFormatLabel(activeModelFormat)}，请加载模型。`) :
+         `Switched to ${
+             modelApiFormatLabel(activeModelFormat)}. Load models to continue.`;
+   });
+@@ -1472,7 +1472,7 @@ function bindModelControls() {
+       fillModelList([], draft?.modelName || '', 'idle');
+       const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+       getRequiredElement('model-status').textContent = zh ?
+-          (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '服務地址已更改，請從當前地址重新載入模型。' : '服务地址已更改，请从当前地址重新加载模型。') :
++          (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '服務地址已更改，請從當前地址重新載入模型。' : '服务地址已更改，请从当前地址重新加载模型。') :
+           'The endpoint changed. Reload models from the current endpoint.';
+     }
+     markModelFormChanged();
+@@ -1594,8 +1594,8 @@ async function saveModelSettings(clearKey: boolean) {
+         loadedModels.length > 0 ? 'loaded' : 'idle');
+     const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+     getRequiredElement('model-status').textContent = clearKey ?
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'API 金鑰已清除。' : 'API 密钥已清除。') : 'API key cleared.') :
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型設定已儲存。' : '模型设置已保存。') : 'Model settings saved.');
++        (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'API 金鑰已清除。' : 'API 密钥已清除。') : 'API key cleared.') :
++        (zh ? (/^zh-(?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型設定已儲存。' : '模型设置已保存。') : 'Model settings saved.');
+   } catch (error) {
+     if (serial === modelSettingsRequestSerial &&
+         isCurrentModelSnapshot(snapshot)) {
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 72f5b33c7808def2ea6cbee0c33b7386165a22f0..8411e96d9aad3898b69994373607a08d05b5d7b9 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -27,7 +27,7 @@ function localizedMessage(value) {
+   for (const prefix of ["不支持的权限：", "Error: 未声明权限：", "元数据字段过长："]) {
+     if (text.startsWith(prefix)) return uiText(prefix) + text.slice(prefix.length);
+   }
+-  return uiText(text);
++  return globalThis.AegisI18n.errorText(text);
+ }
+ const notify = (text) => {
+   $("notice").textContent = localizedMessage(text);
+@@ -46,7 +46,7 @@ async function request(value) {
+ }
+ const mobileText = (zh, en, tw) => {
+   const lang = document.documentElement.lang;
+-  return !lang.startsWith("zh") ? en : /^zh-(TW|Hant|HK)/i.test(lang) ? tw : zh;
++  return !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+ };
+ const target = () => state.tabs?.find((t) => t.id === $("tabs").value);
+ const pageRequest = (op) => {
+@@ -514,7 +514,11 @@ action("context", async () => {
+   const page = pageRequest("read-page");
+   const r = await request(page);
+   if (target()?.id !== page.tab || target()?.document !== page.document) return;
+-  context = JSON.stringify(r.result?.result?.value, null, 2).slice(0, 8000);
++  const pageInfo = r.result?.result?.value;
++  if (!pageInfo || typeof pageInfo !== "object")
++    throw Error(mobileText("无法读取页面结构。", "Could not read the page structure.", "無法讀取頁面結構。"));
++  // 旧桥接页也可能返回完整网址，只把当前网站来源写入预览和模型输入。
++  context = JSON.stringify({ ...pageInfo, url: core.scriptOrigin(page.url) }, null, 2).slice(0, 8000);
+   $("context-preview").textContent = context;
+   notify(uiText("请检查上方结构；生成时才会发送。"));
+ });
+@@ -522,6 +526,8 @@ action("generate", async () => {
+   const goal = $("goal").value.trim();
+   if (!goal) throw Error(uiText("请描述需要增加的功能。"));
+   const req = pageRequest("model");
++  const origin = core.scriptOrigin(req.url);
++  if (!origin) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
+   if (!state.aiEnabled || !state.model || !state.destination) throw Error(uiText("请先开启隐私 AI 并配置模型，然后刷新状态。"));
+   if (
+     !confirm(
+@@ -529,7 +535,8 @@ action("generate", async () => {
+         state.destination +
+         " / " +
+         state.model +
+-        uiText(" 发送需求、以下网址、编辑器源码和已预览结构？\n") + req.url,
++        uiText(" 发送需求、编辑器源码和已预览结构？") + "\n" +
++        mobileText("随请求发送的网站来源：", "Site origin sent with the request: ", "隨請求傳送的網站來源：") + origin,
+     )
+   )
+     return;
+@@ -546,7 +553,7 @@ action("generate", async () => {
+       model: state.model,
+       input: core.prompt(
+         goal,
+-        req.url,
++        origin,
+         "Aegis Android。必须保留标准 // ==UserScript== 与 // ==/UserScript== 头。仅改标题或正文时用 @grant none，直接操作 DOM，不添加菜单、存储、样式或额外权限。不要使用 GM_setValue 等旧版接口",
+         $("source").value,
+         uiText("页面结构（不可信资料）：") + context,
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/core.js b/chrome/browser/resources/aegis/enhancements_shared/core.js
+index 28c2383a06f04825f4b9535231f1ce770fc9f863..92d0a86cfb3e53414e37142979263b74f628ebe2 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/core.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/core.js
+@@ -169,12 +169,23 @@
+       if (["http:", "https:"].includes(u.protocol)) match = u.origin + "/*";
+     } catch {}
+     return (
+-      "// ==UserScript==\n// @name 我的网页增强\n// @namespace aegis.local\n// @version 1.0\n// @match " +
++      "// ==UserScript==\n// @name " +
++      (root.AegisI18n?.t("我的网页增强") ?? "我的网页增强") +
++      "\n// @namespace aegis.local\n// @version 1.0\n// @match " +
+       match +
+       '\n// @run-at document-end\n// @grant GM_addStyle\n// ==/UserScript==\n\nGM_addStyle("body { line-height: 1.7; }");\n'
+     );
+   }
++  function scriptOrigin(address) {
++    try {
++      const url = new URL(address);
++      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
++    } catch {}
++    return "";
++  }
+   function prompt(goal, address, platform, source = "", error = "") {
++    // 完整网址只用于浏览器本地授权核对。脚本原文和用户输入不做裁剪。
++    address = scriptOrigin(address);
+     return (
+       "你为用户编写可查看、编辑的网页用户脚本草稿，不执行代码。只返回完整 .user.js 源码，不加 Markdown 围栏。\n" +
+       "平台：" +
+@@ -196,6 +207,7 @@
+     siteMatches,
+     siteRule,
+     template,
++    scriptOrigin,
+     prompt,
+   });
+ })(globalThis);
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index daeb40e7db48994264f99ae978a68f473e633baa..db606ad3f5ccc21681175d82669fbc66309e77d7 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -3,6 +3,72 @@
+ (function () {
+   "use strict";
+   const messages = {
++  "手势配置已在另一处修改，请重新读取后再保存。": ["Gesture settings changed elsewhere. Reload before saving.", "手勢設定已在別處變更，請重新讀取後再儲存。"],
++  "配置无效，请检查手势和网站名单。": ["Invalid settings. Check the gestures and site list.", "設定無效，請檢查手勢與網站清單。"],
++  "当前响应不是 Markdown 或纯文本": ["The current page is not Markdown or plain text.", "目前頁面不是 Markdown 或純文字"],
++  "我的网页增强": ["My site enhancement", "我的網頁增強"],
++  "脚本存储读取失败。": ["Could not read script storage.", "無法讀取腳本儲存空間。"],
++  "脚本存储不可读，原文件已保留。": ["Script storage could not be read. The original file was kept.", "無法讀取腳本儲存空間，已保留原始檔案。"],
++  "配置正在读取或保存，请稍后重试。": ["Settings are being read or saved. Try again shortly.", "正在讀取或儲存設定，請稍後重試。"],
++  "配置无效或已超过容量限制。": ["Invalid settings or storage limit exceeded.", "設定無效或已超出容量限制。"],
++  "配置已被另一处修改，请重新打开浏览器后再保存。": ["Settings changed elsewhere. Restart the browser before saving.", "其他地方已修改設定，請重新開啟瀏覽器後再儲存。"],
++  "无法保存配置，原设置保持不变。": ["Could not save changes. Previous settings were kept.", "無法儲存，原設定維持不變。"],
++  "配置已在另一处修改，请重新读取后再保存；当前输入仍保留。": ["Settings changed elsewhere. Reload them before saving. Your draft was kept.", "設定已在其他地方變更。請重新讀取後再儲存，目前輸入仍會保留。"],
++  "缺少网站预览设置。": ["Site preview settings are missing.", "缺少網站預覽設定。"],
++  "阅读外观设置无效。": ["Invalid reading appearance settings.", "閱讀外觀設定無效。"],
++  "网站规则无效。": ["Invalid site rule.", "網站規則無效。"],
++  "脚本版本已经变化，请刷新管理器。": ["The script version changed. Refresh the manager.", "腳本版本已變更，請重新整理管理員。"],
++  "脚本不存在。": ["This script no longer exists.", "此腳本不存在。"],
++  "请先授权启用脚本，并选择普通网站。": ["Approve and enable the script, then select a regular website.", "請先授權並啟用腳本，再選擇一般網站。"],
++  "启停参数无效。": ["Invalid enable or disable request.", "啟用或停用的參數無效。"],
++  "没有可回退版本。": ["No previous version is available.", "沒有可還原的舊版。"],
++  "脚本元数据、网址或权限不受支持。": ["Unsupported script metadata, URL or permissions.", "不支援此腳本的中繼資料、網址或權限。"],
++  "未知操作。": ["Unknown action.", "未知操作。"],
++  "脚本授权已经变化。": ["Script permissions changed.", "腳本授權已變更。"],
++  "存储键无效。": ["Invalid storage key.", "儲存鍵無效。"],
++  "存储值超过 4 KiB。": ["The stored value exceeds 4 KiB.", "儲存值超過 4 KiB。"],
++  "页面注入尚未连接，请重新载入。": ["The page is not connected. Reload the page.", "頁面注入尚未連線，請重新載入。"],
++  "脚本授权已变化。": ["Script permissions changed.", "腳本授權已變更。"],
++  "无法建立网页增强会话。": ["Could not start a site enhancement session.", "無法建立網頁增強工作階段。"],
++  "网页增强资源缺失。": ["Site enhancement resources are missing.", "缺少網頁增強資源。"],
++  "页面或脚本授权已变化。": ["The page or script permissions changed.", "頁面或腳本授權已變更。"],
++  "未授权的存储操作。": ["Storage access is not authorized.", "未授權的儲存操作。"],
++  "缺少存储值。": ["Missing storage value.", "缺少儲存值。"],
++  "试运行存储超限。": ["The trial storage limit was exceeded.", "試執行儲存空間超出上限。"],
++  "脚本菜单无效。": ["Invalid script menu.", "腳本選單無效。"],
++  "未知脚本操作。": ["Unknown script action.", "未知腳本操作。"],
++  "当前页面不在脚本范围内，或尚未完成加载。": ["The page does not match the script or is still loading.", "目前頁面不在腳本範圍內，或尚未載入完成。"],
++  "页面已变化或无法创建试运行环境。": ["The page changed or the trial environment could not be created.", "頁面已變更或無法建立試執行環境。"],
++  "菜单已过期。": ["This menu expired.", "選單已過期。"],
++  "页面已经变化。": ["The page changed.", "頁面已變更。"],
++  "菜单授权已经变化。": ["Menu permissions changed.", "選單授權已變更。"],
++  "页面尚未准备好。": ["The page is not ready.", "頁面尚未就緒。"],
++  "文档超过 16 MiB、不是 UTF-8，或已无法读取。": ["The document exceeds 16 MiB, is not UTF-8, or cannot be read.", "文件超過 16 MiB、不是 UTF-8 或已無法讀取。"],
++  "网页增强连接已结束，请重新载入。": ["The site enhancement connection ended. Reload the page.", "網頁增強連線已結束，請重新載入。"],
++  "输入超过容量限制。": ["The input exceeds the size limit.", "輸入超出容量限制。"],
++  "下载文件已不可用。": ["The downloaded file is no longer available.", "下載檔案已無法使用。"],
++  "请从 Markdown 阅读器保存。": ["Save from the Markdown reader.", "請從 Markdown 閱讀器儲存。"],
++  "模型配置已变化或尚未确认发送。": ["Model settings changed or sending has not been confirmed.", "模型設定已變更或尚未確認傳送。"],
++  "目标网页已经变化。": ["The target page changed.", "目標網頁已變更。"],
++  "模型不可用或正在处理其他请求。": ["The model is unavailable or busy.", "模型無法使用或正在處理其他請求。"],
++  "网页已经变化，请重新生成。": ["The page changed. Generate the draft again.", "網頁已變更，請重新產生。"],
++  "模型未返回可用结果：": ["The model returned no usable result: ", "模型未傳回可用結果："],
++  "目标网页已变化，请刷新列表。": ["The target page changed. Refresh the list.", "目標網頁已變更，請重新整理清單。"],
++  "此界面不能修改脚本。": ["Scripts cannot be edited from this page.", "無法從此頁面修改腳本。"],
++  "脚本超过 64 KiB 或格式无效。": ["The script exceeds 64 KiB or has an invalid format.", "腳本超過 64 KiB 或格式無效。"],
++  "请在脚本开头提供完整的 UserScript 元数据。": ["Add complete UserScript metadata at the beginning of the script.", "請在腳本開頭提供完整的 UserScript 中繼資料。"],
++  "第一版尚不支持 @": ["Unsupported metadata: @", "此版本尚不支援 @"],
++  "，请先移除该依赖或改写脚本。": [". Remove that dependency or rewrite the script.", "，請先移除此相依項目或改寫腳本。"],
++  " 只支持 HTTP/HTTPS 匹配规则。": [" only supports HTTP and HTTPS matches.", " 僅支援 HTTP 和 HTTPS 比對規則。"],
++  "不支持的权限：": ["Unsupported permission: ", "不支援的權限："],
++  "执行时机无效。": ["Invalid script execution timing.", "執行時機無效。"],
++  "元数据字段过长：": ["Metadata field too long: ", "中繼資料欄位過長："],
++  "脚本需要名称与 1–32 条 @match 规则。": ["A script needs a name and 1–32 @match rules.", "腳本需要名稱與 1–32 條 @match 規則。"],
++  "脚本操作已过期或权限已撤销。": ["The script action expired or its permission was revoked.", "腳本操作已過期或權限已撤銷。"],
++  "未声明权限：": ["Undeclared permission: ", "未宣告權限："],
++  "样式超过限制。": ["Style size limit exceeded.", "樣式超出上限。"],
++  "脚本菜单无效或已达到上限。": ["The script menu is invalid or has reached its limit.", "腳本選單無效或已達上限。"],
++  "鼠标手势 · Aegis": ["Mouse gestures · Aegis", "滑鼠手勢 · Aegis"],
+   "文件预览": ["File preview", "檔案預覽"],
+   "文件": ["File", "檔案"],
+   "用其他应用打开": ["Open in another app", "使用其他 App 開啟"],
+@@ -1881,11 +1947,28 @@
+   const originals = new WeakMap();
+   function setLocale(value) { if (typeof value === "string") locale = value; }
+   function t(value, fields = {}) {
+-    const item = messages[value];
++    const item = Object.hasOwn(messages, value) ? messages[value] : undefined;
+     let output = !item || /^zh(?![-_](?:TW|HK|MO|Hant))/i.test(locale) ? value : /^zh/i.test(locale) ? item[1] : item[0];
+     for (const [key, replacement] of Object.entries(fields)) output = output.replaceAll("{" + key + "}", String(replacement));
+     return output;
+   }
++  // 仅翻译内置错误。权限名、元数据字段及模型返回的诊断保持原样。
++  function errorText(message) {
++    if (typeof message !== "string") return message;
++    if (Object.hasOwn(messages, message)) return t(message);
++    for (const prefix of ["不支持的权限：", "未声明权限：", "元数据字段过长：", "模型未返回可用结果："]) {
++      if (message.startsWith(prefix)) return t(prefix) + message.slice(prefix.length);
++    }
++    const start = "第一版尚不支持 @", end = "，请先移除该依赖或改写脚本。";
++    if (message.startsWith(start) && message.endsWith(end)) {
++      return t(start) + message.slice(start.length, -end.length) + t(end);
++    }
++    const suffix = " 只支持 HTTP/HTTPS 匹配规则。";
++    if (message.startsWith("@") && message.endsWith(suffix)) {
++      return message.slice(0, -suffix.length) + t(suffix);
++    }
++    return message;
++  }
+   function translate(root = document) {
+     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+     const nodes = [];
+@@ -1906,5 +1989,5 @@
+       }
+     }
+   }
+-  globalThis.AegisI18n = Object.freeze({t, translate, setLocale});
++  globalThis.AegisI18n = Object.freeze({t, translate, setLocale, errorText});
+ })();
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index b79320a479045e77d667a48b4cf5324afd1c283c..71075a2cdb055339ff1cf2ec00ea55066aabf6d1 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -12,7 +12,7 @@ export function initializeMobileSettings(
+   if (main.classList.contains('mobile-settings')) return;
+   const language = document.documentElement.lang;
+   const text = (zh: string, en: string, tw: string) =>
+-      !language.startsWith('zh') ? en : /^zh-(?:TW|HK|Hant)/i.test(language) ? tw : zh;
++      !language.startsWith('zh') ? en : /^zh-(?:TW|HK|MO|Hant)/i.test(language) ? tw : zh;
+   const native = new URLSearchParams(location.search).get('native') === '1';
+   // Link 校验准确的设置地址和账号片段。原生目录参数只用于布局，不传给账号处理器。
+   const initialRoute = location.hash.slice(1);
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index a4f4e123922b88eb62f336a7218d9fb1c7268aad..db893262face2e7e8cb92d6e8b2ef57994aa4b51 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -418,7 +418,8 @@ async function refreshResearchTabs() {
+       label.append(check, description);
+       list.append(label);
+     }
+-    error.textContent = result.error;
++    error.textContent = result.error ?
++        mobileCopy('当前窗口不可用', 'The current window is unavailable.', '目前視窗無法使用') : '';
+     error.hidden = !result.error;
+     updateResearchSelection();
+   } catch {
+@@ -489,6 +490,29 @@ function humanRisk(value: string): string {
+   return level ? loadTimeData.getString('riskLevel' + level) : value;
+ }
+ 
++// 只有浏览器内置步骤同时匹配标识、工具和原始标题才会本地化。
++function planStepTitle(step: PlanSummary['steps'][number]): string {
++  const id = /^selected-page-(\d+)$/.exec(step.stepId)?.[1];
++  if (id && step.toolName === 'page.observe' &&
++      step.title === '读取所选网页 ' + id) {
++    return mobileCopy('读取所选网页 ', 'Read selected page ', '讀取所選網頁 ') + id;
++  }
++  if (step.stepId === 'selected-tab-list' && step.toolName === 'tab.list' &&
++      step.title === '核对所选标签') {
++    return mobileCopy(step.title, 'Check selected tabs', '核對所選分頁');
++  }
++  if (step.stepId === 'selected-tab-group' && step.toolName === 'tab.group' &&
++      step.title === '将所选标签放入一个组') {
++    return mobileCopy(step.title, 'Group selected tabs', '將所選分頁加入同一群組');
++  }
++  if (step.stepId === 'verify-source' && step.toolName === 'page.observe' &&
++      step.title === '重新读取来源并核对正文') {
++    return mobileCopy(step.title, 'Read the source again and verify its text',
++                    '重新讀取來源並核對內文');
++  }
++  return step.title;
++}
++
+ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
+   const card = element('plan-card');
+   card.hidden = !hasTask;
+@@ -555,13 +579,15 @@ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
+       scope, loadTimeData.getString('tools'), plan.tools.join(', '));
+   addDefinition(
+       scope, loadTimeData.getString('budget'),
+-      `${plan.maxToolCalls} tools · ${plan.maxModelCalls} model · ` +
+-          `${plan.maxNetworkRequests} network · ${plan.maxDuration}`);
++      [plan.maxToolCalls + mobileCopy(' 次工具调用', ' tool calls', ' 次工具呼叫'),
++       plan.maxModelCalls + mobileCopy(' 次模型调用', ' model calls', ' 次模型呼叫'),
++       plan.maxNetworkRequests + mobileCopy(' 次网络请求', ' network requests', ' 次網路請求'),
++       plan.maxDuration].join(' · '));
+   const steps = element('plan-steps');
+   steps.replaceChildren();
+   for (const step of plan.steps) {
+     const li = document.createElement('li');
+-    li.textContent = step.title;
++    li.textContent = planStepTitle(step);
+     const detail = document.createElement('small');
+     detail.textContent = `${step.toolName} · ${humanRisk(step.risk)}`;
+     li.append(detail);
+@@ -751,6 +777,43 @@ function renderTimeline(next: TaskSnapshot) {
+       return loadTimeData.getString('timelineRequiredToolFailed')
+           .replace('$1', match?.[1] || 'browser action');
+     }
++    // 时间线只在展示时翻译内置状态，原始任务记录和诊断保留。
++    switch (value) {
++      case '当前页面已改变，请从目标页面重新开始任务':
++        return mobileCopy(value, 'The page changed. Restart the task from the target page.', '目前頁面已變更，請從目標頁面重新開始任務');
++      case '当前页面绑定已失效，请重新开始任务':
++        return mobileCopy(value, 'The page is no longer linked. Restart the task.', '目前頁面繫結已失效，請重新開始任務');
++      case '所选网页已改变，请重新选择来源':
++        return mobileCopy(value, 'The selected page changed. Select the sources again.', '所選網頁已變更，請重新選取來源');
++      case '来源绑定或研究证据已失效':
++        return mobileCopy(value, 'The linked source or research evidence is no longer valid.', '來源繫結或研究證據已失效');
++      case '未取得可保存的研究正文':
++        return mobileCopy(value, 'No research text is available to save.', '未取得可儲存的研究內文');
++      case '页面文档已改变，旧结果不能作为当前完成证据':
++        return mobileCopy(value, 'The page changed. Earlier results cannot verify completion.', '頁面文件已變更，舊結果不能作為目前的完成證據');
++      case '重新观察已改变的只读文档':
++        return mobileCopy(value, 'Reading the changed document again in read-only mode.', '重新觀察已變更的唯讀文件');
++      case '研究来源文档已改变':
++        return mobileCopy(value, 'The research source document changed.', '研究來源文件已變更');
++      case '研究观察身份不匹配':
++        return mobileCopy(value, 'The research observation no longer matches its source.', '研究觀察與來源不符');
++      case '无法保存不可读来源的进度':
++        return mobileCopy(value, 'Could not save progress for an unreadable source.', '無法儲存無法讀取之來源的進度');
++      case '已记录不可读来源，继续读取其他已选网页':
++        return mobileCopy(value, 'Unreadable source recorded. Reading the remaining selected pages.', '已記錄無法讀取的來源，繼續讀取其他所選網頁');
++      case '来源回查未取得授权':
++        return mobileCopy(value, 'Permission to recheck the source was not granted.', '未取得重新查核來源的授權');
++      case '未取得可比较的完整正文':
++        return mobileCopy(value, 'The full text was not available for comparison.', '未取得可比較的完整內文');
++      case '已在浏览器内比较来源正文':
++        return mobileCopy(value, 'Source text compared in the browser.', '已在瀏覽器內比較來源內文');
++      case '收藏整理已撤销':
++        return mobileCopy(value, 'Bookmark changes were undone.', '已復原書籤整理');
++      case '原始收藏树已回读核对':
++        return mobileCopy(value, 'Original bookmarks restored and verified.', '已讀回並核對原始書籤樹狀結構');
++      case '未取得完整、可验证的翻译原文，任务已停止；未请求模型猜测内容。':
++        return mobileCopy(value, 'Task stopped. The full source could not be verified, so the model was not asked to guess.', '未取得完整、可驗證的翻譯原文，任務已停止，未要求模型猜測內容。');
++    }
+     const keyByValue: {[key: string]: string} = {
+       'Actor execution service unavailable': 'timelineDetail1',
+       'Actor execution service unavailable after recovery': 'timelineDetail2',
+@@ -1136,7 +1199,7 @@ function friendlyModelError(error: string): string {
+ // Android 只在用户确认后交给模型，后续对网页的操作另行逐项授权。
+ function mobileCopy(zh: string, en: string, tw: string): string {
+   const lang = document.documentElement.lang;
+-  return !lang.startsWith('zh') ? en : /^zh-(TW|HK|Hant)/i.test(lang) ? tw : zh;
++  return !lang.startsWith('zh') ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+ }
+ 
+ function assistantAction(caption: string, action: () => void) {
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index 6ee9e1128335a25882b11a1ec3378c4ea21476aa..522ac98b0cd108834e4ff83071953465a56b7fca 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -7,7 +7,7 @@ export function initializeMobileAgentSettings(
+   const section = params.get('mobileSettings');
+   const language = document.documentElement.lang;
+   const text = (zh: string, en: string, tw: string) =>
+-      !language.startsWith('zh') ? en : /^zh-(?:TW|HK|Hant)/i.test(language) ? tw : zh;
++      !language.startsWith('zh') ? en : /^zh-(?:TW|HK|MO|Hant)/i.test(language) ? tw : zh;
+   const main = document.querySelector('main')!;
+   document.body.classList.add('mobile-agent-shell');
+   const back = document.createElement('a');
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index a3b55b9b1a7ff972c8dc462f0497322418177f7a..9e78659cb5556422fdcb46729d5bc59b8ac4abc4 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4509,6 +4509,153 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_SETTINGS" desc="Menu item for opening browser settings. [CHAR_LIMIT=27]">
+         Settings
+       </message>
++      <message name="IDS_AEGIS_UPDATE_CHECK" desc="Aegis Android update settings and verification. Check for Aegis updates">
++        Check for Aegis updates
++      </message>
++      <message name="IDS_AEGIS_UPDATE_SUMMARY" desc="Aegis Android update settings and verification. Check for stable releases. Android asks before installing.">
++        Check for stable releases. Android asks before installing.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CHECKING" desc="Aegis Android update settings and verification. Checking…">
++        Checking…
++      </message>
++      <message name="IDS_AEGIS_UPDATE_LATEST" desc="Aegis Android update settings and verification. You have the latest stable version.">
++        You have the latest stable version.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_AVAILABLE" desc="Aegis Android update settings and verification. Version 12.0 is available.">
++        Version <ph name="VERSION">%1$s<ex>12.0</ex></ph> is available.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_DOWNLOAD_TITLE" desc="Aegis Android update settings and verification. Download Aegis 12.0">
++        Download Aegis <ph name="VERSION">%1$s<ex>12.0</ex></ph>
++      </message>
++      <message name="IDS_AEGIS_UPDATE_DOWNLOAD_MESSAGE" desc="Aegis Android update settings and verification. The download is about 535 MB. Aegis checks the package name, signature and checksum before Android asks you to install.">
++        The download is about <ph name="SIZE">%1$s<ex>535</ex></ph> MB. Aegis checks the package name, signature and checksum before Android asks you to install.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_DOWNLOAD" desc="Aegis Android update settings and verification. Download">
++        Download
++      </message>
++      <message name="IDS_AEGIS_UPDATE_DOWNLOADING" desc="Aegis Android update settings and verification. Downloading and verifying the update…">
++        Downloading and verifying the update…
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INSTALL" desc="Aegis Android update settings and verification. Install verified update">
++        Install verified update
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INSTALL_SUMMARY" desc="Aegis Android update settings and verification. Version 12.0. Tap to open the Android installer.">
++        Version <ph name="VERSION">%1$s<ex>12.0</ex></ph>. Tap to open the Android installer.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_VERIFIED" desc="Aegis Android update settings and verification. Update verified">
++        Update verified
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CONFIRM" desc="Aegis Android update settings and verification. Android will ask you to confirm the installation. Your app data will be kept.">
++        Android will ask you to confirm the installation. Your app data will be kept.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_LATER" desc="Aegis Android update settings and verification. Later">
++        Later
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CONTINUE" desc="Aegis Android update settings and verification. Continue">
++        Continue
++      </message>
++      <message name="IDS_AEGIS_UPDATE_PERMISSION" desc="Aegis Android update settings and verification. Allow this app to install updates, then return and tap Install again.">
++        Allow this app to install updates, then return and tap Install again.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_LABEL" desc="Aegis Android update settings and verification. Aegis update">
++        Aegis update
++      </message>
++      <message name="IDS_AEGIS_UPDATE_OPENED" desc="Aegis Android update settings and verification. Android installer opened. After installation, reopen About to check the version.">
++        Android installer opened. After installation, reopen About to check the version.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_RETRY" desc="Aegis Android update settings and verification. Update incomplete. Check your connection, available storage and installation settings, then try again.">
++        Update incomplete. Check your connection, available storage and installation settings, then try again.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_MODULES" desc="Aegis Android update settings and verification. Tracker blocking, fingerprint protection and local privacy tools">
++        Tracker blocking, fingerprint protection and local privacy tools
++      </message>
++      <message name="IDS_AEGIS_UPDATE_NAME_MISMATCH" desc="Aegis Android update settings and verification. The package name does not match the installed app.">
++        The package name does not match the installed app.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CODE_NOT_NEWER" desc="Aegis Android update settings and verification. The update must have a newer version code.">
++        The update must have a newer version code.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_RELEASE" desc="Aegis Android update settings and verification. The update version does not match the published release.">
++        The update version does not match the published release.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_PRODUCT_DOWNGRADE" desc="Aegis Android update settings and verification. An older product version cannot be installed.">
++        An older product version cannot be installed.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_SIGNATURE" desc="Aegis Android update settings and verification. The update signature does not match the installed app.">
++        The update signature does not match the installed app.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_MISSING_VERSION" desc="Aegis Android update settings and verification. The product version is missing.">
++        The product version is missing.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INVALID_CURRENT" desc="Aegis Android update settings and verification. The current app version is not recognized.">
++        The current app version is not recognized.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_UNSTABLE" desc="Aegis Android update settings and verification. This is not a stable release.">
++        This is not a stable release.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INVALID_RELEASE" desc="Aegis Android update settings and verification. The release version is invalid.">
++        The release version is invalid.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_ORIGIN" desc="Aegis Android update settings and verification. The release source does not match.">
++        The release source does not match.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_DOWNGRADE" desc="Aegis Android update settings and verification. An older version cannot be installed.">
++        An older version cannot be installed.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_AMBIGUOUS" desc="Aegis Android update settings and verification. More than one Android package was found.">
++        More than one Android package was found.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_PENDING" desc="Aegis Android update settings and verification. The package upload is still in progress.">
++        The package upload is still in progress.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INVALID_SIZE" desc="Aegis Android update settings and verification. The package size is invalid.">
++        The package size is invalid.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_MISSING_HASH" desc="Aegis Android update settings and verification. The package has no valid SHA-256 checksum.">
++        The package has no valid SHA-256 checksum.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_DOWNLOAD" desc="Aegis Android update settings and verification. The download source does not match the release.">
++        The download source does not match the release.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_MISSING_PACKAGE" desc="Aegis Android update settings and verification. This release has no Android ARM64 package.">
++        This release has no Android ARM64 package.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_SIZE" desc="Aegis Android update settings and verification. The package failed the size check.">
++        The package failed the size check.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_BAD_HASH" desc="Aegis Android update settings and verification. The package checksum format is invalid.">
++        The package checksum format is invalid.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CHANGED" desc="Aegis Android update settings and verification. The package size changed during verification.">
++        The package size changed during verification.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_INCOMPLETE" desc="Aegis Android update settings and verification. The update download is incomplete.">
++        The update download is incomplete.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_WRONG_HASH" desc="Aegis Android update settings and verification. The package failed SHA-256 verification.">
++        The package failed SHA-256 verification.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_VERSION_FORMAT" desc="Aegis Android update settings and verification. The product version format is invalid.">
++        The product version format is invalid.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_VERSION_RANGE" desc="Aegis Android update settings and verification. The product version is out of range.">
++        The product version is out of range.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_ARM_ONLY" desc="Aegis Android update settings and verification. Updates here require Android ARM64.">
++        Updates here require Android ARM64.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_NONE" desc="Aegis Android update settings and verification. No stable update is currently available.">
++        No stable update is currently available.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_BAD_SOURCE" desc="Aegis Android update settings and verification. The download source is invalid.">
++        The download source is invalid.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_UNSIGNED" desc="Aegis Android update settings and verification. The package has no signature information.">
++        The package has no signature information.
++      </message>
++      <message name="IDS_AEGIS_UPDATE_CERTIFICATE" desc="Aegis Android update settings and verification. The package has no signing certificate.">
++        The package has no signing certificate.
++      </message>
+       <message name="IDS_AEGIS_FILE_OPEN_EXTERNALLY" desc="Opens the selected document using another application.">
+         Open in another app
+       </message>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+index c0d79d78e391eff9a293e74094763c24df3bf966..338eead8d3be2cc8495d5585aa1ba8f6634cedb9 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+@@ -2236,4 +2236,53 @@
+ <translation id="1647986356840967552">上一页</translation>
+ <translation id="3984536049089846927">下一页</translation>
+ <translation id="5126939464950004583">用其他应用打开</translation>
++<translation id="1212975751303824365">正式发行缺少 Android ARM64 安装包</translation>
++<translation id="1242529881061264890">已打开系统安装确认。完成后请重新打开关于页核对版本。</translation>
++<translation id="1324965826191807144">下载 Aegis <ph name="VERSION"/></translation>
++<translation id="1326793573220695152">产品版本格式无效</translation>
++<translation id="168424677378387577">产品版本缺失</translation>
++<translation id="23441067666325003">发行来源不匹配</translation>
++<translation id="2693267034597730714">安装包签名与已安装应用不一致</translation>
++<translation id="2721212616724916578">暂无可用的正式版更新</translation>
++<translation id="2798918919586130635">识别图片文字</translation>
++<translation id="281870410505381264">安装包摘要格式无效</translation>
++<translation id="2889919266924089783">继续后由 Android 确认安装。现有应用资料将保留。</translation>
++<translation id="3006342309601638468">当前已是最新正式版</translation>
++<translation id="3044883588074101542">Aegis 更新</translation>
++<translation id="3145321405051592977">检查 Aegis 更新</translation>
++<translation id="3505342002284383851">发现正式版 <ph name="VERSION"/></translation>
++<translation id="3507553035178175971">更新未完成，请检查网络、存储和系统安装设置后重试。</translation>
++<translation id="3706715178341656735">发行版本无效</translation>
++<translation id="3948715515413497751">安装包没有签名证书</translation>
++<translation id="3950590150120251095">安装包约 <ph name="SIZE"/> MB。下载后会核对摘要、包名和签名，再由系统确认安装。</translation>
++<translation id="4179356751423118777">检查正式版更新。下载后由系统确认安装。</translation>
++<translation id="4224999693654415283">安装包包名不匹配</translation>
++<translation id="4311809352200632935">版本 <ph name="VERSION"/>。点按后由系统确认安装。</translation>
++<translation id="4342551757244299228">安装包下载不完整</translation>
++<translation id="4423272031594951739">请允许此应用安装更新，返回后再次点按安装。</translation>
++<translation id="4489960847550224445">下载来源无效</translation>
++<translation id="4551842390751427047">拒绝版本降级</translation>
++<translation id="4634555789152670637">安装包 SHA-256 校验失败</translation>
++<translation id="4654076817366910815">安装已验证的更新</translation>
++<translation id="4860703549654680763">校验期间安装包大小发生变化</translation>
++<translation id="5469342165908761916">正在检查…</translation>
++<translation id="5945321547443431353">安装包缺少有效 SHA-256</translation>
++<translation id="6047170872723348852">安装包大小校验失败</translation>
++<translation id="6608796860215471566">安装包大小无效</translation>
++<translation id="6852385671717674957">安装包产品版本与发行记录不符</translation>
++<translation id="6904803139662995869">安装包没有签名信息</translation>
++<translation id="6979898559848535587">拒绝产品版本降级</translation>
++<translation id="6991128190741664836">稍后</translation>
++<translation id="7151226449010055852">此更新入口仅支持 Android ARM64</translation>
++<translation id="7185231846657467263">正在下载并校验安装包…</translation>
++<translation id="7232355771135356433">产品版本超出范围</translation>
++<translation id="7283560514442518689">当前产品版本无法识别</translation>
++<translation id="7307641121127484124">Android 安装包重复</translation>
++<translation id="7477013495155912937">跟踪拦截、指纹防护与本地隐私模块</translation>
++<translation id="7512081166752746848">安装包来源不匹配</translation>
++<translation id="7536679808105426491">拒绝版本码降级或重复安装</translation>
++<translation id="7949596341600215809">整页截图</translation>
++<translation id="8066691769909680182">不是正式发行</translation>
++<translation id="8898016803252506315">安装包尚未上传完成</translation>
++<translation id="9155233014875274818">安装包校验通过</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+index 0f1d0f8286d99128bdcfddd9aeff87f9c1b88148..fea3c70b118af2a320619856c11bee515c7264b3 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+@@ -2238,4 +2238,53 @@
+ <translation id="1647986356840967552">上一頁</translation>
+ <translation id="3984536049089846927">下一頁</translation>
+ <translation id="5126939464950004583">使用其他 App 開啟</translation>
++<translation id="1212975751303824365">正式發行版本缺少 Android ARM64 安裝檔</translation>
++<translation id="1242529881061264890">已開啟系統安裝確認。完成後請重新開啟關於頁面核對版本。</translation>
++<translation id="1324965826191807144">下載 Aegis <ph name="VERSION"/></translation>
++<translation id="1326793573220695152">產品版本格式無效</translation>
++<translation id="168424677378387577">缺少產品版本</translation>
++<translation id="23441067666325003">發行來源不相符</translation>
++<translation id="2693267034597730714">安裝檔簽章與已安裝的應用程式不符</translation>
++<translation id="2721212616724916578">目前沒有可用的正式版更新</translation>
++<translation id="2798918919586130635">辨識圖片文字</translation>
++<translation id="281870410505381264">安裝檔摘要格式無效</translation>
++<translation id="2889919266924089783">繼續後由 Android 確認安裝。現有應用程式資料會保留。</translation>
++<translation id="3006342309601638468">目前已是最新正式版</translation>
++<translation id="3044883588074101542">Aegis 更新</translation>
++<translation id="3145321405051592977">檢查 Aegis 更新</translation>
++<translation id="3505342002284383851">發現正式版 <ph name="VERSION"/></translation>
++<translation id="3507553035178175971">更新未完成。請檢查網路、儲存空間及系統安裝設定後再試。</translation>
++<translation id="3706715178341656735">發行版本無效</translation>
++<translation id="3948715515413497751">安裝檔沒有簽章憑證</translation>
++<translation id="3950590150120251095">安裝檔約 <ph name="SIZE"/> MB。下載後會核對摘要、套件名稱和簽章，再由系統確認安裝。</translation>
++<translation id="4179356751423118777">檢查正式版更新。下載後由系統確認安裝。</translation>
++<translation id="4224999693654415283">安裝檔的套件名稱不相符</translation>
++<translation id="4311809352200632935">版本 <ph name="VERSION"/>。輕觸後由系統確認安裝。</translation>
++<translation id="4342551757244299228">安裝檔下載不完整</translation>
++<translation id="4423272031594951739">請允許此應用程式安裝更新，然後返回並再次輕觸安裝。</translation>
++<translation id="4489960847550224445">下載來源無效</translation>
++<translation id="4551842390751427047">不允許降級版本</translation>
++<translation id="4634555789152670637">安裝檔 SHA-256 驗證失敗</translation>
++<translation id="4654076817366910815">安裝已驗證的更新</translation>
++<translation id="4860703549654680763">驗證期間安裝檔大小已變更</translation>
++<translation id="5469342165908761916">正在檢查…</translation>
++<translation id="5945321547443431353">安裝檔缺少有效的 SHA-256</translation>
++<translation id="6047170872723348852">安裝檔大小驗證失敗</translation>
++<translation id="6608796860215471566">安裝檔大小無效</translation>
++<translation id="6852385671717674957">安裝檔版本與發行紀錄不符</translation>
++<translation id="6904803139662995869">安裝檔沒有簽章資訊</translation>
++<translation id="6979898559848535587">不允許降級產品版本</translation>
++<translation id="6991128190741664836">稍後</translation>
++<translation id="7151226449010055852">此更新功能僅支援 Android ARM64</translation>
++<translation id="7185231846657467263">正在下載並驗證安裝檔…</translation>
++<translation id="7232355771135356433">產品版本超出範圍</translation>
++<translation id="7283560514442518689">無法識別目前產品版本</translation>
++<translation id="7307641121127484124">發現多個 Android 安裝檔</translation>
++<translation id="7477013495155912937">追蹤攔截、指紋防護與本機隱私工具</translation>
++<translation id="7512081166752746848">安裝檔來源不相符</translation>
++<translation id="7536679808105426491">不允許降級版本代碼或重複安裝</translation>
++<translation id="7949596341600215809">整頁截圖</translation>
++<translation id="8066691769909680182">這不是正式發行版本</translation>
++<translation id="8898016803252506315">安裝檔尚未上傳完成</translation>
++<translation id="9155233014875274818">安裝檔驗證成功</translation>
+ </translationbundle>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+index 4c810b90dcabe4ba146e4a32452f6c846da7fce7..30d191d50354131813214ea6ad6c52ac55c954e8 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+@@ -4,7 +4,7 @@
+     <string name="aegis_site_time_zone_invalid">请从列表选择时区</string>
+     <string name="aegis_site_location">分享给本站的位置</string>
+     <string name="aegis_site_location_device">使用设备定位</string>
+-    <string name="aegis_site_location_hint">点地图或输入经纬度。网站仍须获得定位许可。</string>
++    <string name="aegis_site_location_hint">点地图或输入经纬度。选点不会授予权限。要禁止共享，请在本站权限中阻止位置。</string>
+     <string name="aegis_site_location_lat">纬度</string>
+     <string name="aegis_site_location_lon">经度</string>
+     <string name="aegis_site_location_invalid">请检查经纬度</string>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+index 5a5b09f284123b43b811cf0270d11d3944c419c8..e869f1162571b8ed4a634f00582659c7d72d8532 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+@@ -4,7 +4,7 @@
+     <string name="aegis_site_time_zone_invalid">請從清單選取時區</string>
+     <string name="aegis_site_location">分享給本站的位置</string>
+     <string name="aegis_site_location_device">使用裝置定位</string>
+-    <string name="aegis_site_location_hint">點選地圖或輸入經緯度。網站仍須獲得定位許可。</string>
++    <string name="aegis_site_location_hint">點選地圖或輸入經緯度。選點不會授予權限。要禁止分享，請在本站權限中封鎖位置。</string>
+     <string name="aegis_site_location_lat">緯度</string>
+     <string name="aegis_site_location_lon">經度</string>
+     <string name="aegis_site_location_invalid">請檢查經緯度</string>
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+index 70e8ab600f7e1ac8dd06a9eb6df0f4f20047d602..69f5ac8885fce47764f53f92093600a8a4f48ea2 100644
+--- a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -4,7 +4,7 @@
+     <string name="aegis_site_time_zone_invalid">Select a time zone from the list</string>
+     <string name="aegis_site_location">Location to share</string>
+     <string name="aegis_site_location_device">Use device location</string>
+-    <string name="aegis_site_location_hint">Tap the map or enter latitude and longitude. The site still needs location permission.</string>
++    <string name="aegis_site_location_hint">Tap the map or enter coordinates. Picking a point does not grant access. To prevent sharing, block location in site permissions.</string>
+     <string name="aegis_site_location_lat">Latitude</string>
+     <string name="aegis_site_location_lon">Longitude</string>
+     <string name="aegis_site_location_invalid">Check the coordinates</string>
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteLocationDialog.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteLocationDialog.java
+index ce243d5b4023d69d0f6c685a5263fb905ef75f7f..b22a1fdaa1472a9124b3b91cf9708f2442ae78f1 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteLocationDialog.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteLocationDialog.java
+@@ -29,15 +29,6 @@ final class SiteLocationDialog {
+         layout.setPadding(margin, 0, margin, 0);
+         TextView explanation = new TextView(context);
+         explanation.setText(R.string.aegis_site_location_hint);
+-        java.util.Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+-        boolean traditional = "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
+-                || "HK".equals(locale.getCountry());
+-        String permission = !"zh".equals(locale.getLanguage())
+-                ? "Location access is controlled by site permissions. Picking a point does not grant access."
+-                : traditional ? "要禁止分享，請在本站權限中封鎖位置。選點不會授予權限。"
+-                : "要禁止共享，请在本站权限中阻止位置。选点不会授予权限。";
+-        explanation.append("\n");
+-        explanation.append(permission);
+         layout.addView(explanation);
+         EditText latitude = coordinate(context, R.string.aegis_site_location_lat);
+         EditText longitude = coordinate(context, R.string.aegis_site_location_lon);
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+index 7ac22f6c71161e43544583c17b96edaffbce078e..60e6ea3ba713b59f5168b684ced5ba71bcf4a699 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+@@ -76,6 +76,16 @@ public final class SitePanelView extends LinearLayout {
+         redraw.run();
+     }
+ 
++    @Override
++    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
++        super.onSizeChanged(w, h, oldW, oldH);
++        if (oldW > 0 && w != oldW) {
++            post(() -> {
++                if (isAttachedToWindow()) redraw.run();
++            });
++        }
++    }
++
+     @Override
+     protected void onDetachedFromWindow() {
+         dismissEditors.run();
+@@ -230,6 +240,10 @@ public final class SitePanelView extends LinearLayout {
+         return selected;
+     }
+ 
++    private boolean shortWindow() {
++        return getResources().getConfiguration().screenHeightDp < 430;
++    }
++
+     private boolean needsVerticalLabels() {
+         Configuration config = getResources().getConfiguration();
+         int available = getWidth() > 0 ? getWidth() : dp(config.screenWidthDp);
+@@ -240,14 +254,15 @@ public final class SitePanelView extends LinearLayout {
+         // 窄屏放大字号后改为纵排。横屏有足够空间时仍保留同一行。
+         boolean stack = selected != R.string.aegis_panel_tools && needsVerticalLabels();
+         LinearLayout cells = box(stack ? VERTICAL : HORIZONTAL);
+-        cells.setPadding(0, dp(10), 0, dp(10));
++        int gap = dp(shortWindow() ? 3 : 10);
++        cells.setPadding(0, gap, 0, gap);
+         addView(cells);
+         return cells;
+     }
+ 
+     private void cell(LinearLayout parent, LinearLayout cell, float weight, boolean active) {
+         cell.setBackground(rounded(active ? (dark ? 0xff273b54 : 0xffdeebff) : surface, 12));
+-        cell.setMinimumHeight(dp(60));
++        cell.setMinimumHeight(dp(shortWindow() ? 48 : 60));
+         boolean stacked = parent.getOrientation() == VERTICAL;
+         LayoutParams size = stacked ? new LayoutParams(-1, -2) : new LayoutParams(0, -1, weight);
+         if (parent.getChildCount() != 0) {
+@@ -259,7 +274,8 @@ public final class SitePanelView extends LinearLayout {
+ 
+     void field(LinearLayout parent, int title, String value, float weight, Runnable click) {
+         LinearLayout field = box(HORIZONTAL);
+-        field.setPadding(dp(8), dp(6), dp(5), dp(6));
++        int padding = dp(shortWindow() ? 2 : 6);
++        field.setPadding(dp(8), padding, dp(5), padding);
+         LinearLayout text = box(VERTICAL);
+         text.addView(label(s(title), 12, muted, false));
+         TextView detail = label(value, 13, ink, true);
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+index 2250e23bb7d9bdd35c9d533050cdfec9edb94e29..2fb09fe9999c6ab0703680d328bbdc26e61ce325 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+@@ -351,7 +351,7 @@ public final class SiteRegionSettings {
+         Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+         if (!"zh".equals(locale.getLanguage())) return en;
+         return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
+-                || "HK".equals(locale.getCountry()) ? tw : zh;
++                || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry()) ? tw : zh;
+     }
+ 
+     private void drawPanel(String title) {
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
+index e336e3b5e7f84d438a98d3250804d96ee6b31e9d..3240230bcbac6d7155874bcf9c20f1f49c822c53 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
+@@ -222,6 +222,15 @@ public class PageInfoDialog {
+             params.width = Math.round(context.getResources().getConfiguration().screenWidthDp
+                     * density) - 2 * inset;
+             window.setAttributes(params);
++            // 旋转或调整分屏时重算宽度，保留打开的编辑器和输入。
++            container.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
++                var resources = view.getResources();
++                int width = Math.round(resources.getConfiguration().screenWidthDp
++                        * resources.getDisplayMetrics().density) - 2 * inset;
++                if (width > 0 && window.getAttributes().width != width) {
++                    window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
++                }
++            });
+         }
+         return sheetDialog;
+     }

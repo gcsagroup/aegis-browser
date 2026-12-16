@@ -213,12 +213,15 @@ fetch('/devtools/api').then(async response => {
       response.end('not found');
       return;
     }
+    // 仅这两个页面注册同源 Service Worker，其他样例继续沿用原策略。
+    const workerPolicy = url.pathname === '/mobile-web-app/install' || url.pathname === '/mobile-web-app/start'
+      ? "; worker-src 'self'" : '';
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'content-security-policy': url.pathname === '/devtools'
         ? "default-src 'self'; object-src 'none'; base-uri 'none'"
-        : "default-src 'self'; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+        : "default-src 'self'; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none'" + workerPolicy,
       'x-content-type-options': 'nosniff',
     });
     response.end(body);

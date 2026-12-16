@@ -40,6 +40,10 @@ class AlphaDeviceProjectTest(unittest.TestCase):
             shutil.copyfile(source / rel, destination)
         self.products = self.base / "products"
         (self.products / "AegisEmbeddedCore.xcframework").mkdir(parents=True)
+        bt = self.products.parent / "AegisTorrent"
+        (bt / "iphoneos").mkdir(parents=True)
+        for name in ("aegis_torrent.h", "iphoneos/libAegisTorrent.a", "AegisTorrentNotices.txt"):
+            (bt / name).write_bytes(b"fixture")
         self.out = self.base / "alpha"
 
     def prepare(self, **kwargs):
@@ -90,7 +94,7 @@ class AlphaDeviceProjectTest(unittest.TestCase):
             self.assertEqual(settings["PRODUCT_NAME"], original["settings"]["base"]["PRODUCT_NAME"])
             self.assertEqual(target.get("dependencies"), original.get("dependencies"))
             self.assertTrue(all(Path(row["path"]).is_absolute() for row in target["sources"]))
-            for script in target.get("postBuildScripts", []):
+            for script in (*target.get("preBuildScripts", []), *target.get("postBuildScripts", [])):
                 self.assertNotIn("SRCROOT", json.dumps(script))
                 self.assertNotIn(" record ", script["script"])
             if name in ("Aegis", "ShareExtension"):
@@ -111,6 +115,12 @@ class AlphaDeviceProjectTest(unittest.TestCase):
             self.assertIn("background.js", original_js["excludes"])
             self.assertEqual(sum(e["path"].endswith("background.js") for e in entries), 1)
         self.assertEqual(receipt["kind"], "isolated-alpha-device-test-variant")
+        self.assertEqual(receipt["torrentInputsSha256"]["iphoneos/libAegisTorrent.a"], hashlib.sha256(b"fixture").hexdigest())
+        browser = spec["targets"]["BrowserKit"]["sources"]
+        folder = next(item for item in browser if item["path"] == str(self.ios / "BrowserKit"))
+        self.assertIn("NavigationPolicy.swift", folder["excludes"])
+        policy = next(Path(item["path"]) for item in browser if item["path"].endswith("/NavigationPolicy.swift"))
+        self.assertIn(f'"gcsa-aegis", "{module.SCHEME}", "magnet"', policy.read_text())
         for item in receipt["overlays"]:
             self.assertEqual(hashlib.sha256((self.out / item["path"]).read_bytes()).hexdigest(), item["overlaySha256"])
         self.assertEqual(receipt["coreVerification"], "NOT_RUN")
@@ -123,6 +133,19 @@ class AlphaDeviceProjectTest(unittest.TestCase):
             self.assertEqual(text.count(new), count)
         local = self.out / "overlay/Shared/AppLocalization.swift"
         self.assertIn(module.GROUP, local.read_text())
+
+    def test_missing_torrent_notice_rejects_alpha_before_project_generation(self):
+        (self.products.parent / "AegisTorrent/AegisTorrentNotices.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "BT"):
+            self.prepare()
+        self.assertFalse(self.out.exists())
+
+    def test_test_identity_script_cannot_run_for_the_app(self):
+        self.spec["targets"]["Aegis"]["preBuildScripts"] = self.spec["targets"]["AegisTests"]["preBuildScripts"]
+        (self.ios / "project.yml").write_text(json.dumps(self.spec))
+        with self.assertRaisesRegex(ValueError, "unrecognized build script"):
+            self.prepare()
+        self.assertFalse(self.out.exists())
 
     def test_only_clean_git_inputs_stamp_the_prepared_app(self):
         self.assertIsNone(module.prepared_source_commit(self.root))
@@ -168,6 +191,8 @@ class AlphaDeviceProjectTest(unittest.TestCase):
         app_info = self.out / "overlay/AegisApp/Info.plist"
         self.assertEqual(receipt["sourceCommit"], commit)
         self.assertEqual(receipt["sourceArchiveSha256"], hashlib.sha256(original).hexdigest())
+        for shared in ("assets/site-panel", "fixtures/access/share-links"):
+            self.assertTrue((self.out / "source" / shared / "fixture.swift").is_file())
         self.assertEqual((self.out / "source/apps/ios/AegisApp/helper.sh").stat().st_mode & 0o777, 0o555)
         self.assertEqual((self.out / "source" / substitution.relative_to(self.root)).read_bytes(), substitution.read_bytes())
         self.assertEqual(plistlib.loads(app_info.read_bytes())["AegisPreparedSourceCommit"], commit)

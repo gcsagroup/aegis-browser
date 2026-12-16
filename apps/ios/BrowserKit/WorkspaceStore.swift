@@ -91,7 +91,7 @@ public final class WorkspaceStore: ObservableObject {
         let urls = Self.persistableURLs(urls)
         guard !urls.isEmpty else { throw WorkspaceError.noPages }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = SavedWorkspace(id: UUID(), name: String((trimmed.isEmpty ? "工作区" : trimmed).prefix(80)),
+        let value = SavedWorkspace(id: UUID(), name: String((trimmed.isEmpty ? AegisLocalization.string("工作区") : trimmed).prefix(80)),
                                    urls: urls, savedAt: Date())
         let next = [value] + workspaces
         try persist(workspaces: next, sessionURLs: sessionURLs)

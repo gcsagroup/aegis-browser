@@ -1,0 +1,1410 @@
+From 880e435bbaa50c5f2d0ce80c5c68eb0f41521dcc Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:01:12 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css      |  21 +-
+ .../browser/resources/aegis_agent/agent.css   | 192 ++++++++++++++----
+ .../browser/resources/aegis_agent/agent.html  |   4 +-
+ chrome/browser/resources/aegis_agent/agent.ts | 132 +++++++-----
+ chrome/browser/resources/downloads/manager.ts |  16 +-
+ .../settings/aegis_page/aegis_page.html       |   8 +-
+ .../settings/aegis_page/aegis_page.ts         |  18 +-
+ .../settings/aegis_page/assistant_models.ts   | 128 ++++++++----
+ .../settings/aegis_page/assistant_vision.ts   |  73 ++++---
+ .../settings/aegis_page/settings_catalog.ts   |  21 +-
+ chrome/browser/resources/settings/route.ts    |   2 +-
+ .../settings/settings_menu/settings_menu.css  |  14 +-
+ .../settings/settings_menu/settings_menu.html |  27 ++-
+ .../settings/settings_menu/settings_menu.ts   |  16 +-
+ .../aegis_downloads/aegis_download_panel.css  |  34 +++-
+ .../aegis_download_panel.html.ts              |   2 +-
+ .../aegis_downloads/aegis_download_panel.ts   |  34 ++--
+ 17 files changed, 525 insertions(+), 217 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 4357b920d68f7a36895a1d418b47a0c19d1b3647..b39a858b5ca573bbd3892c9c3bc8bc3ce81f0d04 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1156,11 +1156,24 @@ body[data-workspace] .workspace-links a {
+   text-decoration: none;
+ }
+ 
+-body[data-settings='ai'] .browser-agent { order: -1; }
+-body[data-settings] :is(label, .copy, .name, .hint) { min-width: 0; overflow-wrap: anywhere; }
++body[data-settings='ai'] .browser-agent {
++  order: -1;
++}
++
++body[data-settings] :is(label, .copy, .name, .hint) {
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++
+ body[data-settings] :is(input, button, select):focus-visible {
+   outline: 2px solid var(--settings-accent);
+   outline-offset: 3px;
+ }
+-body[data-settings] .field { scroll-margin-block: 56px; }
+-body[data-settings] .actions { flex-wrap: wrap; }
++
++body[data-settings] .field {
++  scroll-margin-block: 56px;
++}
++
++body[data-settings] .actions {
++  flex-wrap: wrap;
++}
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 5c97f400a4a5c72e6f599640f51f5004bf3ce464..1a4fc0c1a236b836189f72cc15d43c7bb1374d64 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1139,30 +1139,89 @@ body.central-settings {
+   background: var(--bg);
+   font: 14px/1.5 system-ui, sans-serif;
+ }
+-.central-settings main { gap: 10px; padding: 14px; }
+-.central-settings .mark, .central-settings #subtitle { display: none; }
+-.central-settings .hero { flex-wrap: wrap; gap: 6px; }
+-.central-settings h1 { font-size: 16px; }
+-.central-settings .status { max-width: 65%; font-size: 12px; }
+-#tool-drawer summary, #more-label {
++
++.central-settings main {
++  gap: 10px;
++  padding: 14px;
++}
++
++.central-settings .mark,
++.central-settings #subtitle {
++   display: none;
++}
++
++.central-settings .hero {
++  flex-wrap: wrap;
++  gap: 6px;
++}
++
++.central-settings h1 {
++  font-size: 16px;
++}
++
++.central-settings .status {
++  max-width: 65%;
++  font-size: 12px;
++}
++
++#tool-drawer summary,
++#more-label {
+   color: var(--primary);
+   cursor: pointer;
+   font-size: 13px;
+   padding: 6px 0;
+ }
+-#tool-drawer .workspace-tabs { grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr)); }
+-#tool-drawer .workspace-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+-#tool-drawer a { color: var(--primary); text-underline-offset: 3px; font-size: 13px; }
+-.central-settings #target-card, .central-settings .composer {
++
++#tool-drawer .workspace-tabs {
++  grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr));
++}
++
++#tool-drawer .workspace-tools {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px 14px;
++}
++
++#tool-drawer a {
++  color: var(--primary);
++  text-underline-offset: 3px;
++  font-size: 13px;
++}
++
++.central-settings #target-card,
++.central-settings .composer {
+   background: transparent;
+   border: 0;
+   padding: 0;
+ }
+-.central-settings #target-card { font-size: 13px; }
+-.central-settings #goal { min-height: 84px; font: inherit; }
+-.central-settings #goal-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+-.central-settings :is(.scenario-grid, .controls) { grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr)); }
+-.central-settings :is(button, summary, textarea, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
++
++.central-settings #target-card {
++  font-size: 13px;
++}
++
++.central-settings #goal {
++  min-height: 84px;
++  font: inherit;
++}
++
++.central-settings #goal-label {
++  position: absolute;
++  clip-path: inset(50%);
++  width: 1px;
++  height: 1px;
++  overflow: hidden;
++}
++
++.central-settings :is(.scenario-grid, .controls) {
++  grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr));
++}
++
++.central-settings :is(button, summary, textarea, a):focus-visible {
++  outline: 2px solid var(--primary);
++  outline-offset: 2px;
++}
++
+ .central-settings :is(.primary, #setup-action) {
+   background-color: var(--primary);
+   color: light-dark(white, #102d51);
+@@ -1173,15 +1232,41 @@ body.central-settings {
+   font-weight: 600;
+   padding: 10px 14px;
+ }
+-.central-settings :is(.primary, #setup-action):hover { background-color: var(--primary-hover); }
+-.central-settings .card { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; }
+-#result-title { scroll-margin-top: 12px; }
+-.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+-#default-connection { min-width: 0; }
+-#clear-model-key-button { color: var(--danger); }
+ 
+-#default-connection { display: grid; gap: 10px; }
+-#default-connection .model-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
++.central-settings :is(.primary, #setup-action):hover {
++  background-color: var(--primary-hover);
++}
++
++.central-settings .card {
++  border: 0;
++  border-top: 1px solid var(--line);
++  border-radius: 0;
++  padding: 12px 0;
++}
++
++#result-title {
++  scroll-margin-top: 12px;
++}
++
++.draft-actions {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++}
++
++#default-connection {
++  min-width: 0;
++  display: grid;
++  gap: 10px;
++}
++
++#default-connection .model-actions {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++}
++
+ #default-connection .connection-actions {
+   position: sticky;
+   bottom: 0;
+@@ -1190,17 +1275,56 @@ body.central-settings {
+   justify-content: end;
+   border-block-start: 1px solid var(--line);
+ }
+-#default-connection :is(input, select) { scroll-margin-block: 72px; }
+-#model-feedback:empty, #clear-model-key-button:disabled { display: none; }
+-#clear-model-key-button { justify-self: start; border-color: transparent; }
+ 
+-.reading-entry summary small { display: block; color: var(--muted); margin-top: 4px; font-weight: 400; }
+-.reading-entry summary { cursor: pointer; overflow-wrap: anywhere; }
+-.reading-view, .reading-editor { min-width: 0; }
+-.reading-compare { justify-self: start; }
+-#reading-found { color: var(--muted); }
++#default-connection :is(input, select) {
++  scroll-margin-block: 72px;
++}
++
++#model-feedback:empty,
++#clear-model-key-button:disabled {
++   display: none;
++}
++
++#clear-model-key-button {
++  color: var(--danger);
++  justify-self: start;
++  border-color: transparent;
++}
++
++.reading-entry summary small {
++  display: block;
++  color: var(--muted);
++  margin-top: 4px;
++  font-weight: 400;
++}
++
++.reading-entry summary {
++  cursor: pointer;
++  overflow-wrap: anywhere;
++}
++
++.reading-view,
++.reading-editor {
++   min-width: 0;
++}
++
++.reading-compare {
++  justify-self: start;
++}
++
++#reading-found {
++  color: var(--muted);
++}
++
+ @media (max-width: 520px) {
+-  .reading-pairs { grid-template-columns: minmax(0, 1fr); }
+-  .reading-pairs > h4 { display: none; }
+-  .reading-pairs > div { border-inline-start: 3px solid var(--primary); padding-inline-start: 10px; }
++  .reading-pairs {
++    grid-template-columns: minmax(0, 1fr);
++  }
++  .reading-pairs > h4 {
++    display: none;
++  }
++  .reading-pairs > div {
++    border-inline-start: 3px solid var(--primary);
++    padding-inline-start: 10px;
++  }
+ }
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index 719b3aaddc8850cf2930d39d747c247b47b5aeaf..b921660953b35172be69565264b746bafdb19c86 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -59,7 +59,7 @@
+         <div id="reading-draft"></div>
+         <label for="reading-search">$i18n{readingSearch}</label>
+         <input id="reading-search" type="search">
+-        <label class="settings-row"><input id="reading-notes" type="checkbox"><span id="reading-notes-label"></span></label>
++        <label class="settings-row"><input id="reading-notes" type="checkbox" role="switch"><span id="reading-notes-label"></span></label>
+         <small id="reading-found" role="status"></small>
+         <label class="settings-row"><input id="reading-archived" type="checkbox" role="switch">$i18n{readingArchived}</label>
+         <div id="reading-records"></div>
+@@ -314,7 +314,7 @@
+             <code id="technical-error"></code>
+           </div>
+         </details>
+-        <button id="start-button" type="button" hidden disabled></button>
++        <button id="start-button" class="primary" type="button" hidden disabled></button>
+       </section>
+ 
+       <details id="routing-observations-details" class="card" hidden>
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 339ee62b355a2dcbfadc266d656f4e050f7dbca1..98b1b12412d191b34b28138f4698d13fbfb05e46 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -46,8 +46,6 @@ let editingPoolId = '';
+ let editingPoolRevision = -1;
+ let poolDraftDirty = false;
+ let typesafeEnabledDirty = false;
+-let autoRunTaskId = '';
+-let autoRunInFlight = false;
+ let activeView: 'task'|'automation'|'research'|'reading' = 'task';
+ let researchTabs: ResearchTab[] = [];
+ const selectedResearchTabs = new Set<number>();
+@@ -190,7 +188,7 @@ function humanStatus(next: TaskSnapshot): string {
+   if (state === 'idle' || state === 'draft') {
+     return loadTimeData.getString('statusIdle');
+   }
+-  if (state === 'planning' || state === 'awaiting_task_consent') {
++  if (state === 'planning') {
+     return loadTimeData.getString('statusPlanning');
+   }
+   if (['running', 'reflecting', 'verifying'].includes(state)) {
+@@ -206,7 +204,7 @@ function humanStatus(next: TaskSnapshot): string {
+     return loadTimeData.getString(
+         state === 'cancelled' ? 'statusCancelled' : 'statusExpired');
+   }
+-  if (state === 'awaiting_action_approval') {
++  if (state === 'awaiting_action_approval' || state === 'awaiting_task_consent') {
+     return loadTimeData.getString('statusApproval');
+   }
+   if (state === 'user_takeover') {
+@@ -862,11 +860,14 @@ function renderTimeline(next: TaskSnapshot) {
+   }
+ }
+ 
+-function renderMonitors(monitors: MonitorSummary[]) {
++function renderMonitors(monitors: MonitorSummary[], task?: TaskSnapshot|null) {
+   const list = element('monitors');
+   list.replaceChildren();
+-  element('empty-automations').hidden = monitors.length !== 0;
+-  element('automation-count').textContent = String(monitors.length);
++  // 仅展示当前资料中实际可打开的任务。已保存的监控不重复计数。
++  const current = task?.taskId && !monitors.some(m => m.taskId === task.taskId) ? task : null;
++  const total = monitors.length + (current ? 1 : 0);
++  element('empty-automations').hidden = total !== 0;
++  element('automation-count').textContent = String(total);
+   const kindLabels: {[key: string]: string} = {
+     'price': loadTimeData.getString('automationPrice'),
+     'inventory': loadTimeData.getString('automationInventory'),
+@@ -874,12 +875,45 @@ function renderMonitors(monitors: MonitorSummary[]) {
+     'url_status': loadTimeData.getString('automationUrlStatus'),
+   };
+   const filter = element<HTMLSelectElement>('monitor-filter');
+-  filter.hidden = monitors.length === 0;
+-  const visible = monitors.filter(item =>
+-      !filter.value || (filter.value === 'paused' ? item.paused : !item.paused));
++  filter.hidden = !total;
++  const matches = (category: string) => !filter.value || filter.value === category;
++  const visible = monitors.filter(item => matches(item.paused ? 'paused' : 'active'));
++  let count = visible.length;
++  if (current) {
++    const state = current.state;
++    const category = ['awaiting_task_consent', 'awaiting_action_approval', 'user_takeover', 'recovering'].includes(state) ?
++        'pending' : state === 'paused_by_user' ? 'paused' :
++        ['completed', 'failed', 'cancelled', 'expired'].includes(state) ? 'done' : 'active';
++    if (matches(category)) {
++      const item = document.createElement('li');
++      const title = document.createElement('strong');
++      title.textContent = humanStatus(current);
++      const description = document.createElement('small');
++      description.textContent = current.goal;
++      const open = document.createElement('button');
++      open.type = 'button';
++      open.disabled = busy;
++      open.textContent = packText('打开任务', 'Open task', '開啟任務');
++      open.addEventListener('click', () => {
++        if (snapshot?.taskId !== current.taskId) return;
++        activeView = 'task';
++        renderView();
++        const target = ['approval-card', 'result-card', 'plan-card', 'task-view']
++            .map(id => document.getElementById(id)).find(node => node && !node.hidden);
++        if (target) {
++          target.tabIndex = -1;
++          target.focus();
++          target.scrollIntoView({block: 'nearest'});
++        }
++      });
++      item.append(title, description, open);
++      list.append(item);
++      count++;
++    }
++  }
+   const match = element('monitor-match');
+-  match.hidden = !filter.value || !monitors.length;
+-  match.textContent = visible.length + ' / ' + monitors.length;
++  match.hidden = !filter.value || !total;
++  match.textContent = count + ' / ' + total;
+   for (const monitor of visible) {
+     const li = document.createElement('li');
+     const title = document.createElement('strong');
+@@ -1226,22 +1260,6 @@ function friendlyModelError(error: string): string {
+   return loadTimeData.getString('modelConnectionError');
+ }
+ 
+-function maybeAutoRun(next: TaskSnapshot) {
+-  if (autoRunTaskId && next.taskId === autoRunTaskId &&
+-      next.state === 'awaiting_task_consent' && !autoRunInFlight) {
+-    autoRunInFlight = true;
+-    proxy.handler.consentAndRun(next.taskId)
+-        .then(({snapshot: updated}) => render(updated))
+-        .finally(() => {
+-          autoRunInFlight = false;
+-        });
+-  }
+-  if (next.taskId === autoRunTaskId &&
+-      ['completed', 'failed', 'cancelled', 'expired'].includes(next.state)) {
+-    autoRunTaskId = '';
+-  }
+-}
+-
+ function renderRoutingObservations(next: TaskSnapshot) {
+   const hasTask = Boolean(next.taskId);
+   element('routing-observations-details').hidden = !hasTask;
+@@ -1269,7 +1287,7 @@ function render(next: TaskSnapshot) {
+       pendingApproval: null, undoAvailable: false, lastError: ''};
+   } else if (selectedTaskId !== null && next.taskId !== selectedTaskId) {
+     // 监控列表属于整个工作区；旧任务结果仍隔离，但删除旧监控也必须更新列表。
+-    renderMonitors(next.monitors);
++    renderMonitors(next.monitors, snapshot);
+     if (snapshot) {
+       snapshot = {...snapshot, monitors: next.monitors};
+     }
+@@ -1327,9 +1345,9 @@ function render(next: TaskSnapshot) {
+   banner.textContent = loadTimeData.getString('disabled');
+   element('plan-button').hidden = !setup.hidden;
+   element('simple-help').textContent = ready ?
+-      packText('开始后会将任务发送给模型，敏感操作需另行确认。',
+-          'Starting sends your request to the model. Sensitive actions need separate approval.',
+-          '開始後會將任務傳給模型，敏感操作需另行確認。') :
++      packText('将需求发送给模型生成计划。确认计划后再执行，敏感操作另行确认。',
++          'Send your request to the model for a plan. Review it before execution. Sensitive actions require separate approval.',
++          '將需求傳給模型產生計畫。確認計畫後再執行，敏感操作另行確認。') :
+       packText('可先起草，内容暂不会发送。', 'Draft here without sending.', '可先起草，內容暫不會傳送。');
+ 
+   goal.disabled = busy;
+@@ -1366,7 +1384,7 @@ function render(next: TaskSnapshot) {
+   }
+   renderDownloadEvidence(next);
+   renderTimeline(next);
+-  renderMonitors(next.monitors);
++  renderMonitors(next.monitors, snapshot);
+   const error = element('error');
+   error.textContent = taskCreationError ||
+       friendlyError(next.lastError, Boolean(next.plan));
+@@ -1424,7 +1442,20 @@ function render(next: TaskSnapshot) {
+   }
+ 
+   const state = next.state;
+-  element<HTMLButtonElement>('start-button').disabled = true;
++  // 计划到达、恢复或重绘时只展示授权范围。执行必须由用户单独确认。
++  const start = element<HTMLButtonElement>('start-button');
++  const pendingConsent = state === 'awaiting_task_consent' || state === 'recovering';
++  start.hidden = !next.taskId || !next.plan || !pendingConsent;
++  start.disabled = start.hidden || busy || !next.agentEnabled;
++  if (!start.hidden && next.plan) {
++    const count = next.plan.steps.length;
++    start.textContent = count ?
++        packText('确认执行 ' + count + ' 个步骤', 'Confirm ' + count + ' steps', '確認執行 ' + count + ' 個步驟') :
++        packText('确认执行计划', 'Confirm plan', '確認執行計畫');
++    const details = element('plan-card').querySelector<HTMLDetailsElement>('.task-details');
++    if (details && start.dataset['task'] !== next.taskId) details.open = true;
++  }
++  start.dataset['task'] = start.hidden ? '' : next.taskId;
+   element<HTMLButtonElement>('pause-button').disabled =
+       busy || state !== 'running';
+   element<HTMLButtonElement>('resume-button').disabled =
+@@ -1457,7 +1488,6 @@ function render(next: TaskSnapshot) {
+       element('task-view').after(controls);
+     }
+   }
+-  maybeAutoRun(next);
+ }
+ 
+ function showCreatedTask(next: TaskSnapshot) {
+@@ -1482,7 +1512,6 @@ async function withBusy(
+     creatingTaskPreviousId = snapshot?.taskId || '';
+     creatingTask = true;
+     selectedTaskId = '';
+-    autoRunTaskId = '';
+     taskCreationError = '';
+   }
+   if (snapshot) {
+@@ -1646,22 +1675,24 @@ function initializeLabels() {
+   element('more-label').textContent = packText('更多模板', 'More prompts', '更多範本');
+   element('view-answer').textContent = packText('查看新回答', 'View new answer', '查看新回答');
+   text('simple-help', 'simpleHelp');
+-  text('plan-button', 'plan');
++  element('plan-button').textContent = packText('生成计划', 'Create plan', '產生計畫');
+   text('automation-title', 'automationTitle');
+   text('automation-help', 'automationHelp');
+   text('automation-goal-label', 'automationGoal');
+   text('schedule-label', 'scheduleLabel');
+   text('schedule-help', 'scheduleHelp');
+   text('create-automation-button', 'createAutomation');
+-  text('automations-title', 'automationsTitle');
++  element('automations-title').textContent = packText('当前任务与监控', 'Current task and monitors', '目前任務與監控');
+   text('empty-automations', 'emptyAutomations');
+   const filter = element<HTMLSelectElement>('monitor-filter');
+   filter.append(
+-      option('', packText('全部监控', 'All monitors', '全部監控')),
+-      option('active', packText('监控中', 'Monitoring', '監控中')),
+-      option('paused', packText('已暂停', 'Paused', '已暫停')));
++      option('', packText('全部', 'All', '全部')),
++      option('pending', packText('待确认', 'Needs review', '待確認')),
++      option('active', packText('进行中', 'In progress', '進行中')),
++      option('paused', packText('已暂停', 'Paused', '已暫停')),
++      option('done', packText('已结束', 'Ended', '已結束')));
+   filter.addEventListener('change', () => {
+-    if (snapshot) renderMonitors(snapshot.monitors);
++    if (snapshot) renderMonitors(snapshot.monitors, snapshot);
+   });
+   text('scope-title', 'scope');
+   text('details-label', 'details');
+@@ -2135,7 +2166,6 @@ function bindActions() {
+         goal, [...selectedResearchTabs]);
+       activeView = 'task';
+       showCreatedTask(created.snapshot);
+-      autoRunTaskId = created.snapshot.taskId;
+       return created;
+     }, true);
+   });
+@@ -2147,7 +2177,6 @@ function bindActions() {
+         goal, [...selectedResearchTabs]);
+       activeView = 'task';
+       showCreatedTask(created.snapshot);
+-      autoRunTaskId = created.snapshot.taskId;
+       return created;
+     }, true);
+   });
+@@ -2177,7 +2206,6 @@ function bindActions() {
+       if (!created.snapshot.taskId) {
+         return created;
+       }
+-      autoRunTaskId = created.snapshot.taskId;
+       return proxy.handler.requestPlan(created.snapshot.taskId);
+     }, true);
+   });
+@@ -2199,7 +2227,6 @@ function bindActions() {
+         if (!created.snapshot.taskId) {
+           return created;
+         }
+-        autoRunTaskId = created.snapshot.taskId;
+         return proxy.handler.requestPlan(created.snapshot.taskId);
+       }, true);
+     });
+@@ -2242,6 +2269,19 @@ function bindActions() {
+   element('typesafe-enabled').addEventListener('change', () => {
+     typesafeEnabledDirty = true;
+   });
++  element('start-button').addEventListener('click', () => {
++    const start = element<HTMLButtonElement>('start-button');
++    const task = snapshot;
++    if (!task?.taskId || !task.plan || !task.agentEnabled || busy ||
++        start.hidden || start.disabled || start.dataset['task'] !== task.taskId ||
++        !['awaiting_task_consent', 'recovering'].includes(task.state)) return;
++    void withBusy(() => proxy.handler.consentAndRun(task.taskId)).catch(() => {
++      if (snapshot?.taskId !== task.taskId) return;
++      const error = element('error');
++      error.textContent = packText('未能确认执行，请核对任务状态。', 'Unable to confirm. Check task status.', '未能確認執行，請核對任務狀態。');
++      error.hidden = false;
++    });
++  });
+   element('pause-button').addEventListener('click', () => withBusy(() =>
+     proxy.handler.pause(snapshot?.taskId || '')));
+   element('resume-button').addEventListener('click', () => withBusy(() =>
+diff --git a/chrome/browser/resources/downloads/manager.ts b/chrome/browser/resources/downloads/manager.ts
+index db23a454eb153b49b8fe26e8067d837220bcb82b..52456c9a63c669e6f91c7e1bdf99ee543d967216 100644
+--- a/chrome/browser/resources/downloads/manager.ts
++++ b/chrome/browser/resources/downloads/manager.ts
+@@ -93,14 +93,6 @@ export class DownloadsManagerElement extends DownloadsManagerElementBase {
+   protected accessor items_: MojomData[] = [];
+   protected accessor hasDownloads_: boolean = false;
+   protected accessor hasTransfer_: boolean = false;
+-
+-  protected onTransferVisibility_(event: CustomEvent<boolean>) {
+-    this.hasTransfer_ = event.detail;
+-  }
+-
+-  protected onTransferFolder_() {
+-    this.browserProxy_.handler.openDownloadsFolderRequiringGesture();
+-  }
+   // Used for CSS styling.
+   protected accessor inSearchMode_: boolean = false;
+   protected accessor spinnerActive_: boolean = false;
+@@ -200,6 +192,14 @@ export class DownloadsManagerElement extends DownloadsManagerElementBase {
+     this.listScrollTarget_ = this.$.mainContainer;
+   }
+ 
++  protected onTransferVisibility_(event: CustomEvent<boolean>) {
++    this.hasTransfer_ = event.detail;
++  }
++
++  protected onTransferFolder_() {
++    this.browserProxy_.handler.openDownloadsFolderRequiringGesture();
++  }
++
+   protected onSaveDangerousClick_(e: SaveDangerousClickEvent) {
+     const bypassItem = this.items_.find(item => item.id === e.detail.id);
+     if (bypassItem) {
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index c67c93a794e8363646d56a777d06feafe0e60946..924841faf9284b28d25c62f2dacf81574128d5de 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -407,7 +407,7 @@
+       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
+-      <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
++      <div class="assistant-catalog-heading"><span><span id="assistant-catalog-title">模型目录</span> <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+       <p id="assistant-discovery-error" role="alert" hidden></p>
+       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
+       <div id="assistant-model-list" aria-label="已添加的模型"></div>
+@@ -432,14 +432,14 @@
+     <summary>[[visionTitle_]]</summary>
+   <section id="assistant-vision-section" aria-labelledby="assistant-vision-title">
+     <div class="assistant-vision-heading"><h2 id="assistant-vision-title"><label for="assistant-vision-enabled">本地视觉辅助</label></h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
+-    <p>当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
++    <p id="assistant-vision-description">当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
+     <div class="assistant-vision-state"><span id="assistant-vision-status" role="status" aria-live="polite">正在读取设置…</span><span id="assistant-vision-received" hidden></span><button id="assistant-vision-cancel-download" type="button" hidden>取消下载</button><button id="assistant-vision-retry" type="button" hidden>重试</button></div>
+     <progress id="assistant-vision-progress" aria-label="本地视觉模型下载进度" hidden></progress>
+     <p id="assistant-vision-error" role="alert" hidden></p>
+     <dialog id="assistant-vision-dialog" aria-labelledby="assistant-vision-dialog-title" aria-describedby="assistant-vision-dialog-description">
+       <h3 id="assistant-vision-dialog-title">下载本地视觉辅助？</h3>
+-      <p id="assistant-vision-dialog-description">下载 <strong id="assistant-vision-package"></strong> 及运行组件，<span id="assistant-vision-size"></span>。</p>
+-      <p>模型在本机运行，分析结果可能发送给当前主模型服务。</p>
++      <p id="assistant-vision-dialog-description"><span id="assistant-vision-prefix">下载 </span><strong id="assistant-vision-package"></strong><span id="assistant-vision-component"> 及运行组件，</span><span id="assistant-vision-size"></span></p>
++      <p id="assistant-vision-disclosure">模型在本机运行，分析结果可能发送给当前主模型服务。</p>
+       <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
+     </dialog>
+   </section>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 843e96ea1c6c6c8a5cc3993d7db5a9257bb0863e..947cfe894993f6644ba2c112536480e40a17dcb6 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -70,6 +70,22 @@ export class SettingsAegisPageElement extends PolymerElement {
+   declare protected entries_: SettingsEntry[];
+   declare protected searching_: boolean;
+   declare protected assistantRuntime_: boolean;
++  declare protected agentAvailable_: boolean;
++  declare protected privacyUrl_: string;
++  declare protected aiUrl_: string;
++  declare protected agentUrl_: string;
++  declare protected showFingerprintHint_: boolean;
++  declare protected fingerprintHint_: string;
++  declare protected hasSystem_: boolean;
++  declare protected hasPrivacy_: boolean;
++  declare protected hasCookies_: boolean;
++  declare protected hasSites_: boolean;
++  declare protected hasPdf_: boolean;
++  declare protected hasExtensions_: boolean;
++  declare protected accountTitle_: string;
++  declare protected visionTitle_: string;
++  declare protected visionUnavailable_: string;
++  declare protected experimentsUnavailable_: string;
+   declare protected needsSignin_: boolean;
+   declare protected signinFailed_: boolean;
+   private statusListener_: WebUiListener|undefined;
+@@ -454,7 +470,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+                 value => sendWithPromise('aegisAssistantModels', value), () => {
+                   panel.hidden = true;
+                   this.element_('vision-unavailable').hidden = location.hash !== '#vision';
+-                });
++                }, text);
+             if (location.hash === '#vision') {
+               panel.open = true;
+               panel.scrollIntoView({block: 'nearest'});
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index 2dfaef9fe2876b3ec5ec9477363ef3f137071703..bf1b341cd002d61ea58fd374325c90a6b1b3ef61 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -49,6 +49,19 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   fieldLabel(field('name'), text('连接名称', '連線名稱', 'Connection name'));
+   fieldLabel(field('url'), text('服务地址', '服務位址', 'Service URL'));
+   fieldLabel(protocol, text('接口协议', '介面協定', 'API protocol'));
++  element('catalog-title').textContent = text('模型目录', '模型清單', 'Model list');
++  element('model-list').setAttribute('aria-label', text('已添加的模型', '已新增的模型', 'Added models'));
++  search.placeholder = text('搜索模型 ID 或名称', '搜尋模型 ID 或名稱', 'Search by ID or name');
++  search.setAttribute('aria-label', search.placeholder);
++  candidateSearch.placeholder = text('搜索模型 ID 或名称', '搜尋模型 ID 或名稱', 'Search by ID or name');
++  candidateSearch.setAttribute('aria-label', text('搜索可用模型', '搜尋可用模型', 'Search available models'));
++  element('discovery-title').textContent = text('选择模型', '選擇模型', 'Choose models');
++  element('discovery-description').textContent = text(
++      '选择要加入目录的模型，已有模型会保留。', '選擇要加入清單的模型，已有模型會保留。',
++      'Select models to add. Your existing models will be kept.');
++  element('discovery-close').setAttribute('aria-label', text('关闭选择模型', '關閉模型選擇', 'Close model picker'));
++  element('discovery-cancel').textContent = text('取消', '取消', 'Cancel');
++  element('discovery-apply').textContent = text('更新列表', '更新清單', 'Update list');
+   let recovery: 'retry'|'reload'|undefined;
+   let chooser: {owner: number; candidates: DiscoveredModel[]; known: Set<string>; picked: Set<string>}|undefined;
+   let state: State|undefined, source: Provider|undefined, revision = -1, edited = false, disposed = false, generation = 0;
+@@ -60,8 +73,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   const sayDiscovery = (message: string) => {const node = element('discovery-error'); node.textContent = message; node.hidden = !message;};
+   function catalogError() {
+     const ids = draftModels.map(model => model.id.trim());
+-    if (!ids.length || ids.some(id => !id)) return '请填写模型 ID，或删除空行后再保存。';
+-    return new Set(ids).size !== ids.length ? '模型 ID 不能重复，请修改或删除重复行。' : '';
++    if (!ids.length || ids.some(id => !id)) return text('请填写模型 ID，或删除空行后再保存。', '請填寫模型 ID 或刪除空白列再儲存。', 'Enter a model ID or remove the empty row.');
++    return new Set(ids).size !== ids.length ? text('模型 ID 不能重复，请修改或删除重复行。', '模型 ID 不可重複，請修改或刪除重複列。', 'Change or remove duplicate model IDs.') : '';
+   }
+   function controls() {
+     const writing = !!pending && ['save', 'default', 'remove'].includes(pending.op);
+@@ -92,15 +105,41 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     if (old) void request({id: old.id, cancel: true}).catch(() => {});
+     controls(); if (message) old?.op === 'discover' ? sayDiscovery(message) : say(message);
+   }
++  // 仅展示本机宿主脱敏后的已知错误。跨语言时使用稳定错误码，不回显供应商响应。
++  function responseError(op: string, result: Response): string {
++    const reason = result.error;
++    if (op === 'state') return text('本机助手服务设置读取失败，请重试。', '無法連線至本機助手服務，請重試。',
++        'Could not reach the local assistant service. Retry the connection.');
++    const code = result.code || '';
++    if (code === 'AUTH' || code === 'KEY_REQUIRED') {
++      return text(reason || '请核对 API Key 和模型权限。', '請核對 API Key 和模型權限。',
++          'Check your API key and permission to use this model.');
++    }
++    if (code === 'DEFAULT_IN_USE') {
++      return text(reason || '请先更换默认模型。', '請先更換預設模型。', 'Choose another default model first.');
++    }
++    if (recovery === 'reload') {
++      return text(reason || '请重新载入设置核对。', '請重新載入設定核對，草稿仍保留。',
++          'Reload settings to check the latest changes. Your draft is kept.');
++    }
++    if (op === 'discover') {
++      return text(reason || '未能获取模型列表，请核对配置后重试。',
++          '無法取得清單，請檢查位址和協定，或手動新增模型。',
++          'Check the URL and protocol, or add models manually.');
++    }
++    return text(reason || '操作未完成，草稿仍保留。', '操作未完成。請核對服務設定，草稿仍保留。',
++        'Check the service settings and try again. Your draft is kept.');
++  }
+   async function run(op: string, body: object, accept: (value: Response) => void, testedModel?: string): Promise<number|undefined> {
+     if (disposed || pending) return undefined;
+     const value = {op, ...body};
+-    if (!fitsRequest(value)) {const message = '模型配置过大，请减少模型数量或缩短名称；草稿仍保留。'; if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
++    if (!fitsRequest(value)) {const message = text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'); if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
+     closeChooser();
+     const current = ++generation, id = doc.defaultView!.crypto.randomUUID(); pending = {id, op};
+-    const testPrefix = testedModel ? `验证模型“${testedModel}”：` : '';
++    const testPrefix = testedModel ? text(`验证模型“${testedModel}”：`,
++        `驗證模型「${testedModel}」 · `, `Check model “${testedModel}” · `) : '';
+     if (op === 'state' && !state) summary.textContent = '';
+-    if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? '正在读取模型设置…' : op === 'test' ? `${testPrefix}正在验证连接…` : '正在保存…');}
++    if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? text('正在连接本机助手服务…', '正在連線至本機助手服務…', 'Connecting to the local assistant…') : op === 'test' ? testPrefix + text('正在验证连接…', '正在驗證連線…', 'Checking connection…') : text('正在保存…', '正在儲存…', 'Saving…'));}
+     controls();
+     let timer: ReturnType<typeof setTimeout>|undefined, timedOut = false;
+     try {
+@@ -111,12 +150,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       if (!result.ok) {
+         if (op === 'state') recovery = 'retry';
+         else if (['SETTINGS_CONFLICT', 'SAVE_UNCONFIRMED', 'REMOVE_UNCONFIRMED', 'UNCONFIRMED', 'NOT_FOUND'].includes(result.code ?? '')) recovery = 'reload';
+-        // The authorized Host owns localized, redacted response errors. A local
+-        // transport rejection below is never shown as its raw Error.message.
+-        if (op === 'discover') sayDiscovery(result.error || '未能获取模型列表，请核对配置后重试。');
+-        else {
+-          say(testPrefix + (result.error || '操作未完成，草稿仍保留。'), true);
+-        }
++        const message = responseError(op, result);
++        if (op === 'discover') sayDiscovery(message);
++        else say(testPrefix + message, true);
+         return undefined;
+       }
+       accept(result); return current;
+@@ -124,9 +160,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       if (!disposed && current === generation) {
+         closeChooser();
+         void request({id, cancel: true}).catch(() => {});
+-        if (op === 'discover') sayDiscovery(timedOut ? '获取模型列表超时，请重试；已有目录未改变。' : '获取模型列表时连接中断，请重试；已有目录未改变。');
+-        else if (op === 'test') say(testPrefix + (timedOut ? '验证连接超时，请重试。' : '验证连接时连接中断，请重试。'), true);
+-        else {say(timedOut ? '操作超时，请重新载入设置核对；草稿仍保留。' : '连接已中断，请重试或重新载入设置核对；草稿仍保留。', true); recovery = op === 'state' ? 'retry' : 'reload';}
++        if (op === 'discover') sayDiscovery(timedOut ? text('获取模型列表超时，请重试；已有目录未改变。', '取得模型清單逾時，請重試。現有清單未變更。', 'Fetching models timed out. Try again. The existing list is unchanged.') : text('获取模型列表时连接中断，请重试；已有目录未改变。', '取得模型時連線中斷，請重試。現有清單未變更。', 'The connection was interrupted. Try again. The existing list is unchanged.'));
++        else if (op === 'test') say(testPrefix + (timedOut ? text('验证连接超时，请重试。', '驗證連線逾時，請重試。', 'Connection check timed out. Try again.') : text('验证连接时连接中断，请重试。', '驗證時連線中斷，請重試。', 'Connection interrupted. Try again.')), true);
++        else {say(timedOut ? text('操作超时，请重新载入设置核对；草稿仍保留。', '操作逾時，請重新載入設定核對。草稿仍保留。', 'Operation timed out. Reload settings to check. Your draft is kept.') : text('连接已中断，请重试或重新载入设置核对；草稿仍保留。', '連線中斷，請重試或重新載入設定核對。草稿仍保留。', 'Connection interrupted. Retry or reload settings to check. Your draft is kept.'), true); recovery = op === 'state' ? 'retry' : 'reload';}
+       }
+     } finally {
+       if (timer !== undefined) clearTimeout(timer);
+@@ -140,13 +176,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   }
+   function updateCandidateToggle() {
+     const addable = visibleCandidates().filter(model => !chooser!.known.has(model.id));
+-    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => chooser!.picked.has(model.id)) ? '取消全选' : '全选';
++    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => chooser!.picked.has(model.id)) ? text('取消全选', '取消全選', 'Deselect all') : text('全选', '全選', 'Select all');
+   }
+   function renderCandidates() {
+     if (!chooser) return;
+     const visible = visibleCandidates(); updateCandidateToggle();
+     const list = element('discovery-list'); list.replaceChildren();
+-    if (!visible.length) {const empty = doc.createElement('p'); empty.textContent = '没有匹配的模型'; list.append(empty);}
++    if (!visible.length) {const empty = doc.createElement('p'); empty.textContent = text('没有匹配的模型', '找不到符合的模型', 'No matching models'); list.append(empty);}
+     for (const candidate of visible) {
+       const label = doc.createElement('label'), checkbox = doc.createElement('input'), name = doc.createElement('span');
+       label.className = 'assistant-discovery-choice'; checkbox.type = 'checkbox'; checkbox.value = candidate.id;
+@@ -157,7 +193,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       if (checkbox.disabled) {
+         const added = doc.createElement('small'), existing = draftModels.find(model => model.id.trim() === candidate.id);
+         const images = candidate.inputModalities?.includes('image');
+-        added.textContent = images !== undefined && existing?.images !== images ? '图片支持将更新' : '已添加'; label.append(added);
++        added.textContent = images !== undefined && existing?.images !== images ? text('图片支持将更新', '圖片支援將更新', 'Image support will be updated') : text('已添加', '已新增', 'Already added'); label.append(added);
+       }
+       list.append(label);
+     }
+@@ -165,11 +201,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   function openChooser(models: readonly DiscoveredModel[], notice = '') {
+     const unique = new Map<string, DiscoveredModel>();
+     for (const model of models) {const id = model.id.trim(); if (id && !unique.has(id)) unique.set(id, {...model, id});}
+-    if (!unique.size) {sayDiscovery('服务未返回可用模型，可用“＋ 添加模型”手动填写。'); return;}
++    if (!unique.size) {sayDiscovery(text('服务未返回可用模型，可用“＋ 添加模型”手动填写。', '服務未回傳可用模型，可手動新增模型。', 'No models returned. Add a model manually.')); return;}
+     const known = new Set(draftModels.map(model => model.id.trim()).filter(Boolean));
+     chooser = {owner: generation, candidates: [...unique.values()], known, picked: new Set([...unique.keys()].filter(id => !known.has(id)))};
+     candidateSearch.value = ''; renderCandidates();
+-    const note = element('discovery-dialog-error'); note.textContent = notice; note.hidden = !notice;
++    const note = element('discovery-dialog-error');
++    note.textContent = notice ? text(notice, '部分模型資訊尚未確認，會保留現有設定。',
++        'Some model details are unconfirmed. Existing settings will be kept.') : ''; note.hidden = !notice;
+     dialog.showModal(); candidateSearch.focus({preventScroll: true});
+   }
+   function applyCandidates() {
+@@ -190,8 +228,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       merged.push({id: advertised.id, ...advertised.name ? {name: advertised.name} : {}, contextWindow, maxTokens: Math.min(advertised.maxTokens ?? 4096, contextWindow), images: advertised.inputModalities?.includes('image') ?? false});
+       changed = true;
+     }
+-    const failure = merged.length > MAX_MODELS ? '每个连接最多支持 1000 个模型，请减少勾选；已有目录未改变。'
+-      : !fitsRequest({op: 'save', draft: draft(merged), revision}) ? '模型配置过大，请减少勾选或缩短名称；已有目录未改变。' : '';
++    const failure = merged.length > MAX_MODELS ? text('每个连接最多支持 1000 个模型，请减少勾选；已有目录未改变。', '每個連線最多支援 1000 個模型，請減少勾選。原清單未變更。', 'Select up to 1000 models per connection. The existing list is unchanged.')
++      : !fitsRequest({op: 'save', draft: draft(merged), revision}) ? text('模型配置过大，请减少勾选或缩短名称；已有目录未改变。', '設定過大，請減少勾選或縮短名稱。原清單未變更。', 'Select fewer models or shorten names. The existing list is unchanged.') : '';
+     if (failure) {const error = element('discovery-dialog-error'); error.textContent = failure; error.hidden = false; return;}
+     if (changed) {draftModels.splice(0, draftModels.length, ...merged); setDirty(true); renderModels();}
+     sayDiscovery(''); closeChooser(true);
+@@ -201,24 +239,24 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     search.hidden = draftModels.length <= 6; if (search.hidden) search.value = '';
+     const query = search.value.trim().toLocaleLowerCase(), visible = draftModels.filter(model => !query || [model.id, model.name ?? ''].some(value => value.toLocaleLowerCase().includes(query)));
+     if (!draftModels.length) {
+-      const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = '获取可用模型，或添加模型。'; catalog.append(hint);
++      const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = text('获取可用模型，或添加模型。', '取得可用模型，或手動新增模型。', 'Fetch models or add one manually.'); catalog.append(hint);
+     }
+-    if (draftModels.length && !visible.length) {const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = '没有匹配的模型'; catalog.append(hint);}
++    if (draftModels.length && !visible.length) {const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = text('没有匹配的模型', '找不到符合的模型', 'No matching models'); catalog.append(hint);}
+     for (const model of visible) {
+       const row = doc.createElement('div'), id = doc.createElement('input'), name = doc.createElement('input'), remove = doc.createElement('button');
+       row.className = 'assistant-model-row';
+-      id.className = 'assistant-model-id'; id.value = model.id; id.placeholder = '模型 ID'; id.maxLength = 512; id.setAttribute('aria-label', '模型 ID'); id.spellcheck = false;
+-      name.className = 'assistant-model-name'; name.value = model.name ?? ''; name.placeholder = '显示名称（可选）'; name.maxLength = 128; name.setAttribute('aria-label', '显示名称，可选');
++      id.className = 'assistant-model-id'; id.value = model.id; id.placeholder = text('模型 ID', '模型 ID', 'Model ID'); id.maxLength = 512; id.setAttribute('aria-label', text('模型 ID', '模型 ID', 'Model ID')); id.spellcheck = false;
++      name.className = 'assistant-model-name'; name.value = model.name ?? ''; name.placeholder = text('显示名称（可选）', '顯示名稱（選填）', 'Display name (optional)'); name.maxLength = 128; name.setAttribute('aria-label', text('显示名称，可选', '顯示名稱，選填', 'Display name, optional'));
+       id.oninput = () => {
+         if (disposed) return;
+         if (model.id !== id.value) Object.assign(model, fallbackModel(id.value));
+-        remove.setAttribute('aria-label', model.id ? `移除模型 ${model.id}` : '移除未填写的模型');
++        remove.setAttribute('aria-label', model.id ? text('移除模型 ', '移除模型 ', 'Remove model ') + model.id : text('移除未填写的模型', '移除未填寫的模型', 'Remove unnamed model'));
+         invalidate(); setDirty(true); say('');
+       };
+       name.oninput = () => { if (disposed) return; model.name = name.value; invalidate(); setDirty(true); say(''); };
+       remove.type = 'button'; remove.className = 'assistant-model-remove'; const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg'); icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('width', '14'); icon.setAttribute('height', '14'); icon.setAttribute('aria-hidden', 'true');
+-      const path = doc.createElementNS(icon.namespaceURI, 'path'); path.setAttribute('d', 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7'); path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.5'); icon.append(path); remove.append(icon); remove.setAttribute('aria-label', model.id ? `移除模型 ${model.id}` : '移除未填写的模型');
+-      remove.onclick = () => {if (disposed) return; const at = visible.indexOf(model), index = draftModels.indexOf(model); if (index < 0) return; draftModels.splice(index, 1); invalidate('模型目录已改变。'); setDirty(true); renderModels(); const rows = catalog.querySelectorAll<HTMLInputElement>('.assistant-model-id'); (rows[Math.min(at, rows.length - 1)] ?? addModel).focus({preventScroll: true});};
++      const path = doc.createElementNS(icon.namespaceURI, 'path'); path.setAttribute('d', 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7'); path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.5'); icon.append(path); remove.append(icon); remove.setAttribute('aria-label', model.id ? text('移除模型 ', '移除模型 ', 'Remove model ') + model.id : text('移除未填写的模型', '移除未填寫的模型', 'Remove unnamed model'));
++      remove.onclick = () => {if (disposed) return; const at = visible.indexOf(model), index = draftModels.indexOf(model); if (index < 0) return; draftModels.splice(index, 1); invalidate(text('模型目录已改变。', '模型清單已變更。', 'Model list changed.')); setDirty(true); renderModels(); const rows = catalog.querySelectorAll<HTMLInputElement>('.assistant-model-id'); (rows[Math.min(at, rows.length - 1)] ?? addModel).focus({preventScroll: true});};
+       row.append(id, name, remove); catalog.append(row);
+     }
+     controls();
+@@ -236,7 +274,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     element('editor-title').textContent = provider ? text('编辑连接', '編輯連線', 'Edit connection') : text('添加连接', '新增連線', 'New connection'); form.hidden = false; setDirty(false); renderModels(); renderList(); sayDiscovery(''); say(''); field('name').focus();
+   }
+   function loadEditor(provider?: Provider) {
+-    if (edited && !doc.defaultView!.confirm('放弃尚未保存的修改？')) return;
++    if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return;
+     invalidate();
+     if (provider && !form.hidden && source?.id === provider.id) {clearEditor(); say(''); return;}
+     populateEditor(provider);
+@@ -253,6 +291,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     summary.textContent = currentName && currentModel && (deployment || selected) ?
+         text('当前默认模型 · ', '目前預設模型 · ', 'Default model · ') + currentName + ' / ' + currentModel :
+         state?.providers.length ? text('请选择默认模型。', '請選擇預設模型。', 'Choose a default model.') : text('尚未配置模型。添加服务后即可选择模型。', '尚未設定模型。新增服務後即可選擇模型。', 'Add a service to choose a model.');
++    if (state) summary.textContent = text('本机助手服务已连接。', '本機助手服務已連線。', 'Local assistant connected. ') +
++        summary.textContent;
+     if (state && !state.writable) summary.textContent += text(' 当前设置为只读。', ' 目前設定為唯讀。', ' Settings are read-only.');
+     // Keep the unique editor connected while its previous provider card is replaced.
+     editorHome.append(form); list.replaceChildren(); let activeSlot: HTMLElement|undefined;
+@@ -300,19 +340,22 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+           if (!result.state || result.state.default.provider !== provider.id ||
+               result.state.default.model !== model) {
+             recovery = 'reload';
+-            say('默认模型未确认，请重新载入设置核对。', true);
++            say(text('默认模型未确认，请重新载入设置核对。', '預設模型尚未確認，請重新載入設定核對。', 'Default model unconfirmed. Reload settings to check.'), true);
+             return;
+           }
+           state = result.state;
+           renderList();
+-          say(result.notice || '默认模型已更新。');
++          say(text(result.notice || '默认模型已更新。', '新對話將使用此預設模型。', 'New chats will use this model.'));
+         });
+       };
+       route.append(models, choose);
+       const remove = doc.createElement('button'); remove.type = 'button'; remove.textContent = text('移除', '移除', 'Remove'); remove.dataset['assistantOp'] = 'remove';
+       remove.onclick = () => {
+-        if (!doc.defaultView!.confirm(`移除“${provider.name}”？已保存的对话仍保留，使用此连接的对话需切换模型。此操作不会擦除本机保存的密钥。`)) return;
+-        void run('remove', {id: provider.id, revision: state!.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(result.notice || '连接已移除。');});
++        if (!doc.defaultView!.confirm(text(
++            `移除“${provider.name}”？已保存的对话仍保留，使用此连接的对话需切换模型。此操作不会擦除本机保存的密钥。`,
++            `移除「${provider.name}」？已儲存的對話和本機金鑰會保留，相關對話須改用其他模型。`,
++            `Remove “${provider.name}”? Saved chats and local keys are kept. Choose another model for affected chats.`))) return;
++        void run('remove', {id: provider.id, revision: state!.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(text(result.notice || '连接已移除。', '連線已移除。', 'Connection removed.'));});
+       };
+       actions.append(edit, remove); header.append(detail, actions); row.append(header, route, slot); list.append(row);
+     }
+@@ -326,10 +369,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   on(stop, 'click', () => {
+     if (pending?.op === 'test' || pending?.op === 'discover') {
+       invalidate();
+-      say('操作已停止，草稿仍保留。');
++      say(text('操作已停止，草稿仍保留。', '操作已停止，草稿仍保留。', 'Stopped. Your draft is kept.'));
+     }
+   });
+-  on(close, 'click', () => {if (edited && !doc.defaultView!.confirm('放弃尚未保存的修改？')) return; invalidate(); clearEditor(); say('');});
++  on(close, 'click', () => {if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return; invalidate(); clearEditor(); say('');});
+   on(addModel, 'click', () => {if (draftModels.length >= MAX_MODELS) return; draftModels.push(fallbackModel('')); search.value = ''; invalidate(); setDirty(true); renderModels(); const input = element('model-list').querySelector<HTMLInputElement>('.assistant-model-row:last-child .assistant-model-id'); input?.focus({preventScroll: true}); input?.scrollIntoView?.({block: 'nearest'});});
+   const changed = (event: Event) => {
+     if (event.target === search || (event.target as HTMLElement).closest('.assistant-model-row')) return;
+@@ -348,7 +391,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     const value = draft();
+     const before = state, savedRevision = revision, sourceId = source?.id;
+     if (!fitsRequest({op: 'save', draft: value, revision: savedRevision})) {
+-      say('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', true); return;
++      say(text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'), true); return;
+     }
+     if (!source || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
+       const model = value.models.find(model => sourceId === before?.default.provider && model.id === before?.default.model) ?? value.models[0];
+@@ -358,10 +401,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     void run('save', {draft: value, revision: savedRevision}, result => {
+       const saved = result.state?.providers.filter(row => sourceId ? row.id === sourceId : !before?.providers.some(old => old.id === row.id));
+       if (!result.state || saved?.length !== 1) {
+-        recovery = 'reload'; say('保存结果未确认，请重新载入设置核对；草稿仍保留。', true); return;
++        recovery = 'reload'; say(text('保存结果未确认，请重新载入设置核对；草稿仍保留。', '儲存結果未確認，請重新載入設定核對。草稿仍保留。', 'Save not confirmed. Reload settings to check. Your draft is kept.'), true); return;
+       }
+       state = result.state; revision = state.revision; clearEditor();
+-      say(result.notice || '连接已保存。'); status.scrollIntoView?.({block: 'nearest'});
++      say(result.notice?.includes('默认模型尚未更新') ?
++          text(result.notice, '連線已儲存，請重新選擇預設模型。', 'Connection saved. Choose a default model again.') :
++          text(result.notice || '连接已保存。', '連線已儲存。', 'Connection saved.'));
++      status.scrollIntoView?.({block: 'nearest'});
+     });
+   });
+   on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [], result.notice)));
+@@ -379,13 +425,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   const reload = () => {
+     if (disposed || pending) return;
+     const editing = !form.hidden, sourceId = source?.id;
+-    if (editing && edited && !doc.defaultView!.confirm('放弃尚未保存的修改并重新读取？')) return;
++    if (editing && edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改并重新读取？', '捨棄尚未儲存的變更並重新讀取？', 'Discard unsaved changes and reload?'))) return;
+     void run('state', {}, result => {
+       if (!result.state) throw Error('未取得模型设置。'); state = result.state;
+-      protocol.replaceChildren(...state.protocols.map(api => {const option = doc.createElement('option'); option.value = api; option.textContent = ({'openai-completions': 'OpenAI 兼容 Chat Completions', 'openai-responses': 'OpenAI Responses', 'anthropic-messages': 'Anthropic Messages', 'google-generative-ai': 'Google Gemini'} as Record<string, string>)[api] || api; return option;}));
++      protocol.replaceChildren(...state.protocols.map(api => {const option = doc.createElement('option'); option.value = api; option.textContent = ({'openai-completions': text('OpenAI 兼容 Chat Completions', 'OpenAI 相容 Chat Completions', 'OpenAI-compatible Chat Completions'), 'openai-responses': 'OpenAI Responses', 'anthropic-messages': 'Anthropic Messages', 'google-generative-ai': 'Google Gemini'} as Record<string, string>)[api] || api; return option;}));
+       if (editing) {
+         const latest = sourceId === undefined ? undefined : state.providers.find(provider => provider.id === sourceId);
+-        if (sourceId !== undefined && !latest) {clearEditor(); say('连接已被移除。'); return;}
++        if (sourceId !== undefined && !latest) {clearEditor(); say(text('连接已被移除。', '連線已移除。', 'Connection removed.')); return;}
+         populateEditor(latest);
+       } else if (deepLink && state.writable) {
+         deepLink = false;
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+index 709e2bb15455a2090cd54687ca2e32ad205e8ad2..03aa9459c61c9b66d69140ec4936d9366a45cb40 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+@@ -27,23 +27,24 @@ function readState(value: unknown): VisionState|undefined {
+   if (error !== undefined && (!object(error) || !short(error['code'], 80) || typeof error['message'] !== 'string')) return;
+   return value as unknown as VisionState;
+ }
+-function errorText(code?: string): string {
++type Translate = (cn: string, tw: string, en: string) => string;
++function errorText(t: Translate, code?: string): string {
+   // Do not render unknown exceptions, file paths, endpoints, or credentials.
+   const messages: Record<string, string> = {
+-    INVALID_REQUEST: '请求无效，请重新读取设置后再试。',
+-    CONFLICT: '设置已在其他页面更改，请重新读取后再试。',
+-    NOT_INSTALLED: '请先下载并校验本地模型。',
+-    BUSY: '本地视觉辅助正在处理其他请求，请稍后再试。',
+-    CANCELLED: '下载已取消。',
+-    DOWNLOAD_FAILED: '下载未完成，请检查网络后重试。',
+-    INTEGRITY: '本地文件校验未通过，请重新下载。',
+-    UNSUPPORTED: '此设备暂不支持本地视觉辅助。',
+-    RUNTIME_FAILED: '本地视觉辅助上次未能启动，可再次尝试。',
+-    TIMEOUT: '本地视觉辅助上次响应超时，可再次尝试。',
+-    STORAGE: '无法保存本地模型，请检查磁盘空间和权限。',
+-    EMPTY_RESPONSE: '本地视觉辅助上次未返回内容，可再次尝试。',
++    INVALID_REQUEST: t('请求无效，请重新读取设置后再试。', '請求無效，請重新載入設定後再試。', 'Invalid request. Reload your settings and try again.'),
++    CONFLICT: t('设置已在其他页面更改，请重新读取后再试。', '設定已在其他頁面變更，請重新載入後再試。', 'Settings changed on another page. Reload and try again.'),
++    NOT_INSTALLED: t('请先下载并校验本地模型。', '請先下載並驗證本機模型。', 'Download and verify the local model first.'),
++    BUSY: t('本地视觉辅助正在处理其他请求，请稍后再试。', '本機視覺輔助正在處理其他請求，請稍後再試。', 'Local vision is busy. Try again later.'),
++    CANCELLED: t('下载已取消。', '下載已取消。', 'Download cancelled.'),
++    DOWNLOAD_FAILED: t('下载未完成，请检查网络后重试。', '下載未完成，請檢查網路後重試。', 'Download incomplete. Check your connection and try again.'),
++    INTEGRITY: t('本地文件校验未通过，请重新下载。', '本機檔案驗證失敗，請重新下載。', 'Local files failed verification. Download again.'),
++    UNSUPPORTED: t('此设备暂不支持本地视觉辅助。', '此裝置暫不支援本機視覺輔助。', 'Local vision is unavailable on this device.'),
++    RUNTIME_FAILED: t('本地视觉辅助上次未能启动，可再次尝试。', '上次無法啟動本機視覺輔助，請重試。', 'Local vision failed to start. Try again.'),
++    TIMEOUT: t('本地视觉辅助上次响应超时，可再次尝试。', '上次本機視覺輔助回應逾時，請重試。', 'Local vision timed out. Try again.'),
++    STORAGE: t('无法保存本地模型，请检查磁盘空间和权限。', '無法儲存本機模型，請檢查磁碟空間與權限。', 'Cannot save the local model. Check disk space and permissions.'),
++    EMPTY_RESPONSE: t('本地视觉辅助上次未返回内容，可再次尝试。', '上次本機視覺輔助未傳回內容，請重試。', 'Local vision returned no results. Try again.'),
+   };
+-  return messages[code || ''] || '本地视觉辅助暂不可用，请重新读取设置后再试。';
++  return messages[code || ''] || t('本地视觉辅助暂不可用，请重新读取设置后再试。', '本機視覺輔助暫時無法使用，請重新載入設定後再試。', 'Local vision unavailable. Reload settings and try again.');
+ }
+ function bytes(value: number): string {
+   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)} GB`;
+@@ -52,7 +53,7 @@ function bytes(value: number): string {
+   return `${value} B`;
+ }
+ 
+-export function initializeAssistantVision(root: ShadowRoot, request: (value: VisionEnvelope) => Promise<VisionResponse>, unsupported?: () => void): () => void {
++export function initializeAssistantVision(root: ShadowRoot, request: (value: VisionEnvelope) => Promise<VisionResponse>, unsupported?: () => void, t: Translate = cn => cn): () => void {
+   const doc = root.ownerDocument, win = doc.defaultView!;
+   const element = <T extends HTMLElement>(id: string): T => {
+     const node = root.querySelector<T>('#assistant-vision-' + id);
+@@ -63,6 +64,24 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+   const cancelDownload = element<HTMLButtonElement>('cancel-download'), retry = element<HTMLButtonElement>('retry');
+   const progress = element<HTMLProgressElement>('progress'), received = element('received');
+   const dialog = element<HTMLDialogElement>('dialog'), confirm = element<HTMLButtonElement>('confirm'), dismiss = element<HTMLButtonElement>('dismiss');
++  const title = element('title').querySelector('label');
++  if (title) title.textContent = t('本地视觉辅助', '本機視覺輔助', 'Local vision');
++  toggle.setAttribute('aria-label', t('启用本地视觉辅助', '啟用本機視覺輔助', 'Enable local vision'));
++  element('description').textContent = t(
++      '当前模型不支持图片时，使用本机模型辅助查看网页截图。',
++      '目前的模型不支援圖片時，使用本機模型協助查看網頁截圖。',
++      'Use a local model to analyze screenshots when the current model cannot process images.');
++  cancelDownload.textContent = t('取消下载', '取消下載', 'Cancel download');
++  progress.setAttribute('aria-label', t('本地视觉模型下载进度', '本機視覺模型下載進度', 'Local vision download progress'));
++  element('dialog-title').textContent = t('下载本地视觉辅助？', '下載本機視覺輔助？', 'Download local vision?');
++  element('prefix').textContent = t('下载 ', '下載 ', 'Download ');
++  element('component').textContent = t(' 及运行组件，', ' 與執行元件，', ' and its runtime. ');
++  element('disclosure').textContent = t(
++      '模型在本机运行，分析结果可能发送给当前主模型服务。',
++      '模型在本機執行，分析結果可能傳送至目前的主要模型服務。',
++      'The model runs locally. Analysis results may be sent to your primary model service.');
++  dismiss.textContent = t('取消', '取消', 'Cancel');
++  confirm.textContent = t('下载并开启', '下載並啟用', 'Download and enable');
+   const listeners = new win.AbortController();
+   let state: VisionState|undefined, disposed = false, generation = 0, timer: number|undefined, failure = '';
+   let pending: {id: string; generation: number; op: VisionRequest['op']; write: boolean; enabled?: boolean}|undefined;
+@@ -85,32 +104,32 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+     toggle.disabled = writing || !state || !state.enabled && (installing() || !!failure);
+     toggle.setAttribute('aria-checked', String(toggle.checked));
+     const messages: Record<VisionPhase, string> = {
+-      'not-installed': state?.enabled ? '下载未完成。' : '尚未下载，开启时下载。', checking: '正在检查本地文件…', downloading: '正在下载…',
+-      verifying: '正在校验本地文件…', cancelling: '正在取消下载…', installed: state?.enabled ? '已开启，使用时在本机加载模型。' : '已下载，尚未开启。',
+-      loading: '正在加载本地模型…', ready: state?.enabled ? '已开启。' : '已关闭。', busy: '正在分析网页截图…',
+-      error: !state?.installed ? '下载未完成。' : state.enabled ? '已开启。' : '已下载，尚未开启。',
++      'not-installed': state?.enabled ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : t('尚未下载，开启时下载。', '尚未下載，啟用時下載。', 'The model will download when enabled.'), checking: t('正在检查本地文件…', '正在檢查本機檔案…', 'Checking local files…'), downloading: t('正在下载…', '正在下載…', 'Downloading…'),
++      verifying: t('正在校验本地文件…', '正在驗證本機檔案…', 'Verifying local files…'), cancelling: t('正在取消下载…', '正在取消下載…', 'Cancelling download…'), installed: state?.enabled ? t('已开启，使用时在本机加载模型。', '已啟用，使用時在本機載入模型。', 'Enabled. The model loads locally when needed.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
++      loading: t('正在加载本地模型…', '正在載入本機模型…', 'Loading local model…'), ready: state?.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已关闭。', '已關閉。', 'Disabled.'), busy: t('正在分析网页截图…', '正在分析網頁截圖…', 'Analyzing screenshot…'),
++      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
+     };
+-    text(status, pending?.op === 'vision-enable' ? pending.enabled ? '正在开启…' : '正在关闭…'
+-        : pending?.op === 'vision-cancel' ? '正在取消下载…' : state ? messages[state.phase] : failure ? '无法读取当前状态。' : '正在读取设置…');
+-    const detail = failure || (state?.error ? errorText(state.error.code) : '');
++    text(status, pending?.op === 'vision-enable' ? pending.enabled ? t('正在开启…', '正在啟用…', 'Enabling…') : t('正在关闭…', '正在關閉…', 'Disabling…')
++        : pending?.op === 'vision-cancel' ? t('正在取消下载…', '正在取消下載…', 'Cancelling download…') : state ? messages[state.phase] : failure ? t('无法读取当前状态。', '無法讀取目前狀態。', 'Cannot read the current status.') : t('正在读取设置…', '正在讀取設定…', 'Loading settings…'));
++    const detail = failure || (state?.error ? errorText(t, state.error.code) : '');
+     text(error, detail); error.hidden = !detail;
+     const canCancel = !!state?.jobId && installing();
+     cancelDownload.hidden = !canCancel; cancelDownload.disabled = writing || state?.phase === 'cancelling';
+     const retryDownload = retryDownloadAvailable();
+     retry.hidden = !failure && !retryDownload; retry.disabled = writing;
+-    text(retry, !failure && retryDownload ? '重试下载' : '重试');
++    text(retry, !failure && retryDownload ? t('重试下载', '重試下載', 'Retry download') : t('重试', '重試', 'Retry'));
+     confirm.disabled = writing || !state || !!failure;
+     const amount = state?.progress;
+     progress.hidden = state?.phase !== 'downloading' || !amount;
+     received.hidden = !amount || !installing();
+     if (amount) {
+-      text(received, amount.totalBytes ? `${bytes(amount.receivedBytes)} / ${bytes(amount.totalBytes)}` : `已下载 ${bytes(amount.receivedBytes)}`);
++      text(received, amount.totalBytes ? `${bytes(amount.receivedBytes)} / ${bytes(amount.totalBytes)}` : t('已下载 ', '已下載 ', 'Downloaded ') + bytes(amount.receivedBytes));
+       if (amount.totalBytes) {progress.max = amount.totalBytes; progress.value = amount.receivedBytes;}
+       else {progress.removeAttribute('value'); progress.removeAttribute('max');}
+     }
+     if (state) {
+       text(element('package'), state.package.name);
+-      text(element('size'), `约 ${(state.package.downloadBytes / 1_000_000_000).toFixed(1)} GB`);
++      text(element('size'), t('约 ', '約 ', 'About ') + `${(state.package.downloadBytes / 1_000_000_000).toFixed(1)} GB`);
+     }
+   }
+   function retirePending() {
+@@ -139,10 +158,10 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+         return;
+       }
+       const next = result.ok ? readState(result.vision) : undefined;
+-      if (!next) { failure = errorText(result.code); return; }
++      if (!next) { failure = errorText(t, result.code); return; }
+       state = next;
+     } catch {
+-      if (!disposed && pending?.generation === owner) failure = errorText();
++      if (!disposed && pending?.generation === owner) failure = errorText(t);
+     } finally {
+       if (!disposed && pending?.generation === owner) {pending = undefined; render(); schedule();}
+     }
+diff --git a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+index 6f29179144a23a874e857557523c4179a5855b87..f9a88c628795405ff3530f586ab89e1a58f28c62 100644
+--- a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
++++ b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+@@ -50,7 +50,7 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+   add('accessibility', '/accessibility', '无障碍', '無障礙', 'Accessibility');
+ 
+   section('settings:security', '隐私与网站权限', '隱私與網站權限', 'Privacy and permissions');
+-  add('protection', '/aegisPrivacy', '隐私与网站权限', '隱私與網站權限', 'Privacy and site permissions', '跟踪器拦截 追蹤器攔截 钓鱼网站防护 網路釣魚 挖矿脚本 清理跟踪参数 自动更新过滤列表 廣告 過濾規則 广告与跟踪过滤规则 tracking phishing mining filters');
++  add('protection', '/aegisPrivacy', '隐私与网站权限', '隱私與網站權限', 'Privacy and site permissions', '跟踪器拦截 追蹤器攔截 钓鱼网站防护 網路釣魚 挖矿脚本检测 清理跟踪参数 自动更新过滤列表 廣告 過濾規則 广告与跟踪过滤规则 隱私 清除追蹤參數 本地隐私处理 伪装跟踪防护 跳转跟踪防护 Cookie tracking phishing mining filter lists');
+   add('fingerprint', '/aegisPrivacy#fingerprint', '指纹防护 · 本站严格模式在盾牌中设置', '指紋防護 · 本站嚴格模式在盾牌中設定', 'Fingerprint protection · Strict mode is in the site shield', '严格指纹 嚴格指紋 指纹严格 指紋嚴格 指纹保护 指紋保護 strict fingerprinting', true);
+   add('privacy', '/privacy', '隐私和安全', '隱私權和安全性', 'Privacy and security', '清除浏览数据 清除瀏覽資料 cookie 安全检查');
+   add('permissions', '/content', '网站权限与例外', '網站權限與例外', 'Site permissions and exceptions', '位置 摄像头 麦克风 相機 麥克風');
+@@ -60,13 +60,15 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+   add('network', '/aegisNetwork', '网络与代理', '網路與代理', 'Network and proxy', '配额 额度 額度 quota');
+   add('system', '/system', '系统设置', '系統設定', 'System settings', '系统代理 系統代理 system proxy');
+ 
++  const legacyModels = available('/aegisExperiments') ?
++      'TypeSafe 模型池 模型路由 模型列表 质量 延迟 费用 推理档位 模型連線 品質 延遲 費用 推理檔位 model pool routing' : '';
+   section('settings20:insight-spark', 'AI 与模型', 'AI 與模型', 'AI and models');
+-  add('assistant', '/aegisAi', 'AI 与模型', 'AI 與模型', 'AI and models', 'AI 助手 网页摘要 網頁摘要 模型池 模型路由 服务地址 自定义模型 模型列表 推理档位 模型連線 服務位址 assistant models AI assistant routing endpoint');
++  add('assistant', '/aegisAi', 'AI 与模型', 'AI 與模型', 'AI and models', 'AI 助手 网页摘要 網頁摘要 服务地址 自定义模型 模型列表 模型連線 服務位址 自訂模型 assistant models AI assistant endpoint ' + legacyModels);
+   add('enable', '/aegisAi#enable', '启用 AI 助手', '啟用 AI 助手', 'Enable AI assistant', '开启助手 開啟助手', true);
+   add('key', '/aegisAi#api-key', '模型服务密钥', '模型服務金鑰', 'Model service API key', 'API 密钥 API 金鑰 API Key 密鑰', true);
+   add('vision', '/aegisAi#vision', '本地视觉辅助', '本機視覺輔助', 'Local vision', '本地模型 圖片分析', true);
+-  add('tools', '/aegisTools', '本机工具连接', '本機工具連線', 'Local tool connections', '工具授权 AI 权限 工具授權 權限 CDP AI tools permissions');
+-  add('experiments', '/aegisExperiments', '实验功能', '實驗功能', 'Experimental features', '实验模型 MINIM PhishLang 段落评分 风险分析 實驗模型 風險分析 experimental models paragraph scoring risk analysis');
++  add('tools', '/aegisTools', '本机工具连接', '本機工具連線', 'Local tool connections', '工具授权 AI 权限 工具授權 權限 允许本机 AI 工具读取和操作网页 连接状态 連線狀態 CDP AI tools connection permissions');
++  add('experiments', '/aegisExperiments', '实验功能', '實驗功能', 'Experimental features', '实验模型 MINIM PhishLang 段落评分 风险分析 默认关闭 實驗模型 風險分析 experimental models paragraph scoring risk analysis');
+   add('ai', '/ai', '浏览器 AI 功能', '瀏覽器 AI 功能', 'Browser AI features', 'Gemini');
+ 
+   section('settings:chrome-extension', '脚本与网站增强', '腳本與網站增強', 'Scripts and sites');
+@@ -84,8 +86,8 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+   add('center', 'chrome://downloads/', '下载中心', '下載中心', 'Download center', '镜像 鏡像 校验 驗證 下载记录 下載記錄 metalink integrity', true);
+ 
+   section('settings:translate', '阅读与文件', '閱讀與檔案', 'Reading and files');
+-  add('reading', '/aegisReading', '阅读与文件', '閱讀與檔案', 'Reading and files', '文档 文件查看器 文件预览 閱讀模式 阅读模式 样文 字号 宽度 翻译 语言包 翻譯 語言包 reading translation language packs documents');
+-  add('markdown', '/aegisReading#markdown', 'Markdown 自动预览网站', 'Markdown 自動預覽網站', 'Markdown website previews', 'markdown 站点 Markdown 網站', true);
++  add('reading', '/aegisReading', '阅读与文件', '閱讀與檔案', 'Reading and files', '阅读 字体 文档 文件查看器 文件预览 閱讀模式 阅读模式 样文 字号 宽度 翻译 语言包 翻譯 語言包 reading translation language packs documents');
++  add('markdown', '/aegisReading#markdown', 'Markdown 自动预览网站', 'Markdown 自動預覽網站', 'Markdown website previews', 'markdown 站点 Markdown 網站 阅读与 Markdown', true);
+   add('library', 'chrome://aegis/?workspace=reading', '阅读资料库', '閱讀資料庫', 'Reading library', '文档 批注 阅读工作区 閱讀工作區 documents', true);
+   add('ocr', '/aegisOcr', '图片文字识别', '圖片文字辨識', 'Image text recognition', '图片识字 圖片識字 图片识别 文字识别 OCR');
+ 
+@@ -98,5 +100,10 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+ export function matchingSettings(entries: SettingsEntry[], query: string): SettingsEntry[] {
+   const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s._-]+/g, '');
+   const needle = normalize(query);
+-  return entries.filter(row => needle ? normalize(row.aliases).includes(needle) : row.primary);
++  if (!needle) return entries.filter(row => row.primary);
++  const matches = entries.filter(row => normalize(row.aliases).includes(needle));
++  if (['密钥', '金鑰', '密鑰', 'apikey'].includes(needle)) {
++    matches.sort((a, b) => Number(b.id === 'key') - Number(a.id === 'key'));
++  }
++  return matches;
+ }
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+index 8ee639ed0bb50fddc5c8a84ffee80fe8c162ed33..26d3880946758e9751bcde93ca6186a7321a59fa 100644
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -377,7 +377,7 @@ export function getSettingsCatalog() {
+         !loadTimeData.getBoolean('aegisAgentAvailable')) return false;
+     if (path === '/aegisAi#vision' && !loadTimeData.getBoolean('aegisAssistantRuntime')) return false;
+     if (path === 'chrome://extensions') return pageVisibility?.extensions !== false;
+-    return path.startsWith('chrome://') || !!router.getRouteForPath(path.split('#')[0]!);
++    return path.startsWith('chrome://') || !!router.getRouteForPath(path.split('#')[0]);
+   });
+ }
+ 
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.css b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+index 664a0b75e45b97820c1726a646dd0378deb9b636..9744848d428b92e8bfa6b9933f3d7160cd63dd86 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.css
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+@@ -36,6 +36,11 @@
+ 
+ /* 选中背景与点击区域共用圆角，两侧留白在左右书写方向下保持对称。 */
+ #menu .cr-nav-menu-item {
++  box-sizing: border-box;
++  height: auto;
++  min-height: 44px;
++  padding-block: 10px;
++  margin-block: 1px;
+   border-radius: 12px;
+   margin-inline: 8px;
+   padding-inline-start: 16px;
+@@ -126,15 +131,6 @@
+   opacity: 0;
+ }
+ 
+-/* 子项沿用原生菜单的方向键、读屏和选中逻辑，窄栏只保留分类图标。 */
+-#menu .cr-nav-menu-item {
+-  box-sizing: border-box;
+-  height: auto;
+-  min-height: 44px;
+-  padding-block: 10px;
+-  margin-block: 1px;
+-}
+-
+ #menu .menu-label {
+   min-width: 0;
+   white-space: normal;
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+index 0db3f1a2706523c1f4e6b8f6161e8eb884dfb07a..82f86f3be3c1570e417eff53135d525de9a962c7 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+@@ -2,14 +2,33 @@
+   <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
+-    ${this.entries_.map(item => html`
++    <!-- 个人资料和自动填充保留原生控件 ID，即使因资料限制而隐藏也可查询。 -->
++    <a role="menuitem" id="link" href="/aegisLink" class="cr-nav-menu-item category"
++        ?hidden="${!this.account_}">
++      <cr-icon icon="settings:person" aria-hidden="true"></cr-icon>
++      <span class="menu-label">${this.account_?.title}</span>
++      <cr-ripple></cr-ripple>
++    </a>
++    <a role="menuitem" id="people" href="/people"
++        class="cr-nav-menu-item ${this.profile_?.primary ? 'category' : 'child'}"
++        ?hidden="${!this.profile_ || (!this.profile_.primary && this.profile_.group !== this.activeGroup_)}">
++      ${this.profile_?.primary ? html`<cr-icon icon="settings:person" aria-hidden="true"></cr-icon>` : ''}
++      <span class="menu-label">${this.profile_?.title}</span>
++      <cr-ripple></cr-ripple>
++    </a>
++    <a role="menuitem" id="autofill" href="/autofill"
++        class="cr-nav-menu-item ${this.autofill_?.primary ? 'category' : 'child'}"
++        ?hidden="${!this.autofill_ || (!this.autofill_.primary && this.autofill_.group !== this.activeGroup_)}">
++      ${this.autofill_?.primary ? html`<cr-icon icon="settings:person" aria-hidden="true"></cr-icon>` : ''}
++      <span class="menu-label">${this.autofill_?.title}</span>
++      <cr-ripple></cr-ripple>
++    </a>
++    ${this.categories_.map(item => html`
+       <a role="menuitem" id="${item.id}" href="${item.path}"
+           class="cr-nav-menu-item ${item.primary ? 'category' : 'child'}"
+           ?hidden="${!item.primary && (this.collapsed || item.group !== this.activeGroup_)}"
+           ?active-group="${item.primary && item.group === this.activeGroup_}"
+-          title="${item.title}" target="${item.id === 'extensionsLink' ? '_blank' : '_self'}"
+-          @click="${item.id === 'autofill' ? this.onAutofillClick_ :
+-            item.id === 'extensionsLink' ? this.onExtensionsLinkClick_ : null}">
++          title="${item.title}" target="${item.id === 'extensionsLink' ? '_blank' : '_self'}">
+         ${item.primary ? html`<cr-icon icon="${item.icon}" aria-hidden="true"></cr-icon>` : ''}
+         <span class="menu-label">${item.title}</span>
+         ${item.id === 'extensionsLink' ? html`<div class="cr-icon icon-external"></div>` : ''}
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+index 8197ef3a1b107106140e9c43779c6ef9aa8e5798..45c99dab7c288a169f7685ab7837bb7f9e072949 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+@@ -83,7 +83,12 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+ 
+   accessor collapsed: boolean = false;
+   protected accessor activeGroup_: string = '';
+-  protected readonly entries_ = getSettingsCatalog().filter(item => !item.searchOnly);
++  private readonly entries_ = getSettingsCatalog().filter(item => !item.searchOnly);
++  protected readonly account_ = this.entries_.find(item => item.id === 'link');
++  protected readonly profile_ = this.entries_.find(item => item.id === 'people');
++  protected readonly autofill_ = this.entries_.find(item => item.id === 'autofill');
++  protected readonly categories_ = this.entries_.filter(item =>
++      item !== this.account_ && item !== this.profile_ && item !== this.autofill_);
+   private metricsBrowserProxy_: MetricsBrowserProxy =
+       MetricsBrowserProxyImpl.getInstance();
+ 
+@@ -110,9 +115,14 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+    * accessibility purposes, taps are handled separately.
+    */
+   protected onLinkClick_(event: Event) {
+-    if ((event.target as HTMLElement).closest('a:not(#extensionsLink)')) {
+-      event.preventDefault();
++    const link = (event.target as HTMLElement).closest('a');
++    if (!link) return;
++    if (link.id === 'extensionsLink') {
++      this.onExtensionsLinkClick_();
++      return;
+     }
++    if (link.id === 'autofill') this.onAutofillClick_();
++    event.preventDefault();
+   }
+ 
+   /**
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
+index 5c169b50ff0e53e41abf102a1a6fc0f7cd66311d..b06b9acb16c643afb29a055e2a7801055c26ef2c 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
+@@ -25,10 +25,11 @@
+ .header {
+   align-items: center;
+   display: flex;
+-  gap: 16px;
++  flex-wrap: wrap;
++  gap: 10px;
+   justify-content: space-between;
+   min-height: 64px;
+-  padding: 0 20px;
++  padding: 10px 20px;
+ }
+ 
+ .title {
+@@ -268,12 +269,29 @@ button:disabled {
+   padding-inline: 0;
+ }
+ 
+-:host([hidden]), [hidden] { display: none !important; }
+-.header { flex-wrap: wrap; padding-block: 10px; gap: 10px; }
+-.header > div, .field, .task-heading > .title { min-width: 0; }
+-.task progress { width: 100%; accent-color: var(--cr-link-color, #1967d2); }
+-.actions { flex-wrap: wrap; }
+-button:focus-visible, input:focus-visible, textarea:focus-visible {
++:host([hidden]),
++[hidden] {
++   display: none !important;
++}
++
++.header > div,
++.field,
++.task-heading > .title {
++   min-width: 0;
++}
++
++.task progress {
++  width: 100%;
++  accent-color: var(--cr-link-color, #1967d2);
++}
++
++.actions {
++  flex-wrap: wrap;
++}
++
++button:focus-visible,
++input:focus-visible,
++textarea:focus-visible {
+   outline: 2px solid var(--cr-link-color, #1967d2);
+   outline-offset: 2px;
+ }
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+index 543896383a0c4175ed78b3204ded98803206ad07..b2612b4a4db4d750b17376bf768d8245a17cfe0b 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+@@ -129,7 +129,7 @@ export function getHtml(this: AegisDownloadPanelElement) {
+         </details>` : nothing}
+       <div class="actions">
+         ${this.taskStatus_?.finished && this.inDownloads_() ? html`
+-          <button class="primary" @click="${this.onShowFolder_}">
++          <button class="primary" @click="${this.onShowFolderClick_}">
+             ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
+                 '開啟下載資料夾' : '打开下载文件夹') : 'Open downloads folder'}
+           </button>` : nothing}
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 8b004d9433babf254280f8f1249580c18f8f3dbf..d8d515ec8390a36dfd8594c2b49cc6aa68836518 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -182,23 +182,6 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     });
+   };
+ 
+-  override updated(changed: PropertyValues<this>) {
+-    super.updated(changed);
+-    const visible = !!(this.taskId_ || this.taskStatus_ || this.expanded_);
+-    if (visible !== this.transferVisible_) {
+-      this.transferVisible_ = visible;
+-      this.dispatchEvent(new CustomEvent('transfer-visibility', {detail: visible}));
+-    }
+-  }
+-
+-  protected onShowFolder_() {
+-    this.dispatchEvent(new CustomEvent('transfer-folder'));
+-  }
+-
+-  protected inDownloads_(): boolean {
+-    return location.hostname === 'downloads';
+-  }
+-
+   private request_: DownloadRequest = () =>
+       Promise.reject(new Error('download page is not connected'));
+ 
+@@ -235,6 +218,23 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     super.disconnectedCallback();
+   }
+ 
++  override updated(changed: PropertyValues<this>) {
++    super.updated(changed);
++    const visible = !!(this.taskId_ || this.taskStatus_ || this.expanded_);
++    if (visible !== this.transferVisible_) {
++      this.transferVisible_ = visible;
++      this.dispatchEvent(new CustomEvent('transfer-visibility', {detail: visible}));
++    }
++  }
++
++  protected onShowFolderClick_() {
++    this.dispatchEvent(new CustomEvent('transfer-folder'));
++  }
++
++  protected inDownloads_(): boolean {
++    return location.hostname === 'downloads';
++  }
++
+   protected isZh_(): boolean {
+     return document.documentElement.lang.startsWith('zh');
+   }

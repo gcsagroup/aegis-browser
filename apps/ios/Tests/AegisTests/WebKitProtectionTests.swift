@@ -206,6 +206,113 @@ final class WebKitProtectionTests: XCTestCase {
         XCTAssertFalse(tab.isResident)
     }
 
+
+    func testSiteSamplingAndLegacyPreferenceIsolation() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let a = URL(string: "https://example.org/article")!
+        let b = URL(string: "https://news.example.org")!
+        let legacy = try JSONDecoder().decode(SitePreferences.self, from: Data(#"{"strictFingerprinting":false,"camera":"ask","microphone":"ask"}"#.utf8))
+        XCTAssertEqual(legacy.fingerprintMode, .off)
+        var site = SitePreferences()
+        site.fingerprintMode = .fixed
+        try prefs.setSite(site, for: a)
+        let restored = BrowserPreferences(defaults: defaults).site(for: a)
+        XCTAssertEqual(site, restored)
+        XCTAssertEqual(prefs.site(for: b).fingerprintMode, .follow)
+        func script(_ settings: SitePreferences, _ launch: UUID, _ priv: Bool = false) -> String {
+            PageProtection.fingerprintScript(site: settings, origin: "https://example.org", privateMode: priv,
+                                             globalStrict: false, launchID: launch)
+        }
+        let first = UUID(), second = UUID()
+        XCTAssertEqual(script(restored, first), script(site, second))
+        XCTAssertNotEqual(script(site, first), script(site, first, true))
+        site.fingerprintMode = .launch
+        XCTAssertNil(site.fixedFingerprintID)
+        XCTAssertNotEqual(script(site, first), script(site, second))
+        try prefs.setPrivacyCity("london", for: a)
+        XCTAssertEqual(prefs.site(for: a).fingerprintMode, .off)
+        XCTAssertNil(prefs.site(for: a).fixedFingerprintID)
+    }
+
+    func testRealSiteSamplingChangesReadbackWithoutChangingDrawing() async throws {
+        let tab = try tab()
+        let url = URL(string: "http://127.0.0.1:8768/article")!
+        func read(_ mode: SiteFingerprintMode) async throws -> String {
+            var site = tab.preferences.site(for: url)
+            site.fingerprintMode = mode
+            try tab.preferences.setSite(site, for: url)
+            try await load(tab, "/article")
+            let result = try await js(tab, """
+            const c = document.createElement('canvas'); c.width = c.height = 32;
+            const ctx = c.getContext('2d'); ctx.fillStyle = '#123456'; ctx.fillRect(0,0,32,32);
+            const x = c.toDataURL(), y = c.toDataURL();
+            const img = ctx.getImageData(0,0,32,32);
+            if (img.data.length !== 4096) return null;
+            const check = document.createElement('canvas'); check.width = check.height = 32;
+            check.getContext('2d').drawImage(c, 0, 0);
+            return x === y && x === check.toDataURL() ? x : null;
+            """)
+            return try XCTUnwrap(result as? String)
+        }
+        let off = try await read(.off)
+        let fixed = try await read(.fixed)
+        let again = try await read(.fixed)
+        let random = try await read(.launch)
+        let repeatRandom = try await read(.launch)
+        let follow = try await read(.follow)
+        XCTAssertNotEqual(off, fixed)
+        XCTAssertNotEqual(random, fixed)
+        XCTAssertEqual(again, fixed)
+        XCTAssertEqual(random, repeatRandom)
+        XCTAssertEqual(off, follow)
+    }
+
+    func testCookieClassificationsAndRealStoreEvents() async throws {
+        XCTAssertTrue(TrackingCookiePolicy.rejects(name: "_GA_ab", domain: ".example.org"))
+        XCTAssertTrue(TrackingCookiePolicy.rejects(name: "abc", domain: "x.doubleclick.net"))
+        XCTAssertFalse(TrackingCookiePolicy.rejects(name: "abc", domain: "notcriteo.com"))
+        XCTAssertFalse(TrackingCookiePolicy.rejects(name: "xs", domain: "ads.facebook.com"))
+        XCTAssertFalse(TrackingCookiePolicy.rejects(name: "auth", domain: "ads.example.org"))
+        let tab = try tab()
+        try await load(tab, "/article")
+        let prefs = tab.preferences
+        let store = tab.websiteDataStore.httpCookieStore
+        func put(_ name: String) async throws {
+            let cookie = try XCTUnwrap(HTTPCookie(properties: [.name:name, .value:"fixture",
+                .domain:"aegis-qa.invalid", .path:"/"]))
+            await store.setCookie(cookie)
+        }
+        func names() async -> Set<String> { Set(await store.allCookies().map(\.name)) }
+        func expect(_ target: Set<String>) async throws {
+            for _ in 0..<60 {
+                if await names() == target { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let actual = await names()
+            XCTAssertEqual(actual, target)
+        }
+        try await put("login_session")
+        try await put("_ga")
+        try await expect(["login_session", "_ga"])
+        var values = prefs.values
+        values.cleanTrackingCookies = true
+        try prefs.save(values)
+        try await expect(["login_session"])
+        _ = try await js(tab, "document.cookie = '_fbp=fixture; path=/'; return true;")
+        try await put("theme")
+        let window = UUID()
+        prefs.cookieCleaner.setForeground(true, window: window)
+        defer { prefs.cookieCleaner.setForeground(false, window: window) }
+        try await expect(["login_session", "theme"])
+        try await put("_gid")
+        try await load(tab, "/watch-product")
+        try await expect(["login_session", "theme"])
+        values.cleanTrackingCookies = false
+        try prefs.save(values)
+        try await put("_gid")
+        try await expect(["login_session", "theme", "_gid"])
+    }
+
     func testStrictFingerprintLimitsReadsButKeepsDrawingAndSiteRecovery() async throws {
         let tab = try tab(strict: true)
         try await load(tab, "/security/canvas")

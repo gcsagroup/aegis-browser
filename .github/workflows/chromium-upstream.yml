@@ -106,6 +106,32 @@ jobs:
           artifact-ids: ${{ needs.monitor.outputs.report_artifact }}
           merge-multiple: true
           path: ci-evidence
+      - name: 检查上游授权，缺少配置时仅生成候选补丁
+        id: access
+        env:
+          HAS_APP: ${{ vars.AEGIS_MACOS_UPSTREAM_APP_ID != '' }}
+          HAS_KEY: ${{ secrets.AEGIS_MACOS_UPSTREAM_APP_PRIVATE_KEY != '' }}
+        run: |
+          missing=()
+          if [[ "$HAS_APP" != true ]]; then missing+=(AEGIS_MACOS_UPSTREAM_APP_ID); fi
+          if [[ "$HAS_KEY" != true ]]; then missing+=(AEGIS_MACOS_UPSTREAM_APP_PRIVATE_KEY); fi
+          if (( ${#missing[@]} )); then
+            echo "::error::aegis-macos-upstream 缺少 ${missing[*]}，无法创建或合并升级 PR。"
+            echo "缺少 ${missing[*]}。[配置说明](https://github.com/gcsagroup/aegis-browser/blob/main/docs/github-upstream-ci.zh-CN.md#mac-上游自动更新)" >> "$GITHUB_STEP_SUMMARY"
+            python3 -B apps/browser/scripts/ci/mac_upstream_pr.py --preview ci-evidence/mac/latest.json
+            echo "仅生成候选补丁，未推送分支、构建或发布。" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: 保存只供检查的补丁和版本摘要
+        if: failure() && steps.access.outcome == 'failure' && hashFiles('ci-evidence/mac-preview/preview.json') != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mac-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-evidence/mac-preview/preview.json
+            ci-evidence/mac-preview/candidate.patch
+          if-no-files-found: error
+          retention-days: 14
       - name: 创建限本仓库的上游更新令牌
         id: app
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349

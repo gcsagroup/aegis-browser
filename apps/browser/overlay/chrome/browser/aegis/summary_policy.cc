@@ -503,7 +503,8 @@ bool ValidateSanitizedUrl(const PageSnapshot& original,
 }
 
 std::string NormalizedLocale(std::string_view locale) {
-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
+  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
     return "zh-TW";
   }
   if (locale.starts_with("zh")) {

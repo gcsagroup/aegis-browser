@@ -1,9 +1,11 @@
 """付费编排的失败边界；用真实子进程和临时 Git 仓库验证。"""
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
+import runpy
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -23,6 +25,55 @@ class HostedTrialTest(unittest.TestCase):
     def test_real_process_output_is_retained(self):
         self.runner.run('success', [sys.executable, '-c', 'print("representative input")'], self.root)
         self.assertIn('representative input', (self.logs / 'success.log').read_text())
+
+    def test_installed_torrent_headers_keep_source_clean(self):
+        source = self.root / 'src'
+        deps = source / 'third_party/aegis_libtorrent'
+        deps.mkdir(parents=True)
+        ignore = hosted.BROWSER / 'overlay/third_party/aegis_libtorrent/.gitignore'
+        (deps / '.gitignore').write_bytes(ignore.read_bytes())
+        hosted.candidate.git(source, 'init', '-q')
+        hosted.candidate.git(source, 'add', 'third_party/aegis_libtorrent/.gitignore')
+        hosted.candidate.git(source, '-c', 'user.name=测试', '-c',
+                             'user.email=test@example.invalid', 'commit', '-qm', '固定输入')
+        packages = runpy.run_path(str(hosted.BROWSER / 'scripts/bootstrap-torrent-deps.py'))
+        for filename, _, _, _, destination in packages['PACKAGES']:
+            for path in (deps / 'dist' / filename, deps / destination / 'test.hpp'):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+        self.assertFalse(hosted.candidate.git(source, 'status', '--porcelain'))
+        # 依赖树之外的文件仍然需要触发源码变更检查。
+        (deps / packages['BOOST'] / 'unrelated.hpp').touch()
+        self.assertIn('unrelated.hpp', hosted.candidate.git(
+            source, 'status', '--porcelain', '--untracked-files=all'))
+
+    def test_reuse_torrent_headers_with_windows_paths(self):
+        install = runpy.run_path(str(hosted.BROWSER / 'scripts/bootstrap-torrent-deps.py'))['install']
+        package = self.root / 'headers.tar'
+        original = self.root / 'a.hpp'
+        original.write_bytes(b'original')
+        with tarfile.open(package, 'w') as archive:
+            archive.add(original, 'pkg/include/a.hpp')
+        destination = self.root / 'installed'
+        install(package, 'pkg', destination)
+        relative = Path.relative_to
+
+        # 让非 Windows 主机也实际比较两种路径类型。
+        def windows_relative(item, *args, **kwargs):
+            result = relative(item, *args, **kwargs)
+            return PureWindowsPath(result) if args == (destination,) else result
+
+        with patch.object(Path, 'relative_to', windows_relative):
+            install(package, 'pkg', destination)
+            header = destination / 'include/a.hpp'
+            header.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, '现有源码与固定版本不同'):
+                install(package, 'pkg', destination)
+            self.assertEqual(header.read_bytes(), b'changed')
+            header.write_bytes(b'original')
+            (destination / 'extra.hpp').touch()
+            with self.assertRaisesRegex(ValueError, '现有源码与固定版本不同'):
+                install(package, 'pkg', destination)
 
     def test_fixed_source_has_origin_before_gclient_takeover(self):
         upstream = self.root / 'upstream'
@@ -170,6 +221,12 @@ class HostedTrialTest(unittest.TestCase):
                 r'TEST(?:_F)?\((\w+),\s*(\w+)\)', access)
         })
         self.assertIn(hosted.ACCESS_CORE_TESTS, hosted.TARGETS)
+        self.assertIn(hosted.TORRENT_TESTS, hosted.TARGETS)
+        windows_bt = (source / 'aegis_torrent_win_browsertest.cc').read_text(encoding='utf-8')
+        self.assertEqual(hosted.TORRENT_BROWSER_CASES, {
+            'AegisTorrentWinBrowserTest.' + name for name in re.findall(
+                r'IN_PROC_BROWSER_TEST_F\(AegisTorrentWinBrowserTest,\s*(\w+)\)', windows_bt)
+        })
 
     def test_selected_assistant_gate_cases_exist_in_the_actual_native_sources(self):
         source = hosted.BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent'

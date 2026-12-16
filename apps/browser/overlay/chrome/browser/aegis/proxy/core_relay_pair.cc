@@ -5,9 +5,35 @@
 #include <cerrno>
 #include "base/containers/span.h"
 #include <utility>
+#if !BUILDFLAG(IS_WIN)
 #include <sys/socket.h>
+#endif
 #include "third_party/boringssl/src/include/openssl/mem.h"
 namespace aegis::proxy {
+namespace {
+#if BUILDFLAG(IS_ANDROID)
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
+
+bool CanRetrySocket() {
+#if BUILDFLAG(IS_WIN)
+  const int error = WSAGetLastError();
+  return error == WSAEINTR || error == WSAEWOULDBLOCK;
+#else
+  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
+#endif
+}
+
+bool ShutdownWrite(net::SocketDescriptor socket) {
+#if BUILDFLAG(IS_WIN)
+  return !shutdown(socket, SD_SEND) || WSAGetLastError() == WSAENOTCONN;
+#else
+  return !shutdown(socket, SHUT_WR) || errno == ENOTCONN;
+#endif
+}
+}  // namespace
 
 struct CoreRelayPair::TlsState {
   using Status = CoreTlsSocket::Status;
@@ -115,7 +141,7 @@ struct CoreRelayPair::TlsState {
   }
 };
 
-CoreRelayPair::CoreRelayPair(base::ScopedFD client, base::ScopedFD backend,
+CoreRelayPair::CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend,
                              SSL_CTX& front, std::string_view backend_der,
                              base::TimeTicks handshake_deadline)
     : client_(std::move(client)), backend_(std::move(backend)),
@@ -135,7 +161,7 @@ void CoreRelayPair::Cancel() {
   OPENSSL_cleanse(to_client_.bytes.data(), to_client_.bytes.size());
 }
 
-CoreRelayPair::CoreRelayPair(base::ScopedFD client, base::ScopedFD backend)
+CoreRelayPair::CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend)
     : client_(std::move(client)), backend_(std::move(backend)) {}
 CoreRelayPair::~CoreRelayPair() {
   OPENSSL_cleanse(to_backend_.bytes.data(), to_backend_.bytes.size());
@@ -149,29 +175,29 @@ short CoreRelayPair::Events(const Direction& outgoing,
 pollfd CoreRelayPair::ClientPoll() const {
   if (tls_) {
     if (failed_ || !tls_->backend.ready)
-      return {-1, 0, 0};
+      return {net::kInvalidSocket, 0, 0};
     const short events = tls_->front.ready
         ? TlsState::Events(tls_->front, to_backend_, to_client_)
         : tls_->front.handshake;
-    return {events ? client_.get() : -1, events, 0};
+    return {events ? client_.get() : net::kInvalidSocket, events, 0};
   }
   short events = Events(to_backend_, to_client_);
-  return {events ? client_.get() : -1, events, 0};
+  return {events ? client_.get() : net::kInvalidSocket, events, 0};
 }
 pollfd CoreRelayPair::BackendPoll() const {
   if (tls_) {
     if (failed_)
-      return {-1, 0, 0};
+      return {net::kInvalidSocket, 0, 0};
     const short events = !tls_->backend.ready
         ? tls_->backend.handshake
         : (tls_->front.ready
                ? TlsState::Events(tls_->backend, to_client_, to_backend_) : 0);
-    return {events ? backend_.get() : -1, events, 0};
+    return {events ? backend_.get() : net::kInvalidSocket, events, 0};
   }
   short events = Events(to_client_, to_backend_);
-  return {events ? backend_.get() : -1, events, 0};
+  return {events ? backend_.get() : net::kInvalidSocket, events, 0};
 }
-bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
+bool CoreRelayPair::Transfer(net::SocketDescriptor fd, short events, Direction& outgoing,
                              Direction& incoming) {
   if (events & (POLLERR | POLLNVAL)) { failed_ = true; return false; }
   bool progress = false;
@@ -179,14 +205,14 @@ bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
       events & (POLLIN | POLLHUP)) {
     auto available = base::span(outgoing.bytes).subspan(outgoing.size);
     auto destination = available.first(std::min<size_t>(4096, available.size()));
-    auto n = recv(fd, destination.data(), destination.size(), 0);
+    auto n = recv(fd, destination.data(), static_cast<int>(destination.size()), 0);
     if (n > 0) { outgoing.size += static_cast<size_t>(n); progress = true; }
     else if (n == 0) outgoing.read_eof = true;
-    else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
+    else if (!CanRetrySocket())
       failed_ = true;
   }
   if (!incoming.write_shutdown && incoming.size && events & POLLOUT) {
-    auto n = send(fd, incoming.bytes.data(), incoming.size, 0);
+    auto n = send(fd, incoming.bytes.data(), static_cast<int>(incoming.size), kSendFlags);
     if (n > 0) {
       const auto count = static_cast<size_t>(n);
       const auto remaining = incoming.size - count;
@@ -196,15 +222,14 @@ bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
       OPENSSL_cleanse(consumed.data(), consumed.size());
       incoming.size = remaining;
       progress = true;
-    } else if (n == 0 || (errno != EINTR && errno != EAGAIN &&
-                          errno != EWOULDBLOCK)) failed_ = true;
+    } else if (n == 0 || !CanRetrySocket()) failed_ = true;
   }
   return progress;
 }
-void CoreRelayPair::HalfClose(int destination, Direction& outgoing) {
+void CoreRelayPair::HalfClose(net::SocketDescriptor destination, Direction& outgoing) {
   if (!outgoing.read_eof || outgoing.size || outgoing.write_shutdown) return;
   outgoing.write_shutdown = true;
-  if (shutdown(destination, SHUT_WR) && errno != ENOTCONN) failed_ = true;
+  if (!ShutdownWrite(destination)) failed_ = true;
 }
 bool CoreRelayPair::Pump(short client_events, short backend_events) {
   if (failed_)

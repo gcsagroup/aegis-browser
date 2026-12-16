@@ -79,6 +79,32 @@ TEST_F(AccessCoreLogDiskTest,
   EXPECT_TRUE(restored_private->Snapshot().starts_with(private_text + "\n"));
   EXPECT_NE(restored_private->Snapshot().find("new.example"), history.npos);
 }
+TEST_F(AccessCoreLogDiskTest, ShareSnapshotSurvivesAppendButNotPolicyChangeOrClear) {
+  auto store = Open();
+  environment_.RunUntilIdle();
+  store->Add(0, 0, Entry("shown.example"), {});
+  const auto [preview, version] = store->ViewSnapshot();
+  EXPECT_EQ(preview, std::string(kTime) + "from [redacted] accepted shown.example:443");
+
+  // 确认期间的新记录不能混入原压缩包，也不能让原预览失效。
+  store->Add(0, 0, Entry("later.example"), {});
+  EXPECT_NE(store->Snapshot().find("later.example"), std::string::npos);
+  EXPECT_EQ(preview.find("later.example"), std::string::npos);
+  EXPECT_TRUE(store->CanShare(version));
+
+  store->SetProtectedValues({"shown.example"});
+  EXPECT_FALSE(store->CanShare(version));
+  const auto [filtered, filtered_version] = store->ViewSnapshot();
+  EXPECT_EQ(filtered.find("shown.example"), std::string::npos);
+  ASSERT_TRUE(store->CanShare(filtered_version));
+  store->Clear();
+  EXPECT_FALSE(store->CanShare(filtered_version));
+  EXPECT_TRUE(store->Snapshot().empty());
+  environment_.RunUntilIdle();
+  EXPECT_EQ(store->disk_status(), Status::kReady);
+  EXPECT_FALSE(base::PathExists(Regular()));
+}
+
 TEST_F(AccessCoreLogDiskTest, ClearAndNoneDefeatOlderRestoreAndQueuedWrites) {
   auto regular = Open();
   auto priv = Open(Scope::kPrivate);

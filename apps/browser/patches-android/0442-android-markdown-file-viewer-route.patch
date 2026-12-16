@@ -1,0 +1,73 @@
+From fc0f7c431dea790d39bf1e0fe4b658c5da45254d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:01:11 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20Markdown=20=E5=AE=9A=E4=BD=8D?=
+ =?UTF-8?q?=E6=9C=AC=E5=9C=B0=E6=96=87=E4=BB=B6=E9=98=85=E8=AF=BB=E5=99=A8?=
+ =?UTF-8?q?=EF=BC=8C=E5=88=86=E5=BC=80=E7=BD=91=E7=AB=99=E5=A2=9E=E5=BC=BA?=
+ =?UTF-8?q?=E8=A7=84=E5=88=99?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/settings/AegisSettingsCatalog.java  | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index c8cf77a3a970918b6c3bb1ab379531bf49c04dce..94f3dac1f86a0b0dc84fda790cc1ec09f3f6388e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -2,12 +2,16 @@
+ package org.chromium.chrome.browser.settings;
+ 
+ import android.content.Context;
++import android.content.Intent;
++import android.net.Uri;
+ import android.os.Bundle;
+ import android.widget.Toast;
+ 
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceScreen;
+ 
++import org.chromium.chrome.browser.ChromeTabbedActivity;
++import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+@@ -61,7 +65,7 @@ public final class AegisSettingsCatalog {
+         }, {
+             {"userjs", "用户脚本与导入", "User scripts and import", "使用者腳本與匯入", "脚本,脚本管理,腳本,UserJS,导入,匯入"},
+             {"draft", "用 AI 编写脚本", "Draft a script with AI", "用 AI 撰寫腳本", "AI 编写,AI 撰寫,脚本,腳本,UserJS"},
+-            {"markdown", "Markdown 与站点例外", "Markdown and site exceptions", "Markdown 與網站例外", "Markdown,例外,阅读,閱讀"},
++            {"site-rules", "网站增强规则", "Website enhancement rules", "網站增強規則", "站点例外,網站例外,复制,複製,右键,右鍵,copy"},
+         }, {
+             {"magnet", "添加磁力链接", "Add magnet link", "新增磁力連結", "磁力,magnet,BT"},
+             {"torrent-options", "BT 下载偏好", "BT download preferences", "BT 下載偏好", "磁力,magnet,BT,速率,限额,限額"},
+@@ -69,6 +73,8 @@ public final class AegisSettingsCatalog {
+         }, {
+             {"reading", "阅读工作区与资料库", "Reading workspace and library", "閱讀工作區與資料庫", "阅读,閱讀,文档,文件,批注,註解"},
+             {"translation", "本机翻译", "Local translation", "本機翻譯", "翻译,翻譯,language pack"},
++            {"markdown", "Markdown 与本机文件", "Markdown and local files", "Markdown 與本機檔案",
++                    "Markdown,阅读,閱讀,文件,檔案,Office,CSV,PDF,预览,預覽"},
+             {"ocr", "图片识字", "Image text recognition", "圖片辨識文字", "OCR,图片识字,圖片識字,圖片辨識,识别,辨識"},
+         }, {},
+     };
+@@ -205,10 +211,17 @@ public final class AegisSettingsCatalog {
+                     }
+                     return true;
+                 }
++                if ("markdown".equals(route)) {
++                    // 此页使用浏览器的前台标签和系统文件选择器。设置内的嵌入页没有文件授权。
++                    Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse("chrome://aegis/files.html"),
++                            context, ChromeTabbedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                    IntentHandler.startActivityForTrustedIntent(context, view);
++                    return true;
++                }
+                 String url = switch (route) {
+                     case "userjs" -> "chrome://aegis/enhancements.html";
+                     case "draft" -> "chrome://aegis/enhancements.html#draft=1";
+-                    case "markdown" -> "chrome://aegis/enhancements.html#rules=1";
++                    case "site-rules" -> "chrome://aegis/enhancements.html#rules=1";
+                     case "translation" -> "chrome-untrusted://aegis-agent/?mobileSettings=reading";
+                     case "experiments" -> "chrome-untrusted://aegis-agent/?mobileSettings=experiments";
+                     case "reading" -> "chrome-untrusted://aegis-agent/?view=reading";

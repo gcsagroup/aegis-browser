@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 final class BrowserPresentationCoordinator: ObservableObject {
     enum Route {
-        case tabs, assistant, library, settings, website, reading, windows
+        case tabs, assistant, library, settings, reading, windows, webApplications
+        case website(WebsiteDestination)
         case find(UUID, UUID)
         case downloads(URL?, BrowserAccessDownload?)
         case filePreview(FilePreviewItem)
@@ -30,7 +31,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
             switch self { case .assistant, .find: true; default: isPageCaptureOrShare }
         }
         var isProfileBound: Bool {
-            switch self { case .assistant, .library, .downloads, .find, .website, .filePreview, .markdown, .reading, .privateBookmark: true; default: isPageCaptureOrShare }
+            switch self { case .assistant, .library, .downloads, .find, .website, .filePreview, .markdown, .reading, .webApplications, .privateBookmark: true; default: isPageCaptureOrShare }
         }
     }
     struct Request: Identifiable {
@@ -40,6 +41,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
     }
     @Published private(set) var current: Request?
     @Published private(set) var isDismissing = false
+    @Published var sitePanelOpen = false
     private enum Resolution { case waiting, resolved(Route?) }
     private struct Slot {
         let id: UUID
@@ -54,7 +56,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
         }
     }
     private var shownID: UUID?
-    var blocksBrowserCommands: Bool { current != nil || !queue.isEmpty }
+    var blocksBrowserCommands: Bool { sitePanelOpen || current != nil || !queue.isEmpty }
 
     func request(_ route: Route) {
         resolve(reserve(), to: route)
@@ -85,7 +87,11 @@ final class BrowserPresentationCoordinator: ObservableObject {
         guard current == nil else { return }
         while let first = queue.first, case let .resolved(result) = first.result {
             queue.removeFirst()
-            if let result { current = Request(id: first.id, route: result, scope: first.scope); return }
+            if let result {
+                if sitePanelOpen { sitePanelOpen = false }
+                current = Request(id: first.id, route: result, scope: first.scope)
+                return
+            }
         }
     }
 
@@ -108,6 +114,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
     }
 
     func closeWindow() {
+        sitePanelOpen = false
         queue.removeAll(); current = nil; shownID = nil; isDismissing = false
     }
 

@@ -283,13 +283,20 @@ mark {
     display: block;
   }
   aside {
-    position: static;
+    /* 正文中段打开目录时，目录跟随当前视口，始终位于工具栏下方。 */
+    position: sticky;
+    top: 62px;
+    z-index: 2;
+    background: var(--paper);
     width: 100%;
-    max-height: 180px;
+    max-height: min(180px, 45vh);
     border: 0;
     border-bottom: 1px solid var(--line);
     margin-bottom: 16px;
     padding: 0 8px 12px;
+  }
+  .embedded aside {
+    top: 0;
   }
   article {
     padding: 22px 20px;
@@ -297,6 +304,24 @@ mark {
   small {
     max-width: 90vw;
   }
+}
+/* 窄屏只固定一行阅读操作。标题随内容滚动，正文和源码仍用同一滚动容器。 */
+@media screen and (max-width: 760px), screen and (max-height: 480px) {
+  html { scroll-padding-top: 60px; }
+  header { display: contents; }
+  header > div { padding: 14px 16px 6px; background: var(--paper); }
+  header > nav {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+  }
+  header > nav button { min-height: 48px; flex: none; white-space: nowrap; }
 }
 @media print {
   header nav,

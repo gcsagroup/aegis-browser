@@ -198,7 +198,10 @@ final class AppLanguageTests: XCTestCase {
                                      preferences: BrowserPreferences(defaults: defaults))
         let tab = try XCTUnwrap(browser.activeTab)
         let view = tab.webView
-        defer { tab.stop() }
+        // 浏览器在窗口挂载后才开始回环 HTTP 导航，保留原有的缓存文档身份与历史断言。
+        let windows = WebKitTestWindows()
+        windows.attach(view)
+        defer { tab.stop(); browser.closeWindow(); windows.close() }
         let headingScript = "document.querySelector('[data-aegis-start=heading]').textContent"
         let tokenScript = "document.querySelector('meta[name=aegis-start-document]').content"
         tab.load(URL(string: "aegis://start")!)
@@ -285,15 +288,14 @@ final class AppLanguageTests: XCTestCase {
         let language = AppLanguageSettings(store: .init(defaults: defaults))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }
-        // These controls normally own focus in separate browser/find surfaces.
-        // Do not mount two competing autofocus adapters in one artificial form.
+        // 使用同一个测试窗口依次交接焦点，避免中途切回浏览器触发输入法会话切换。
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
         for showsFind in [false, true] {
             language.select(.en)
             let host = FieldHostingController(rootView: FieldHarness(language: language, showsFind: showsFind))
-            let window = UIWindow(windowScene: scene)
             window.rootViewController = host
             window.makeKeyAndVisible()
-            defer { window.isHidden = true; previous?.makeKeyAndVisible() }
             let identifier = showsFind ? "find-text" : "address-field"
             let initialText = showsFind ? "KEEP_FIND" : "draft"
             try await waitUntil {
@@ -311,19 +313,47 @@ final class AppLanguageTests: XCTestCase {
             XCTAssertTrue(field.isFirstResponder)
             XCTAssertEqual(field.text, initialText)
             let expectedLabel = showsFind ? "Suchtext" : "Suchen oder Adresse eingeben"
-            field.selectAll(nil)
+            // 这里由测试键盘模拟选词。系统输入法不应同时为此输入框推送另一组候选词。
+            // 实际系统键盘和语言选择器的联动在 AppLanguageUITests 中另行操作。
+            let keyboard = UIInputView(frame: CGRect(x: 0, y: 0, width: window.bounds.width, height: 216),
+                                       inputViewStyle: .keyboard)
+            field.inputView = keyboard
+            field.reloadInputViews()
+            try await waitUntil {
+                field.isFirstResponder && keyboard.window != nil && keyboard.bounds.height > 0
+            }
+            // 先完成原文的删除与绑定更新，避免 iPad 尚在删除旧选区时直接写入新的组合文字。
+            field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+            field.deleteBackward()
+            try await waitUntil {
+                field.isFirstResponder && field.text == "" && field.selectedTextRange?.isEmpty == true
+            }
+            await Task.yield()
+            // 下方直接扮演输入法，不能同时让系统代理异步处理相同的文本变更。
+            // 保留真实 UITextField、编辑事件、绑定与选区。退出这段组合输入时立即还原代理。
+            let systemInput = field.inputDelegate
+            field.inputDelegate = nil
+            defer { if field.isFirstResponder { field.inputDelegate = systemInput } }
             field.setMarkedText("草稿", selectedRange: NSRange(location: 2, length: 0))
-            // Explicit preconditions distinguish setup failures from switching.
-            XCTAssertEqual(field.text, "草稿")
-            XCTAssertNotNil(field.markedTextRange)
+            await Task.yield()
+            // 先核实组合文字确实已进入原控件，再触发语言切换。
+            XCTAssertEqual(field.text, "草稿", identifier)
+            XCTAssertNotNil(field.markedTextRange, identifier)
             XCTAssertTrue(field.isFirstResponder)
             let text = field.text
             language.select(.de)
             try await waitUntil { field.placeholder == expectedLabel && field.accessibilityLabel == expectedLabel }
             XCTAssertTrue(self.field(identifier, in: host.view) === field)
-            XCTAssertEqual(field.text, text)
-            XCTAssertNotNil(field.markedTextRange)
+            XCTAssertEqual(field.text, text, identifier)
+            XCTAssertNotNil(field.markedTextRange, identifier)
             XCTAssertTrue(field.isFirstResponder)
+            // 本轮仍在选词。先提交、结束输入，再交给下一个控件。
+            field.unmarkText()
+            XCTAssertEqual(field.text, "草稿", identifier)
+            field.inputDelegate = systemInput
+            field.resignFirstResponder()
+            field.inputView = nil
+            try await waitUntil { !field.isFirstResponder }
         }
     }
 

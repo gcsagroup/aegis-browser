@@ -76,7 +76,9 @@ void NormalizeAgentResearchComparison(
     AgentCompletionSummary* completion,
     const AgentTask& task,
     base::span<const AgentExecutionEvidence> evidence,
-    const std::map<int32_t, GURL>& selected_urls) {
+    const std::map<int32_t, GURL>& selected_urls,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, task.goal());
   if (!completion || !task.scope().selected_pages_research) {
     return;
   }
@@ -126,10 +128,10 @@ void NormalizeAgentResearchComparison(
            base::IsAsciiAlphaNumeric(left.back()) &&
            base::IsAsciiAlphaNumeric(right.front());
   };
-  std::string rendered =
-      "按所列原文字段比较；相同值由浏览器合并计数，差异仅相"
-      "对于多数来源的原文值，"
-      "不代表多数值更真实，也不代表不同表述在语义上相同。";
+  std::string rendered = ui(
+      "按所列原文字段比较；相同值由浏览器合并计数，差异仅相对于多数来源的原文值，不代表多数值更真实，也不代表不同表述在语义上相同。",
+      "The browser groups identical source values. Differences are relative to the majority. They do not establish accuracy or equivalent meanings.",
+      "按所列原文字段比較。瀏覽器合併計算相同值，差異僅相對於多數來源的原文值，不代表多數值更真實，也不代表不同用語的意思相同。");
   size_t verified_dimensions = 0;
   bool complete = selected_urls.size() >= 3u && selected_urls.size() <= 10u &&
                   selected_urls.size() == task.scope().allowed_tab_ids.size();
@@ -199,13 +201,15 @@ void NormalizeAgentResearchComparison(
       continue;
     }
     ++verified_dimensions;
-    rendered +=
-        "\n\n" + label + "（原文上下文：" + prefix + "〔值〕" + suffix + "）";
-    auto numbers = [](const std::vector<int>& ids) {
+    rendered += "\n\n" + label +
+                ui("（原文上下文：", " (source context: ", "（原文脈絡：") +
+                prefix + ui("〔值〕", "[value]", "〔值〕") + suffix +
+                ui("）", ")", "）");
+    auto numbers = [&ui](const std::vector<int>& ids) {
       std::string result;
       for (int id : ids) {
         if (!result.empty())
-          result += "、";
+          result += ui("、", ", ", "、");
         result += "[" + base::NumberToString(id) + "]";
       }
       return result;
@@ -214,32 +218,43 @@ void NormalizeAgentResearchComparison(
         groups, {}, [](const auto& group) { return group.second.size(); });
     const bool majority = largest->second.size() * 2u > selected_urls.size();
     for (const auto& [value, ids] : groups) {
-      rendered += "\n- “" + value + "”：" + base::NumberToString(ids.size()) +
-                  " 个来源 " + numbers(ids);
+      rendered += "\n- “" + value + ui("”：", "”: ", "”：") +
+                  base::NumberToString(ids.size()) +
+                  ui(" 个来源 ", " sources ", " 個來源 ") + numbers(ids);
       if (majority && groups.size() > 1u && value != largest->first) {
-        rendered += "（与多数来源不同）";
+        rendered += ui("（与多数来源不同）", " (differs from the majority)",
+                       "（與多數來源不同）");
       }
     }
     if (!majority && groups.size() > 1u) {
-      rendered += "\n没有超过半数的相同值，不指定多数值或例外组。";
+      rendered += ui("\n没有超过半数的相同值，不指定多数值或例外组。",
+                     "\nNo value has a majority. No exceptions were assigned.",
+                     "\n沒有超過半數的相同值，不指定多數值或例外群組。");
     }
     if (!missing.empty()) {
       complete = false;
-      rendered += "\n待核实：" + numbers(missing) +
-                  " 未取得该字段的可比值；不计为例外。";
+      rendered +=
+          ui("\n待核实：", "\nNeeds verification: ", "\n待核實：") +
+          numbers(missing) +
+          ui(" 未取得该字段的可比值；不计为例外。",
+             " No comparable value was available. Not counted as an exception.",
+             " 未取得此欄位的可比值，不列為例外。");
     }
   }
   if (verified_dimensions == 0u) {
     complete = false;
-    rendered =
-        "尚未得到可按原文核对的比较字段。以下仅保留已读取的原文摘录，分"
-        "类和数量尚未核实。";
+    rendered = ui(
+        "尚未得到可按原文核对的比较字段。以下仅保留已读取的原文摘录，分类和数量尚未核实。",
+        "No comparison fields could be verified. The following excerpts are from the sources that were read. Categories and counts are unverified.",
+        "尚未取得可按原文核對的比較欄位。以下僅保留已讀取的原文摘錄，分類和數量尚未核實。");
     for (const auto& [url, text] : texts) {
       rendered += "\n[" + base::NumberToString(url) + "] " +
-                  (text.empty() ? "来源未完整读取" : Clip(text, 256));
+                  (text.empty() ? ui("来源未完整读取", "Source not fully read",
+                                     "來源未完整讀取")
+                                : Clip(text, 256));
     }
   }
-  rendered += "\n\n来源：" + sources;
+  rendered += ui("\n\n来源：", "\n\nSources: ", "\n\n來源：") + sources;
   if (rendered.size() > 30000u) {
     rendered = Clip(rendered, 30000);
     complete = false;
@@ -247,8 +262,10 @@ void NormalizeAgentResearchComparison(
   completion->summary = std::move(rendered);
   if (!complete || !completion->unfinished_items.empty()) {
     completion->outcome = "partial";
-    const std::string pending =
-        "部分比较字段或来源无法按共同原文上下文核对，需补齐后再完成比较。";
+    const std::string pending = ui(
+        "部分比较字段或来源无法按共同原文上下文核对，需补齐后再完成比较。",
+        "Some fields or sources could not be verified against shared source context. Supply the missing details to finish the comparison.",
+        "部分比較欄位或來源無法按共同原文脈絡核對，需補齊後再完成比較。");
     if (!complete &&
         !std::ranges::contains(completion->unfinished_items, pending)) {
       completion->unfinished_items.push_back(pending);
@@ -273,15 +290,18 @@ bool CanSkipUnreadableResearchSource(const AgentTask& task,
 }
 
 std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
-    const base::DictValue& record) {
+    const base::DictValue& record,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale);
   if (!IsValidAgentResearchRecord(record)) {
     return std::nullopt;
   }
   AgentCompletionSummary result;
   result.outcome = "partial";
-  result.summary =
-      "部分来源不可读取。以下仅保留已读网页的原文摘录，未完成完整比较，也不代表"
-      "事实核验。";
+  result.summary = ui(
+      "部分来源不可读取。以下仅保留已读网页的原文摘录，未完成完整比较，也不代表事实核验。",
+      "Some sources could not be read. These excerpts are from the pages that were read. The comparison is incomplete and does not verify the facts.",
+      "部分來源無法讀取。以下僅保留已讀網頁的原文摘錄，尚未完成完整比較，也不代表事實查核。");
   bool missing = false;
   for (const auto& item : *record.FindList("sources")) {
     const auto& source = item.GetDict();
@@ -290,17 +310,22 @@ std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
         base::CollapseWhitespaceASCII(*source.FindString("excerpt"), false)
             .empty()) {
       missing = true;
-      result.unfinished_items.push_back("未读取来源：" + url);
+      result.unfinished_items.push_back(
+          ui("未读取来源：", "Unread source: ", "未讀取來源：") + url);
       continue;
     }
     result.source_urls.push_back(url);
-    result.summary +=
-        "\n\n来源：" + url + "\n原文摘录：" + *source.FindString("excerpt");
+    result.summary += ui("\n\n来源：", "\n\nSources: ", "\n\n來源：") + url +
+                      ui("\n原文摘录：", "\nExcerpt: ", "\n原文摘錄：") +
+                      *source.FindString("excerpt");
   }
   if (!missing || result.source_urls.empty()) {
     return std::nullopt;
   }
-  result.unfinished_items.push_back("需要补齐不可读来源后重新完成比较。");
+  result.unfinished_items.push_back(
+      ui("需要补齐不可读来源后重新完成比较。",
+         "Provide the missing sources and repeat the comparison.",
+         "請補齊無法讀取的來源後重新比較。"));
   return result;
 }
 

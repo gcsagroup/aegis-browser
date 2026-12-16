@@ -6,6 +6,95 @@ import XCTest
 @testable import BrowserKit
 
 @MainActor final class BrowserWindowTests: XCTestCase {
+    func testWebApplicationValidatesPageScopeAndKeepsPrivateDataOutOfStorage() throws {
+        let page = URL(string: "https://example.org/news/install")!
+        let manifestURL = URL(string: "https://example.org/news/app.webmanifest")!
+        let scope = URL(string: "https://example.org/news/")!
+        let start = URL(string: "https://example.org/news/today?mode=reader&token=dont-save#private")!
+        func make(_ url: URL, from origin: URL) throws -> SavedWebApplication {
+            let manifest = WebApplicationManifest(manifestURL: manifestURL, id: scope, startURL: url,
+                                                  scope: scope, name: "今日新闻", display: "standalone")
+            return try SavedWebApplication(manifest: manifest, page: origin)
+        }
+        let item = try make(start, from: page)
+        XCTAssertEqual(item.startURL.absoluteString, "https://example.org/news/today?mode=reader")
+        for invalid in ["https://other.org/news/", "https://example.org/admin", "https://example.org:8181/news/",
+                        "https://user:password@example.org/news/", "https://example.org/news/../admin"] {
+            XCTAssertThrowsError(try make(URL(string: invalid)!, from: page))
+        }
+        XCTAssertThrowsError(try make(start, from: URL(string: "https://other.org/news/install")!))
+        let suite = "web-applications-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = BrowserPreferences(defaults: defaults)
+        let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), preferences: preferences)
+        defer { session.closeWindow() }
+        session.switchProfile(to: .privateMode)
+        let privateTab = try XCTUnwrap(session.activeTab)
+        XCTAssertThrowsError(try preferences.saveWebApplication(item, from: privateTab))
+        XCTAssertTrue(BrowserPreferences(defaults: defaults).webApplications.isEmpty)
+        let key = "browser.saved-web-applications.v1"
+        defaults.set(try JSONEncoder().encode([item]), forKey: key)
+        let restored = BrowserPreferences(defaults: defaults)
+        XCTAssertEqual(restored.webApplications, [item])
+        try restored.forgetWebApplication(item)
+        XCTAssertNil(defaults.data(forKey: key))
+        let corrupt = Data("损坏".utf8)
+        defaults.set(corrupt, forKey: key)
+        let damaged = BrowserPreferences(defaults: defaults)
+        XCTAssertTrue(damaged.webApplicationsUnreadable)
+        XCTAssertThrowsError(try damaged.forgetWebApplication(item))
+        XCTAssertEqual(defaults.data(forKey: key), corrupt)
+    }
+
+    func testExplicitWebApplicationWindowOverridesStartupOnce() throws {
+        let suite = "web-application-window-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = BrowserPreferences(defaults: defaults)
+        var draft = preferences.values
+        draft.startup = .startPage
+        try preferences.save(draft)
+        let windows = BrowserWindowStore()
+        let appURL = URL(string: "https://example.org/news/")!
+        let item = try SavedWebApplication(id: appURL, name: "今日新闻", startURL: appURL, scope: appURL)
+        let window = try windows.createWindow(opening: item)
+        let snapshot = try XCTUnwrap(windows.snapshot(window))
+        XCTAssertEqual(snapshot.tabs.first?.url, appURL)
+        let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), windowID: window,
+                                     windowStore: windows, preferences: preferences)
+        defer { session.closeWindow() }
+        XCTAssertEqual(session.activeTab?.id, snapshot.activeTabID)
+        XCTAssertFalse(windows.consumeApplicationLaunch(window))
+    }
+
+    func testToolbarCloseRestoresTheSameGroupAndDoesNotRetainPrivatePages() async throws {
+        let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { session.closeWindow() }
+        let initial = try XCTUnwrap(session.activeTab)
+        let group = try session.createGroup(name: "测试")
+        let middle = try XCTUnwrap(session.activeTab)
+        let right = session.newTab()
+        try await waitUntil { middle.addressBarURL?.absoluteString == "aegis://start" }
+        session.activate(middle.id)
+        let closed = try XCTUnwrap(session.closeFromToolbar(middle))
+        XCTAssertEqual(session.activeTab?.id, right.id)
+        XCTAssertEqual(session.selectedGroupID, group)
+        session.undoClose(closed)
+        XCTAssertEqual(session.displayedTabs.count, 2)
+        XCTAssertEqual(session.displayedTabs.last?.id, right.id)
+        XCTAssertEqual(session.activeTab?.groupID, group)
+        XCTAssertTrue(session.visibleTabs.contains { $0.id == initial.id })
+        session.switchProfile(to: .privateMode)
+        let privateTab = try XCTUnwrap(session.activeTab)
+        XCTAssertNil(session.closeFromToolbar(privateTab))
+        XCTAssertTrue(privateTab.isDisposed)
+        XCTAssertEqual(session.visibleTabs.count, 1)
+        XCTAssertTrue(session.profile.isPrivate)
+        session.undoClose(closed)
+        XCTAssertEqual(session.visibleTabs.count, 1)
+    }
+
     func testIndependentWindowUpdatesGroupsRestartAndPrivateIsolation() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

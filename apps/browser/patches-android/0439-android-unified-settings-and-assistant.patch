@@ -1,0 +1,3111 @@
+From d037ff423d774e5b6265e2d3d5b2397a28e7d231 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 01:46:31 +0800
+Subject: [PATCH] =?UTF-8?q?feat(android):=20=E7=BB=9F=E4=B8=80=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E7=9B=AE=E5=BD=95=E3=80=81=E5=8A=A9=E6=89=8B=E6=8E=88?=
+ =?UTF-8?q?=E6=9D=83=E3=80=81=E8=84=9A=E6=9C=AC=E8=8D=89=E7=A8=BF=E3=80=81?=
+ =?UTF-8?q?=E6=96=87=E6=A1=A3=E4=B8=8E=E4=B8=8B=E8=BD=BD=E6=93=8D=E4=BD=9C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/chrome_java_sources.gni        |   1 +
+ .../res/layout/aegis_agent_bottom_sheet.xml   | 192 ++++++++----
+ .../chrome/browser/ChromeTabbedActivity.java  |  47 ++-
+ .../AegisAgentBottomSheetCoordinator.java     | 280 +++++++++++++----
+ .../download/AegisTorrentActivity.java        | 111 ++++++-
+ .../ChromePageInfoControllerDelegate.java     |  18 +-
+ .../browser/settings/AegisSettings.java       |  11 +-
+ .../settings/AegisSettingsCatalog.java        | 227 ++++++++++++++
+ .../chrome/browser/settings/MainSettings.java |  36 +--
+ .../TabbedAppMenuPropertiesDelegate.java      |  35 +--
+ chrome/browser/resources/aegis/aegis.css      |  88 ++++++
+ chrome/browser/resources/aegis/aegis.ts       | 131 +++++++-
+ chrome/browser/resources/aegis/capture.css    |   4 +
+ chrome/browser/resources/aegis/capture.html   |   7 +-
+ chrome/browser/resources/aegis/capture.js     |  95 +++++-
+ .../browser/resources/aegis/enhancements.css  |  16 +
+ .../browser/resources/aegis/enhancements.html |   3 +-
+ .../browser/resources/aegis/enhancements.js   |  73 ++++-
+ .../aegis/enhancements_shared/viewer.js       |   5 +-
+ .../resources/aegis/file_viewer/viewer.css    |   8 +
+ .../resources/aegis/file_viewer/viewer.html   |   1 +
+ .../resources/aegis/file_viewer/viewer.js     |  19 +-
+ chrome/browser/resources/aegis/files.css      |   1 +
+ .../resources/aegis/mobile_settings.ts        |  63 +++-
+ chrome/browser/resources/aegis/proxy.js       |   4 +-
+ .../browser/resources/aegis_agent/agent.css   |  65 ++++
+ chrome/browser/resources/aegis_agent/agent.ts | 292 ++++++++++++++++--
+ .../resources/aegis_agent/mobile_settings.ts  |   3 +-
+ .../aegis_agent/aegis_agent_page_handler.cc   |  13 +-
+ .../site_settings/SingleWebsiteSettings.java  |  10 +
+ .../site_settings/SitePanelView.java          |   4 +-
+ .../site_settings/SiteRegionSettings.java     |  16 +-
+ 32 files changed, 1603 insertions(+), 276 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index a2d52dded05b5c738e56b2f4c8ae6c52cfb43d64..ccba865a633c3e51d2aeb6f53a0c50585d3fd009 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1094,6 +1094,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/services/gcm/GcmUma.java",
+   "java/src/org/chromium/chrome/browser/settings/AegisAccessOptionsFragment.java",
+   "java/src/org/chromium/chrome/browser/settings/AegisSettings.java",
++  "java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java",
+   "java/src/org/chromium/chrome/browser/settings/DetailedPaneSearchController.java",
+   "java/src/org/chromium/chrome/browser/settings/FragmentDependencyProvider.java",
+   "java/src/org/chromium/chrome/browser/settings/SettingsContainmentHelper.java",
+diff --git a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+index 04e9c7f1da0c82adb37042291d6d64f407f4b4d1..dc91ec89559475594d3b15fc9c60facad19199c1 100644
+--- a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
++++ b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+@@ -19,125 +19,187 @@
+         android:id="@+id/aegis_agent_sheet_scroll_view"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+-        android:fillViewport="true">
++        android:layout_weight="1">
+ 
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:orientation="vertical"
+-            android:paddingHorizontal="24dp"
+-            android:paddingTop="16dp"
+-            android:paddingBottom="20dp">
++            android:paddingHorizontal="20dp"
++            android:paddingTop="8dp"
++            android:paddingBottom="0dp">
+ 
+             <TextView
++                android:id="@+id/aegis_agent_heading"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:text="@string/aegis_agent_sheet_title"
++                android:maxLines="2"
++                android:ellipsize="end"
+                 android:textAppearance="@style/TextAppearance.Headline.Primary" />
+-
+             <TextView
++                android:id="@+id/aegis_agent_state"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="6dp"
+-                android:text="@string/aegis_agent_sheet_subtitle"
++                android:maxLines="2"
++                android:ellipsize="end"
+                 android:textAppearance="@style/TextAppearance.TextMedium.Secondary" />
+-
+-            <com.google.android.material.textfield.TextInputLayout
+-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
++            <LinearLayout
++                android:id="@+id/aegis_agent_links"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="18dp"
+-                app:hintTextAppearance="@style/TextAppearance.TextMedium.Primary"
+-                app:shapeAppearanceOverlay="@style/ShapeAppearance.App.MediumComponent">
+-
+-                <com.google.android.material.textfield.TextInputEditText
+-                    android:id="@+id/aegis_agent_sheet_goal"
+-                    android:layout_width="match_parent"
++                android:orientation="horizontal">
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_sheet_current_page"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+-                    android:gravity="top|start"
+-                    android:hint="@string/aegis_agent_sheet_goal_hint"
+-                    android:inputType="textCapSentences|textMultiLine"
+-                    android:maxLength="4096"
+-                    android:minHeight="112dp"
+-                    android:textAppearance="@style/TextAppearance.TextLarge.Primary" />
+-            </com.google.android.material.textfield.TextInputLayout>
+-
+-            <org.chromium.ui.widget.ButtonCompat
+-                android:id="@+id/aegis_agent_sheet_current_page"
+-                style="@style/TextButton"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" />
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_sheet_open_center"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" />
++            </LinearLayout>
++            <LinearLayout
++                android:id="@+id/aegis_agent_templates"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="8dp"
+-                android:text="@string/menu_aegis_agent_current_page" />
+-
+-            <TextView
++                android:orientation="horizontal">
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_quick_summary"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" android:text="@string/aegis_agent_quick_summary" />
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_quick_compare"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" android:text="@string/aegis_agent_quick_compare" />
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_more"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" />
++            </LinearLayout>
++            <LinearLayout
++                android:id="@+id/aegis_agent_extra"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="14dp"
+-                android:text="@string/aegis_agent_common_tasks"
+-                android:textAppearance="@style/TextAppearance.TextMedium.Secondary" />
+-
++                android:orientation="horizontal">
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_quick_bookmarks"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" android:text="@string/aegis_agent_quick_bookmarks" />
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_quick_download"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" android:text="@string/aegis_agent_quick_download" />
++            </LinearLayout>
+             <LinearLayout
++                android:id="@+id/aegis_agent_more_templates"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="4dp"
+                 android:orientation="horizontal">
+-
+                 <org.chromium.ui.widget.ButtonCompat
+-                    android:id="@+id/aegis_agent_quick_summary"
++                    android:id="@+id/aegis_agent_translate"
+                     style="@style/TextButton"
+                     android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:text="@string/aegis_agent_quick_summary" />
+-
++                    android:minHeight="48dp" />
+                 <org.chromium.ui.widget.ButtonCompat
+-                    android:id="@+id/aegis_agent_quick_bookmarks"
++                    android:id="@+id/aegis_agent_research"
++                    style="@style/TextButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" />
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_script"
+                     style="@style/TextButton"
+                     android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:text="@string/aegis_agent_quick_bookmarks" />
++                    android:minHeight="48dp" />
+             </LinearLayout>
+-
++        </LinearLayout>
++    </ScrollView>
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical"
++        android:paddingHorizontal="20dp"
++        android:paddingBottom="8dp">
+             <LinearLayout
++                android:id="@+id/aegis_agent_history"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:orientation="horizontal">
+-
+                 <org.chromium.ui.widget.ButtonCompat
+-                    android:id="@+id/aegis_agent_quick_download"
++                    android:id="@+id/aegis_agent_undo"
+                     style="@style/TextButton"
+                     android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:text="@string/aegis_agent_quick_download" />
+-
++                    android:minHeight="48dp" />
+                 <org.chromium.ui.widget.ButtonCompat
+-                    android:id="@+id/aegis_agent_quick_compare"
++                    android:id="@+id/aegis_agent_replace"
+                     style="@style/TextButton"
+                     android:layout_width="0dp"
+                     android:layout_height="wrap_content"
+                     android:layout_weight="1"
+-                    android:text="@string/aegis_agent_quick_compare" />
++                    android:minHeight="48dp" />
+             </LinearLayout>
+-
+-            <org.chromium.ui.widget.ButtonCompat
+-                android:id="@+id/aegis_agent_sheet_start"
+-                style="@style/FilledButton"
++            <com.google.android.material.textfield.TextInputLayout
++                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:layout_marginTop="12dp"
+-                android:minHeight="@dimen/min_touch_target_size"
+-                android:text="@string/aegis_agent_start_task" />
++                android:layout_marginTop="6dp"
++                app:hintTextAppearance="@style/TextAppearance.TextMedium.Primary"
++                app:shapeAppearanceOverlay="@style/ShapeAppearance.App.MediumComponent">
+ 
+-            <org.chromium.ui.widget.ButtonCompat
+-                android:id="@+id/aegis_agent_sheet_open_center"
+-                style="@style/TextButton"
++                <com.google.android.material.textfield.TextInputEditText
++                    android:id="@+id/aegis_agent_sheet_goal"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:gravity="top|start"
++                    android:imeOptions="flagNoPersonalizedLearning"
++                    android:inputType="textCapSentences|textMultiLine"
++                    android:maxLength="4096"
++                    android:maxLines="4"
++                    android:saveEnabled="false"
++                    android:importantForAutofill="no"
++                    android:minHeight="80dp"
++                    android:textAppearance="@style/TextAppearance.TextLarge.Primary" />
++            </com.google.android.material.textfield.TextInputLayout>
++
++            <LinearLayout
++                android:id="@+id/aegis_agent_action"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:minHeight="@dimen/min_touch_target_size"
+-                android:text="@string/aegis_agent_open_center" />
+-        </LinearLayout>
+-    </ScrollView>
++                android:orientation="horizontal">
++                <org.chromium.ui.widget.ButtonCompat
++                    android:id="@+id/aegis_agent_sheet_start"
++                    style="@style/FilledButton"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:minHeight="48dp" />
++            </LinearLayout>
++    </LinearLayout>
+ </LinearLayout>
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 4f375cf7199c2003be4189ddfce52c00e6208869..cb766835786cbe64149082714b25e6e0eef6698e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -261,6 +261,7 @@ import org.chromium.chrome.browser.searchwidget.SearchActivityClientImpl;
+ import org.chromium.chrome.browser.selection.ChromeSelectionDropdownMenuDelegate;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.settings.AegisAccessOptionsFragment;
++import org.chromium.chrome.browser.settings.AegisSettingsCatalog;
+ import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+ import org.chromium.chrome.browser.setup_list.SetupListModuleUtils;
+ import org.chromium.chrome.browser.share.ShareDelegate;
+@@ -4547,23 +4548,36 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+     private void showAegisAgentComposer() {
+         Tab tab = getActivityTab();
+-        String scheme = tab == null ? "" : tab.getUrl().getScheme();
+-        boolean canProcessCurrentPage = "http".equals(scheme) || "https".equals(scheme);
++        if (tab == null || tab.isDestroyed()) return;
+         AegisAgentBottomSheetCoordinator.show(
+-                this,
+-                assertNonNull(mRootUiCoordinator.getBottomSheetController()),
+-                canProcessCurrentPage,
+-                this::openAegisAgentWorkspace);
+-    }
+-
+-    private void openAegisAgentWorkspace(String goal, boolean autoStart) {
+-        Uri.Builder url = Uri.parse("chrome-untrusted://aegis-agent/").buildUpon();
+-        if (!goal.isEmpty()) url.appendQueryParameter("goal", goal);
+-        if (autoStart) url.appendQueryParameter("autostart", "1");
+-        LoadUrlParams params =
+-                new LoadUrlParams(url.build().toString(), PageTransition.AUTO_TOPLEVEL);
+-        getTabCreator(/* incognito= */ getTabModelSelector().isIncognitoSelected())
+-                .createNewTab(params, TabLaunchType.FROM_CHROME_UI, getActivityTab());
++                this, assertNonNull(mRootUiCoordinator.getBottomSheetController()), tab,
++                (goal, destination) -> {
++                    if (getActivityTab() != tab || tab.isDestroyed()) return;
++                    if ("ai".equals(destination) || "model-provider".equals(destination)) {
++                        if (!tab.isIncognito()) {
++                            AegisSettingsCatalog.open(this, destination);
++                            return;
++                        }
++                        // 无痕操作始终留在当前资料，禁止借用普通设置页。
++                        getTabCreator(true).createNewTab(
++                                new LoadUrlParams("chrome://aegis/#" + destination),
++                                TabLaunchType.FROM_CHROME_UI, tab);
++                        return;
++                    }
++                    Uri.Builder url = Uri.parse("chrome-untrusted://aegis-agent/").buildUpon();
++                    if ("draft".equals(destination)) {
++                        url = Uri.parse("chrome://aegis/enhancements.html").buildUpon()
++                                .fragment("source=" + tab.getId() + "&draft=1");
++                    } else if (!goal.isEmpty()) {
++                        // 仅把草稿交给受限工作区，不通过 URL 触发执行。
++                        url.encodedFragment("draft=" + Uri.encode(goal));
++                    } else {
++                        url.appendQueryParameter("view", "history");
++                    }
++                    getTabCreator(tab.isIncognito()).createNewTab(new LoadUrlParams(
++                            url.build().toString(), PageTransition.AUTO_TOPLEVEL),
++                            TabLaunchType.FROM_CHROME_UI, tab);
++                });
+     }
+ 
+     @Override
+@@ -4573,6 +4587,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             @Nullable Bundle menuItemData,
+             @Nullable MotionEventInfo triggeringMotion) {
+         final Tab currentTab = getActivityTab();
++        if (id == R.id.preferences_id) AegisSettingsCatalog.rememberSource(currentTab);
+         boolean currentTabIsNtp = isTabNtp(currentTab);
+         if (id == R.id.new_tab_menu_id) {
+             if (!mTabModelSelector.isTabStateInitialized()) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index a571072288f5c1eb2d8467abd8cf9502cdc2582c..520b0c21df453c73b013f32bec5fd461a6af4142 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -11,80 +11,221 @@ import android.widget.ScrollView;
+ 
+ import androidx.annotation.StringRes;
+ 
+-import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.components.user_prefs.UserPrefs;
++import org.chromium.net.NetworkChangeNotifier;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+ 
+ /** Native, novice-friendly entry composer for Aegis Browser Agent. */
+-@NullMarked
+ public final class AegisAgentBottomSheetCoordinator {
+-    /** Opens the full Agent workspace with an optional goal. */
++    /** 只有当前标签继续存在时才保留草稿，无痕和普通窗口不会互相恢复输入。 */
++    private static final class Draft {
++        String value = "";
++        String previous = "";
++        String template = "";
++        boolean undo;
++    }
++
++    private static final java.util.WeakHashMap<Tab, Draft> sDrafts = new java.util.WeakHashMap<>();
++
+     public interface Launcher {
+-        void launch(String goal, boolean autoStart);
++        void launch(String goal, String destination);
+     }
+ 
+-    /**
+-     * Shows the native task composer.
+-     *
+-     * @param canProcessCurrentPage 当前页面是 HTTP(S) 网页时，显示处理当前页快捷入口。
+-     */
+-    public static boolean show(
+-            Context context,
+-            BottomSheetController controller,
+-            boolean canProcessCurrentPage,
+-            Launcher launcher) {
+-        View view =
+-                LayoutInflater.from(context)
+-                        .inflate(R.layout.aegis_agent_bottom_sheet, /* root= */ null);
+-        ScrollView scrollView = view.findViewById(R.id.aegis_agent_sheet_scroll_view);
+-        EditText goal = view.findViewById(R.id.aegis_agent_sheet_goal);
+-        view.findViewById(R.id.aegis_agent_sheet_current_page)
+-                .setVisibility(canProcessCurrentPage ? View.VISIBLE : View.GONE);
+-        bindPreset(
+-                view,
+-                goal,
+-                R.id.aegis_agent_sheet_current_page,
+-                R.string.aegis_agent_current_page_default_goal);
+-
+-        bindPreset(view, goal, R.id.aegis_agent_quick_summary, R.string.aegis_agent_goal_summary);
+-        bindPreset(
+-                view, goal, R.id.aegis_agent_quick_bookmarks, R.string.aegis_agent_goal_bookmarks);
+-        bindPreset(view, goal, R.id.aegis_agent_quick_download, R.string.aegis_agent_goal_download);
+-        bindPreset(view, goal, R.id.aegis_agent_quick_compare, R.string.aegis_agent_goal_compare);
+-
+-        SheetContent content = new SheetContent(view, scrollView);
+-        view.findViewById(R.id.aegis_agent_sheet_start)
+-                .setOnClickListener(
+-                        ignored -> {
+-                            String requestedGoal = goal.getText().toString().trim();
+-                            if (requestedGoal.isEmpty()) {
+-                                goal.setError(
+-                                        context.getString(R.string.aegis_agent_goal_required));
+-                                goal.requestFocus();
+-                                return;
+-                            }
+-                            controller.hideContent(content, /* animate= */ true);
+-                            launcher.launch(requestedGoal, /* autoStart= */ true);
+-                        });
+-        view.findViewById(R.id.aegis_agent_sheet_open_center)
+-                .setOnClickListener(
+-                        ignored -> {
+-                            controller.hideContent(content, /* animate= */ true);
+-                            launcher.launch(/* goal= */ "", /* autoStart= */ false);
+-                        });
+-        return controller.requestShowContent(content, /* animate= */ true);
++    private static String t(Context context, String zh, String en, String tw) {
++        java.util.Locale locale = context.getResources().getConfiguration().getLocales().get(0);
++        if (!"zh".equals(locale.getLanguage())) return en;
++        return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
++                || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry()) ? tw : zh;
++    }
++
++    public static String title(Context context) {
++        return t(context, "AI 助手", "AI assistant", "AI 助手");
+     }
+ 
+-    private static void bindPreset(
+-            View view, EditText goal, int buttonId, @StringRes int goalStringId) {
+-        view.findViewById(buttonId)
+-                .setOnClickListener(
+-                        ignored -> {
+-                            goal.setText(goalStringId);
+-                            goal.setSelection(goal.length());
+-                        });
++    private static void write(EditText input, Draft draft, String value) {
++        input.setText(value);
++        input.setSelection(input.length());
++        draft.value = input.getText().toString();
++    }
++
++    private static void preset(EditText input, Draft draft, View history, String template) {
++        String original = input.getText().toString();
++        String value = original.isEmpty() ? template : original + "\n" + template;
++        if (value.length() > 4096) {
++            input.setError(t(input.getContext(), "请缩短问题，原稿已保留",
++                    "Shorten your question. Your draft was kept.", "請縮短問題，原稿已保留"));
++            return;
++        }
++        draft.previous = original;
++        draft.template = template;
++        write(input, draft, value);
++        draft.undo = true;
++        history.setVisibility(View.VISIBLE);
++    }
++
++    private static void bind(View root, int id, String label, Runnable action) {
++        android.widget.TextView text = root.findViewById(id);
++        if (!label.isEmpty()) text.setText(label);
++        text.setOnClickListener(v -> action.run());
++    }
++
++    public static boolean show(Context context, BottomSheetController controller,
++            Tab tab, Launcher launcher) {
++        View view = LayoutInflater.from(context).inflate(R.layout.aegis_agent_bottom_sheet, null);
++        ScrollView scroll = view.findViewById(R.id.aegis_agent_sheet_scroll_view);
++        EditText goal = view.findViewById(R.id.aegis_agent_sheet_goal);
++        View history = view.findViewById(R.id.aegis_agent_history);
++        View extra = view.findViewById(R.id.aegis_agent_extra);
++        View more = view.findViewById(R.id.aegis_agent_more_templates);
++        View links = view.findViewById(R.id.aegis_agent_links);
++        View quick = view.findViewById(R.id.aegis_agent_templates);
++        android.widget.TextView state = view.findViewById(R.id.aegis_agent_state);
++        android.widget.TextView heading = view.findViewById(R.id.aegis_agent_heading);
++        android.widget.TextView start = view.findViewById(R.id.aegis_agent_sheet_start);
++        boolean incognito = tab.isIncognito();
++        heading.setText(incognito ? t(context, "AI 助手 · 无痕", "AI assistant · Incognito",
++                "AI 助手 · 無痕") : title(context));
++        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        goal.setHint(t(context, "希望我做什么？", "What can I help with?", "希望我做什麼？"));
++        Draft draft = sDrafts.computeIfAbsent(tab, unused -> new Draft());
++        write(goal, draft, draft.value);
++        history.setVisibility(draft.undo ? View.VISIBLE : View.GONE);
++        String prefix = context.getString(R.string.aegis_agent_current_page_default_goal) + "\n";
++        String page = t(context, "当前页", "Page", "目前頁面") + " · " + tab.getUrl().getHost();
++        Runnable updateSource = () -> {
++            android.widget.TextView label = view.findViewById(R.id.aegis_agent_sheet_current_page);
++            label.setText(draft.value.startsWith(prefix) ? page.concat(" ×") : page);
++        };
++        goal.addTextChangedListener(new android.text.TextWatcher() {
++            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
++            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
++            @Override public void afterTextChanged(android.text.Editable value) {
++                draft.value = value.toString();
++                updateSource.run();
++                draft.undo = false;
++                history.setVisibility(View.GONE);
++            }
++        });
++        bind(view, R.id.aegis_agent_undo, t(context, "撤销", "Undo", "復原"),
++                () -> write(goal, draft, draft.previous));
++        bind(view, R.id.aegis_agent_replace, t(context, "改为替换", "Replace instead", "改為取代"), () -> {
++            write(goal, draft, draft.template);
++            draft.undo = true;
++            history.setVisibility(View.VISIBLE);
++        });
++        int[] ids = {R.id.aegis_agent_quick_summary, R.id.aegis_agent_quick_bookmarks,
++                R.id.aegis_agent_quick_download, R.id.aegis_agent_quick_compare};
++        int[] presets = {R.string.aegis_agent_goal_summary, R.string.aegis_agent_goal_bookmarks,
++                R.string.aegis_agent_goal_download, R.string.aegis_agent_goal_compare};
++        for (int i = 0; i < ids.length; i++) {
++            String template = context.getString(presets[i]);
++            bind(view, ids[i], "", () -> preset(goal, draft, history, template));
++        }
++        bind(view, R.id.aegis_agent_translate, t(context, "翻译", "Translate", "翻譯"),
++                () -> preset(goal, draft, history, t(context, "翻译这段文字", "Translate this text",
++                        "翻譯這段文字")));
++        bind(view, R.id.aegis_agent_research, t(context, "研究", "Research", "研究"),
++                () -> preset(goal, draft, history, t(context, "对照多个来源，列出依据",
++                        "Compare sources and cite the evidence.", "對照多個來源，列出依據")));
++        extra.setVisibility(View.GONE);
++        more.setVisibility(View.GONE);
++        bind(view, R.id.aegis_agent_more, t(context, "更多", "More", "更多"), () -> {
++            int visibility = more.getVisibility() == View.GONE ? View.VISIBLE : View.GONE;
++            more.setVisibility(visibility);
++            extra.setVisibility(visibility);
++        });
++        String scheme = tab.getUrl().getScheme();
++        boolean webpage = "http".equals(scheme) || "https".equals(scheme);
++        android.widget.TextView source = view.findViewById(R.id.aegis_agent_sheet_current_page);
++        source.setVisibility(webpage ? View.VISIBLE : View.GONE);
++        view.findViewById(R.id.aegis_agent_quick_summary).setVisibility(webpage ? View.VISIBLE : View.GONE);
++        updateSource.run();
++        source.setMaxLines(2);
++        source.setEllipsize(android.text.TextUtils.TruncateAt.END);
++        source.setOnClickListener(v -> {
++            if (draft.value.startsWith(prefix)) {
++                write(goal, draft, draft.value.substring(prefix.length()));
++            } else if (draft.value.length() + prefix.length() <= 4096) {
++                write(goal, draft, prefix + draft.value);
++            }
++            updateSource.run();
++        });
++        SheetContent content = new SheetContent(view, scroll);
++        java.util.function.Consumer<String> open = destination -> {
++            if (tab.isDestroyed()) return;
++            controller.hideContent(content, true);
++            launcher.launch("question".equals(destination) ? draft.value.trim() : "", destination);
++        };
++        bind(view, R.id.aegis_agent_sheet_open_center, t(context, "任务与记录", "Tasks and history", "工作與紀錄"),
++                () -> open.accept("history"));
++        bind(view, R.id.aegis_agent_script, "UserJS", () -> open.accept("draft"));
++        Runnable refresh = () -> {
++            if (tab.isDestroyed()) return;
++            var prefs = UserPrefs.get(tab.getProfile());
++            boolean enabled = prefs.getBoolean("aegis.agent_enabled");
++            String model = prefs.getString("aegis.model_name").trim();
++            String endpoint = prefs.getString("aegis.model_base_url").trim();
++            boolean configured = !model.isEmpty() && !endpoint.isEmpty()
++                    && !prefs.isDefaultValuePreference("aegis.model_provider")
++                    || !"fixed".equals(prefs.getString("aegis.agent_model_selection_mode"))
++                            && !prefs.isDefaultValuePreference("aegis.agent_model_catalog");
++            String service = android.net.Uri.parse(endpoint).getHost();
++            boolean offline = !"localhost".equals(service) && !"127.0.0.1".equals(service)
++                    && NetworkChangeNotifier.isInitialized() && !NetworkChangeNotifier.isOnline();
++            String info = !enabled ? t(context, "已关闭 · 仅保留草稿", "Off · Draft only", "已關閉 · 僅保留草稿")
++                    : !configured ? t(context, "尚未配置模型", "No model configured", "尚未設定模型")
++                    : offline ? t(context, "当前离线", "Offline", "目前離線")
++                    : model.isEmpty() ? t(context, "自动选择模型", "Automatic model", "自動選擇模型")
++                    : model + (service == null ? "" : " · " + service);
++            state.setText(info);
++            start.setText(!enabled ? t(context, "启用助手", "Enable assistant", "啟用助手")
++                    : !configured ? t(context, "配置模型", "Configure model", "設定模型")
++                    : offline ? t(context, "重试连接", "Retry connection", "重試連線")
++                    : t(context, "预览发送内容", "Review before sending", "預覽傳送內容"));
++            start.setOnClickListener(v -> {
++                if (!enabled || !configured) {
++                    open.accept(enabled ? "model-provider" : "ai");
++                } else if (offline) {
++                    state.setText(NetworkChangeNotifier.isOnline()
++                            ? t(context, "已联网，请重新打开助手", "Online. Reopen the assistant.", "已連線，請重新開啟助手")
++                            : t(context, "仍离线，请检查网络", "Still offline. Check the network.", "仍離線，請檢查網路"));
++                    if (NetworkChangeNotifier.isOnline()) open.accept("question");
++                } else if (draft.value.trim().isEmpty()) {
++                    goal.setError(context.getString(R.string.aegis_agent_goal_required));
++                    goal.requestFocus();
++                } else {
++                    open.accept("question");
++                }
++            });
++        };
++        refresh.run();
++        android.graphics.Rect display = new android.graphics.Rect();
++        content.listen(() -> {
++            if (!view.isAttachedToWindow()) return;
++            view.getWindowVisibleDisplayFrame(display);
++            float density = view.getResources().getDisplayMetrics().density;
++            boolean narrow = display.height() < 300 * density;
++            boolean keyboard = display.height() + 115 * density < view.getRootView().getHeight();
++            boolean compact = narrow || keyboard;
++            quick.setVisibility(compact ? View.GONE : View.VISIBLE);
++            links.setVisibility(compact ? View.GONE : View.VISIBLE);
++            heading.setVisibility(narrow ? View.GONE : View.VISIBLE);
++            if (compact) {
++                extra.setVisibility(View.GONE);
++                more.setVisibility(View.GONE);
++            }
++            int minHeight = Math.round((narrow ? 48 : compact ? 64 : 80) * density);
++            if (goal.getMinHeight() != minHeight) goal.setMinHeight(minHeight);
++            int lines = narrow ? 1 : compact ? 2 : 4;
++            if (goal.getMaxLines() != lines) goal.setMaxLines(lines);
++        });
++        boolean shown = controller.requestShowContent(content, true);
++        if (!shown) content.destroy();
++        return shown;
+     }
+ 
+     private static final class SheetContent implements BottomSheetContent {
+@@ -112,7 +253,18 @@ public final class AegisAgentBottomSheetCoordinator {
+         }
+ 
+         @Override
+-        public void destroy() {}
++        public void destroy() {
++            var observer = mView.getViewTreeObserver();
++            if (mLayout != null && observer.isAlive()) observer.removeOnGlobalLayoutListener(mLayout);
++            mLayout = null;
++        }
++
++        private android.view.ViewTreeObserver.OnGlobalLayoutListener mLayout;
++
++        void listen(android.view.ViewTreeObserver.OnGlobalLayoutListener listener) {
++            mLayout = listener;
++            mView.getViewTreeObserver().addOnGlobalLayoutListener(listener);
++        }
+ 
+         @Override
+         public int getPriority() {
+@@ -136,7 +288,7 @@ public final class AegisAgentBottomSheetCoordinator {
+ 
+         @Override
+         public String getSheetContentDescription(Context context) {
+-            return context.getString(R.string.aegis_agent_sheet_content_description);
++            return title(context);
+         }
+ 
+         @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+index e3a2732ec3dad9f114cb7c84501a81c32bf9ca3d..dc30f9d193d8f82b8180ab745078928ab2846aa6 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+@@ -96,6 +96,18 @@ public final class AegisTorrentActivity extends Activity {
+     private SavedFile mExport;
+     private Uri mIncoming;
+     private boolean mPreviewLink;
++    private boolean mOptionsOnly;
++    private boolean mStartWithMagnet;
++
++    public static boolean openSection(Context context, String section) {
++        if (!allowed() || !("magnet".equals(section) || "torrent-options".equals(section))) {
++            return false;
++        }
++        Intent intent = new Intent(context, AegisTorrentActivity.class).putExtra("section", section);
++        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        context.startActivity(intent);
++        return true;
++    }
+ 
+     public static String title(Context context) {
+         return text(context, "BT 与磁力下载", "BT & magnet downloads", "BT 與磁力下載");
+@@ -151,7 +163,10 @@ public final class AegisTorrentActivity extends Activity {
+         }
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+         mRoot = new File(getNoBackupFilesDir(), "aegis-bt");
+-        setTitle(title(this));
++        String section = getIntent().getStringExtra("section");
++        mOptionsOnly = "torrent-options".equals(section);
++        mStartWithMagnet = "magnet".equals(section);
++        setTitle(mOptionsOnly ? t("BT 下载偏好", "BT download preferences", "BT 下載偏好") : title(this));
+         buildPage();
+         if (saved == null) {
+             mIncoming = getIntent().getData();
+@@ -161,7 +176,7 @@ public final class AegisTorrentActivity extends Activity {
+                 mPreviewLink = true;
+             }
+         }
+-        setIntent(new Intent());
++        setIntent(new Intent().putExtra("section", section));
+     }
+ 
+     private int dp(int n) {
+@@ -235,7 +250,7 @@ public final class AegisTorrentActivity extends Activity {
+         LinearLayout body = group(null, false);
+         body.setPadding(dp(16), dp(10), dp(16), dp(24));
+         scroll.addView(body);
+-        label(body, title(this), 22);
++        label(body, getTitle().toString(), 22);
+         label(body, t("仅在此页面下载，离开或锁屏即暂停。完成后自动停止上传，可将文件另存到手机。",
+                 "Downloads pause outside this page or when locked. Uploading stops on completion. Export files to your device.",
+                 "僅在此頁面下載，離開或鎖定螢幕即暫停。完成後自動停止上傳，可將檔案另存到手機。"), 14);
+@@ -252,7 +267,10 @@ public final class AegisTorrentActivity extends Activity {
+         mToggle = button(controls, "", () -> {});
+         mRemove = button(controls, t("移除任务", "Remove", "移除工作"), () -> confirmDelete(mActive, true));
+ 
++        mSaved = group(body, false);
+         mForm = group(body, false);
++        LinearLayout source = group(mForm, false);
++        if (mOptionsOnly) source.setVisibility(View.GONE);
+         mMagnet = new EditText(this);
+         mMagnet.setHint(t("粘贴 magnet:? 链接", "Paste magnet:? link", "貼上 magnet:? 連結"));
+         mMagnet.setSaveEnabled(false);
+@@ -261,13 +279,14 @@ public final class AegisTorrentActivity extends Activity {
+         mMagnet.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+         mMagnet.setFilters(new InputFilter[] {new InputFilter.LengthFilter(MAX_MAGNET_BYTES + 1)});
+         mMagnet.setSingleLine(true);
+-        mForm.addView(mMagnet, -1, -2);
+-        LinearLayout sources = group(mForm, true);
++        mMagnet.setMinHeight(dp(48));
++        source.addView(mMagnet, -1, -2);
++        LinearLayout sources = group(source, true);
+         mPick = button(sources, t("选择种子文件", "Choose .torrent", "選擇種子檔案"),
+                 () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), PICK));
+         mParse = button(sources, t("解析磁力链接", "Preview magnet", "解析磁力連結"), this::parseLink);
+-        mSummary = label(mForm, "", 15);
+-        mChoose = button(mForm, "", this::selectFiles);
++        mSummary = label(source, "", 15);
++        mChoose = button(source, "", this::selectFiles);
+         LinearLayout flags = group(mForm, true);
+         var options = getPreferences(MODE_PRIVATE);
+         mDht = check(flags, "DHT", options.getBoolean("dht", true));
+@@ -283,9 +302,15 @@ public final class AegisTorrentActivity extends Activity {
+                 "0 means unlimited. DHT and PEX discover other peers.",
+                 "0 表示不限制。DHT 和 PEX 用於向其他節點尋找下載來源。"), 13);
+         mStart = button(mForm, t("检查并下载", "Review download", "檢查並下載"), this::confirmStart);
+-        mSaved = group(body, false);
+         resetPreview();
++        if (mOptionsOnly) {
++            mStart.setVisibility(View.GONE);
++            LinearLayout actions = group(body, true);
++            button(actions, t("取消", "Cancel", "取消"), this::finish);
++            button(actions, t("保存默认设置", "Save defaults", "儲存預設值"), this::savePreferences);
++        }
+         setContentView(scroll);
++        if (mStartWithMagnet) mMagnet.requestFocus();
+     }
+ 
+     private void notice(String message) {
+@@ -426,7 +451,16 @@ public final class AegisTorrentActivity extends Activity {
+                 "%1$s · %2$s%nTracker · %3$d", name(mPreview), extent, mPreview.optInt("trackerCount")));
+         if (mSelected.length > 0) {
+             int count = 0;
+-            for (boolean selected : mSelected) if (selected) count++;
++            long selected = 0;
++            JSONArray files = mPreview.optJSONArray("files");
++            for (int i = 0; i < mSelected.length; i++) {
++                if (mSelected[i]) {
++                    count++;
++                    selected += files.optJSONObject(i).optLong("size");
++                }
++            }
++            mSummary.append(message("%n已选大小 · %s", "%nSelected size · %s", "%n已選大小 · %s",
++                    bytes(selected)));
+             mChoose.setText(message("选择文件 · %1$d / %2$d", "Select files · %1$d / %2$d",
+                     "選擇檔案 · %1$d / %2$d", count, mSelected.length));
+             mChoose.setVisibility(View.VISIBLE);
+@@ -469,6 +503,20 @@ public final class AegisTorrentActivity extends Activity {
+         return value;
+     }
+ 
++    private void savePreferences() {
++        if (!mOptionsOnly || !mForeground || !allowed()) return;
++        try {
++            getPreferences(MODE_PRIVATE).edit()
++                    .putInt("down", limit(mDownload)).putInt("up", limit(mUpload))
++                    .putInt("cap", limit(mMaxSize)).putBoolean("dht", mDht.isChecked())
++                    .putBoolean("pex", mPex.isChecked()).apply();
++            finish();
++        } catch (NumberFormatException invalid) {
++            notice(t("请输入 0 到 1000000 的整数。", "Enter an integer from 0 to 1000000.",
++                    "請輸入 0 到 1000000 的整數。"));
++        }
++    }
++
+     private void confirmStart() {
+         if (mBusy || mPreview == null || !mForeground || !allowed()) return;
+         if (!mLink.equals(mMagnet.getText().toString().trim())) {
+@@ -508,12 +556,15 @@ public final class AegisTorrentActivity extends Activity {
+                 : t("已选", "Selected", "已選") + " · " + bytes(total);
+         boolean dht = mDht.isChecked();
+         boolean pex = mPex.isChecked();
++        String destination = t("下载至 Aegis 私有目录，离开此页即暂停。完成后请另存文件。",
++                "Files are private to Aegis. Leaving pauses the download. Export files after it finishes.",
++                "下載至 Aegis 私有目錄，離開此頁即暫停。完成後請另存檔案。");
+         String warning = t("BT 直接连接其他节点，不使用本站代理。对方可见你的 IP 地址，下载时会上传分片。请只下载有权获取的内容。",
+                 "BT connects directly, outside the site proxy. Peers can see your IP and receive pieces while you download. Only download content you have rights to.",
+                 "BT 直接連線其他節點，不使用本站代理。對方可見你的 IP 位址，下載時會上傳分片。請只下載有權取得的內容。");
+         new AlertDialog.Builder(this)
+                 .setTitle(t("确认使用点对点下载", "Allow peer-to-peer transfer?", "確認使用點對點下載"))
+-                .setMessage(warning + "\n\n" + summary + "\n" + name(mPreview))
++                .setMessage(warning + "\n\n" + summary + "\n" + name(mPreview) + "\n" + destination)
+                 .setPositiveButton(t("同意并下载", "Allow & download", "同意並下載"), (dialog, which) ->
+                         start(selected.toString(), dht, pex, down, up, cap))
+                 .setNegativeButton(android.R.string.cancel, null).show();
+@@ -570,6 +621,7 @@ public final class AegisTorrentActivity extends Activity {
+             return;
+         }
+         mForeground = true;
++        if (mOptionsOnly) return;
+         if (mIncoming != null) {
+             Uri uri = mIncoming;
+             mIncoming = null;
+@@ -586,7 +638,7 @@ public final class AegisTorrentActivity extends Activity {
+     protected void onPause() {
+         mForeground = false;
+         mUi.removeCallbacks(mRefresh);
+-        if (mRoot != null) WORKER.execute(AegisTorrentActivity::pauseCurrentTask);
++        if (mRoot != null && !mOptionsOnly) WORKER.execute(AegisTorrentActivity::pauseCurrentTask);
+         super.onPause();
+     }
+ 
+@@ -817,13 +869,41 @@ public final class AegisTorrentActivity extends Activity {
+         try {
+             mExport = new SavedFile(id, entry);
+             String name = new File(mExport.path).getName().replaceAll("[\\p{Cntrl}\\p{Cf}]", "_");
+-            pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
++            int dot = name.lastIndexOf('.');
++            String mime = dot <= 0 ? null : android.webkit.MimeTypeMap.getSingleton()
++                    .getMimeTypeFromExtension(name.substring(dot + 1).toLowerCase(Locale.ROOT));
++            pick(new Intent(Intent.ACTION_CREATE_DOCUMENT)
++                    .setType(mime == null ? "application/octet-stream" : mime)
+                     .putExtra(Intent.EXTRA_TITLE, name), SAVE);
+         } catch (JSONException invalid) {
+             notice(t("文件信息无效。", "Invalid entry.", "檔案資料無效。"));
+         }
+     }
+ 
++    // 系统文件提供程序可以调整重名文件的名称，不能用请求名推断实际保存结果。
++    private String exportLocation(Uri uri) {
++        String column = android.provider.OpenableColumns.DISPLAY_NAME;
++        String name = "";
++        String folder = uri.getAuthority();
++        try (var cursor = getContentResolver().query(uri, new String[] {column}, null, null, null)) {
++            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
++                name = cursor.getString(0).replaceAll("[\\p{Cntrl}\\p{Cf}]", "_");
++            }
++            if ("com.android.externalstorage.documents".equals(folder)
++                    || "com.android.providers.downloads.documents".equals(folder)) {
++                String path = android.provider.DocumentsContract.getDocumentId(uri);
++                int slash = path.lastIndexOf('/');
++                if (slash > 0) folder = path.substring(0, slash);
++                else if ("com.android.providers.downloads.documents".equals(folder)) {
++                    folder = t("下载", "Downloads", "下載");
++                }
++            }
++        } catch (RuntimeException unavailable) {
++            // 提供程序不一定允许读回路径。写入成功仍须如实提示。
++        }
++        return name + (folder == null ? "" : "\n" + folder);
++    }
++
+     private void export(SavedFile item, Uri destination) {
+         setBusy(true);
+         notice(t("正在导出…", "Exporting…", "正在匯出…"));
+@@ -845,10 +925,15 @@ public final class AegisTorrentActivity extends Activity {
+                         "匯出失敗，請檢查檔案與儲存空間。"));
+                 return;
+             }
++            String location = exportLocation(destination);
+             mUi.post(() -> {
+                 if (isDestroyed()) return;
+                 setBusy(false);
+-                notice(t("文件已导出。", "File exported.", "檔案已匯出。"));
++                notice(t("文件已导出。再次导出时可在系统窗口重命名。",
++                        "File exported. Export again to choose another name in the file picker.",
++                        "檔案已匯出。再次匯出時可在系統視窗重新命名。") + "\n" + location);
++                mNotice.requestRectangleOnScreen(new android.graphics.Rect(
++                        0, 0, mNotice.getWidth(), mNotice.getHeight()));
+             });
+         });
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+index 0be0d47ade0791b3edb401a2bbcb47c495da710d..5ffe8d4417a5abbab0b1cb3d9121aef8d1f69a28 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+@@ -508,21 +508,31 @@ public class ChromePageInfoControllerDelegate extends PageInfoControllerDelegate
+ 
+                     @Override
+                     public void scripts() {
+-                        openManager(false);
++                        openManager("");
++                    }
++
++                    @Override
++                    public boolean incognito() {
++                        return tab.isIncognito();
++                    }
++
++                    @Override
++                    public void writeScript() {
++                        openManager("&draft=1");
+                     }
+ 
+                     @Override
+                     public void siteRules() {
+-                        openManager(true);
++                        openManager("&rules=1");
+                     }
+ 
+-                    private void openManager(boolean rules) {
++                    private void openManager(String section) {
+                         ((PageInfoController) main).runAfterDismiss(() -> {
+                             if (!isCurrent()) return;
+                             // 仅传当前资料的标签编号，避免把访问地址写入管理器历史。
+                             activity.getTabCreator(tab.isIncognito()).createNewTab(
+                                     new LoadUrlParams("chrome://aegis/enhancements.html#source="
+-                                            + tab.getId() + (rules ? "&rules=1" : "")),
++                                            + tab.getId() + section),
+                                     TabLaunchType.FROM_CHROME_UI, tab);
+                         });
+                     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 3a963450c5683f2d56c4ed270c0da66a6f5c54af..f1dad4a0297a1dd66448fa8c793a68943c3fe395 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -47,6 +47,7 @@ public final class AegisSettings extends Fragment
+ 
+     private final SettableNonNullObservableSupplier<Boolean> mCanGoBack =
+             ObservableSuppliers.createNonNull(false);
++    private String mDetailTitle = "";
+     private @Nullable Profile mProfile;
+     private @Nullable WebContents mWebContents;
+     private @Nullable WebContentsObserver mObserver;
+@@ -116,9 +117,12 @@ public final class AegisSettings extends Fragment
+                     }
+                 };
+         Bundle args = getArguments();
++        if (args != null) mDetailTitle = args.getString(AegisSettingsCatalog.DETAIL_TITLE, "");
+         String initialUrl =
+                 args == null ? HOME_URL : args.getString(EXTRA_INITIAL_URL, HOME_URL);
+-        String url = state == null ? initialUrl : state.getString(SAVED_URL, initialUrl);
++        // 详情会在页面内移除展示参数，重建时仍须保留原生标题和定位。
++        String url = state == null || !mDetailTitle.isEmpty()
++                ? initialUrl : state.getString(SAVED_URL, initialUrl);
+         GURL restored = new GURL(url);
+         boolean isSettingsUrl =
+                 ("chrome".equals(restored.getScheme()) && "aegis".equals(restored.getHost()))
+@@ -138,7 +142,8 @@ public final class AegisSettings extends Fragment
+                 "chrome".equals(url.getScheme())
+                         && "aegis".equals(url.getHost())
+                         && (url.getRef().isEmpty() || "home".equals(url.getRef()));
+-        mCanGoBack.set(!url.isEmpty() && !isHome);
++        mCanGoBack.set(mDetailTitle.isEmpty() ? !url.isEmpty() && !isHome
++                : mWebContents.getNavigationController().canGoBack());
+     }
+ 
+     @Override
+@@ -169,7 +174,7 @@ public final class AegisSettings extends Fragment
+     @Override
+     public void onResume() {
+         super.onResume();
+-        requireActivity().setTitle("GCSA Aegis");
++        requireActivity().setTitle(mDetailTitle.isEmpty() ? "GCSA Aegis" : mDetailTitle);
+         if (mWebContents != null) mWebContents.updateWebContentsVisibility(Visibility.VISIBLE);
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8cf77a3a970918b6c3bb1ab379531bf49c04dce
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -0,0 +1,227 @@
++// Copyright 2026 GCSA
++package org.chromium.chrome.browser.settings;
++
++import android.content.Context;
++import android.os.Bundle;
++import android.widget.Toast;
++
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import org.chromium.chrome.browser.download.AegisTorrentActivity;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
++import org.chromium.components.browser_ui.site_settings.SingleWebsiteSettings;
++
++import java.lang.ref.WeakReference;
++import java.util.Locale;
++
++/** 首页和原生搜索共用目录。这里只重排已有设置，不读写偏好或复制用户配置。 */
++public final class AegisSettingsCatalog {
++    private static final String CATEGORY = "aegis_category_";
++    private static final String TARGET = "aegis_target_";
++    public static final String EXPANDED = "aegis_expanded_section";
++    static final String DETAIL_TITLE = "aegis_detail_title";
++
++    private static final String[][] SECTIONS = {
++        {"账号与同步", "Account and sync", "帳號與同步", "sign_in google_services autofill_and_passwords"},
++        {"浏览与外观", "Browsing and appearance", "瀏覽與外觀",
++                "search_engine address_bar default_browser tabs homepage notifications appearance on_startup accessibility languages"},
++        {"隐私与网站权限", "Privacy and site permissions", "隱私與網站權限", "privacy safety_hub content_settings"},
++        {"网络与代理", "Network and proxy", "網路與代理", ""},
++        {"AI 与模型", "AI and models", "AI 與模型", "glic"},
++        {"脚本与网站增强", "Scripts and site tools", "腳本與網站增強", ""},
++        {"下载与存储", "Downloads and storage", "下載與儲存空間", "downloads"},
++        {"阅读与文件", "Reading and files", "閱讀與檔案", ""},
++        {"关于与支持", "About and support", "關於與支援", "about_chrome developer"},
++    };
++
++    // 路由、简中、英文、繁中、搜索别名。一个入口只能打开固定目标。
++    private static final String[][][] ITEMS = {
++        {
++            {"account", "Aegis Link 账号与同步", "Aegis Link account and sync", "Aegis Link 帳號與同步",
++                    "账号,账户,帳號,同步,login,书签,書籤,bookmarks"},
++        }, {}, {
++            {"privacy", "网站防护与过滤规则", "Site protection and filters", "網站防護與過濾規則",
++                    "防护,防護,filter,隐私,隱私,拦截,攔截,跟踪,追蹤"},
++            {"fingerprint-site", "本站指纹防护", "Site fingerprint protection", "本站指紋防護",
++                    "严格指纹,嚴格指紋,指纹,指紋,strict fingerprint"},
++            {"fingerprint", "全局指纹防护", "Default fingerprint protection", "全域指紋防護",
++                    "指纹防护,指紋防護,fingerprint"},
++            {"filter-update", "更新过滤列表", "Update filter lists", "更新過濾清單", "列表,清單,更新,filters"},
++        }, {
++            {"network", "网站加速与代理规则", "Acceleration and proxy rules", "網站加速與代理規則",
++                    "代理,路由,proxy,规则,規則,订阅,訂閱,节点,節點"},
++            {"quota", "网络套餐与用量", "Network plan and usage", "網路方案與用量", "流量,额度,額度,quota"},
++        }, {
++            {"ai", "AI 助手", "AI assistant", "AI 助手", "assistant,Agent,智能助手,助理,模型,model"},
++            {"model-provider", "配置模型服务", "Configure model service", "設定模型服務", "模型,服务,服務,API,endpoint"},
++            {"model-api-key", "模型密钥", "Model API key", "模型金鑰", "密钥,密鑰,金鑰,API key"},
++            {"experiments", "实验功能", "Experiments", "實驗功能", "实验,實驗,research"},
++        }, {
++            {"userjs", "用户脚本与导入", "User scripts and import", "使用者腳本與匯入", "脚本,脚本管理,腳本,UserJS,导入,匯入"},
++            {"draft", "用 AI 编写脚本", "Draft a script with AI", "用 AI 撰寫腳本", "AI 编写,AI 撰寫,脚本,腳本,UserJS"},
++            {"markdown", "Markdown 与站点例外", "Markdown and site exceptions", "Markdown 與網站例外", "Markdown,例外,阅读,閱讀"},
++        }, {
++            {"magnet", "添加磁力链接", "Add magnet link", "新增磁力連結", "磁力,magnet,BT"},
++            {"torrent-options", "BT 下载偏好", "BT download preferences", "BT 下載偏好", "磁力,magnet,BT,速率,限额,限額"},
++            {"downloads", "下载中心与镜像", "Downloads and mirrors", "下載中心與鏡像", "下载,下載,Metalink,镜像,鏡像,校验,校驗"},
++        }, {
++            {"reading", "阅读工作区与资料库", "Reading workspace and library", "閱讀工作區與資料庫", "阅读,閱讀,文档,文件,批注,註解"},
++            {"translation", "本机翻译", "Local translation", "本機翻譯", "翻译,翻譯,language pack"},
++            {"ocr", "图片识字", "Image text recognition", "圖片辨識文字", "OCR,图片识字,圖片識字,圖片辨識,识别,辨識"},
++        }, {},
++    };
++
++    private final PreferenceScreen mScreen;
++    private String mExpanded;
++    private static WeakReference<Tab> sSource = new WeakReference<>(null);
++
++    public static void rememberSource(Tab tab) {
++        sSource = new WeakReference<>(tab == null || tab.isIncognito() ? null : tab);
++    }
++
++    private static int language(Context context) {
++        Locale l = context.getResources().getConfiguration().getLocales().get(0);
++        if (!"zh".equals(l.getLanguage())) return 1;
++        return "Hant".equals(l.getScript()) || "TW".equals(l.getCountry())
++                || "HK".equals(l.getCountry()) || "MO".equals(l.getCountry()) ? 2 : 0;
++    }
++
++    private static int section(String key) {
++        for (int i = 0; i < SECTIONS.length; i++) {
++            if ((" " + SECTIONS[i][3] + " ").contains(" " + key + " ")) return i;
++            for (String[] item : ITEMS[i]) if ((TARGET + item[0]).equals(key)) return i;
++        }
++        return -1;
++    }
++
++    AegisSettingsCatalog(PreferenceScreen screen, String expanded) {
++        mScreen = screen;
++        mExpanded = expanded;
++        Context context = screen.getContext();
++        int lang = language(context);
++        for (int i = 0; i < SECTIONS.length; i++) {
++            String key = CATEGORY + i;
++            Preference group = new Preference(context);
++            group.setKey(key);
++            group.setOrder(100 * i);
++            group.setTitle(SECTIONS[i][lang]);
++            group.setOnPreferenceClickListener(pref -> {
++                mExpanded = key.equals(mExpanded) ? "" : key;
++                refresh();
++                return true;
++            });
++            screen.addPreference(group);
++            int order = 100 * i + 1;
++            for (String[] item : ITEMS[i]) {
++                Preference link = new Preference(context);
++                link.setKey(TARGET + item[0]);
++                link.setOrder(order++);
++                link.setTitle(item[lang + 1]);
++                link.setOnPreferenceClickListener(pref -> open(context, item[0]));
++                screen.addPreference(link);
++            }
++        }
++        refresh();
++    }
++
++    String expanded() {
++        return mExpanded;
++    }
++
++    void refresh() {
++        int lang = language(mScreen.getContext());
++        for (int i = 0; i < mScreen.getPreferenceCount(); i++) {
++            Preference entry = mScreen.getPreference(i);
++            String key = entry.getKey();
++            if (key == null) continue;
++            if (key.startsWith(CATEGORY)) {
++                int index = entry.getOrder() / 100;
++                String label = SECTIONS[index][lang];
++                entry.setTitle(label + (key.equals(mExpanded) ? "  −" : "  ＋"));
++                continue;
++            }
++            int group = section(key);
++            if (group < 0) {
++                if (key.equals("aegis_settings") || key.endsWith("_section")) entry.setVisible(false);
++                continue;
++            }
++            if (!key.startsWith(TARGET)) {
++                entry.setOrder(group * 100 + 32 + SECTIONS[group][3].indexOf(key) / 2);
++            }
++            entry.setVisible((CATEGORY + group).equals(mExpanded));
++        }
++    }
++
++    static void index(Context context, SettingsIndexData index,
++            org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider provider) {
++        int lang = language(context);
++        index.removeEntry(provider.getUniqueId("aegis_settings"));
++        for (int i = 0; i < SECTIONS.length; i++) {
++            for (String[] item : ITEMS[i]) {
++                String key = TARGET + item[0];
++                String id = provider.getUniqueId(key);
++                index.addEntry(id, new SettingsIndexData.Entry.Builder(id, key,
++                        item[lang + 1], MainSettings.class.getName())
++                        .setHeader(SECTIONS[i][lang])
++                        .setSummary(SECTIONS[i][lang])
++                        .setKeywords(item[4] + "," + SECTIONS[i][lang]).build());
++            }
++        }
++    }
++
++    static boolean fromSearch(Context context, String key) {
++        return key.startsWith(TARGET) && open(context, key.substring(TARGET.length()));
++    }
++
++    public static boolean open(Context context, String route) {
++        int lang = language(context);
++        for (String[][] list : ITEMS) {
++            for (String[] item : list) {
++                if (!item[0].equals(route)) continue;
++                if ("fingerprint-site".equals(route)) {
++                    Tab tab = sSource.get();
++                    if (tab == null || tab.isDestroyed() || tab.isIncognito()
++                            || !("http".equals(tab.getUrl().getScheme())
++                                    || "https".equals(tab.getUrl().getScheme()))) {
++                        Toast.makeText(context, new String[]{"请从普通网页打开本站设置",
++                                "Open site settings from a regular webpage.",
++                                "請從一般網頁開啟本站設定"}[lang], Toast.LENGTH_LONG).show();
++                        return true;
++                    }
++                    Bundle args = SingleWebsiteSettings.createFragmentArgsForSite(tab.getUrl().getSpec());
++                    args.putBoolean(SingleWebsiteSettings.EXTRA_EXPAND_SITE_SETTINGS, true);
++                    args.putBoolean(SingleWebsiteSettings.EXTRA_SITE_FINGERPRINT, true);
++                    SettingsNavigationFactory.createSettingsNavigation(context)
++                            .startSettings(context, SingleWebsiteSettings.class, args);
++                    return true;
++                }
++                if ("magnet".equals(route) || "torrent-options".equals(route)) {
++                    if (!AegisTorrentActivity.openSection(context, route)) {
++                        Toast.makeText(context, new String[]{"请从允许下载的普通窗口打开",
++                                "Use a regular window with downloads allowed.",
++                                "請從允許下載的一般視窗開啟"}[lang], Toast.LENGTH_LONG).show();
++                    }
++                    return true;
++                }
++                String url = switch (route) {
++                    case "userjs" -> "chrome://aegis/enhancements.html";
++                    case "draft" -> "chrome://aegis/enhancements.html#draft=1";
++                    case "markdown" -> "chrome://aegis/enhancements.html#rules=1";
++                    case "translation" -> "chrome-untrusted://aegis-agent/?mobileSettings=reading";
++                    case "experiments" -> "chrome-untrusted://aegis-agent/?mobileSettings=experiments";
++                    case "reading" -> "chrome-untrusted://aegis-agent/?view=reading";
++                    default -> "chrome://aegis/?native=1#" + route;
++                };
++                Bundle args = new Bundle();
++                args.putString(AegisSettings.EXTRA_INITIAL_URL, url);
++                args.putString(DETAIL_TITLE, item[lang + 1]);
++                SettingsNavigationFactory.createSettingsNavigation(context)
++                        .startSettings(context, AegisSettings.class, args);
++                return true;
++            }
++        }
++        return false;
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index a4e1907fe2714a7a97bc151cc83ac47a1e0915bb..0a864fdd19b460e3543f06a12d5a69daa3362e25 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -158,6 +158,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+ 
+     // Saved state of the ListView to restore the scroll offset.
+     private @Nullable Parcelable mSavedListState;
++    private @Nullable AegisSettingsCatalog mAegisCatalog;
+ 
+     // Avoids using large numbers of dependencies to simplify testing / mocking.
+     private static boolean sSkipPreferencesForTesting;
+@@ -194,6 +195,14 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             return;
+         }
+         createPreferences();
++        mAegisCatalog = new AegisSettingsCatalog(getPreferenceScreen(),
++                savedInstanceState == null ? "" : savedInstanceState.getString(AegisSettingsCatalog.EXPANDED, ""));
++    }
++
++    @Override
++    public void onSaveInstanceState(Bundle state) {
++        super.onSaveInstanceState(state);
++        if (mAegisCatalog != null) state.putString(AegisSettingsCatalog.EXPANDED, mAegisCatalog.expanded());
+     }
+ 
+     @Override
+@@ -364,6 +373,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         // Ensure the preference disabled state is reflected when device is folded or unfolded.
+         updateAddressBarPreference();
+         updateHomepagePreference();
++        if (mAegisCatalog != null) mAegisCatalog.refresh();
+     }
+ 
+     @Override
+@@ -376,29 +386,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         mManagedPreferenceDelegate = createManagedPreferenceDelegate();
+ 
+         SettingsUtils.addPreferencesFromResource(this, R.xml.main_preferences);
+-        Preference aegisSettings = findPreference("aegis_settings");
+-        if (aegisSettings != null) {
+-            java.util.Locale locale = getResources().getConfiguration().getLocales().get(0);
+-            boolean chinese = locale.getLanguage().equals("zh");
+-            boolean traditional =
+-                    locale.getScript().equals("Hant")
+-                            || locale.getCountry().equals("TW")
+-                            || locale.getCountry().equals("HK")
+-                            || locale.getCountry().equals("MO");
+-            aegisSettings.setSummary(
+-                    chinese
+-                            ? (traditional ? "隱私防護、閱讀、AI、下載與實驗功能" : "隐私防护、阅读、AI、下载与实验功能")
+-                            : "Protection, reading, AI, downloads and experiments");
+-            // 显式启动原生设置页，避免双栏设置将此项自动嵌入详情区域。
+-            aegisSettings.setOnPreferenceClickListener(
+-                    preference -> {
+-                        Context context = requireContext();
+-                        SettingsNavigationFactory.createSettingsNavigation(context)
+-                                .startSettings(context, AegisSettings.class);
+-                        return true;
+-                    });
+-        }
+-
+         IdentityManager identityManager =
+                 IdentityServicesProvider.get().getIdentityManager(getProfile());
+         assert identityManager != null;
+@@ -650,6 +637,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             removePreferenceIfPresent(PREF_DEFAULT_BROWSER);
+         }
+ 
++        if (mAegisCatalog != null) mAegisCatalog.refresh();
+         notifyPreferencesUpdated();
+     }
+ 
+@@ -754,6 +742,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             Bundle extras,
+             ModalDialogManager modalDialogManager,
+             boolean shownInTab) {
++        if (AegisSettingsCatalog.fromSearch(context, key)) return false;
+         if (key.equals(PREF_NOTIFICATIONS)) {
+             Intent intent = new Intent();
+             if (shouldShowNotificationPref(context, intent)) {
+@@ -958,6 +947,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+                 @Override
+                 public void updateDynamicPreferences(
+                         Context context, SettingsIndexData indexData, Profile profile) {
++                    AegisSettingsCatalog.index(context, indexData, this);
+                     indexData.removeEntry(getUniqueId(PREF_SETTINGS_PROMO_CARD));
+                     if (!shouldShowAddressBarPref(context)) {
+                         indexData.removeEntry(getUniqueId(PREF_ADDRESS_BAR));
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index f47457937224acf8100176fac0a4cc8747444e4b..6e87aca4a1a33d92fffe07f68e086e26312b1f36 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -65,6 +65,7 @@ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedEntriesManager;
+ import org.chromium.chrome.browser.share.ShareUtils;
+ import org.chromium.chrome.browser.supervised_user.AndroidParentalControlsBridge;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
++import org.chromium.chrome.browser.aegis.AegisAgentBottomSheetCoordinator;
+ import org.chromium.chrome.browser.settings.AegisAccessOptionsFragment;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab_group_sync.TabGroupSyncServiceFactory;
+@@ -1448,17 +1449,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+     }
+ 
+     private ListItem buildAegisAgentItem() {
+-        return new ListItem(
+-                AppMenuHandler.AppMenuItemType.STANDARD,
+-                AppMenuItemUtils.buildModelForStandardMenuItem(
+-                        mContext,
+-                        getAppMenuItemTheme(),
+-                        R.id.aegis_agent_menu_id,
+-                        R.string.menu_aegis_agent,
+-                        shouldShowIconBeforeItem()
+-                                ? R.drawable.draft_spark_24dp
+-                                : Resources.ID_NULL,
+-                        isMenuIconAtStart()));
++        PropertyModel model = AppMenuItemUtils.buildModelForStandardMenuItem(
++                mContext, getAppMenuItemTheme(), R.id.aegis_agent_menu_id,
++                R.string.menu_aegis_agent,
++                shouldShowIconBeforeItem() ? R.drawable.draft_spark_24dp : Resources.ID_NULL,
++                isMenuIconAtStart());
++        model.set(AppMenuItemProperties.TITLE, AegisAgentBottomSheetCoordinator.title(mContext));
++        return new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, model);
+     }
+ 
+     @Contract("null -> false")
+@@ -1688,15 +1685,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             }
+         }
+ 
+-        return new ListItem(
+-                AppMenuHandler.AppMenuItemType.STANDARD,
+-                AppMenuItemUtils.buildModelForStandardMenuItem(
+-                        mContext,
+-                        getAppMenuItemTheme(),
+-                        R.id.glic_menu_id,
+-                        R.string.glic_button_entrypoint_ask_gemini_label,
+-                        shouldShowIconBeforeItem() ? R.drawable.ic_spark_24dp : Resources.ID_NULL,
+-                        isMenuIconAtStart()));
++        PropertyModel gemini = AppMenuItemUtils.buildModelForStandardMenuItem(
++                mContext, getAppMenuItemTheme(), R.id.glic_menu_id,
++                R.string.glic_button_entrypoint_ask_gemini_label,
++                shouldShowIconBeforeItem() ? R.drawable.ic_spark_24dp : Resources.ID_NULL,
++                isMenuIconAtStart());
++        gemini.set(AppMenuItemProperties.TITLE, "Google Gemini");
++        return new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, gemini);
+     }
+ 
+     private @Nullable ListItem maybeBuildTtcItem(@Nullable Tab currentTab) {
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 40416e28c3dca1b9e76e76fd5ce0479dedf67dbe..a163e8cec765d242373f520d04baffae913fef5e 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -879,3 +879,91 @@ body.mobile-settings-shell {
+ .account-quota .accel-hint {
+   margin: 10px 0 0;
+ }
++
++/* Android 的导航与搜索由原生设置承载，内容页保留一层分隔线。 */
++body.mobile-settings-shell {
++  background: var(--bg);
++  font: 1rem/1.48 system-ui, sans-serif;
++}
++.mobile-settings .mobile-settings-content {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++}
++.mobile-settings .mobile-settings-content > section {
++  min-width: 0;
++  margin: 0;
++  padding: 12px 0;
++  border: 0;
++  border-bottom: 1px solid var(--line);
++  border-radius: 0;
++  background: transparent;
++}
++.mobile-settings :is(.row, .field, select, button, summary, input:not([type=checkbox]), a) {
++  min-height: 48px;
++  overflow-wrap: anywhere;
++}
++.mobile-settings :is(select, button, input:not([type=checkbox]), .field) {
++  max-width: 100%;
++  font-size: 1rem;
++  border-radius: 12px;
++}
++.mobile-settings .actions { display: flex; flex-wrap: wrap; gap: 8px; }
++.mobile-settings .mobile-settings-nav { display: flex; flex-direction: column; gap: 0; }
++.mobile-settings .mobile-settings-nav a {
++  min-height: 64px;
++  border: 0;
++  border-radius: 0;
++  border-bottom: 1px solid var(--line);
++  padding: 12px 4px;
++}
++.mobile-settings .overview-grid,
++.mobile-settings .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
++.mobile-settings [id=mobile-downloads] a {
++  display: flex;
++  align-items: center;
++  color: var(--accent);
++  text-decoration: none;
++  font-weight: 600;
++}
++.mobile-settings .model-footer {
++  position: sticky;
++  bottom: 0;
++  z-index: 1;
++  background: var(--bg);
++  border-top: 1px solid var(--line);
++  padding-block: 10px max(10px,env(safe-area-inset-bottom));
++}
++.mobile-settings .model-footer button { flex: 1; }
++.mobile-settings #model-save,
++.mobile-settings #image-ocr-save {
++  background: var(--accent);
++  color: var(--bg);
++  font-weight: 650;
++}
++.mobile-settings #model-key-clear {
++  display: block;
++  margin-block: 20px;
++  color: light-dark(#ab1d22, #ffb4af);
++  border-color: currentColor;
++}
++.mobile-settings .overview,
++.mobile-settings .modules { overflow-wrap: anywhere; }
++.mobile-settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
++.mobile-settings :is(input,select,button) { scroll-margin: 5rem; }
++.mobile-settings [id=mobile-ai] { overflow: visible; }
++.mobile-settings.native-detail #account-quota-settings #websiteAcceleration { scroll-margin-top: 12px; }
++@media (max-width: 340px) {
++  .mobile-settings .model-footer button { flex-basis: 100%; }
++}
++.mobile-settings.native-detail[data-detail="network"] #account-quota-settings:not([hidden]) {
++  display: flex;
++  flex-direction: column;
++}
++.mobile-settings.native-detail[data-detail="network"] #websiteAcceleration { order: -1; }
++.mobile-settings.native-detail[data-detail="account"] #websiteAcceleration { display: none; }
++.mobile-settings [hidden] { display: none !important; }
++.mobile-settings #browser-agent-status:empty { display: none; }
++.mobile-settings #mobile-ai > .row { padding: 12px 0; }
++.mobile-settings .model-footer { z-index: 2; }
++.mobile-settings #model-check-cancel { width: 100%; }
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index b51fd896fcb5638be6595ed0751d04e7ac7e830c..4b8b9f5fba5ec5e244083ed3335c21c207f2ba1e 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -513,8 +513,41 @@ function activateModelContext(
+   fillModelList([], draft?.modelName || '', 'idle');
+ }
+ 
++function mobileText(zh: string, en: string, tw: string): string {
++  const locale = localeCode();
++  return locale === 'zh-TW' ? tw : locale === 'zh-CN' ? zh : en;
++}
++
++let pendingModelCheck = false;
++let savedForm: AegisStatus|null = null;
++let guardedEdit = false;
++const nativeDetail = new URLSearchParams(location.search).get('native') === '1';
++
++function protectDraft() {
++  if (!nativeDetail || guardedEdit) return;
++  history.pushState({editingModel: true}, '', location.href);
++  guardedEdit = true;
++}
++
++function endDraft() {
++  if (guardedEdit) {
++    guardedEdit = false;
++    history.back();
++  }
++}
++
+ function markModelFormChanged() {
++  protectDraft();
++  if (pendingModelCheck) {
++    pendingModelCheck = false;
++    ++modelListRequestSerial;
++    actionButton('model-check-cancel').hidden = true;
++    getRequiredElement('model-status').textContent = mobileText(
++        '配置已更改，请重新检测', 'Settings changed. Check again.', '設定已變更，請重新檢查');
++    updateModelControlAvailability();
++  }
+   modelFormDirty = true;
++  actionButton('model-key-clear').hidden = true;
+   modelFormRevision += 1;
+ }
+ 
+@@ -525,6 +558,7 @@ function renderCredentialState() {
+   const contextKey =
+       modelContextKey(activeModelFormat, textField('model-endpoint').value);
+   const configured = configuredCredentials.get(contextKey) === true;
++  actionButton('model-key-clear').hidden = !configured || typed || modelFormDirty;
+   const detail = credentialStates.get(contextKey)?.trim();
+   if (typed) {
+     state.textContent = zh ?
+@@ -553,7 +587,6 @@ function updateModelFormatPresentation() {
+   endpoint.readOnly = false;
+   endpoint.placeholder = MODEL_ENDPOINTS[activeModelFormat];
+   getRequiredElement('model-api-key-field').hidden = false;
+-  actionButton('model-key-clear').hidden = false;
+   const note = getRequiredElement('model-data-note');
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   note.textContent = local ?
+@@ -578,8 +611,8 @@ function updateModelControlAvailability() {
+   textField('model-api-key').disabled = !available;
+   selectField('model-select').disabled = !available;
+   textField('model-custom').disabled = !available;
+-  actionButton('model-load').disabled = !available;
+-  actionButton('model-save').disabled = !available;
++  actionButton('model-load').disabled = !available || pendingModelCheck;
++  actionButton('model-save').disabled = !available || pendingModelCheck;
+   actionButton('model-key-clear').disabled = !available;
+ }
+ 
+@@ -595,6 +628,7 @@ function modelStatusSignature(status: AegisStatus): string {
+ }
+ 
+ function applyModelStatus(status: AegisStatus, force = false) {
++  savedForm = status;
+   const format = normalizeModelApiFormat(status.modelProvider);
+   const baseUrl = (status.modelBaseUrl || MODEL_ENDPOINTS[format]).trim();
+   const modelName = (status.modelName || '').trim();
+@@ -693,7 +727,6 @@ function applyStatus(status: AegisStatus) {
+   }
+   actionButton('model-load').hidden = false;
+   actionButton('model-save').hidden = false;
+-  actionButton('model-key-clear').hidden = false;
+   applyModelStatus(status);
+   updateModelFormatPresentation();
+   updateModelControlAvailability();
+@@ -1015,18 +1048,26 @@ function fillBrowserAgent(status: AegisStatus) {
+   toggle.checked = !!status.browserAgentEnabled;
+   toggle.disabled = !status.browserAgentAvailable;
+   open.disabled = !status.browserAgentAvailable || !status.browserAgentEnabled;
++  open.textContent = mobileText('打开 AI 助手', 'Open AI assistant', '開啟 AI 助手');
+   if (!status.browserAgentAvailable) {
+     statusEl.textContent = zh ?
+         (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '此版本暫無法使用 AI 助手。' : '此版本暂不可使用 AI 助手。') :
+         'The AI assistant is unavailable in this build.';
++  } else if (status.browserAgentEnabled && !status.modelName) {
++    statusEl.textContent = mobileText('已开启 · 请配置模型', 'Enabled · Configure a model',
++        '已開啟 · 請設定模型');
++  } else if (status.browserAgentEnabled && !navigator.onLine &&
++      !isLocalModelEndpoint(status.modelBaseUrl || '')) {
++    statusEl.textContent = mobileText('已开启 · 当前离线，恢复网络后重试', 'Enabled · Offline. Reconnect and retry.',
++        '已開啟 · 目前離線，恢復網路後重試');
+   } else if (status.browserAgentEnabled) {
+-    statusEl.textContent = zh ?
++    statusEl.textContent = (status.modelName || '') + ' · ' + (zh ?
+         (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '已啟用。高風險操作仍需逐項批准，付款必須手動接管。' : '已启用。高风险操作仍需逐项批准，付款必须手动接管。') :
+-        'Enabled. High-risk actions still require approval and payment requires takeover.';
++        'Enabled. High-risk actions still require approval and payment requires takeover.');
+   } else {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '預設關閉；啟用後可從瀏覽器選單、工具欄或此處開啟。' : '默认关闭；启用后可从浏览器菜单、工具栏或此处打开。') :
+-        'Off by default. Enable it to open from the browser menu, toolbar, or here.';
++        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '已關閉。可先寫草稿，啟用後再確認傳送。' : '已关闭。可先写草稿，启用后再确认发送。') :
++        'Off. You can draft a question now. Enable the assistant before sending.';
+   }
+ }
+ 
+@@ -1312,6 +1353,62 @@ async function runSummaryAction() {
+ }
+ 
+ function bindModelControls() {
++  const createButton = (id: string, label: string) => {
++    const button = document.createElement('button');
++    button.id = id;
++    button.type = 'button';
++    button.textContent = label;
++    return button;
++  };
++  const cancel = createButton('model-cancel', mobileText('取消', 'Cancel', '取消'));
++  const stop = createButton('model-check-cancel', mobileText('取消检测', 'Cancel check', '取消檢查'));
++  stop.hidden = true;
++  const load = actionButton('model-load');
++  const save = actionButton('model-save');
++  const clear = actionButton('model-key-clear');
++  const status = getRequiredElement('model-status');
++  status.setAttribute('role', 'status');
++  load.textContent = mobileText('检测连接并获取模型', 'Check connection and list models', '檢查連線並取得模型');
++  getRequiredElement('model-api-key-field').after(load, stop, status);
++  save.parentElement!.classList.add('model-footer');
++  save.before(cancel);
++  save.parentElement!.before(clear);
++  const reset = () => {
++    if (!savedForm) return;
++    pendingModelCheck = false;
++    ++modelListRequestSerial;
++    stop.hidden = true;
++    modelDrafts.clear();
++    lastModelEndpoints.clear();
++    applyModelStatus(savedForm, true);
++    updateModelFormatPresentation();
++    updateModelControlAvailability();
++    status.textContent = '';
++    endDraft();
++  };
++  cancel.onclick = reset;
++  window.addEventListener('popstate', () => {
++    if (!guardedEdit) return;
++    guardedEdit = false;
++    if (!modelFormDirty) return;
++    if (window.confirm(mobileText('放弃尚未保存的模型设置？', 'Discard unsaved model changes?',
++        '捨棄尚未儲存的模型設定？'))) reset();
++    else protectDraft();
++  });
++  window.addEventListener('beforeunload', event => {
++    if (!modelFormDirty) return;
++    event.preventDefault();
++    event.returnValue = true;
++  });
++  stop.onclick = () => {
++    pendingModelCheck = false;
++    ++modelListRequestSerial;
++    stop.hidden = true;
++    const selected = selectedModelName();
++    fillModelList([], selected, 'idle');
++    status.textContent = mobileText('已取消等待检测结果', 'Stopped waiting for results.', '已取消等待檢查結果');
++    updateModelControlAvailability();
++  };
+   selectField('model-provider').addEventListener('change', () => {
+     rememberModelDraft();
+     const format = normalizeModelApiFormat(selectField('model-provider').value);
+@@ -1366,7 +1463,10 @@ function bindModelControls() {
+     void saveModelSettings(false);
+   });
+   actionButton('model-key-clear').addEventListener('click', () => {
+-    void saveModelSettings(true);
++    if (!clear.hidden && window.confirm(mobileText(
++        '清除当前服务已保存的密钥？此操作无法撤销。',
++        'Clear the saved key for this service? This cannot be undone.',
++        '清除目前服務已儲存的金鑰？此操作無法復原。'))) void saveModelSettings(true);
+   });
+ }
+ 
+@@ -1374,6 +1474,10 @@ async function loadModels() {
+   const snapshot = captureModelFormSnapshot();
+   const apiKey = textField('model-api-key').value.trim();
+   const serial = ++modelListRequestSerial;
++  pendingModelCheck = true;
++  actionButton('model-check-cancel').hidden = false;
++  getRequiredElement('model-status').textContent = mobileText(
++      '正在检测当前服务…', 'Checking this service…', '正在檢查目前服務…');
+   actionButton('model-load').disabled = true;
+   fillModelList([], snapshot.modelName, 'loading');
+   try {
+@@ -1410,6 +1514,8 @@ async function loadModels() {
+     }
+   } finally {
+     if (serial === modelListRequestSerial) {
++      pendingModelCheck = false;
++      actionButton('model-check-cancel').hidden = true;
+       updateModelControlAvailability();
+     }
+   }
+@@ -1446,7 +1552,9 @@ async function saveModelSettings(clearKey: boolean) {
+             .filter((value) => value && value !== CUSTOM_MODEL_VALUE);
+     textField('model-api-key').value = '';
+     modelFormDirty = false;
++    endDraft();
+     applyModelStatus(next, true);
++    fillBrowserAgent(next);
+     fillModelList(
+         loadedModels, next.modelName || snapshot.modelName,
+         loadedModels.length > 0 ? 'loaded' : 'idle');
+@@ -1500,11 +1608,14 @@ async function initializeImageOcrSettings() {
+     destination.hidden = mode.value !== 'official';
+   };
+   const renderSaved = (saved: ImageOcrSettings) => {
+-    mode.value = saved.mode;
++    const official = getRequiredElement<HTMLOptionElement>('image-ocr-official');
++    official.disabled = !saved.officialDestination;
++    mode.value = saved.mode === 'official' && official.disabled ? 'local' : saved.mode;
+     endpoint.value = saved.endpoint ?? '';
+     destination.textContent = saved.officialDestination || settingsText(
+         '此版本尚未配置 Aegis 服务器。', 'This build has no Aegis server configured.', '此版本尚未設定 Aegis 伺服器。');
+     renderMode();
++    if (saved.mode === 'official' && official.disabled) destination.hidden = false;
+   };
+   mode.onchange = renderMode;
+   getRequiredElement<HTMLFormElement>('image-ocr-form').onsubmit = async event => {
+diff --git a/chrome/browser/resources/aegis/capture.css b/chrome/browser/resources/aegis/capture.css
+index 53ef752723b1a9a9a70883e4b61550d75b910071..3ace7bf6871844fe393bd578ed0f45c868425dca 100644
+--- a/chrome/browser/resources/aegis/capture.css
++++ b/chrome/browser/resources/aegis/capture.css
+@@ -21,3 +21,7 @@ p { margin: 6px 0; }
+ dialog { max-width: min(90vw, 600px); padding: 16px; }
+ dialog img { display: block; max-width: 100%; max-height: 55vh; margin: auto; }
+ dialog form { display: flex; justify-content: flex-end; gap: 8px; }
++
++#masks > div { position: absolute; background-color: #000; pointer-events: none; forced-color-adjust: none; }
++#actions button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: 1px; }
++#actions button:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+diff --git a/chrome/browser/resources/aegis/capture.html b/chrome/browser/resources/aegis/capture.html
+index a58a03bf8a7d5f9e138b234d7a76194940c6319b..88fdd5ada18581d41aae3e2fdd060720125ad044 100644
+--- a/chrome/browser/resources/aegis/capture.html
++++ b/chrome/browser/resources/aegis/capture.html
+@@ -11,7 +11,9 @@
+   <header>
+     <h1 id="title"></h1>
+     <div id="actions" hidden>
+-      <button id="crop"></button>
++      <button id="crop" aria-pressed="false"></button>
++      <button id="mask" aria-pressed="false"></button>
++      <button id="undo-mask" hidden></button>
+       <button id="reset" hidden></button>
+       <label id="zoom-label"><span id="zoom-text"></span>
+         <input id="zoom" type="range" min="50" max="230" value="100">
+@@ -23,11 +25,12 @@
+     <p id="status" role="status"></p>
+   </header>
+   <main id="preview" hidden>
+-    <div id="paper"><img id="source" alt="" draggable="false"><div id="outline" hidden></div></div>
++    <div id="paper"><img id="source" alt="" draggable="false"><div id="outline" hidden></div><div id="masks" aria-hidden="true"></div></div>
+   </main>
+   <section id="ocr" hidden>
+     <textarea id="text" readonly rows="5"></textarea>
+     <button id="copy-text" hidden></button>
++    <button id="local-retry"></button>
+     <button id="server" hidden></button>
+   </section>
+   <dialog id="confirmation">
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 3d067b1aac95d3d6b68ab14994ab5f99d93ff597..45ef233ce8fd126e8e87068226a30b9261724f89 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -8,6 +8,11 @@ const copy = new Map(Object.entries({
+   unavailable: ['The page could not be captured.', '无法截取这个网页。', '無法截取這個網頁。'],
+   large: ['The page exceeds the capture size limit.', '网页超出整页截图的大小上限。', '網頁超出整頁截圖的大小上限。'],
+   crop: ['Crop', '裁剪', '裁剪'],
++  mask: ['Redact', '遮盖', '遮蓋'],
++  maskDone: ['Finish redacting', '完成遮盖', '完成遮蓋'],
++  undoMask: ['Undo redaction', '撤销遮盖', '復原遮蓋'],
++  maskHelp: ['Drag to cover sensitive content before sharing.', '拖动遮盖敏感内容，确认后再分享。', '拖曳遮蓋敏感內容，確認後再分享。'],
++  localRetry: ['Recognize on device', '在本机重新识别', '在本機重新辨識'],
+   cropDone: ['Done cropping', '完成裁剪', '完成裁剪'],
+   select: ['Drag to select what to keep.', '拖动选取要保留的区域。', '拖曳選取要保留的區域。'],
+   reset: ['Reset crop', '恢复整张', '還原整張'],
+@@ -42,6 +47,26 @@ const source = $('source');
+ const paper = $('paper');
+ const dialog = $('confirmation');
+ let selection;
++let masking = false;
++let imageRevision = 0;
++let localRequest = 0;
++const masks = [];
++function invalidateResults() {
++  ++imageRevision;
++  requestImage = undefined;
++  setText('');
++}
++function renderMasks() {
++  const layer = $('masks');
++  layer.replaceChildren();
++  for (const area of masks) {
++    const mark = document.createElement('div');
++    mark.style.inset = `${area.top * 100}% ${(1 - area.right) * 100}% ${(1 - area.bottom) * 100}% ${area.left * 100}%`;
++    layer.append(mark);
++  }
++  $('undo-mask').hidden = masks.length === 0;
++}
++
+ let start;
+ let cropped = false;
+ let requestImage;
+@@ -81,6 +106,14 @@ function capturePNG(ocr = false) {
+   const context = canvas.getContext('2d');
+   if (!context) return Promise.resolve(null);
+   context.drawImage(source, x, y, width, height, 0, 0, width, height);
++  // 在原图像素上向外取整并实心覆盖。存储、剪贴板、本机识别和外发使用同一份像素。
++  for (const area of masks) {
++    const left = Math.floor(area.left * source.naturalWidth);
++    const top = Math.floor(area.top * source.naturalHeight);
++    context.fillStyle = '#000';
++    context.fillRect(left - x, top - y, Math.ceil(area.right * source.naturalWidth) - left,
++        Math.ceil(area.bottom * source.naturalHeight) - top);
++  }
+   return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+ }
+ 
+@@ -90,17 +123,21 @@ function setText(text) {
+ }
+ 
+ async function localRecognition() {
++  const revision = imageRevision;
++  const attempt = ++localRequest;
++  if (remoteBusy) return;
++  remoteStarted = false;
+   status('local');
+   try {
+     const image = await capturePNG(true);
+     if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
+     const native = await sendWithPromise('aegisCaptureLocalOCR', await base64Image(image));
+     const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
+-    if (remoteStarted) return;
++    if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
+     if (result.text) setText(result.text);
+     status(result.text ? '' : result.available ? 'empty' : 'noLocal');
+   } catch (_) {
+-    if (!remoteStarted) status('noLocal');
++    if (!remoteStarted && attempt === localRequest && revision === imageRevision) status('noLocal');
+   }
+ }
+ 
+@@ -150,23 +187,36 @@ async function refreshRemoteAvailability() {
+ }
+ 
+ function addEvents() {
+-  $('crop').onclick = () => {
+-    cropped = !cropped;
+-    paper.classList.toggle('cropping', cropped);
++  function setMode(crop, mask) {
++    cropped = crop;
++    masking = mask;
++    paper.classList.toggle('cropping', cropped || masking);
+     $('crop').textContent = t(cropped ? 'cropDone' : 'crop');
+-    if (cropped) status('select');
+-    else status('');
++    $('mask').textContent = t(masking ? 'maskDone' : 'mask');
++    $('crop').setAttribute('aria-pressed', String(cropped));
++    $('mask').setAttribute('aria-pressed', String(masking));
++    status(masking ? 'maskHelp' : cropped ? 'select' : '');
++  }
++  $('crop').onclick = () => setMode(!cropped, false);
++  $('mask').onclick = () => setMode(false, !masking);
++  $('undo-mask').onclick = () => {
++    masks.pop();
++    renderMasks();
++    invalidateResults();
+   };
++  $('local-retry').onclick = localRecognition;
+   $('reset').onclick = () => {
+     selection = undefined;
++    invalidateResults();
+     $('reset').hidden = true;
+     renderSelection();
+   };
+   $('zoom').oninput = resize;
+   new ResizeObserver(resize).observe($('preview'));
+   source.onpointerdown = event => {
+-    if (!cropped || (event.pointerType === 'mouse' && event.button !== 0)) return;
++    if ((!cropped && !masking) || start || (event.pointerType === 'mouse' && event.button !== 0)) return;
+     start = position(event);
++    if (masking) masks.push({left: start[0], top: start[1], right: start[0], bottom: start[1]});
+     source.setPointerCapture(event.pointerId);
+   };
+   function updateSelection(event) {
+@@ -174,13 +224,25 @@ function addEvents() {
+     const [x, y] = position(event);
+     if (Math.abs(x - start[0]) * source.naturalWidth < 2 ||
+         Math.abs(y - start[1]) * source.naturalHeight < 2) return;
+-    selection = {left: Math.min(x, start[0]), right: Math.max(x, start[0]),
+-                 top: Math.min(y, start[1]), bottom: Math.max(y, start[1])};
+-    renderSelection();
++    const area = {left: Math.min(x, start[0]), right: Math.max(x, start[0]),
++                  top: Math.min(y, start[1]), bottom: Math.max(y, start[1])};
++    invalidateResults();
++    if (masking) {
++      masks[masks.length - 1] = area;
++      renderMasks();
++    } else {
++      selection = area;
++      renderSelection();
++    }
+   }
+   source.onpointermove = updateSelection;
+   source.onpointerup = updateSelection;
+   source.onlostpointercapture = () => {
++    const last = masks.at(-1);
++    if (masking && last && last.left === last.right) {
++      masks.pop();
++      renderMasks();
++    }
+     start = undefined;
+     $('reset').hidden = !selection;
+   };
+@@ -212,13 +274,19 @@ function addEvents() {
+     catch (_) { $('text').select(); status('copyFailed'); }
+   };
+   $('server').onclick = async () => {
+-    if (dialog.open || $('server').disabled) return;
++    if (dialog.open || $('server').disabled || start) return;
++    const revision = imageRevision;
+     $('server').disabled = true;
+     try {
+       const blob = await capturePNG(true);
+       if (!blob || blob.size > 8 * 1024 * 1024) { status('limited'); return; }
+       requestImage = await base64Image(blob);
+       const destination = await sendWithPromise('aegisCapturePrepareRemoteRequest');
++      if (revision !== imageRevision) {
++        requestImage = undefined;
++        status('retry');
++        return;
++      }
+       if (!destination) {
+         requestImage = undefined;
+         $('server').hidden = true;
+@@ -243,6 +311,7 @@ function addEvents() {
+     event.preventDefault();
+     if (!event.isTrusted || !requestImage || remoteBusy) return;
+     const captured = requestImage;
++    const revision = imageRevision;
+     dialog.close();
+     remoteBusy = true;
+     remoteStarted = true;
+@@ -250,6 +319,7 @@ function addEvents() {
+     status('sending');
+     try {
+       const result = await sendWithPromise('aegisCaptureRemoteOCRRequiringGesture', captured);
++      if (revision !== imageRevision) return;
+       if (result.text) setText(result.text);
+       status(result.settingsChanged ? 'settingsChanged' :
+           result.ok ? result.text ? 'remoteDone' : 'noText' : 'retry');
+@@ -265,6 +335,7 @@ function addEvents() {
+ 
+ async function startPreview() {
+   for (const [id, key] of Object.entries({
++    mask: 'mask', 'undo-mask': 'undoMask', 'local-retry': 'localRetry',
+     crop: 'crop', reset: 'reset', 'zoom-text': 'zoom', copy: 'copy', save: 'save', share: 'share',
+     'copy-text': 'copyText', server: 'server', 'confirmation-title': 'confirm', send: 'send', cancel: 'cancel',
+   })) $(id).textContent = t(key);
+diff --git a/chrome/browser/resources/aegis/enhancements.css b/chrome/browser/resources/aegis/enhancements.css
+index 9dd1104c50f571c62bd999a87dd9eb4108298cb2..bd27d117c7d0852e92ee6baed7873d0b783048d3 100644
+--- a/chrome/browser/resources/aegis/enhancements.css
++++ b/chrome/browser/resources/aegis/enhancements.css
+@@ -79,3 +79,19 @@ input[type=checkbox] { flex: 0 0 24px; margin: 0; accent-color: var(--blue); }
+ #rule-origin, #rule-list span { overflow-wrap:anywhere; }
+ #rule-list span { flex:1 1 15rem; }
+ #site-panel summary { min-height:44px; align-content:center; cursor:pointer; }
++
++/* 窄屏保留同一行的主操作，长标题和授权域名可以换行。 */
++#enhancement-root :is(button, summary, select, .file, .site-features label, .settings-row) {
++  min-height: 48px;
++}
++#enhancement-root :is(button, select, label, a, .file) { min-width: 0; }
++#enhancement-root :is(pre, p, a, .item, summary) { overflow-wrap: anywhere; }
++#target-panel, #manager, #editor { padding: 12px; }
++#script-diff pre { max-height: 44dvh; overflow: auto; padding: 8px; background: var(--field); }
++#editor #goal { min-height: 84px; scroll-margin-block: 20dvh; }
++#editor :is(#generate, #check, #save, #trial) { flex: 1 1 7em; }
++#editor #configure-model { display: flex; align-items: center; min-height: 48px; }
++@media (max-width: 410px) {
++  #manager .settings-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  #editor .row > :is(#enable-reviewed, details) { flex: 1 1 auto; }
++}
+diff --git a/chrome/browser/resources/aegis/enhancements.html b/chrome/browser/resources/aegis/enhancements.html
+index 6d7cd54eb5b4bae95b2e8c3d2a38023d0879e363..35001da4047b6c64fa46800c68520184763f448d 100644
+--- a/chrome/browser/resources/aegis/enhancements.html
++++ b/chrome/browser/resources/aegis/enhancements.html
+@@ -48,11 +48,12 @@
+       <details id="ai-editor"><summary>AI 编写与修复</summary>
+         <a id="configure-model" href="/#ai" target="_blank" rel="noopener">配置模型后返回并刷新状态</a>
+         <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
+-        <div class="row"><button id="generate" class="primary">生成或修复草稿</button><button id="cancel">取消生成</button></div>
++        <div class="row"><button id="generate" class="primary">生成或修复草稿</button><button id="cancel" hidden>取消生成</button></div>
+         <details><summary>发送内容与当前模型</summary><p id="model"></p><button id="context">读取当前页结构供检查</button><pre id="context-preview"></pre><p class="hint">发送需求、编辑器源码及已预览的结构。不会读取密码、Cookie 或表单值。</p></details>
+       </details>
+       <label>源码<textarea id="source" spellcheck="false" rows="11"></textarea></label>
+       <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label class="settings-row">在匹配的子框架运行<input type="checkbox" role="switch" id="frames" /></label></details>
++      <details id="script-diff" hidden><summary></summary><pre></pre></details>
+       <p id="permissions" role="status"></p>
+       <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
+       <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 9b24649f197492d5fe1212b7e14e5742ded9a573..437bd75083a3e8c5ae66875ac490c2b48c7ff871 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -19,6 +19,7 @@ let state = {},
+   context = "",
+   generation = 0,
+   editBaseline = "",
++  goalBaseline = "",
+   editBusy = false;
+ // 保留原始脚本错误与参数，只翻译已知校验消息。
+ function localizedMessage(value) {
+@@ -43,6 +44,10 @@ async function request(value) {
+     );
+   return r;
+ }
++const mobileText = (zh, en, tw) => {
++  const lang = document.documentElement.lang;
++  return !lang.startsWith("zh") ? en : /^zh-(TW|Hant|HK)/i.test(lang) ? tw : zh;
++};
+ const target = () => state.tabs?.find((t) => t.id === $("tabs").value);
+ const pageRequest = (op) => {
+   const t = target();
+@@ -100,7 +105,41 @@ function scriptSwitch(script) {
+   };
+   return toggle;
+ }
++function showChanges() {
++  const box = $("script-diff");
++  const before = JSON.parse(editBaseline)[0];
++  const after = $("source").value;
++  box.hidden = before === after;
++  if (box.hidden) return;
++  box.querySelector("summary").textContent =
++      mobileText("查看源码变更", "Review source changes", "查看原始碼變更");
++  const oldLines = before.split("\n");
++  const newLines = after.split("\n");
++  let first = 0;
++  while (first < oldLines.length && oldLines[first] === newLines[first]) first++;
++  let last = 0;
++  while (last < Math.min(oldLines.length, newLines.length) - first &&
++         oldLines.at(-last - 1) === newLines.at(-last - 1)) last++;
++  const preview = (lines, marker) => {
++    const end = lines.length - last;
++    const out = lines.slice(first, Math.min(end, first + 40)).map(line =>
++        marker + " " + line.slice(0, 512) + (line.length > 512 ? "…" : ""));
++    if (end > first + 40) out.push("…");
++    return out;
++  };
++  box.querySelector("pre").textContent = ["L" + (first + 1),
++      ...preview(oldLines, "−"), ...preview(newLines, "+")].join("\n");
++}
++function showWriter() {
++  $("ai-editor").open = true;
++  $("goal").focus();
++}
++function generating(active) {
++  $("generate").disabled = active;
++  $("cancel").hidden = !active;
++}
+ function edit(script) {
++  generating(false);
+   generation++;
+   if (!script || record !== script) {
+     $("goal").value = "";
+@@ -119,14 +158,19 @@ function edit(script) {
+     ? script.metadata.name + uiText(" · 第 ") + script.revision + uiText(" 版")
+     : uiText("新脚本草稿");
+   $("permissions").textContent = "";
++  goalBaseline = $("goal").value;
+   editBaseline = JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
++  showChanges();
+   renderEditorRuntime();
+ }
+-const hasDraft = () => !$("editor").hidden && editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
++$("source").addEventListener("input", showChanges);
++const hasDraft = () => !$("editor").hidden && ($("goal").value !== goalBaseline ||
++    editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]));
+ window.addEventListener("beforeunload", event => {
+   if (hasDraft()) { event.preventDefault(); event.returnValue = ""; }
+ }, {signal});
+ function check() {
++  showChanges();
+   $("permissions").textContent = "";
+   const source = $("source").value,
+     m = core.parse(source);
+@@ -151,7 +195,8 @@ function render(next, prepare = true) {
+   for (const t of state.tabs || []) {
+     const option = document.createElement("option");
+     option.value = t.id; option.title = t.url;
+-    option.textContent = (t.title || t.url).slice(0, 60) + " · " + new URL(t.url).host;
++    const host = new URL(t.url).host;
++    option.textContent = t.title ? host + " · " + t.title.slice(0, 60) : host;
+     $("tabs").append(option);
+   }
+   if (state.tabs?.some((t) => t.id === selected)) $("tabs").value = selected;
+@@ -258,7 +303,16 @@ action("rule-save", async () => {
+ function selectTarget(prepare = true) {
+   const t = target();
+   showRule(t?.url);
+-  $("scope").textContent = t?.url || uiText("请在另一个标签打开目标网页，然后刷新列表。");
++  $("scope").replaceChildren();
++  if (t) {
++    const details = document.createElement("details");
++    const summary = document.createElement("summary");
++    summary.textContent = mobileText("完整网址", "Full address", "完整網址") + " · " + new URL(t.url).origin;
++    details.append(summary, document.createTextNode(t.url));
++    $("scope").append(details);
++  } else {
++    $("scope").textContent = uiText("请在另一个标签打开目标网页，然后刷新列表。");
++  }
+   if (t && prepare) request(pageRequest("prepare")).catch(error => notify(error.message));
+   context = "";
+   $("context-preview").textContent = "";
+@@ -327,7 +381,7 @@ action("refresh-trial", async () => {
+   render(await request({ op: "state" }));
+ });
+ action("new", () => { edit(null); $("ai-editor").open = false; });
+-if ($("new-ai")) action("new-ai", () => { edit(null); $("ai-editor").open = true; });
++if ($("new-ai")) action("new-ai", () => { edit(null); showWriter(); });
+ if ($("script-search")) $("script-search").oninput = () => render(state);
+ if ($("script-filter")) $("script-filter").onchange = () => render(state);
+ 
+@@ -422,6 +476,7 @@ $("import").onchange = async () => {
+     core.parse(source);
+     edit(null);
+     $("source").value = source;
++    showChanges();
+     check();
+     notify(uiText("已导入编辑器，尚未保存或启用。"));
+   } catch (e) {
+@@ -455,7 +510,7 @@ action("generate", async () => {
+     return;
+   const token = ++generation;
+   const original = $("source").value;
+-  $("generate").disabled = true;
++  generating(true);
+   notify(uiText("正在生成草稿…"));
+   try {
+     const r = await request({
+@@ -478,13 +533,13 @@ action("generate", async () => {
+     check();
+     notify(uiText("草稿已生成并通过语法检查。尚未保存、试运行或启用。"));
+   } finally {
+-    if (token === generation) $("generate").disabled = false;
++    if (token === generation) generating(false);
+   }
+ });
+ action("cancel", async () => {
+   generation++;
++  generating(false);
+   await request({ op: "cancel-model" });
+-  $("generate").disabled = false;
+   notify(uiText("已取消生成。"));
+ });
+ action("recover", async () => {
+@@ -504,10 +559,10 @@ try {
+   render(initial);
+   const params = new URLSearchParams(location.hash.slice(1));
+   const deepScript = params.get("script");
+-  if (deepScript === "new") {
++  if (deepScript === "new" || params.get("draft") === "1") {
+     edit(null);
+     // 只切换草稿编辑区，生成与试运行仍须用户主动发起。
+-    $("ai-editor").open = params.get("writer") === "ai";
++    if (params.get("writer") === "ai" || params.get("draft") === "1") showWriter();
+   }
+   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
+   notify(state.error || (state.loading ? uiText("正在读取设置…") : ""));
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.js b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+index a0e85b66e493bae7ae481f4c4f7797b73d9239a0..41c03d932795338e5454236e84ce6a9b8a2d33a6 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+@@ -197,7 +197,7 @@
+     $("findbar").hidden = true;
+     $("query").value = "";
+     $("title").textContent = current.title;
+-    $("origin").textContent = current.baseURL || uiText("本地导入 · 只读");
++    $("origin").textContent = current.baseURL || "本地导入 · 只读";
+     document.title = current.title;
+     $("notice").textContent = "";
+     render();
+@@ -258,10 +258,13 @@
+   };
+   $("source-toggle").onclick = () => {
+     const source = $("source");
++    const scroll = document.scrollingElement;
++    const ratio = scroll ? scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight) : 0;
+     source.hidden = !source.hidden;
+     if (!source.hidden && !source.hasChildNodes()) source.textContent = current.text;
+     $("document").hidden = !$("source").hidden;
+     $("source-toggle").setAttribute("aria-pressed", String(!$("source").hidden));
++    if (scroll) scroll.scrollTop = ratio * Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+     viewState();
+   };
+   $("copy-source").onclick = () => send("copy", current.text);
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.css b/chrome/browser/resources/aegis/file_viewer/viewer.css
+index f3a94d76347d53f5f09fc5abc80eccc70c9419d4..2294f1fbf35d5c1db593202bed39f43205d703cf 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.css
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.css
+@@ -24,3 +24,11 @@ th, td { text-align: start; padding: .35rem .55rem; vertical-align: top; border:
+ .grid td { min-width: 6rem; max-width: 32rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+ #pages { justify-content: center; border-top: 1px solid color-mix(in srgb, CanvasText 18%, transparent); }
+ @media (max-width: 36rem) { header { align-items: flex-start; flex-direction: column; } th, td { padding: .3rem; } }
++
++#read-only { font-size: .86rem; color: light-dark(#515e70, #c0cad6); }
++:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
++@media (max-width: 540px) {
++  header { align-items: start; }
++  .controls, #find { max-width: 100%; min-width: 0; }
++  button, select, input { min-height: 44px; }
++}
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.html b/chrome/browser/resources/aegis/file_viewer/viewer.html
+index e14de12c54683ad755f30542ae414f50584eb33c..a763bfcffc0fe485e643a88151835bc9e2df76ba 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.html
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.html
+@@ -13,6 +13,7 @@
+ <body>
+   <header>
+     <strong id="filename" dir="auto">文件预览</strong>
++    <small id="read-only">本机预览 · 只读</small>
+     <div class="controls">
+       <form id="find" hidden role="search">
+         <input id="query" type="search" aria-label="查找内容" placeholder="查找内容"><button>查找下一个</button>
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.js b/chrome/browser/resources/aegis/file_viewer/viewer.js
+index c953864f149267fd29ea696154be6bc99ed1fef0..e0003206dcdda150c957bf4886475631595f1cd2 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.js
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.js
+@@ -14,6 +14,7 @@
+     '查找下一个': ['Find next', '尋找下一個'],
+     '编码': ['Encoding', '編碼'],
+     '自动': ['Auto', '自動'],
++    '本机预览 · 只读': ['On device · Read-only', '本機預覽 · 唯讀'],
+     '复制文本': ['Copy text', '複製文字'],
+     '查看原文': ['View source', '檢視原文'],
+     '查看排版': ['View formatted', '檢視排版'],
+@@ -70,6 +71,7 @@
+     document.documentElement.lang = language;
+     document.title = text('文件预览');
+     if (!file) $('filename').textContent = document.title;
++    $('read-only').textContent = text('本机预览 · 只读');
+     $('query').placeholder = text('查找内容');
+     $('query').setAttribute('aria-label', text('查找内容'));
+     $('find').querySelector('button').textContent = text('查找下一个');
+@@ -284,7 +286,22 @@
+   $('find').onsubmit = event => { event.preventDefault(); findNext(); };
+   $('encoding').onchange = load;
+   $('sheet').onchange = () => { rowPage = 0; colPage = 0; match = null; notify(''); draw(); };
+-  $('source').onclick = () => { source = !source; match = null; rowPage = 0; $('source').textContent = text(source ? '查看排版' : '查看原文'); draw(); };
++  $('source').onclick = () => {
++    // 排版和原文高度不同，以文档比例保留进度。长文本按实际分页换算。
++    const scroller = document.scrollingElement;
++    const progress = scroller ? scroller.scrollTop / Math.max(1, scroller.scrollHeight - scroller.clientHeight) : 0;
++    const count = Math.max(1, Math.ceil(result.text.length / pageSize));
++    const ratio = source ? (rowPage + progress) / count : progress;
++    source = !source;
++    match = null;
++    rowPage = source ? Math.min(count - 1, Math.floor(ratio * count)) : 0;
++    $('source').textContent = text(source ? '查看排版' : '查看原文');
++    draw();
++    if (scroller) {
++      const local = source ? ratio * count - rowPage : ratio;
++      scroller.scrollTop = local * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
++    }
++  };
+   $('copy').onclick = async () => {
+     try { await navigator.clipboard.writeText(result.text); notify('已复制文本。'); }
+     catch { const range = document.createRange(); range.selectNodeContents($('page')); getSelection().removeAllRanges(); getSelection().addRange(range); notify('已选中本页内容，可使用系统复制。'); }
+diff --git a/chrome/browser/resources/aegis/files.css b/chrome/browser/resources/aegis/files.css
+index 919a6b5f0506d7f5bed78ed96850290af3534ab3..6d108e1cba1268595cba4ea7a2b5401e7752300a 100644
+--- a/chrome/browser/resources/aegis/files.css
++++ b/chrome/browser/resources/aegis/files.css
+@@ -2,6 +2,7 @@
+ * { box-sizing: border-box; }
+ [hidden] { display: none !important; }
+ body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
++nav :is(.pick, button, a), dialog select { min-height: 48px; align-content: center; }
+ nav { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; padding: .6rem 1rem; border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, transparent); }
+ .pick, nav button, nav a { position: relative; display: inline-block; padding: .4rem .75rem; border-radius: .45rem; background: Canvas; color: CanvasText; font: inherit; border: 1px solid color-mix(in srgb, CanvasText 35%, transparent); text-decoration: none; cursor: pointer; }
+ .pick:focus-within { outline: 2px solid Highlight; }
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index f4aa896506bcfe80bc6b22306fbf74eb1b8f6b95..9907685f92486f3bb251662cd2072471b26a114c 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -13,6 +13,16 @@ export function initializeMobileSettings(
+   const language = document.documentElement.lang;
+   const text = (zh: string, en: string, tw: string) =>
+       !language.startsWith('zh') ? en : /^zh-(?:TW|HK|Hant)/i.test(language) ? tw : zh;
++  const native = new URLSearchParams(location.search).get('native') === '1';
++  // Link 校验准确的设置地址和账号片段。原生目录参数只用于布局，不传给账号处理器。
++  const initialRoute = location.hash.slice(1);
++  const accountRoute = native && ['account', 'quota', 'network'].includes(initialRoute);
++  if (native) {
++    const url = new URL(location.href);
++    url.searchParams.delete('native');
++    if (accountRoute) url.hash = 'account';
++    window.history.replaceState(null, '', url.href);
++  }
+   const title = text('Aegis 设置', 'Aegis settings', 'Aegis 設定');
+   const accountSection = main.querySelector<HTMLElement>('#account-quota-settings');
+   const accountAvailable = Boolean(options.accountQuotaAvailable && accountSection);
+@@ -114,16 +124,50 @@ export function initializeMobileSettings(
+     pages.set(group.id, page);
+     main.append(page);
+   }
++  // 复用模型与脚本的原始控件和订阅，避免同时创建第二份可编辑配置。
++  const ai = pages.get('ai');
++  const assistant = main.querySelector<HTMLElement>('#browser-agent-section');
++  const privacyAi = main.querySelector<HTMLElement>('#privacy-ai')?.closest('label');
++  if (ai && assistant) {
++    ai.prepend(assistant);
++    if (privacyAi) assistant.after(privacyAi);
++    const summary = main.querySelector<HTMLElement>('#summarize');
++    const result = main.querySelector<HTMLElement>('#privacy-result');
++    if (summary && result) assistant.append(summary, result);
++  }
+   main.classList.add('mobile-settings');
+   document.body.classList.add('mobile-settings-shell');
+   main.querySelector<HTMLElement>(':scope > .note')?.setAttribute('hidden', '');
+   let accountActive = false;
+   const render = (focus: boolean) => {
+-    const fragment = location.hash.slice(1);
++    const fragment = accountRoute && location.hash === '#account' ?
++        initialRoute : location.hash.slice(1);
+     const legacy: Record<string, string> = {'overview-title': 'privacy', 'activity-log': 'privacy', 'fp-probe': 'privacy', 'privacy-result': 'ai'};
+-    const id = fragment === 'torrent' ? 'downloads' : legacy[fragment] || fragment;
++    const anchors: Record<string, [string, string]> = {
++      'network': ['account', 'websiteAcceleration'],
++      'quota': ['account', 'summary'],
++      'fingerprint': ['privacy', 'fingerprint'],
++      'filter-update': ['privacy', 'filter-update'],
++      'model-api-key': ['ai', 'model-api-key'],
++      'model-provider': ['ai', 'model-provider'],
++      'browser-agent': ['ai', 'browser-agent'],
++      'downloads-title': ['downloads', 'downloads'],
++      'image-ocr-settings': ['ocr', 'image-ocr-mode'],
++    };
++    const target = Object.prototype.hasOwnProperty.call(anchors, fragment) ? anchors[fragment] : undefined;
++    const id = fragment === 'torrent' ? 'downloads' : target?.[0] || legacy[fragment] || fragment;
+     const group = groups.find(candidate => candidate.id === id && pages.has(id));
+-    back.hidden = !group;
++    back.hidden = native || !group;
++    if (header instanceof HTMLElement) header.hidden = native && !!group;
++    main.classList.toggle('native-detail', native && !!group);
++    main.dataset['detail'] = fragment;
++    if (native && !group && ['account', 'network', 'quota'].includes(fragment)) {
++      nav.hidden = true;
++      heading.textContent = text('此资料暂不支持账号服务', 'Account services are unavailable for this profile.',
++          '此資料暫不支援帳號服務');
++      subtitle.textContent = '';
++      return;
++    }
+     nav.hidden = !!group;
+     heading.textContent = group?.title || title;
+     subtitle.textContent = group?.hint || text(
+@@ -135,11 +179,22 @@ export function initializeMobileSettings(
+       accountActive = nextAccountActive;
+       options.onAccountActiveChange?.(accountActive);
+     }
+-    if (focus) {
++    if (target && group) {
++      const control = document.getElementById(target[1]);
++      if (control) {
++        control.scrollIntoView?.({block: 'center'});
++        if (control.matches('button, input, select')) control.focus({preventScroll: true});
++      }
++    } else if (focus) {
+       window.scrollTo(0, 0);
+       heading.focus({preventScroll: true});
+     }
+   };
+   window.addEventListener('hashchange', () => render(true));
++  if (native) {
++    // 保持唯一的系统返回箭头，旧网页地址仍可独立使用。
++    const heading = main.querySelector<HTMLElement>('#browser-agent-section h2');
++    if (heading) heading.hidden = true;
++  }
+   render(false);
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index b001df8d761d93d229bb50beccb7327a2e25486d..09c60ecee7e2327e52dec26c091d41af9cfa8f35 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -6,7 +6,9 @@ import { bookmarkPanel } from "./account_bookmark_sync.js";
+ export function initializeProxy(root, signal) {
+   const lang = document.documentElement.lang || navigator.language || "zh-CN";
+   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+-  return initializeAccountQuotaCard(root, signal, call, lang, undefined, bookmarkPanel);
++  const route = root.closest?.("main")?.dataset.detail;
++  const sync = route === "network" || route === "quota" ? undefined : bookmarkPanel;
++  return initializeAccountQuotaCard(root, signal, call, lang, undefined, sync);
+ }
+ 
+ if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 6421ccca598b9ff5b67e412d0b1caa2e28133005..74379c449ffca500d2a04a500518a09fddf30357 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1008,3 +1008,68 @@ body.mobile-agent-shell select {
+  --primary-hover: #aecbfa;
+   }
+ }
++
++/* 手机先显示问题和来源，操作保持在可触区域。 */
++body.mobile-agent-shell main { gap: 10px; padding: 12px 14px max(16px, env(safe-area-inset-bottom)); }
++body.mobile-agent-shell main > * { min-width: 0; }
++body.mobile-agent-shell h1 { font-size: 1.25rem; }
++body.mobile-agent-shell .hero { flex-wrap: wrap; }
++body.mobile-agent-shell .hero .mark { flex: none; width: 28px; height: 28px; }
++body.mobile-agent-shell .hero-copy { min-width: 9em; }
++body.mobile-agent-shell :is(.hero p, .status):empty { display: none; }
++body.mobile-agent-shell :is(button, input, select, textarea) {
++  font: inherit;
++  min-width: 0;
++  max-width: 100%;
++  overflow-wrap: anywhere;
++  scroll-margin-block: 68px;
++}
++body.mobile-agent-shell :is(.card, .composer, .notice) { padding: 12px; border-radius: 12px; }
++body.mobile-agent-shell :is(#plan-card, #approval-card, #result-card) { scroll-margin-top: 70px; }
++body.mobile-agent-shell .workspace-tabs { grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); }
++body.mobile-agent-shell .workspace-tabs button { box-shadow: none; }
++body.mobile-agent-shell :is(#platform-note, #simple-help, .mobile-settings-back) { order: 10; }
++body.mobile-agent-shell :is(#goal, #automation-goal, #research-goal) {
++  min-height: 72px;
++  max-height: 35dvh;
++  font-size: 16px;
++  line-height: 1.5;
++}
++body.mobile-agent-shell #target-card { gap: 6px; padding: 8px 0; box-shadow: none; border: 0; }
++body.mobile-agent-shell .draft-choices { display: flex; gap: 8px; flex-wrap: wrap; }
++body.mobile-agent-shell #disabled-banner:not([hidden]) {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++  justify-content: space-between;
++}
++body.mobile-agent-shell #disabled-banner button { background: var(--surface); color: var(--primary); }
++body.mobile-agent-shell :is(#mobile-latest, #stop-button) {
++  position: sticky;
++  top: env(safe-area-inset-top, 0px);
++  background: var(--surface);
++  z-index: 5;
++}
++body.mobile-agent-shell:has(#mobile-latest:not([hidden])) #stop-button { top: 56px; }
++body.mobile-agent-shell :is(#plan-button, #research-start, #create-automation-button) {
++  position: sticky;
++  bottom: max(8px, env(safe-area-inset-bottom));
++  z-index: 2;
++}
++body.mobile-agent-shell :is(#plan-button, #research-start, #create-automation-button):disabled {
++  opacity: 1;
++  background: var(--surface-strong);
++  border-color: var(--line);
++  color: var(--muted);
++}
++body.mobile-agent-shell [hidden] { display: none !important; }
++body.mobile-agent-shell[data-mobile-settings] main > .hero { display: none !important; }
++@media (max-height: 420px) {
++  body.mobile-agent-shell:has(textarea:focus) main { gap: 6px; padding-block: 6px; }
++  body.mobile-agent-shell:has(textarea:focus) :is(.workspace-tabs,.workspace-tools,.hero,#platform-note) { display: none; }
++  body.mobile-agent-shell:has(#goal:focus) :is(#target-card,#simple-help) { display: none; }
++}
++@media (prefers-color-scheme: dark) {
++  body.mobile-agent-shell button.primary:not(:disabled) { color: #10213a; }
++}
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 4d105fd00de59264bbfd9f6747e46b92fc387b0b..42c7d5048ff6fef1fb1b92b8f3078d789230f8fb 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -32,6 +32,7 @@ let creatingTaskPreviousId = '';
+ let selectedTaskId: string|null = null;
+ let taskCreationError = '';
+ let modelBusy = false;
++let modelDetection = 0;
+ let modelRoutingBusy = false;
+ let typesafeBusy = false;
+ let goalUserEdited = false;
+@@ -49,11 +50,14 @@ const launchAutoStart = launchRequest.autoStart;
+ 
+ function consumeLaunchRequest(): {goal: string, autoStart: boolean} {
+   const url = new URL(window.location.href);
+-  const goal = (url.searchParams.get('goal') || '').trim().slice(0, 4096);
+-  const autoStart = url.searchParams.get('autostart') === '1' && goal.length > 0;
++  const fragment = new URLSearchParams(url.hash.slice(1));
++  const draft = fragment.get('draft');
++  const goal = (draft ?? url.searchParams.get('goal') ?? '').trim().slice(0, 4096);
++  const autoStart = !loadTimeData.getBoolean('isAndroid') && url.searchParams.get('autostart') === '1' && goal.length > 0;
+   // 原生入口只提交一次请求。先消费历史记录中的参数，再开始异步规划，
+   // 使返回、刷新和进程恢复都只能查看已有任务，不能重放启动动作。
+-  if (url.searchParams.has('autostart') || url.searchParams.has('goal')) {
++  if (draft !== null || url.searchParams.has('autostart') || url.searchParams.has('goal')) {
++    if (draft !== null) url.hash = '';
+     url.searchParams.delete('autostart');
+     url.searchParams.delete('goal');
+     try {
+@@ -364,13 +368,17 @@ async function refreshSavedResearch() {
+ }
+ 
+ function updateResearchSelection() {
++  const unavailable = !snapshot?.featureEnabled || !snapshot?.agentEnabled;
++  for (const input of document.querySelectorAll<HTMLInputElement>('#research-sources input')) {
++    input.disabled = busy || (!input.checked && selectedResearchTabs.size >= 10);
++  }
+   element('research-selection').textContent =
+       `${selectedResearchTabs.size} / 10 · ` + loadTimeData.getString('researchSelectRange');
+-  element<HTMLButtonElement>('research-start').disabled = busy ||
++  element<HTMLButtonElement>('research-start').disabled = busy || unavailable || !snapshot?.modelConfigured ||
+       selectedResearchTabs.size < 3 || selectedResearchTabs.size > 10 ||
+       !element<HTMLTextAreaElement>('research-goal').value.trim();
+   element<HTMLButtonElement>('research-group').disabled =
+-      busy || selectedResearchTabs.size < 1 || selectedResearchTabs.size > 10;
++      busy || unavailable || selectedResearchTabs.size < 1 || selectedResearchTabs.size > 10;
+ }
+ 
+ async function refreshResearchTabs() {
+@@ -851,7 +859,11 @@ function renderMonitors(monitors: MonitorSummary[]) {
+     'page_change': loadTimeData.getString('automationPageChange'),
+     'url_status': loadTimeData.getString('automationUrlStatus'),
+   };
+-  for (const monitor of monitors) {
++  const filter = document.querySelector<HTMLSelectElement>('#monitor-filter')?.value || 'all';
++  const matches = monitors.filter(m => filter === 'all' || (filter === 'paused') === m.paused);
++  element('empty-automations').hidden = matches.length > 0;
++  element('automation-count').textContent = String(matches.length);
++  for (const monitor of matches) {
+     const li = document.createElement('li');
+     const title = document.createElement('strong');
+     title.textContent = `${kindLabels[monitor.kind] || monitor.kind} · ${
+@@ -956,9 +968,7 @@ function renderModel(next: TaskSnapshot) {
+     model.value = next.modelConfigured ? next.modelName : '';
+     modelFormInitialized = true;
+   }
+-  if (!next.modelConfigured) {
+-    details.open = true;
+-  }
++  if (!next.modelConfigured && !loadTimeData.getBoolean('isAndroid')) details.open = true;
+   element('model-state').textContent = next.modelConfigured ?
+       `${loadTimeData.getString('modelReady')} · ${next.modelName}` :
+       loadTimeData.getString('modelMissing');
+@@ -1121,7 +1131,156 @@ function friendlyModelError(error: string): string {
+   return loadTimeData.getString('modelConnectionError');
+ }
+ 
++// Android 只在用户确认后交给模型，后续对网页的操作另行逐项授权。
++function mobileCopy(zh: string, en: string, tw: string): string {
++  const lang = document.documentElement.lang;
++  return !lang.startsWith('zh') ? en : /^zh-(TW|HK|Hant)/i.test(lang) ? tw : zh;
++}
++
++function assistantAction(caption: string, action: () => void) {
++  const node = document.createElement('button');
++  node.type = 'button';
++  node.textContent = caption;
++  node.addEventListener('click', action);
++  return node;
++}
++
++function applyTemplate(input: HTMLTextAreaElement, template: string) {
++  const before = input.value;
++  const appended = before ? before + '\n' + template : template;
++  if (appended.length > input.maxLength) {
++    input.setCustomValidity(mobileCopy('文字太长，原稿已保留。', 'Too long. Your draft was kept.',
++        '文字過長，原稿已保留。'));
++    input.reportValidity();
++    input.setCustomValidity('');
++    return;
++  }
++  const actions = document.createElement('div');
++  actions.className = 'draft-choices';
++  const insert = (text: string) => {
++    input.value = text;
++    input.dispatchEvent(new Event('input', {bubbles: true}));
++  };
++  insert(appended);
++  if (!before) return;
++  const undo = assistantAction(mobileCopy('撤销', 'Undo', '復原'), () => insert(before));
++  const replace = assistantAction(mobileCopy('改为替换', 'Replace instead', '改為取代'), () => {
++    insert(template);
++    input.after(undo);
++    input.addEventListener('input', () => undo.remove(), {once: true});
++  });
++  actions.append(undo, replace);
++  input.after(actions);
++  input.addEventListener('input', () => actions.remove(), {once: true});
++}
++
++function reviewTransfer(next: TaskSnapshot|null, request: string, sources = ''): boolean {
++  if (!next?.agentEnabled || !next.featureEnabled || !next.modelConfigured ||
++      !request.trim()) return false;
++  let service = next.modelProvider;
++  try {
++    service = new URL(next.modelBaseUrl).origin;
++  } catch {
++    // 自动选模时由工作区列出候选服务。
++  }
++  if (next.modelSelectionMode !== ModelSelectionMode.kFixed) {
++    service = next.modelPool.filter(entry => entry.enabled).map(entry => {
++      try {
++        return new URL(entry.baseUrl).origin + ' · ' + entry.model;
++      } catch {
++        return entry.provider + ' · ' + entry.model;
++      }
++    }).join('\n') || service;
++  }
++  const model = next.modelSelectionMode === ModelSelectionMode.kFixed && next.modelName || mobileCopy('自动选择模型', 'Automatic routing', '自動選擇模型');
++  const content = [
++    mobileCopy('发送给模型以生成计划？', 'Send to the model to prepare a plan?', '傳送給模型以產生計畫？'),
++    service + ' · ' + model,
++    sources,
++    request,
++    mobileCopy('仅同意发送以上请求和所选资料。网页操作另行确认。请先移除敏感内容。',
++        'Review the request and selected sources for sensitive content. Page actions require separate approval.',
++        '僅同意傳送以上請求和所選資料。網頁操作另行確認。請先移除敏感內容。'),
++  ];
++  return window.confirm(content.filter(Boolean).join('\n\n'));
++}
++
++let displayedResult = '';
++let stoppingTask = '';
++function presentMobileTask(next: TaskSnapshot) {
++  const start = element<HTMLButtonElement>('start-button');
++  const pending = next.state === 'awaiting_task_consent' && !!next.plan && !!next.taskId;
++  start.hidden = !pending;
++  start.disabled = busy || !next.agentEnabled || !pending;
++  if (pending) {
++    const amount = next.plan?.steps.length || 0;
++    start.textContent = mobileCopy('确认执行 ' + amount + ' 项操作', 'Confirm actions (' + amount + ')',
++        '確認執行 ' + amount + ' 項操作');
++    const details = document.querySelector<HTMLDetailsElement>('#plan-card .task-details');
++    if (details) details.open = true;
++  }
++  const banner = element('disabled-banner');
++  const disabled = !next.featureEnabled || !next.agentEnabled;
++  const local = next.modelSelectionMode === ModelSelectionMode.kLocalOnly ||
++      /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(next.modelBaseUrl);
++  const offline = !local && !navigator.onLine;
++  const message = !next.featureEnabled ? mobileCopy('当前版本暂不可用', 'Unavailable in this build', '目前版本暫不支援')
++      : !next.agentEnabled ? mobileCopy('已关闭 · 仅保留草稿', 'Off · Draft only', '已關閉 · 僅保留草稿')
++      : !next.modelConfigured ? mobileCopy('尚未配置模型', 'No model configured', '尚未設定模型')
++      : offline ? mobileCopy('当前离线', 'Offline', '目前離線') : '';
++  banner.hidden = !message;
++  if (message) {
++    banner.textContent = message;
++    if (next.featureEnabled) {
++      const action = next.agentEnabled && next.modelConfigured ?
++          assistantAction(mobileCopy('重试', 'Retry', '重試'), () => {
++            void proxy.handler.getSnapshot().then(({snapshot: updated}) => render(updated)).catch(showStartupError);
++          }) :
++          assistantAction(next.agentEnabled ? mobileCopy('配置模型', 'Configure model', '設定模型') :
++              mobileCopy('启用助手', 'Enable assistant', '啟用助手'), () => { void proxy.handler.showProtection(); });
++      banner.append(action);
++    }
++  }
++  const title = element('title');
++  if (!document.body.dataset['mobileSettings']) {
++    title.textContent = next.researchSessionOnly ? mobileCopy('AI 助手 · 无痕', 'AI assistant · Incognito', 'AI 助手 · 無痕') :
++        mobileCopy('AI 助手', 'AI assistant', 'AI 助手');
++    element('subtitle').textContent = next.modelConfigured ? next.modelName : '';
++    if (message && !next.taskId) element('status').textContent = '';
++  }
++  for (const key of ['plan-button', 'research-start', 'research-group', 'create-automation-button']) {
++    if (disabled || (offline && key !== 'research-group')) element<HTMLButtonElement>(key).disabled = true;
++  }
++  const stop = element<HTMLButtonElement>('stop-button');
++  stop.hidden = !next.taskId || ['completed', 'failed', 'cancelled', 'expired'].includes(next.state);
++  if (!stop.hidden) stop.disabled = stoppingTask === next.taskId;
++  const ended = ['completed', 'failed', 'cancelled', 'expired'].includes(next.state);
++  const key = next.taskId + '/' + next.state;
++  const result = element('result-card');
++  const show = pending ? element('plan-card') :
++      next.pendingApproval ? element('approval-card') : ended && !result.hidden ? result : null;
++  if (show && !show.hidden && displayedResult !== key) {
++    displayedResult = key;
++    const follow = element<HTMLButtonElement>('mobile-latest');
++    const reveal = () => {
++      follow.hidden = true;
++      show.scrollIntoView({block: 'start'});
++    };
++    if (window.scrollY > 180 || document.activeElement instanceof HTMLTextAreaElement) {
++      follow.hidden = false;
++      follow.onclick = reveal;
++    } else {
++      requestAnimationFrame(reveal);
++    }
++  }
++}
++
++
+ function maybeAutoRun(next: TaskSnapshot) {
++  if (loadTimeData.getBoolean('isAndroid')) {
++    presentMobileTask(next);
++    return;
++  }
+   if (autoRunTaskId && next.taskId === autoRunTaskId &&
+       next.state === 'awaiting_task_consent' && !autoRunInFlight) {
+     autoRunInFlight = true;
+@@ -1468,6 +1627,58 @@ function initializeLabels() {
+     goal.value = launchGoal;
+     goalUserEdited = true;
+   }
++  if (loadTimeData.getBoolean('isAndroid')) {
++    goal.placeholder = mobileCopy('希望我做什么？', 'What can I help with?', '希望我做什麼？');
++    goal.rows = 3;
++    element('plan-button').textContent = mobileCopy('核对发送内容', 'Review before sending', '核對傳送內容');
++    const modelCancel = assistantAction(mobileCopy('取消检测', 'Cancel check', '取消檢查'), () => {
++      ++modelDetection;
++      modelBusy = false;
++      modelCancel.hidden = true;
++      resetDetectedModels();
++      if (snapshot) render(snapshot);
++    });
++    modelCancel.id = 'cancel-model-detection';
++    modelCancel.hidden = true;
++    element('detect-models-button').after(modelCancel);
++    element('model-settings-label').textContent = mobileCopy('高级选模与候选模型', 'Advanced routing and pool', '進階路由與候選模型');
++    const configureModel = assistantAction(mobileCopy('设置默认模型', 'Set default model', '設定預設模型'),
++        () => { void proxy.handler.showProtection(); });
++    const saveModelButton = element('save-model-button');
++    saveModelButton.hidden = true;
++    saveModelButton.after(configureModel);
++    element('protection-view-button').textContent = mobileCopy('AI 设置', 'AI settings', 'AI 設定');
++    const latest = assistantAction(mobileCopy('查看最新进展', 'View latest', '查看最新進度'), () => {});
++    latest.id = 'mobile-latest';
++    latest.hidden = true;
++    element('disabled-banner').before(latest);
++    const coming = element('target-card');
++    goal.before(coming);
++    const menu = document.createElement('details');
++    const caption = document.createElement('summary');
++    caption.textContent = mobileCopy('快捷任务', 'Quick tasks', '快捷工作');
++    element('quick-actions').before(menu);
++    menu.append(caption, element('quick-actions'));
++    const stop = element<HTMLButtonElement>('stop-button');
++    latest.after(stop);
++    const filter = document.createElement('select');
++    filter.id = 'monitor-filter';
++    filter.setAttribute('aria-label', mobileCopy('筛选监控任务', 'Filter monitors', '篩選監控工作'));
++    filter.append(option('all', mobileCopy('全部监控', 'All monitors', '全部監控')),
++        option('active', mobileCopy('运行中', 'Active', '執行中')),
++        option('paused', mobileCopy('已暂停', 'Paused', '已暫停')));
++    filter.addEventListener('change', () => { if (snapshot) renderMonitors(snapshot.monitors); });
++    element('monitors').before(filter);
++    const cadence = document.createElement('p');
++    cadence.className = 'help';
++    cadence.textContent = mobileCopy('需保持浏览器可用。切到后台后，系统可能推迟检查。',
++        'Checks may be delayed when the browser is in the background.',
++        '需保持瀏覽器可用。切到背景後，系統可能延後檢查。');
++    filter.after(cadence);
++  }
++  if (launchParameters.get('view') === 'history') {
++    activeView = 'research';
++  }
+   if (launchParameters.get('view') === 'automation') {
+     activeView = 'automation';
+   }
+@@ -1493,8 +1704,8 @@ function initializeLabels() {
+     button.type = 'button';
+     button.textContent = loadTimeData.getString(labelKey);
+     button.addEventListener('click', () => {
++      applyTemplate(goal, loadTimeData.getString(goalKey));
+       selectedWorkflow = workflow;
+-      goal.value = loadTimeData.getString(goalKey);
+       goalUserEdited = true;
+       if (snapshot) {
+         render(snapshot);
+@@ -1515,7 +1726,7 @@ function initializeLabels() {
+     button.type = 'button';
+     button.textContent = loadTimeData.getString(labelKey);
+     button.addEventListener('click', () => {
+-      automationGoal.value = loadTimeData.getString(goalKey);
++      applyTemplate(automationGoal, loadTimeData.getString(goalKey));
+       if (snapshot) {
+         render(snapshot);
+       }
+@@ -1577,6 +1788,9 @@ async function detectModels() {
+   if (modelBusy) {
+     return;
+   }
++  const attempt = ++modelDetection;
++  const cancel = document.getElementById('cancel-model-detection');
++  if (cancel) cancel.hidden = false;
+   modelBusy = true;
+   resetDetectedModels();
+   if (snapshot) {
+@@ -1587,6 +1801,7 @@ async function detectModels() {
+         element<HTMLSelectElement>('model-provider').value,
+         element<HTMLInputElement>('model-base-url').value.trim(),
+         element<HTMLInputElement>('model-api-key').value.trim());
++    if (attempt !== modelDetection) return;
+     if (!response.ok) {
+       element('model-feedback').textContent =
+           friendlyModelError(response.error);
+@@ -1611,12 +1826,14 @@ async function detectModels() {
+         `${loadTimeData.getString('modelDetected')} (${response.models.length}) · ${new Date().toLocaleTimeString()}` :
+         `${loadTimeData.getString('detectModels')}: 0`;
+   } catch {
+-    element('model-feedback').textContent =
+-        loadTimeData.getString('modelConnectionError');
++    if (attempt === modelDetection) {
++      element('model-feedback').textContent = loadTimeData.getString('modelConnectionError');
++    }
+   } finally {
+-    modelBusy = false;
+-    if (snapshot) {
+-      render(snapshot);
++    if (attempt === modelDetection) {
++      if (cancel) cancel.hidden = true;
++      modelBusy = false;
++      if (snapshot) render(snapshot);
+     }
+   }
+ }
+@@ -1814,6 +2031,11 @@ async function saveTypeSafe(clearApiKey = false) {
+ }
+ 
+ function bindActions() {
++  element('start-button').addEventListener('click', () => {
++    const next = snapshot;
++    if (!next?.agentEnabled || !next.plan || next.state !== 'awaiting_task_consent') return;
++    void withBusy(() => proxy.handler.consentAndRun(next.taskId));
++  });
+   element('protection-view-button').addEventListener('click', () => {
+     void proxy.handler.showProtection();
+   });
+@@ -1826,6 +2048,9 @@ function bindActions() {
+     void refreshResearchTabs();
+   });
+   element('research-start').addEventListener('click', () => {
++    const sources = researchTabs.filter(t => selectedResearchTabs.has(t.tabId))
++        .map(t => t.url).join('\n');
++    if (!reviewTransfer(snapshot, element<HTMLTextAreaElement>('research-goal').value, sources)) return;
+     void withBusy(async () => {
+       const goal = element<HTMLTextAreaElement>('research-goal').value.trim();
+       const created = await proxy.handler.createResearchTask(
+@@ -1837,9 +2062,11 @@ function bindActions() {
+     }, true);
+   });
+   element('research-group').addEventListener('click', () => {
++    const goal = loadTimeData.getStringF('researchGroupGoal', String(selectedResearchTabs.size));
++    const sources = researchTabs.filter(t => selectedResearchTabs.has(t.tabId))
++        .map(t => t.url).join('\n');
++    if (!window.confirm(goal + '\n' + sources)) return;
+     void withBusy(async () => {
+-      const goal = loadTimeData.getStringF(
+-        'researchGroupGoal', String(selectedResearchTabs.size));
+       const created = await proxy.handler.createTabGroupTask(
+         goal, [...selectedResearchTabs]);
+       activeView = 'task';
+@@ -1865,6 +2092,7 @@ function bindActions() {
+       element<HTMLSelectElement>('automation-schedule').focus();
+       return;
+     }
++    if (!reviewTransfer(snapshot, goal, refersToCurrentPage(goal) ? snapshot?.activeOrigin || '' : '')) return;
+     void withBusy(async () => {
+       const workflow = selectedWorkflow ?? inferWorkflow(goal);
+       const created = await proxy.handler.createTask(
+@@ -1882,6 +2110,8 @@ function bindActions() {
+   });
+   element('create-automation-button').addEventListener(
+     'click', () => {
++      if (!reviewTransfer(snapshot, element<HTMLTextAreaElement>('automation-goal').value,
++          snapshot?.activeOrigin || '')) return;
+       void withBusy(async () => {
+         const goal =
+           element<HTMLTextAreaElement>('automation-goal').value.trim();
+@@ -1902,7 +2132,10 @@ function bindActions() {
+   element('detect-models-button').addEventListener('click', detectModels);
+   element('model-options').addEventListener('change', selectDetectedModel);
+   element('model-name').addEventListener('input', syncDetectedModel);
+-  element('model-base-url').addEventListener('input', resetDetectedModels);
++  element('model-base-url').addEventListener('input', () => {
++    element<HTMLInputElement>('model-api-key').value = '';
++    resetDetectedModels();
++  });
+   element('model-api-key').addEventListener('input', resetDetectedModels);
+   element('save-model-button').addEventListener('click', saveModel);
+   element('add-model-pool-button').addEventListener(
+@@ -1927,8 +2160,18 @@ function bindActions() {
+     proxy.handler.takeOver(snapshot?.taskId || '')));
+   element('finish-takeover-button').addEventListener('click', () => withBusy(() =>
+     proxy.handler.finishTakeOver(snapshot?.taskId || '', true)));
+-  element('stop-button').addEventListener('click', () => withBusy(() =>
+-    proxy.handler.stop(snapshot?.taskId || '')));
++  element('stop-button').addEventListener('click', () => {
++    const id = snapshot?.taskId;
++    if (!id || stoppingTask) return;
++    stoppingTask = id;
++    element<HTMLButtonElement>('stop-button').disabled = true;
++    void proxy.handler.stop(id).then(({snapshot: stopped}) => {
++      if (snapshot?.taskId === id) render(stopped);
++    }).catch(showStartupError).finally(() => {
++      stoppingTask = '';
++      if (snapshot?.taskId === id) render(snapshot);
++    });
++  });
+   element('approve-button').addEventListener('click', () => withBusy(() =>
+     proxy.handler.approve(
+         snapshot?.taskId || '', snapshot?.pendingApproval?.actionId || '')));
+@@ -1937,6 +2180,7 @@ function bindActions() {
+   element('model-provider').addEventListener('change', () => {
+     const provider = element<HTMLSelectElement>('model-provider').value;
+     const baseUrl = element<HTMLInputElement>('model-base-url');
++    element<HTMLInputElement>('model-api-key').value = '';
+     baseUrl.value = provider === 'openai' ?
+         'http://127.0.0.1:8000/v1' :
+         provider === 'anthropic' ?
+@@ -1951,6 +2195,12 @@ initializeLabels();
+ try {
+   proxy = BrowserProxy.getInstance();
+   bindActions();
++  if (launchParameters.get('view') === 'history') void refreshSavedResearch();
++  for (const event of ['online', 'offline']) {
++    window.addEventListener(event, () => {
++      if (snapshot) render(snapshot);
++    });
++  }
+   const reading = new ReadingWorkspace(proxy);
+   if (loadTimeData.getBoolean('isAndroid')) {
+     initializeMobileAgentSettings(() => reading.refresh(), () => {
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index fee0e58dc9993c7686b041ddad30438ad43a041e..6ee9e1128335a25882b11a1ec3378c4ea21476aa 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -19,7 +19,8 @@ export function initializeMobileAgentSettings(
+     event.preventDefault();
+     openSettings();
+   });
+-  main.prepend(back);
++  if (params.get('native') !== '1' && section !== 'reading' && section !== 'experiments' &&
++      params.get('view') !== 'reading') main.prepend(back);
+   if (params.get('view') === 'reading') {
+     document.getElementById('goal')?.removeAttribute('autofocus');
+     // 设置内的阅读入口只呈现阅读操作，不混入任务、模型和自动化导航。
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index adda8e4da834afae6aac676fd99ff9c99b2fa893..c1c15afb41ca956dffa9f8fc1e4c2b92266eefac 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -733,8 +733,17 @@ void AegisAgentPageHandler::CreateSelectedTask(
+         break;
+       }
+     }
++#if BUILDFLAG(IS_ANDROID)
++    // 打开入口或选择网页不代表已授权开启助手。
++    if (last_error_.empty() &&
++        !profile_->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
++      last_error_ = "Browser Agent is disabled";
++    }
++#endif
+     if (last_error_.empty()) {
++#if !BUILDFLAG(IS_ANDROID)
+       profile_->GetPrefs()->SetBoolean(aegis::prefs::kAgentEnabled, true);
++#endif
+       service_ =
+           aegis::agent::AegisAgentServiceFactory::GetForProfile(profile_);
+       ObserveService(service_);
+@@ -759,7 +768,7 @@ void AegisAgentPageHandler::ShowProtection() {
+   auto* contents = ui_ ? ui_->web_ui()->GetWebContents() : nullptr;
+   if (contents && contents->GetBrowserContext() == profile_) {
+     contents->GetController().LoadURL(
+-        GURL("chrome://aegis/"), content::Referrer(),
++        GURL("chrome://aegis/#ai"), content::Referrer(),
+         ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+   }
+ #else
+@@ -1023,6 +1032,7 @@ void AegisAgentPageHandler::CreateTask(
+     int32_t schedule_interval_minutes,
+     CreateTaskCallback callback) {
+   last_error_.clear();
++#if !BUILDFLAG(IS_ANDROID)
+   if (profile_ && profile_->GetPrefs() &&
+       base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+       !profile_->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
+@@ -1030,6 +1040,7 @@ void AegisAgentPageHandler::CreateTask(
+     // Merely opening the panel still leaves the Agent disabled.
+     profile_->GetPrefs()->SetBoolean(aegis::prefs::kAgentEnabled, true);
+   }
++#endif
+   service_ =
+       profile_ ? aegis::agent::AegisAgentServiceFactory::GetForProfile(profile_)
+                : nullptr;
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+index f443062fc7375b8b1a085607540109d6a5175915..879311f65fad7f2fd0f248cee183cf9542bde7f1 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -264,6 +264,7 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+     private @Nullable Map<String, Integer> mPreferenceMap;
+ 
+     private @Nullable Dialog mConfirmationDialog;
++    public static final String EXTRA_SITE_FINGERPRINT = "aegis_focus_fingerprint";
+     public static final String EXTRA_EXPAND_SITE_SETTINGS = "expand_site_settings";
+ 
+     private @Nullable SiteRegionSettings mRegionSettings;
+@@ -727,6 +728,15 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+                                     .show();
+                     return true;
+                 });
++        if (requireArguments().getBoolean(EXTRA_SITE_FINGERPRINT)) {
++            requireArguments().remove(EXTRA_SITE_FINGERPRINT);
++            getListView().post(() -> {
++                var click = row.getOnPreferenceClickListener();
++                if (isResumed() && click != null) {
++                    click.onPreferenceClick(row);
++                }
++            });
++        }
+     }
+ 
+     @RequiresNonNull({"mSite"})
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+index 8493311970c9f82031551c13666d107f21b70db7..63f26b21ab924bed4fa4c483f58b787de014dd42 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+@@ -34,6 +34,8 @@ public final class SitePanelView extends LinearLayout {
+         void read();
+         void assistant();
+         void scripts();
++        void writeScript();
++        boolean incognito();
+         void siteRules();
+         void allSettings();
+         void reload();
+@@ -257,7 +259,7 @@ public final class SitePanelView extends LinearLayout {
+         text.addView(label(s(title), 12, muted, false));
+         TextView detail = label(value, 13, ink, true);
+         detail.setPadding(0, dp(3), 0, 0);
+-        detail.setMaxLines(2);
++        detail.setMaxLines(title == R.string.aegis_region_lang ? 3 : 2);
+         detail.setEllipsize(TextUtils.TruncateAt.END);
+         text.addView(detail);
+         field.addView(text, new LayoutParams(0, -2, 1));
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+index 5da05e51a63db70738ecf99962fbeecfcf9d3f1d..48684641dd79fb25e7fcaefbf3989f1ca52d3f79 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+@@ -347,16 +347,24 @@ public final class SiteRegionSettings {
+         for (var entry : otherRows.entrySet()) entry.getKey().setVisible(other && entry.getValue());
+     }
+ 
++    private String local(String zh, String en, String tw) {
++        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
++        if (!"zh".equals(locale.getLanguage())) return en;
++        return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
++                || "HK".equals(locale.getCountry()) ? tw : zh;
++    }
++
+     private void drawPanel(String title) {
+         panel.removeAllViews();
+         int[] stats = actions.summary();
+-        panel.header(host, stats, this::privacy, actions::close);
++        String identity = actions.incognito() ? local("无痕", "Incognito", "無痕") + " · " + host : host;
++        panel.header(identity, stats, this::privacy, actions::close);
+         int tab = panel.tabs();
+         LinearLayout row = panel.controls();
+         if (tab == R.string.aegis_panel_privacy) {
+             panel.field(row, R.string.aegis_region_city,
+                     applied.followsDevice() ? s(R.string.aegis_panel_device) : title, 1, this::pick);
+-            panel.field(row, R.string.aegis_region_lang, fallback(applied.lang), 1, this::language);
++            panel.field(row, R.string.aegis_region_lang, languageLabel(applied.lang), 1, this::language);
+             String mode = delegate.getSiteFingerprintMode(site);
+             if (mode != null) {
+                 String[] labels = array(R.array.aegis_site_fingerprint_choices);
+@@ -558,11 +566,13 @@ public final class SiteRegionSettings {
+             options.add(s(R.string.aegis_panel_dark) + " · "
+                     + s(actions.darkened() ? R.string.aegis_panel_on : R.string.aegis_panel_off));
+         }
++        options.add(local("AI 编写脚本", "Write a script with AI", "AI 編寫腳本"));
+         options.add(s(R.string.aegis_site_rules));
+         options.add(s(R.string.aegis_panel_reload));
+         show(dialog(R.string.aegis_panel_tools)
+                 .setItems(options.toArray(new String[0]), (d, i) -> {
+                     if (i == 0) confirmReload(R.string.aegis_panel_desktop, actions::toggleDesktop);
++                    else if (i == options.size() - 3) actions.writeScript();
+                     else if (i == options.size() - 2) actions.siteRules();
+                     else if (i == options.size() - 1) {
+                         confirmReload(R.string.aegis_panel_reload, actions::reload);
+@@ -584,7 +594,7 @@ public final class SiteRegionSettings {
+             addSummary(
+                     panel,
+                     R.string.aegis_region_lang,
+-                    fallback(applied.lang),
++                    languageLabel(applied.lang),
+                     R.string.aegis_region_zone,
+                     fallback(applied.zone));
+             String[] coordinates = applied.location.split(",", -1);

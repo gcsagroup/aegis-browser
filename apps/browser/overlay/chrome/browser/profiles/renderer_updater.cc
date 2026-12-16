@@ -107,7 +107,7 @@ std::string SerializeSiteRules(const base::DictValue& rules) {
 }
 
 std::string SerializeSiteGeolocationPins(const base::DictValue& rules) {
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   // 渲染进程只需要知道该站是否设置了地图点，以避免复用设备坐标缓存。
   // 实际经纬度留在浏览器进程，等网站获准后才发送给发起请求的文档。
   base::DictValue presence;

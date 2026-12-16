@@ -613,7 +613,7 @@ path.write_text(text)
 print(re.search(r'CURRENT_PROJECT_VERSION: (\d+)', text)[1])
 PYTHON
 )"
-bash "$REPO_ROOT/scripts/release/prepare-ios-package-core.sh" "$REPO_ROOT" "$DERIVED_DATA/EmbeddedCore"
+AEGIS_TORRENT_APPLE_TARGET=iphonesimulator bash "$REPO_ROOT/scripts/release/prepare-ios-package-core.sh" "$REPO_ROOT" "$DERIVED_DATA/EmbeddedCore"
 xcodegen generate --spec "${IOS_ROOT}/project.yml"
 capture_git_state
 write_input_manifest "${OUTPUT_DIR}/ios-input-sha256-before.txt" "$DERIVED_DATA/EmbeddedCore"

@@ -35,25 +35,28 @@ public struct AccessSiteProbeReport: Sendable, Equatable {
         self.exhaustedBudget = exhaustedBudget
     }
 
-    public var suggestionLines: [String] {
+    public var suggestionLines: [String] { suggestionLines { $0 } }
+
+    /// 保留检测结果和主机原值，由界面提供当前语言的状态文案。
+    public func suggestionLines(localize: (String) -> String) -> [String] {
         results.map { item in
             switch item.outcome {
             case .insecureTransportBlocked:
-                return "\(item.host.rawValue) · " + String(localized: "已阻止不安全的连接")
+                return "\(item.host.rawValue) · " + localize("已阻止不安全的连接")
             case .reachable:
                 if let status = item.httpStatus, status >= 400 {
                     let description = HTTPURLResponse.localizedString(forStatusCode: status)
                     return "\(item.host.rawValue) · HTTP \(status) · \(description)"
                 }
-                return "\(item.host.rawValue) · 直连可达（仅建议）"
+                return "\(item.host.rawValue) · " + localize("直连可达（仅建议）")
             case .timedOut:
-                return "\(item.host.rawValue) · 探测超时"
+                return "\(item.host.rawValue) · " + localize("探测超时")
             case .redirectedOffHost:
-                return "\(item.host.rawValue) · 跨域跳转已停止"
+                return "\(item.host.rawValue) · " + localize("跨域跳转已停止")
             case .skippedAlreadyProxied:
-                return "\(item.host.rawValue) · 已要求代理，跳过直连探测"
+                return "\(item.host.rawValue) · " + localize("已要求代理，跳过直连探测")
             case .failed:
-                return "\(item.host.rawValue) · 探测失败"
+                return "\(item.host.rawValue) · " + localize("探测失败")
             }
         }
     }

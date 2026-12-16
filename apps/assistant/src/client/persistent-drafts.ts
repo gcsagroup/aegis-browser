@@ -1,3 +1,4 @@
+import {uiText} from '../ui-locale.ts';
 import type { TextDraftSnapshot, TextDraftWrite } from '../text-drafts.ts';
 
 export type EditorDraftContents = Pick<TextDraftSnapshot, 'text' | 'imageIds' | 'documentIds' | 'hasSelections'>;
@@ -28,7 +29,6 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 const same = (a: EditorDraftContents, b: EditorDraftContents) => a.text === b.text && sameIds(a.imageIds, b.imageIds)
   && sameIds(a.documentIds, b.documentIds) && a.hasSelections === b.hasSelections;
 const plainText = (draft: EditorDraftContents) => !draft.imageIds.length && !draft.documentIds.length && !draft.hasSelections;
-const saveFailure = '文字草稿未能保存到本机，当前输入仍保留；你可以继续聊天。';
 
 /** Editor persistence only. The official Client remains the sole owner of submissions. */
 export class PersistentDrafts {
@@ -42,11 +42,11 @@ export class PersistentDrafts {
   }
   private failed(state: SessionDraft, error: unknown, accepted = false, revision = state.value?.revision) {
     if (accepted && state.error && state.errorRevision !== revision) return;
-    state.error = accepted ? '消息已发送，但本机草稿清理尚未确认；请先核对聊天记录，避免重复发送。'
+    state.error = accepted ? uiText('draft.clearUnconfirmed')
       : error instanceof Error && 'code' in error && error.code === 'DRAFT_CONFLICT'
-      ? '文字草稿已在另一侧栏更新，当前输入仍保留；请核对后继续编辑。'
+      ? uiText('draft.changedElsewhere')
       : error instanceof Error && 'code' in error && error.code === 'DRAFT_LIMIT'
-        ? '本机文字草稿已达保存上限，当前输入仍保留；请清空不用的草稿后继续。' : saveFailure;
+        ? uiText('draft.quotaExceeded') : uiText('draft.saveFailed');
     state.errorRevision = revision;
     this.changed();
   }

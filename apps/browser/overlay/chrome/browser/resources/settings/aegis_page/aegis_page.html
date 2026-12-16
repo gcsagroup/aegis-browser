@@ -18,32 +18,36 @@
  #feature-section[detail]::part(card) { display: none; }
  #feature-section:not([detail]) { margin-block-end: 16px; }
  #feature-section { container-type: inline-size; }
- #feature-section nav {
-   display: grid;
-   grid-template-columns: minmax(0, 1fr);
+ #feature-section nav { display: grid; }
+ .directory-entry {
+   display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto;
+   min-block-size: 50px; gap: 16px; padding: 6px 20px; text-decoration: none;
+   color: var(--settings-text); overflow-wrap: anywhere;
  }
- #feature-section nav cr-link-row { min-inline-size: 0; overflow-wrap: anywhere; }
- @container (min-width: 36rem) {
-   #feature-section nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
- }
- /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
- #feature-stage { position: relative; }
- #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }
- #feature-content[inert], #feature-content:has(:is(iframe, settings-downloads-page):not([hidden], [data-first-layout])) {
-   visibility: hidden;
- }
- #load-notice:has(+ #feature-content[inert], + #feature-content :is(iframe, settings-downloads-page):not([hidden], [data-first-layout])) {
-   display: block;
+ .directory-entry + .directory-entry { border-block-start: var(--settings-divider); }
+ .directory-entry:hover { background: var(--settings-soft); }
+ .directory-entry cr-icon { color: var(--settings-muted); --iron-icon-width: 18px; --iron-icon-height: 18px; }
+ .directory-entry small { display:block; margin-top:2px; color:var(--settings-muted); font-size:.92em; }
+ .directory-entry::after { content: ''; width: 6px; height: 6px; transform:rotate(45deg);
+   border-block-start: 1.5px solid currentColor; border-inline-end: 1.5px solid currentColor; }
+ /* 嵌入区独立占位、超时、重试。未返回首个有效高度的子页不影响其它表单。 */
+ #feature-stage, .frame-box { position: relative; }
+ .frame-box { margin-block-end: 20px; }
+ .frame-box:has(iframe[hidden]) { display:none; }
+ .frame-state, #load-notice { display: none; margin:0; }
+ #load-notice { position: absolute; inset-block-start: 0; }
+ #feature-content[inert], iframe:not([data-first-layout]) { visibility: hidden; }
+ #load-notice:has(+ #feature-content[inert]),
+ .frame-box:has(iframe:not([data-first-layout])) .frame-state {
+   display:flex; gap:12px; align-items:center; flex-wrap:wrap;
    animation: show-load-notice 0s 250ms backwards;
  }
+ .frame-box iframe:not([data-first-layout]) { position:absolute; inset:0; height:1px; min-height:1px; }
+ .frame-state { min-height:48px; }
  @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
  /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
- #feature-section .settings-back { display: block; text-align: center; align-content: center; }
+ #feature-section .settings-back:not([hidden]) { display: block; text-align: center; align-content: center; }
  #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
- /* 原生行负责图标、焦点与悬停；真实链接保留整行的中键和上下文菜单。 */
- cr-link-row { position: relative; border-block-start: var(--cr-separator-line); }
- cr-link-row > a { color: inherit; text-decoration: none; }
- cr-link-row > a::after { content: ''; position: absolute; inset: 0; z-index: 1; }
  :host section { margin:0 0 24px; padding:20px; }
  .settings-row select { max-width:55%; }
  label:not(.settings-row) > input:not([type='checkbox']), label:not(.settings-row) > select { display:block; width:100%; margin-top:8px; }
@@ -65,8 +69,6 @@
  form { margin-top:16px; padding:16px; border:1px solid var(--line); border-radius:10px; }
  [data-search-match] { outline:2px solid #3986ec; outline-offset:4px; }
  [role='alert'] { color:var(--google-red-700); }
- :host section[aria-labelledby='assistant-models-title'] { padding:0; border:0; background:transparent; }
- .assistant-connection { padding:14px; margin:12px 0; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
  .assistant-connection-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
  .assistant-connection-detail { flex:1; min-width:0; overflow-wrap:anywhere; }
  .assistant-connection-actions { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
@@ -81,7 +83,31 @@
  #assistant-editor .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
  #assistant-status, #assistant-discovery-error { line-height:1.6; overflow-wrap:anywhere; }
  .assistant-settings-actions { display:flex; gap:10px; align-items:center; }
- #assistant-new { width:100%; min-height:44px; border:1px dashed var(--line); background:transparent; }
+ #assistant-new { min-height:40px; }
+ :host section[aria-labelledby='assistant-models-title'] { padding:20px; border-radius:var(--settings-radius);
+   background:var(--settings-paper); box-shadow:var(--settings-card-shadow); }
+ .assistant-connection { border:0; border-block-start:var(--settings-divider); background:transparent;
+   border-radius:0; padding:16px 0 0; margin:16px 0 0; }
+ .assistant-connection .assistant-default { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+ .assistant-connection .assistant-default select { min-width:0; max-width:100%; width:15rem; }
+ #assistant-editor .editor-actions, #editor .row:has(#save), #rule-editor .row:last-child, #markdown-form .row:last-child {
+   position: sticky; bottom:0; z-index:2; padding-block:12px; display:flex; flex-wrap:wrap;
+   gap:10px; justify-content:flex-end; background:var(--settings-paper); border-top:var(--settings-divider);
+ }
+ #assistant-editor .editor-actions { background:var(--background); }
+ .optional-section { padding:0 20px; margin-block-end:20px; }
+ .optional-section > summary { padding-block:16px; cursor:pointer; font-weight:500; }
+ .optional-section > section { padding:4px 0 20px; border:0; box-shadow:none; }
+ .related { display:flex; align-items:center; gap:12px 24px; flex-wrap:wrap; }
+ .related a { color:var(--settings-accent); text-decoration:none; padding:6px 0; }
+ .related a:hover { text-decoration:underline; }
+ :is(.related a, .directory-entry, button, summary, input, select):focus-visible {
+   outline:2px solid var(--settings-accent); outline-offset:2px;
+ }
+ :is(select, input, textarea, button) { scroll-margin-block: 16px 80px; }
+ :host .settings-card { margin-block-end: 18px; }
+ .settings-row { min-height:44px; }
+ [hidden] { display:none !important; }
  .assistant-catalog-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-top:12px; margin-top:20px; border-top:1px solid var(--line); font-size:12px; color:var(--cr-secondary-text-color); }
  #assistant-discover { min-inline-size:128px; height:28px; min-height:28px; padding:0 10px; font-size:12px; }
  .assistant-catalog-actions { display:flex; align-items:center; gap:4px; }
@@ -137,70 +163,17 @@
 <settings-section id="feature-section" page-title="[[pageTitle_(mode)]]"
     detail$="[[!isMode_(mode, 'home')]]">
   <template is="dom-if" if="[[!isMode_(mode, 'home')]]">
-    <a slot="title-prefix" class="settings-back" href$="[[backPath_(mode)]]"
+    <a slot="title-prefix" class="settings-back" hidden$="[[!backPath_(mode)]]" href$="[[backPath_(mode)]]"
         aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a>
   </template>
   <template is="dom-if" if="[[isMode_(mode, 'home')]]">
     <nav aria-label="$i18n{aegisSettingsTitle}">
-      <cr-link-row start-icon="settings:security" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisPrivacy" tabindex="-1">$i18n{aegisPrivacyTitle}</a>
-        <span slot="sub-label">$i18n{aegisPrivacyDescription}</span>
-      </cr-link-row>
-      <template is="dom-if" if="[[linkAvailable_]]">
-        <cr-link-row start-icon="settings:person" using-slotted-label
-            role-description="$i18n{subpageArrowRoleDescription}">
-          <a slot="label" href="/aegisLink" tabindex="-1">Aegis Link</a>
-          <span slot="sub-label">$i18n{aegisLinkDescription}</span>
-        </cr-link-row>
+      <template is="dom-repeat" items="[[entries_]]">
+        <a class="directory-entry" href$="[[item.path]]">
+          <cr-icon icon="[[item.icon]]" aria-hidden="true"></cr-icon>
+          <span>[[item.title]]<small hidden$="[[!item.group]]">[[item.group]]</small></span>
+        </a>
       </template>
-      <cr-link-row start-icon="settings:chrome-extension" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisEnhancements" tabindex="-1">$i18n{aegisEnhancementsTitle}</a>
-        <span slot="sub-label">$i18n{aegisEnhancementsDescription}</span>
-      </cr-link-row>
-      <template is="dom-if" if="[[proxyAvailable_]]">
-        <cr-link-row start-icon="settings20:router" using-slotted-label
-            role-description="$i18n{subpageArrowRoleDescription}">
-          <a slot="label" href="/aegisProxy" tabindex="-1">$i18n{aegisProxyTitle}</a>
-          <span slot="sub-label">$i18n{aegisProxyDescription}</span>
-        </cr-link-row>
-      </template>
-      <cr-link-row start-icon="settings:translate" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisReading" tabindex="-1">$i18n{aegisReadingTitle}</a>
-        <span slot="sub-label">$i18n{aegisReadingDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings:touchpad-mouse" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisGestures" tabindex="-1">$i18n{aegisGesturesTitle}</a>
-        <span slot="sub-label">$i18n{aegisGesturesDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings:person" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisAi" tabindex="-1">$i18n{aegisAiTitle}</a>
-        <span slot="sub-label">$i18n{aegisAiDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings:download" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisDownloads" tabindex="-1">$i18n{aegisDownloadsTitle}</a>
-        <span slot="sub-label">$i18n{aegisDownloadsDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings:translate" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisOcr" tabindex="-1">$i18n{aegisOcrTitle}</a>
-        <span slot="sub-label">$i18n{aegisOcrDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings:build" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisTools" tabindex="-1">$i18n{aegisToolsTitle}</a>
-        <span slot="sub-label">$i18n{aegisToolsDescription}</span>
-      </cr-link-row>
-      <cr-link-row start-icon="settings20:insight-spark" using-slotted-label
-          role-description="$i18n{subpageArrowRoleDescription}">
-        <a slot="label" href="/aegisExperiments" tabindex="-1">$i18n{aegisExperimentsTitle}</a>
-        <span slot="sub-label">$i18n{aegisExperimentsDescription}</span>
-      </cr-link-row>
     </nav>
   </template>
 </settings-section>
@@ -218,10 +191,12 @@
 </section>
 </template>
 <template is="dom-if" if="[[isMode_(mode, 'link')]]">
-  <iframe id="account-frame" name="aegisLinkAccount" hidden$="[[needsSignin_]]" src="chrome://aegis/account.html#settings" title="Aegis Link"></iframe>
+  <div class="frame-box"><iframe id="account-frame" name="aegisLinkAccount" hidden$="[[needsSignin_]]" src="chrome://aegis/account.html#settings" title="Aegis Link"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
 </template>
 <if expr="is_macosx or is_win">
-<section class="settings-card" id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
+<section class="settings-card" id="access-account-usage" hidden$="[[!showUsage_(mode, searching_)]]">
   <h2 data-usage="heading"></h2>
   <p data-usage="status" role="status"></p>
   <div data-usage="values"></div>
@@ -230,6 +205,12 @@
   <p class="hint" data-usage="note"></p>
 </section>
 </if>
+<template is="dom-if" if="[[isMode_(mode, 'network')]]">
+  <section class="settings-card related">
+    <a href="/aegisLink">[[accountTitle_]]</a>
+    <a href="/system" hidden$="[[!hasSystem_]]">$i18n{systemPageTitle}</a>
+  </section>
+</template>
 <!-- 两个工具使用同一设置页头；表单、草稿和原生轮询仅在选中该分区时创建。 -->
 <template is="dom-if" if="[[isMode_(mode, 'scripts')]]">
   <div id="enhancement-root">
@@ -246,6 +227,10 @@
         </div>
         <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
         <div id="scripts"></div>
+      </section>
+      <section class="settings-card related">
+        <a href="/aegisEnhancements">$i18n{aegisEnhancementsTitle}</a>
+        <a href="chrome://extensions" hidden$="[[!hasExtensions_]]">$i18n{extensionsPageTitle}</a>
       </section>
       <details id="site-manager" hidden><summary>网站规则 · 右键、选取和复制</summary>
         <section><div id="sites"></div>
@@ -383,7 +368,7 @@
         <p class="hint">子域名规则优先于继承的父域规则。此处修改的是上方显示的网站来源。</p>
       </details>
       <p id="rule-error" role="alert"></p>
-      <div class="row"><button id="rule-save" class="primary" type="submit">保存网站规则</button><button id="rule-cancel" type="button">取消</button></div>
+      <div class="row"><button id="rule-cancel" type="button">取消</button><button id="rule-save" class="primary" type="submit">保存网站规则</button></div>
     </form>
   </section>
   <section class="settings-card settings-section-head"><div><h2>用户脚本</h2><p>编写、导入和试运行用户脚本。</p></div><a class="settings-action" href="/aegisScripts">管理脚本</a></section>
@@ -425,32 +410,53 @@
     </section>
     <p id="status" role="status" aria-live="polite">正在加载设置…</p><button id="reloadSettings" type="button" hidden>重新读取设置</button>
   </template>
-<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section class="settings-card"><h2>网站权限</h2><p>使用地址栏旁的盾牌开启或停止本站防护。</p><a class="settings-action" href="/cookies">第三方 Cookie 与网站例外</a> <a class="settings-action" href="/content/all">网站权限与数据</a></section><p><a class="settings-action" href="chrome://aegis/?workspace=protection">查看防护详情与诊断</a></p></template>
-<template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="settings-card launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a class="settings-action" href="chrome://aegis/?workspace=downloads">打开下载中心</a></section></template>
-<template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
-<template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
+<template is="dom-if" if="[[isMode_(mode, 'privacy')]]">
+  <p class="settings-card" hidden$="[[!showFingerprintHint_]]">[[fingerprintHint_]]</p>
+  <div class="frame-box"><iframe class="legacy-frame" src$="[[privacyUrl_]]" title="$i18n{aegisPrivacyTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
+  <section class="settings-card">
+    <h2>网站权限</h2>
+    <p>使用地址栏旁的盾牌开启或停止本站防护。</p>
+    <div class="related">
+      <a href="/privacy" hidden$="[[!hasPrivacy_]]">$i18n{privacyPageTitle}</a>
+      <a href="/cookies" hidden$="[[!hasCookies_]]">第三方 Cookie 与网站例外</a>
+      <a href="/content/all" hidden$="[[!hasSites_]]">网站权限与数据</a>
+      <a href="chrome://aegis/?workspace=protection">查看防护详情与诊断</a>
+    </div>
+  </section>
+</template>
+<template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="settings-card launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a class="settings-action" href="chrome://downloads/">打开下载中心</a></section></template>
+<template is="dom-if" if="[[isMode_(mode, 'tools')]]"><div class="frame-box"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div></template>
+<template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><div class="frame-box"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div></template>
 <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
+  <template is="dom-if" if="[[assistantRuntime_]]">
   <section aria-labelledby="assistant-models-title">
-    <div class="section-heading row"><h2 id="assistant-models-title">模型</h2></div>
-    <p>连接你使用的模型服务，保存后可在助手中选择模型。</p>
+    <div class="settings-section-head">
+      <div><h2 id="assistant-models-title">模型服务</h2><p id="assistant-summary" role="status"></p></div>
+      <button id="assistant-new" type="button" class="primary" disabled>添加模型服务</button>
+    </div>
     <div id="assistant-connections"></div>
     <div id="assistant-editor-home" class="assistant-connection" hidden>
     <form id="assistant-editor" hidden autocomplete="off">
       <h3 id="assistant-editor-title">添加连接</h3>
-      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" /></label>
-      <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="例如：https://api.example.com/v1" spellcheck="false" /></label>
+      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="Example" /></label>
+      <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
-      <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+      <div class="assistant-catalog-heading"><span><span id="assistant-catalog-title">模型目录</span> <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
       <p id="assistant-discovery-error" role="alert" hidden></p>
       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
       <div id="assistant-model-list" aria-label="已添加的模型"></div>
       <button id="assistant-add-model" type="button">＋ 添加模型</button>
-      <div class="row editor-actions"><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
+      <div class="row editor-actions"><button id="assistant-stop" type="button" hidden>停止验证</button><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
     </form>
     </div>
-    <button id="assistant-new" type="button" disabled>＋ 添加模型服务</button>
     <dialog id="assistant-discovery-dialog" aria-labelledby="assistant-discovery-title" aria-describedby="assistant-discovery-description">
       <button id="assistant-discovery-close" type="button" aria-label="关闭选择模型">×</button>
       <h3 id="assistant-discovery-title">选择模型</h3>
@@ -463,23 +469,46 @@
     <p id="assistant-status" role="status" aria-live="polite" hidden></p>
     <div class="row assistant-settings-actions"><button id="assistant-state-retry" type="button" hidden>重试</button><button id="assistant-state-reload" type="button" hidden>重新载入</button></div>
   </section>
+  <p id="vision-unavailable" role="status" hidden>[[visionUnavailable_]]</p>
+  <details class="settings-card optional-section" id="vision-panel" hidden>
+    <summary>[[visionTitle_]]</summary>
   <section id="assistant-vision-section" aria-labelledby="assistant-vision-title">
     <div class="assistant-vision-heading"><h2 id="assistant-vision-title"><label for="assistant-vision-enabled">本地视觉辅助</label></h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
-    <p>当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
+    <p id="assistant-vision-description">当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
     <div class="assistant-vision-state"><span id="assistant-vision-status" role="status" aria-live="polite">正在读取设置…</span><span id="assistant-vision-received" hidden></span><button id="assistant-vision-cancel-download" type="button" hidden>取消下载</button><button id="assistant-vision-retry" type="button" hidden>重试</button></div>
     <progress id="assistant-vision-progress" aria-label="本地视觉模型下载进度" hidden></progress>
     <p id="assistant-vision-error" role="alert" hidden></p>
     <dialog id="assistant-vision-dialog" aria-labelledby="assistant-vision-dialog-title" aria-describedby="assistant-vision-dialog-description">
       <h3 id="assistant-vision-dialog-title">下载本地视觉辅助？</h3>
-      <p id="assistant-vision-dialog-description">下载 <strong id="assistant-vision-package"></strong> 及运行组件，<span id="assistant-vision-size"></span>。</p>
-      <p>模型在本机运行，分析结果可能发送给当前主模型服务。</p>
+      <p id="assistant-vision-dialog-description"><span id="assistant-vision-prefix">下载 </span><strong id="assistant-vision-package"></strong><span id="assistant-vision-component"> 及运行组件，</span><span id="assistant-vision-size"></span></p>
+      <p id="assistant-vision-disclosure">模型在本机运行，分析结果可能发送给当前主模型服务。</p>
       <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
     </dialog>
   </section>
-<iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
-<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
+  </details>
+  </template>
+  <template is="dom-if" if="[[!assistantRuntime_]]">
+    <div class="frame-box"><iframe class="legacy-frame" src$="[[aiUrl_]]" title="$i18n{aegisAiTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
+  </template>
+  <template is="dom-if" if="[[agentAvailable_]]">
+    <div class="frame-box"><iframe class="agent-frame" src$="[[agentUrl_]]" title="$i18n{aegisAgentSettingsTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
+  </template>
+  <section class="settings-card related">
+    <a href="/aegisTools">$i18n{aegisToolsTitle}</a>
+    <a href="/aegisExperiments" hidden$="[[!agentAvailable_]]">$i18n{aegisExperimentsTitle}</a>
+  </section>
+</template>
 <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
-  <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
+  <template is="dom-if" if="[[agentAvailable_]]">
+    <div class="frame-box"><iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
+  </template>
+  <p role="status" hidden$="[[agentAvailable_]]">[[experimentsUnavailable_]]</p>
   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>
 </template>
 <template is="dom-if" if="[[isMode_(mode, 'reading')]]">
@@ -498,10 +527,18 @@
   <section class="settings-card"><div class="section-heading row"><h2>Markdown 自动预览网站</h2><button id="markdown-add">添加网站</button></div>
     <p>只在下一次访问该来源的 Markdown 原文时自动预览；不会转换普通网页，也不会授予图片权限。</p>
     <label>搜索网站<input id="markdown-search" type="search" placeholder="输入域名" /></label>
-    <form id="markdown-form" hidden><label>网站地址<input id="markdown-origin" type="url" required placeholder="https://example.com" /></label><p id="markdown-scope" class="hint"></p><p id="markdown-error" role="alert"></p><div class="row"><button type="submit" class="primary">添加并开启</button><button type="button" id="markdown-cancel">取消</button></div></form>
+    <form id="markdown-form" hidden><label>网站地址<input id="markdown-origin" type="url" required placeholder="https://example.com" /></label><p id="markdown-scope" class="hint"></p><p id="markdown-error" role="alert"></p><div class="row"><button type="button" id="markdown-cancel">取消</button><button type="submit" class="primary">添加并开启</button></div></form>
     <div id="markdown-sites"></div><p id="markdown-status" role="status" aria-live="polite"></p>
   </section>
-  <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
+  <template is="dom-if" if="[[agentAvailable_]]">
+    <div class="frame-box"><iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
+  </template>
+  <section class="settings-card related">
+    <a href="/aegisOcr">$i18n{aegisOcrTitle}</a>
+    <a href="/content/pdfDocuments" hidden$="[[!hasPdf_]]">PDF</a>
+  </section>
   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a><a class="settings-action" href="chrome://aegis/markdown.html">打开 Markdown 文件</a></section>
 </template>
 </div>

@@ -1,3 +1,6 @@
+import {uiText} from '../ui-locale.ts';
+import type {UiMessageId} from '../ui-messages.ts';
+import {refusalId, retryRefusals} from '../bridge-notices.ts';
 import type { ClientTransportHooks } from '@deepseek-ai/dsh-client-connection/client';
 import { normalizeBrowserLink } from '../browser/links.ts';
 import {validWorkspacePreviewQuery, parseWorkspacePreview, type WorkspacePreviewQuery, type WorkspacePreviewResult} from '../browser/workspace-preview.ts';
@@ -59,11 +62,17 @@ export interface BrowserRegionPicker {
 export class BrowserSelectionError extends Error {
   constructor(message: string, readonly code?: 'no-selection' | 'selection-too-large') { super(message); }
 }
+const captureMessages = new Map<string, UiMessageId>([
+  ['canceled', 'capture.cancelled'], ['viewport-changed', 'capture.viewportChanged'],
+  ['stale-document', 'capture.pageSwitched'], ['scope-mismatch', 'capture.tabSwitched'],
+  ['capture-too-large', 'capture.oversizedSelection'], ['timeout', 'capture.timeout'],
+  ['unsupported-page', 'capture.unsupported'],
+]);
 export class BrowserCaptureError extends Error {
   constructor(message: string, readonly code?: string) { super(message); }
 }
 export class DraftPersistenceError extends Error {
-  constructor(readonly code: TextDraftErrorCode = 'DRAFT_STORAGE') { super('文字草稿未能保存，请稍后重试。'); }
+  constructor(readonly code: TextDraftErrorCode = 'DRAFT_STORAGE') { super(uiText('draft.saveRetry')); }
 }
 export interface AssistantHttpTransport {
   readEditorDraft(sessionId: string): Promise<TextDraftSnapshot>;
@@ -487,25 +496,28 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
         const failure: unknown = await response.json();
         if (failure && typeof failure === 'object' && 'error' in failure && typeof failure.error === 'string' && failure.error.length <= 256) {
           const code = 'code' in failure && (failure.code === 'no-selection' || failure.code === 'selection-too-large') ? failure.code : undefined;
-          throw new BrowserSelectionError(failure.error, code);
+          const message = code === 'selection-too-large' ? uiText('quote.selectionTooLong')
+            : code === 'no-selection' ? uiText('quote.useContextMenu')
+            : uiText('quote.selectAgain');
+          throw new BrowserSelectionError(message, code);
         }
       }
-      throw new Error(path === '/bridge/browser/selection' ? '未取得选中文字，请在当前网页重新选择后重试。' : '网页共享连接暂时不可用，请重试。');
+      throw new Error(path === '/bridge/browser/selection' ? uiText('quote.selectAgain') : uiText('sharing.disconnected'));
     }
     return response.json();
   }
   async function captureFailure(response: Response): Promise<never> {
     const messages: Record<string, string> = {
-      'timeout': '截图未完成，请重新框选。',
-      'canceled': '截图选择已取消，已添加的图片会保留。',
-      'stale-document': '标签页已切换，请在当前网页重新框选。',
-      'scope-mismatch': '截图来源已变化，请在当前网页重新框选。',
-      'viewport-changed': '页面大小已变化，请重新框选；已添加的图片会保留。',
-      'capture-too-large': '该选区过大，请缩小范围；已添加的图片会保留。',
-      'selector-ended': '截图选择已结束，已添加的图片会保留。',
-      'selector-active': '已有截图选择器，请先结束当前选择。',
-      'protocol-error': '截图状态未能同步，请结束选择后重试。',
-      'unavailable': '截图暂时未能完成，请重新选择；已添加的图片会保留。',
+      'timeout': uiText('capture.incomplete'),
+      'canceled': uiText('capture.cancelledKeepImages'),
+      'stale-document': uiText('capture.tabChanged'),
+      'scope-mismatch': uiText('capture.sourceChanged'),
+      'viewport-changed': uiText('capture.sizeChanged'),
+      'capture-too-large': uiText('capture.reduceSelection'),
+      'selector-ended': uiText('capture.endedKeepImages'),
+      'selector-active': uiText('capture.alreadyOpen'),
+      'protocol-error': uiText('capture.syncFailed'),
+      'unavailable': uiText('capture.retryKeepImages'),
     };
     let code = 'unavailable';
     try { const value: unknown = await response.json(); if (value && typeof value === 'object' && 'code' in value && typeof value.code === 'string' && Object.hasOwn(messages, value.code)) code = value.code; } catch { /* Fixed screenshot-specific fallback. */ }
@@ -532,7 +544,7 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       || !/^[A-Za-z0-9_-]{1,160}$/.test(target.searchParams.get('sessionId') ?? '')
       || !(target.searchParams.has('mediaType') ? assistantImageMediaType(target.searchParams.get('mediaType')) : fileFormat(target.searchParams.get('name') ?? '')) || init.method !== 'POST'
       || !(init.body instanceof Blob) || init.body.size < 1 || init.body.size > (target.searchParams.has('mediaType') ? IMAGE_INPUT_LIMITS.maxImageBytes : FILE_LIMITS.bytes)) {
-      throw new Error('附件上传范围、大小或格式无效。');
+      throw new Error(uiText('file.invalidUpload'));
     }
     const owner = await ensureView();
     const headers = new Headers(init.headers); headers.set('authorization', `Bearer ${options.token}`); headers.set('x-aegis-view', owner);
@@ -546,17 +558,17 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
     acceptEditorDraft: request => editorDraftCommand('accept', request),
     async archivedSessions() {
       const response = await post('/bridge/session/archived', '{}', activeSignal);
-      if (!response.ok) throw new Error('归档状态暂时无法读取，请重试。');
+      if (!response.ok) throw new Error(uiText('archive.statusUnavailable'));
       return (await response.json() as { sessionIds: string[] }).sessionIds;
     },
     async archiveSession(sessionId) {
       const response = await post('/bridge/session/archive', JSON.stringify({ sessionId }), activeSignal);
-      if (!response.ok) throw new Error(response.status === 409 ? '会话仍在运行，请停止后再归档。' : '会话未能归档，请重试。');
+      if (!response.ok) throw new Error(response.status === 409 ? uiText('archive.running') : uiText('archive.failed'));
       return (await response.json() as { sessionIds: string[] }).sessionIds;
     },
     async sessionMarkdown(sessionId, versions, signal) {
       const response = await post('/bridge/session/export-markdown', JSON.stringify({ sessionId, versions: [...versions] }), AbortSignal.any([activeSignal, signal]));
-      if (!response.ok) throw new Error('会话记录未能完整读取，请重试。');
+      if (!response.ok) throw new Error(uiText('archive.incompleteHistory'));
       const text = await response.text(); signal.throwIfAborted(); return text;
     },
     async skills() { return parseSkillChoices(await browserCommand('/bridge/skills', {})); },
@@ -565,53 +577,53 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
     },
     async answerActionApproval(question, outcome, grantScope, signal) {
       // Never open a replacement view to deliver an old answer after Reload.
-      const owner = viewId; if (!owner || disposed) throw new Error('网页操作确认已失效。');
-      await nativeReceipt('网页操作确认回执超时，结果尚未确认。请先核对页面，如需停止，请点击停止按钮。', async receiptSignal => {
+      const owner = viewId; if (!owner || disposed) throw new Error(uiText('approval.stale'));
+      await nativeReceipt(uiText('approval.receiptTimeout'), async receiptSignal => {
         const response = await post('/bridge/browser/action-approval/answer', JSON.stringify({ id: question.id, sessionId: question.sessionId, requestId: question.requestId, outcome,
           ...grantScope === undefined ? {} : { grantScope } }), receiptSignal, false, owner);
-        if (!response.ok) throw new Error('网页操作确认未能送达，请重新提出操作任务。');
+        if (!response.ok) throw new Error(uiText('approval.notDelivered'));
         const value: unknown = await response.json();
-        if (!value || typeof value !== 'object' || !('ok' in value) || value.ok !== true) throw new Error('网页操作确认回执无效。');
+        if (!value || typeof value !== 'object' || !('ok' in value) || value.ok !== true) throw new Error(uiText('approval.invalidReceipt'));
       }, signal);
     },
     async closeActionApprovals() {
       const owner = viewId; if (!owner || disposed) return;
-      await nativeReceipt('网页操作确认的关闭回执超时，结果尚未确认。请核对页面后重新打开助手。', async receiptSignal => {
+      await nativeReceipt(uiText('approval.closeTimeout'), async receiptSignal => {
         const response = await post('/bridge/browser/action-approval/close', '{}', receiptSignal, false, owner);
-        if (!response.ok) throw new Error('网页操作确认关闭未能送达。');
+        if (!response.ok) throw new Error(uiText('approval.closeFailed'));
       });
     },
     async endActionRequest(sessionId, requestId) {
-      const owner = viewId; if (!owner || disposed) throw new Error('原操作界面已失效，无法确认停止。');
-      await nativeReceipt('停止回执超时，尚未确认原操作已停止。请点击停止按钮并核对页面。', async receiptSignal => {
+      const owner = viewId; if (!owner || disposed) throw new Error(uiText('approval.viewExpired'));
+      await nativeReceipt(uiText('approval.stopTimeout'), async receiptSignal => {
         const response = await post('/bridge/browser/action-request/end', JSON.stringify({ sessionId, requestId }), receiptSignal, false, owner);
-        if (!response.ok) throw new Error('无法确认原操作已停止，请点击停止按钮。');
+        if (!response.ok) throw new Error(uiText('approval.stopUnconfirmed'));
         const value: unknown = await response.json();
         if (!value || typeof value !== 'object' || Object.keys(value).length !== 1 || !('retired' in value) || value.retired !== true)
-          throw new Error('原操作停止回执无效，请点击停止按钮。');
+          throw new Error(uiText('approval.invalidStop'));
       });
     },
     async actionPermission(sessionId, operation) { return parseActionPermission(await browserCommand('/bridge/browser/action-permission', { sessionId, operation })); },
     async sessionFilePreview(sessionId, file, signal) {
       const response = await post('/bridge/session/file-preview', JSON.stringify({ sessionId, attachmentId: file.attachmentId, name: file.name }), AbortSignal.any([activeSignal, signal]));
-      if (!response.ok) { await response.body?.cancel(); throw new Error('文件暂时无法预览，可保存原文件查看。'); }
+      if (!response.ok) { await response.body?.cancel(); throw new Error(uiText('file.previewUnavailable')); }
       const value: unknown = await response.json(); signal.throwIfAborted();
       if (!value || typeof value !== 'object' || Object.keys(value).length !== 2 || !('text' in value) || typeof value.text !== 'string'
         || value.text.length > FILE_LIMITS.extractedCharacters || !('status' in value) || typeof value.status !== 'string' || !['extracted', 'partial', 'no-text'].includes(value.status))
-        throw new Error('文件预览无效，请重试。');
+        throw new Error(uiText('file.invalidPreview'));
       return value as FileTextPreview;
     },
     async sessionFile(sessionId, file, signal) {
       const response = await post('/bridge/session/file', JSON.stringify({ sessionId, attachmentId: file.attachmentId, name: file.name }), AbortSignal.any([activeSignal, signal]));
-      if (!response.ok) { await response.body?.cancel(); throw new Error('文件未能完整读取，请重试。'); }
+      if (!response.ok) { await response.body?.cancel(); throw new Error(uiText('file.readFailed')); }
       const blob = await response.blob(); signal.throwIfAborted();
-      if (blob.size !== file.bytes) throw new Error('文件读取不完整，请重试。'); return blob;
+      if (blob.size !== file.bytes) throw new Error(uiText('file.incompleteRead')); return blob;
     },
     async sessionLog(sessionId, signal) {
       const response = await post('/bridge/session/export-log', JSON.stringify({ sessionId }), AbortSignal.any([activeSignal, signal]));
       if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/x-ndjson') {
         await response.body?.cancel();
-        throw new Error('会话日志未能完整读取，请重试。');
+        throw new Error(uiText('export.incompleteLog'));
       }
       const result = await response.blob();
       signal.throwIfAborted();
@@ -623,16 +635,16 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       if (!response.ok || !value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items) || value.items.length > 20
         || !('hasMore' in value) || typeof value.hasMore !== 'boolean' || value.items.some(item => !item || typeof item !== 'object'
           || typeof item.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(item.sessionId) || typeof item.snippet !== 'string' || Array.from(item.snippet).length > 240)) {
-        throw new Error('聊天搜索暂时不可用，请稍后重试。');
+        throw new Error(uiText('history.searchUnavailable'));
       }
       return value as import('@deepseek-ai/dsh-api-session-controller/types').SessionSearchValue;
     },
     async removedImageDraftRegions(sessionId, regionIds) {
       const response = await post('/bridge/browser/image-draft-removals', JSON.stringify({ sessionId, regionIds }), activeSignal);
-      if (!response.ok) throw new BrowserCaptureError('截图删除状态未能确认，请重新打开助手。');
+      if (!response.ok) throw new BrowserCaptureError(uiText('capture.deleteUnconfirmed'));
       const value: unknown = await response.json();
       if (!value || typeof value !== 'object' || !('removedRegionIds' in value) || !Array.isArray(value.removedRegionIds)
-        || value.removedRegionIds.some(id => typeof id !== 'string' || !regionIds.includes(id))) throw new BrowserCaptureError('截图删除记录无效。');
+        || value.removedRegionIds.some(id => typeof id !== 'string' || !regionIds.includes(id))) throw new BrowserCaptureError(uiText('capture.invalidRemoval'));
       return value.removedRegionIds as string[];
     },
     async editQuestion(sessionId, intent, selectionKey, preparationSignal, conversationStamp) {
@@ -644,7 +656,7 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       const result: unknown = await reply.json();
       if (!reply.ok || !result || typeof result !== 'object' || !('sessionId' in result) || typeof result.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(result.sessionId)
         || !('opened' in result) || typeof result.opened !== 'boolean') {
-        throw new Error('更新未能确认，请重试；已建立的分支会保留在历史中。');
+        throw new Error(uiText('question.branchUnconfirmed'));
       }
       return { sessionId: result.sessionId, opened: result.opened };
     },
@@ -653,22 +665,24 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       preparationSignal?.throwIfAborted();
       const reply = await post('/bridge/answer/retry', JSON.stringify({ sessionId, intent }), activeSignal, false, owner);
       const result: unknown = await reply.json();
-      if (!result || typeof result !== 'object' || !('kind' in result)) throw new Error('重新回答结果未能确认，请重试。');
+      if (!result || typeof result !== 'object' || !('kind' in result)) throw new Error(uiText('retry.unconfirmed'));
       if (!reply.ok || result.kind !== 'success') {
-        const error = new Error('text' in result && typeof result.text === 'string' && result.text.length <= 160 ? result.text : '重新回答未能开始，请重试。');
+        // 仅展示已登记的产品提示，服务商诊断和原始响应留在本次请求内。
+        const message = refusalId(retryRefusals, 'text' in result ? result.text : undefined);
+        const error = new Error(uiText(message ?? 'answer.retryUnavailable'));
         Object.assign(error, { retryRejected: true }); throw error;
       }
     },
     async continuePending(sessionId, intent) {
       const reply = await post('/bridge/answer/continue-pending', JSON.stringify({sessionId, intent}), activeSignal);
       const result: unknown = await reply.json();
-      if (!result || typeof result !== 'object' || !('kind' in result)) throw new Error('继续结果未能确认，请重试。');
+      if (!result || typeof result !== 'object' || !('kind' in result)) throw new Error(uiText('continuation.unconfirmed'));
       if (result.kind === 'error') {
         const text = 'text' in result ? result.text : undefined;
         throw new AssistantUiError(text === PENDING_CONTINUATION_CANCELLED ? 'PENDING_CONTINUATION_CANCELLED'
           : text === PENDING_CONTINUATION_STOPPED ? 'PENDING_CONTINUATION_STOPPED' : 'PENDING_CONTINUATION_REJECTED');
       }
-      if (!reply.ok || result.kind !== 'success') throw new Error('继续结果未能确认，请重试。');
+      if (!reply.ok || result.kind !== 'success') throw new Error(uiText('continuation.unconfirmed'));
     },
     browserState: async () => decodeBrowserState(await browserCommand('/bridge/browser/state', {})),
     browserLinkedReadChoices: (sessionId, selectionKey, signal,viewStamp) => browserCommand('/bridge/browser/linked-sources', { sessionId, ...viewStamp?{viewStamp}:{selectionKey} }, signal),
@@ -686,44 +700,58 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       const validId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(v);
       const basePath = '/bridge/browser/regions/';
       const response = await browserCommand(basePath + 'start', { sessionId, selectionKey, maxRegions, ...gesture ? {gesture} : {} }, signal);
-      if (!response || typeof response !== 'object' || !('captureId' in response) || !validId(response.captureId)) throw new BrowserCaptureError('截图选择器未能打开。');
+      if (!response || typeof response !== 'object' || !('captureId' in response) || !validId(response.captureId)) throw new BrowserCaptureError(uiText('capture.openFailed'));
       const captureId = response.captureId;
       const combined = AbortSignal.any([activeSignal, signal]); let ending: Promise<readonly string[]> | undefined;
+      let sealing: Promise<void> | undefined;
       const dispose = () => ending ??= (async () => {
         signal.removeEventListener('abort', aborted);
+        // 发送和原生选区关闭可能同时到达。先发出的停止选择请求必须先结束。
+        // 请求失败仍要释放选区，错误由原来的发送方处理。
+        if (sealing) await sealing.catch(() => {});
         const reply = await post(basePath + 'end', JSON.stringify({ sessionId, captureId }), undefined, true, ownerView);
         if (!reply.ok) await captureFailure(reply);
         const result = await reply.json();
-        if (!Array.isArray(result?.removedRegionIds) || result.removedRegionIds.length > IMAGE_INPUT_LIMITS.maxCaptureOperations || !result.removedRegionIds.every(validId)) throw new BrowserCaptureError('截图结束状态无效。');
+        if (!Array.isArray(result?.removedRegionIds) || result.removedRegionIds.length > IMAGE_INPUT_LIMITS.maxCaptureOperations || !result.removedRegionIds.every(validId)) throw new BrowserCaptureError(uiText('capture.invalidEnd'));
         return result.removedRegionIds as string[];
       })();
       const aborted = () => { void dispose().catch(() => {}); }; signal.addEventListener('abort', aborted, { once: true });
       if (signal.aborted) { await dispose(); signal.throwIfAborted(); }
-      return { dispose, async seal() { await browserCommand(basePath + 'seal', { sessionId, captureId }, combined); },
+      return { dispose, async seal() {
+          combined.throwIfAborted();
+          if (ending) {
+            // 选择器已在关闭。复用同一份移除记录，不能再次操作已释放的选区。
+            await ending;
+          } else {
+            sealing ??= browserCommand(basePath + 'seal', { sessionId, captureId }, combined).then(() => {});
+            await sealing;
+          }
+          combined.throwIfAborted();
+        },
         async status() {
           const raw = await browserCommand(basePath + 'status', { sessionId, captureId }, combined);
           if (!raw || typeof raw !== 'object' || !('state' in raw) || !['pending','canceled'].includes(String(raw.state))
             || !('captureId' in raw) || raw.captureId !== captureId || !('finished' in raw) || typeof raw.finished !== 'boolean'
             || !('removedRegionIds' in raw) || !Array.isArray(raw.removedRegionIds) || raw.removedRegionIds.length > IMAGE_INPUT_LIMITS.maxCaptureOperations || !raw.removedRegionIds.every(validId)
-            || !('regions' in raw) || !Array.isArray(raw.regions) || raw.regions.length > IMAGE_INPUT_LIMITS.maxImagesPerMessage) throw new BrowserCaptureError('截图选择状态无效。');
+            || !('regions' in raw) || !Array.isArray(raw.regions) || raw.regions.length > IMAGE_INPUT_LIMITS.maxImagesPerMessage) throw new BrowserCaptureError(uiText('capture.invalidState'));
           const regions = raw.regions.map((v: unknown) => {
-            if (!v || typeof v !== 'object' || !('id' in v) || !validId(v.id) || !('state' in v) || !['pending','ready','canceled'].includes(String(v.state))) throw new BrowserCaptureError('截图选择区域无效。');
+            if (!v || typeof v !== 'object' || !('id' in v) || !validId(v.id) || !('state' in v) || !['pending','ready','canceled'].includes(String(v.state))) throw new BrowserCaptureError(uiText('capture.invalidSelection'));
             return { id: v.id, state: v.state as 'pending' | 'ready' | 'canceled', ...'reason' in v && typeof v.reason === 'string' ? { reason: v.reason } : {} };
           });
-          if (new Set(regions.map(r => r.id)).size !== regions.length) throw new BrowserCaptureError('截图选择区域重复。');
+          if (new Set(regions.map(r => r.id)).size !== regions.length) throw new BrowserCaptureError(uiText('capture.duplicateRegion'));
           return { state: raw.state as 'pending' | 'canceled', regions, finished: raw.finished, removedRegionIds: raw.removedRegionIds as string[], ...'reason' in raw && typeof raw.reason === 'string' ? { reason: raw.reason } : {} };
         },
         async read(regionId) {
-          if (!validId(regionId)) throw new BrowserCaptureError('截图区域无效。');
+          if (!validId(regionId)) throw new BrowserCaptureError(uiText('capture.invalidRegion'));
           const reply = await post(basePath + 'read', JSON.stringify({ sessionId, captureId, regionId }), combined);
           if (!reply.ok) await captureFailure(reply);
-          if (reply.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new BrowserCaptureError('截图格式无效。');
-          const data = await reply.arrayBuffer(), title = decodeURIComponent(reply.headers.get('x-aegis-capture-title') ?? '网页截图'), capturedAt = reply.headers.get('x-aegis-captured-at') ?? '';
-          if (!data.byteLength || data.byteLength > IMAGE_INPUT_LIMITS.maxImageBytes || title.length > 512 || capturedAt.length > 64 || !Number.isFinite(Date.parse(capturedAt))) throw new BrowserCaptureError('截图内容无效。');
+          if (reply.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new BrowserCaptureError(uiText('capture.invalidFormat'));
+          const data = await reply.arrayBuffer(), title = decodeURIComponent(reply.headers.get('x-aegis-capture-title') ?? uiText('capture.page')), capturedAt = reply.headers.get('x-aegis-captured-at') ?? '';
+          if (!data.byteLength || data.byteLength > IMAGE_INPUT_LIMITS.maxImageBytes || title.length > 512 || capturedAt.length > 64 || !Number.isFinite(Date.parse(capturedAt))) throw new BrowserCaptureError(uiText('capture.invalidContent'));
           return { blob: new Blob([data], { type: 'image/png' }), title, capturedAt };
         },
         async remove(regionId) {
-          if (!validId(regionId)) throw new BrowserCaptureError('截图区域无效。');
+          if (!validId(regionId)) throw new BrowserCaptureError(uiText('capture.invalidRegion'));
           await browserCommand(basePath + 'remove', { sessionId, captureId, regionId }, combined);
         },
       };
@@ -734,20 +762,14 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       if (!response.ok) {
         let code: string | undefined;
         try { const failure = await response.json(); if (typeof failure?.code === 'string') code = failure.code; } catch { /* Safe fallback. */ }
-        const messages: Record<string, string> = {
-          canceled: '已取消截图。', 'viewport-changed': '截图时页面大小或缩放发生变化，请重新框选。',
-          'stale-document': '页面已切换，请在当前网页重新框选。', 'scope-mismatch': '标签页已切换，请重新框选。',
-          'capture-too-large': '框选范围过大，请缩小范围后重试。', timeout: '截图等待超时，请重新框选。',
-          'unsupported-page': '当前页面暂不支持框选截图。',
-        };
-        throw new BrowserCaptureError(code && Object.hasOwn(messages, code) ? messages[code]! : '未取得截图，请在当前网页重新框选。', code);
+        throw new BrowserCaptureError(uiText(captureMessages.get(code ?? '') ?? 'capture.empty'), code);
       }
-      if (response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new BrowserCaptureError('截图格式无效。');
+      if (response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new BrowserCaptureError(uiText('capture.invalidFormat'));
       const data = await response.arrayBuffer();
-      if (!data.byteLength || data.byteLength > IMAGE_INPUT_LIMITS.maxImageBytes) throw new BrowserCaptureError('所选区域过大，请缩小后重新框选。');
-      const title = decodeURIComponent(response.headers.get('x-aegis-capture-title') ?? '网页截图');
+      if (!data.byteLength || data.byteLength > IMAGE_INPUT_LIMITS.maxImageBytes) throw new BrowserCaptureError(uiText('capture.oversizedRegion'));
+      const title = decodeURIComponent(response.headers.get('x-aegis-capture-title') ?? uiText('capture.page'));
       const capturedAt = response.headers.get('x-aegis-captured-at') ?? '';
-      if (title.length > 512 || capturedAt.length > 64 || !Number.isFinite(Date.parse(capturedAt))) throw new BrowserCaptureError('截图来源记录无效。');
+      if (title.length > 512 || capturedAt.length > 64 || !Number.isFinite(Date.parse(capturedAt))) throw new BrowserCaptureError(uiText('capture.invalidSource'));
       return { blob: new Blob([data], { type: 'image/png' }), title, capturedAt };
     },
     async acknowledgeBrowserSelection(sessionId, selectionKey, intentId, signal) {
@@ -758,34 +780,34 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
     },
     async openAssistantSettings() {
       try {
-        const result = await nativeReceipt('设置页打开结果未能确认，请检查浏览器标签页。', signal => browserCommand('/bridge/browser/settings', {}, signal));
+        const result = await nativeReceipt(uiText('settings.checkTabs'), signal => browserCommand('/bridge/browser/settings', {}, signal));
         if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) throw new Error('Invalid settings acknowledgement');
       }
-      catch { throw new Error('设置页打开结果未能确认，请检查浏览器标签页。'); }
+      catch { throw new Error(uiText('settings.checkTabs')); }
     },
     async openBrowserLink(sessionId, url, selectionKey) {
       const target = normalizeBrowserLink(url);
-      if (target === undefined) throw new Error('仅支持打开完整的 HTTP 或 HTTPS 链接。');
+      if (target === undefined) throw new Error(uiText('link.invalidScheme'));
       try {
         const result = await browserCommand('/bridge/browser/link', { sessionId, url: target, selectionKey });
         if (typeof result !== 'object' || result === null || Object.keys(result).length !== 1 || !('ok' in result) || result.ok !== true) throw new Error('Invalid link acknowledgement');
       } catch {
         // The tab might already exist even when its acknowledgement was lost.
-        throw new Error('链接打开结果未能确认，请检查浏览器标签页。');
+        throw new Error(uiText('link.checkTabs'));
       }
     },
     async showWorkspaceLink(sessionId, stamp, url) {
       const target = normalizeBrowserLink(url);
-      if (target === undefined) throw new Error('仅支持打开完整的 HTTP 或 HTTPS 链接。');
+      if (target === undefined) throw new Error(uiText('link.invalidScheme'));
       const result = await browserCommand('/bridge/browser/workspace-link', {sessionId, stamp, url: target});
       if (typeof result !== 'object' || result === null || Object.keys(result).length !== 1 || !('ok' in result) || result.ok !== true)
-        throw new Error('工作页展示尚未确认。');
+        throw new Error(uiText('workspace.showUnconfirmed'));
     },
     async workspacePreview(sessionId, stamp, query, signal) {
-      if (!validWorkspacePreviewQuery(query)) throw Error('工作页预览请求无效。');
+      if (!validWorkspacePreviewQuery(query)) throw Error(uiText('workspace.invalidPreview'));
       const raw = await browserCommand('/bridge/browser/workspace-preview', {sessionId, stamp, query}, signal);
       const result = parseWorkspacePreview(raw, query);
-      if (!result) throw Error('工作页预览尚未确认。');
+      if (!result) throw Error(uiText('workspace.previewUnconfirmed'));
       return result;
     },
     rememberSubmissionInterruption(requestId, target, model) {
@@ -816,33 +838,33 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
     async conversationView(signal) {
       const active = AbortSignal.any([activeSignal, ...signal ? [signal] : []]);
       const response = await post('/bridge/browser/conversation-view', JSON.stringify({operation: 'state'}), active);
-      if (!response.ok) throw new Error('对话连接暂时不可用，请重试。');
+      if (!response.ok) throw new Error(uiText('chat.unavailable'));
       const result = parseConversationView(await response.json());
       active.throwIfAborted();
-      if (!result) throw new Error('对话连接返回了无效状态。');
+      if (!result) throw new Error(uiText('chat.invalidResponse'));
       return result;
     },
     async prepareWorkspaceRequest(sessionId, requestId, stamp, currentSourceKey, signal,linkedSources) {
       const active = AbortSignal.any([activeSignal, signal]);
       const response = await post('/bridge/browser/workspace-request/prepare',
         JSON.stringify({sessionId, requestId, stamp, currentSourceKey,...linkedSources?.length?{linkedSources}:{} }), active);
-      if (!response.ok) throw new Error('当前对话或页面连接已变化，请重试；草稿已保留。');
+      if (!response.ok) throw new Error(uiText('chat.connectionChanged'));
       const value: unknown = await response.json(); active.throwIfAborted();
       if (!value || typeof value !== 'object' || Object.keys(value).length !== 1 || !('prepared' in value) || value.prepared !== true)
-        throw new Error('工作页请求尚未确认；草稿已保留。');
+        throw new Error(uiText('workspace.requestUnconfirmed'));
     },
     async releaseWorkspacePreparation(sessionId, requestId) {
       const response = await post('/bridge/browser/workspace-request/release', JSON.stringify({sessionId, requestId}), activeSignal);
-      if (!response.ok) throw new Error('尚未确认准备请求已清理。');
+      if (!response.ok) throw new Error(uiText('chat.cleanupUnconfirmed'));
     },
     async selectConversation(sessionId, expectedStamp, signal) {
       if (!/^[A-Za-z0-9_-]{1,160}$/.test(sessionId) || !conversationViewStamp(expectedStamp)) throw new Error('Invalid conversation selection');
       const active = AbortSignal.any([activeSignal, ...signal ? [signal] : []]);
       const response = await post('/bridge/browser/conversation-view', JSON.stringify({operation: 'select', sessionId, expectedStamp}), active);
-      if (!response.ok) throw new Error(response.status === 409 ? '消息正在发送或对话正在切换，请稍后重试。' : '对话切换未确认，请重试。');
+      if (!response.ok) throw new Error(response.status === 409 ? uiText('chat.busy') : uiText('chat.switchUnconfirmed'));
       const result = parseConversationView(await response.json());
       active.throwIfAborted();
-      if (!result || result.sessionId !== sessionId) throw new Error('对话切换未确认，请重新读取当前对话。');
+      if (!result || result.sessionId !== sessionId) throw new Error(uiText('chat.switchReload'));
       return result;
     },
     async createWindowConversation(expectedStamp, currentSourceKey, signal) {
@@ -851,9 +873,9 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       const active = AbortSignal.any([activeSignal, ...signal ? [signal] : []]);
       const response = await post('/bridge/browser/conversation-view',
         JSON.stringify({operation:'create',expectedStamp,...currentSourceKey !== undefined ? {currentSourceKey} : {}}), active);
-      if (!response.ok) throw new Error('新对话暂未能确认，请检查当前聊天后重试。');
+      if (!response.ok) throw new Error(uiText('chat.newCheck'));
       const result = parseBrowserSurfaceState(await response.json()); active.throwIfAborted();
-      if (result.conversationLifecycleVersion !== 1 || !result.materialView?.sessionId) throw new Error('新对话状态尚未确认。');
+      if (result.conversationLifecycleVersion !== 1 || !result.materialView?.sessionId) throw new Error(uiText('chat.newStatus'));
       return result;
     },
   };
