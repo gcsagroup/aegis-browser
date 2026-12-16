@@ -1204,6 +1204,21 @@ test('同步冲突对话框读出标题和本次资料类别，初始焦点停�
   assert.deepEqual([...dialog.querySelectorAll('[autofocus]')].map(button => button.value), ['cancel']);
 });
 
+test('同步冲突仅在用户明确选择后返回副本，Esc 空值与取消均中止', async () => {
+  const account = read('aegis/account.js');
+  const source = account.slice(account.indexOf('async function decision('), account.indexOf('async function choose('));
+  const decide = vm.runInNewContext(source + '\n decision', {background: false});
+  for (const answer of ['', 'cancel', 'upload', 'restore']) {
+    const dialog = new EventTarget();
+    dialog.showModal = () => {
+      dialog.returnValue = answer;
+      dialog.dispatchEvent(new Event('close'));
+    };
+    if (answer === 'upload' || answer === 'restore') assert.equal(await decide(dialog), answer);
+    else await assert.rejects(decide(dialog), /cancelled/);
+  }
+});
+
 test('账号和同步类别使用浏览器界面语言，覆盖网站自定义语言', () => {
   const html = read('aegis/account.html');
   assert.match(html, /<html lang="\$i18n\{aegisLocale\}">/);

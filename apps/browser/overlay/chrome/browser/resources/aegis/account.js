@@ -342,7 +342,8 @@ async function decision(dialog) {
   );
   dialog.showModal();
   const answer = await closed;
-  if (answer === "cancel") throw new Error("cancelled");
+  // 浏览器以 Esc 关闭时可能返回空串，不能将它当成使用云端副本或确认迁移。
+  if (!answer || answer === "cancel") throw new Error("cancelled");
   return answer;
 }
 async function choose(kind) {
