@@ -181,6 +181,35 @@ def preview(report):
     })
 
 
+def matching_desktop_pr(version, commit):
+    """只读核对同仓库的跨平台候选，不检出或执行候选代码。"""
+    prefix = f"refs/heads/codex/upstream-{version.split('.')[0]}-stable-"
+    for line in git("ls-remote", "--heads", "origin", prefix + "*").splitlines():
+        sha, ref = line.split()
+        if not re.fullmatch(re.escape(prefix) + r"[0-9]{8}", ref):
+            continue
+        branch = ref.removeprefix("refs/heads/")
+        query = f"repos/{REPO}/pulls?base=main&head=gcsagroup:{branch}&state=open"
+        for pull in json.loads(gh("api", query)):
+            head = pull["head"]
+            if (head["repo"]["full_name"] != REPO or head["ref"] != branch or
+                    pull["state"] != "open" or pull["base"]["ref"] != "main"):
+                continue
+            git("fetch", "--quiet", "--no-tags", "origin", ref)
+            if head["sha"] != sha or git("rev-parse", "FETCH_HEAD") != sha:
+                raise ValueError("跨平台候选在核对期间更新，请重新检查")
+            override = f"{BROWSER}/ci-pins/mac.json"
+            if git("ls-tree", sha, "--", override):
+                pin = json.loads(git("cat-file", "blob", f"{sha}:{override}"))
+                if (pin["version"], pin["commit"]) == (version, commit):
+                    return int(pull["number"])
+                continue
+            if (git("cat-file", "blob", f"{sha}:{BROWSER}/CHROMIUM_VERSION") == version and
+                    git("cat-file", "blob", f"{sha}:{BROWSER}/CHROMIUM_COMMIT") == commit):
+                return int(pull["number"])
+    return None
+
+
 def ensure_pr(report):
     version, commit = mac_target(report)
     base = git("rev-parse", "HEAD")
@@ -235,6 +264,16 @@ def ensure_pr(report):
     else:
         if prs:
             raise ValueError("已有 PR 的分支消失")
+        existing = matching_desktop_pr(version, commit)
+        if existing:
+            message = (f"Chromium {version} 的相同提交已在跨平台 PR #{existing} 中跟进。"
+                       "跳过重复建单，仍需在原 PR 完成 Mac 构建和验收。")
+            print(message)
+            if os.environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
+                    print(message, file=stream)
+            output(changed="false")
+            return
         expected = update_tree(version, commit, *next_product(base))
         git("-c", "user.name=Aegis Upstream Bot", "-c", "user.email=aegis-upstream@users.noreply.github.com",
             "commit", "-m", f"fix(browser): 跟进 Mac Chromium {version}")
