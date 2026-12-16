@@ -118,6 +118,67 @@ class SourceTest(unittest.TestCase):
 
 
 class PullRequestTest(unittest.TestCase):
+    def test_matching_desktop_pr_does_not_publish_or_promote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repo, remote = root / "product", root / "remote.git"
+            init(repo)
+            git(root, "init", "--bare", str(remote))
+            git(repo, "remote", "add", "origin", str(remote))
+            browser = repo / pr.BROWSER
+            browser.mkdir(parents=True)
+            (browser / "CHROMIUM_VERSION").write_text("1.0.0.1\n")
+            (browser / "CHROMIUM_COMMIT").write_text("a" * 40)
+            base = commit(repo, "主线")
+            git(repo, "push", "origin", "main")
+            branch = "codex/upstream-1-stable-20261217"
+            git(repo, "checkout", "-b", branch)
+            version, revision = "1.0.0.2", "b" * 40
+            (browser / "CHROMIUM_VERSION").write_text(version + "\n")
+            (browser / "CHROMIUM_COMMIT").write_text(revision + "\n")
+            sha = commit(repo, "已有跨平台适配")
+            git(repo, "push", "origin", branch)
+            git(repo, "checkout", "main")
+            head = {"repo": {"full_name": pr.REPO}, "ref": branch, "sha": sha}
+            pull = {"number": 17, "state": "open", "head": head, "base": {"ref": "main"}}
+            report = {"status": "checked", "candidates": {"Mac": {"version": version, "commit": revision}}}
+
+            def query(action, path):
+                self.assertEqual(action, "api")
+                return json.dumps([pull] if f":{branch}&state=open" in path else [])
+
+            original = Path.cwd()
+            os.chdir(repo)
+            try:
+                summary = root / "summary.md"
+                with patch.dict(os.environ, GH_TOKEN=os.urandom(16).hex(), GITHUB_STEP_SUMMARY=str(summary)), \
+                        patch.object(pr, "gh", side_effect=query), patch.object(pr, "output") as output:
+                    before = git(repo, "ls-remote", "--heads", "origin")
+                    pr.ensure_pr(report)
+                    output.assert_called_once_with(changed="false")
+                    self.assertIn("#17", summary.read_text())
+                    self.assertEqual(git(repo, "ls-remote", "--heads", "origin"), before)
+                    self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+                    self.assertIsNone(pr.matching_desktop_pr(version, "c" * 40))
+                    self.assertIsNone(pr.matching_desktop_pr("1.0.0.3", revision))
+                    with patch.dict(head, repo={"full_name": "fork/browser"}):
+                        self.assertIsNone(pr.matching_desktop_pr(version, revision))
+                    with patch.dict(head, sha=base), self.assertRaisesRegex(ValueError, "期间更新"):
+                        pr.matching_desktop_pr(version, revision)
+                    with patch.dict(pull, state="closed"):
+                        self.assertIsNone(pr.matching_desktop_pr(version, revision))
+                    git(repo, "checkout", branch)
+                    override = browser / "ci-pins/mac.json"
+                    override.parent.mkdir()
+                    override.write_text(json.dumps({"version": version, "commit": "c" * 40}))
+                    head["sha"] = commit(repo, "独立 Mac 版本")
+                    git(repo, "push", "origin", branch)
+                    git(repo, "checkout", "main")
+                    self.assertIsNone(pr.matching_desktop_pr(version, revision))
+                    self.assertEqual(pr.matching_desktop_pr(version, "c" * 40), 17)
+            finally:
+                os.chdir(original)
+
     def test_next_product_only_uses_build_numbers_from_current_train(self):
         old, current = "a" * 40, "b" * 40
         refs = [f"refs/heads/codex/chromium-mac-1.0.0.{i}-{sha[:12]}" for i, sha in enumerate((old, current), 1)]
