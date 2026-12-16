@@ -1195,6 +1195,15 @@ test('分组与打开链接按需提供单一参数，只填写草稿，切换�
   assert.deepEqual(calls, [['预览在新标签页打开链接 https://example.org/', 3], ['预览标签分组，组名为 待读', 3]]);
 });
 
+test('同步冲突对话框读出标题和本次资料类别，初始焦点停在取消', () => {
+  const dialog = JSDOM.fragment(read('aegis/account.html')).querySelector('#decision');
+  const title = dialog.querySelector('[data-copy="conflictTitle"]');
+  assert.ok(title.id);
+  assert.equal(dialog.getAttribute('aria-labelledby'), title.id);
+  assert.equal(dialog.getAttribute('aria-describedby'), dialog.querySelector('#subject').id);
+  assert.deepEqual([...dialog.querySelectorAll('[autofocus]')].map(button => button.value), ['cancel']);
+});
+
 test('账号和同步类别使用浏览器界面语言，覆盖网站自定义语言', () => {
   const html = read('aegis/account.html');
   assert.match(html, /<html lang="\$i18n\{aegisLocale\}">/);

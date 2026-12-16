@@ -198,13 +198,13 @@
         </div>
       </form>
     </dialog>
-    <dialog id="decision">
-      <h2 data-copy="conflictTitle"></h2>
+    <dialog id="decision" aria-labelledby="conflict-title" aria-describedby="subject">
+      <h2 id="conflict-title" data-copy="conflictTitle"></h2>
       <p id="subject"></p>
       <form method="dialog" class="actions">
         <button value="upload" data-copy="local"></button
         ><button value="restore" class="secondary" data-copy="cloud"></button
-        ><button value="cancel" class="secondary" data-copy="cancel"></button>
+        ><button value="cancel" class="secondary" data-copy="cancel" autofocus></button>
       </form>
     </dialog>
   </body>
