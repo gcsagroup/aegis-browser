@@ -1931,7 +1931,8 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         }
     }
 
-    private func makeListener(port: UInt16, tunnels: any AccessHTTPTunnelOpening) async throws -> AccessHTTPInboundListener {
+    private func makeListener(port: UInt16, tunnels: any AccessHTTPTunnelOpening,
+                              preparedSocket: NWListener? = nil) async throws -> AccessHTTPInboundListener {
         let registration = AccessRegistration(
             id: try AccessRegistrationID("reg-webkit-\(port)"),
             owner: try AccessOwner(channel: 1, profile: "ordinary", partition: "default"),
@@ -1940,6 +1941,9 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
             credentialSlot: try AccessCredentialSlot(id: "cred-webkit-\(port)"),
             lease: try AccessLease(generation: 1, expiresAt: Date().addingTimeInterval(60))
         )
+        if let preparedSocket {
+            return try AccessHTTPInboundListener(registration: registration, preparedSocket: preparedSocket, tunnels: tunnels)
+        }
         return try AccessHTTPInboundListener(registration: registration, tunnels: tunnels)
     }
 
@@ -5098,10 +5102,13 @@ extension AccessHostRecoveryWebKitTests {
     }
 
     private func checkOverseasPendingAddress(expire: Bool) async throws {
-        let host = "overseas-pending.invalid"
-        let port: UInt16 = 18_499
+        // WebKit 可能异步重试上次请求。分开监听端口，重复运行也只认本次目标。
+        let host = "overseas-\(UUID().uuidString.lowercased()).invalid"
+        let socket = try await AccessEmbeddedProxyEntrySession.reserveLoopbackSocket()
+        defer { socket.cancel() }
+        let port = try XCTUnwrap(socket.port?.rawValue)
         let tunnel = AnsweringOpener()
-        let listener = try await makeListener(port: port, tunnels: tunnel)
+        let listener = try await makeListener(port: port, tunnels: tunnel, preparedSocket: socket)
         try await listener.start(at: Date(timeIntervalSince1970: 1_700_000_000))
         defer { try? listener.stop() }
         let gate = WindowPrepareGate()
@@ -5136,7 +5143,7 @@ extension AccessHostRecoveryWebKitTests {
             gate.finish()
             try await Task.sleep(for: .milliseconds(120))
             XCTAssertEqual(tab.recoveryLoadCount, 0)
-            XCTAssertTrue(tunnel.authorities.isEmpty)
+            XCTAssertTrue(tunnel.authorities.isEmpty, "到期后不应新建连接，实测 \(tunnel.authorities)")
             let snapshot = coordinator.snapshot(for: tab)
             XCTAssertEqual(snapshot.intentStatus, .overseasUnavailable)
             XCTAssertEqual(snapshot.connection, .unavailable)
