@@ -307,6 +307,7 @@ func (f *Flow) quotaWrite(w io.Writer, p []byte, start, end int, path string) (i
 	} else {
 		f.down += int64(actual)
 	}
+	f.countUser(direction, int64(actual))
 	frame := map[string]any{"op": "commit", "direction": direction, "ticket": ticket, "bytes": actual, "complete": known, "measuredAt": measuredAt}
 	ackErr := f.reliableSend(frame)
 	if ackErr != nil {
