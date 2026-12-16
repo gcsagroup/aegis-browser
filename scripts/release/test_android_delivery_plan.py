@@ -16,6 +16,16 @@ SHA = 'a' * 40
 
 
 class PlanTests(unittest.TestCase):
+    def test_four_part_product_mapping_preserves_upgrade_order_and_legacy_tags(self):
+        mapping = receipt.android_version.coordinates
+        self.assertEqual(mapping('0.8.0.1'), ('0.8.0', 2007800001))
+        self.assertLess(mapping('0.8.0.999')[1], mapping('0.8.1.1')[1])
+        self.assertLess(mapping('8.99.99.999')[1], receipt.MAX_CODE)
+        self.assertEqual(plan.candidate_tag('0.8.0', 'alpha', '2007800001'),
+                         'candidate/android/v0.8.0.1-alpha')
+        self.assertEqual(plan.candidate_tag('7.2.0.339', 'release', '2007000339'),
+                         'candidate/android/7.2.0.339-release.2007000339')
+
     def simple(self, **inputs):
         base = {'operation': '查询状态 / Status', 'product': 'Alpha · 仅内测 / Internal only',
                 'version': '7.2.0.339', 'build': '2007000339'}

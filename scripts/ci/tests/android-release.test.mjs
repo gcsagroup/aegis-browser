@@ -174,14 +174,20 @@ test('preflight stays closed until Android release is enabled on current main', 
   assert.equal((await androidReleasePreflight(sha, options)).line, 'main');
   await assert.rejects(androidReleasePreflight(sha, {...options, environment: {...environment, AEGIS_ANDROID_RELEASE_ENABLED: 'false'}}), /enabled/iu);
   await assert.rejects(androidReleasePreflight(sha, {...options, quality: async () => false}), /quality/iu);
-  await assert.rejects(androidReleasePreflight(sha, {...options, environment: {...environment, RELEASE_DESTINATION: 'github-draft', RELEASE_TAG: 'candidate/android/7.2.0.339-release.1'}}), /tag/iu);
   await assert.rejects(androidReleasePreflight(sha, {...options, environment: {...environment, GITHUB_REPOSITORY: 'quinn521/aegis-browser'}}), /canonical upstream/iu);
-  const admitted = await androidReleasePreflight(sha, {...options, environment: {...environment, RELEASE_DESTINATION: 'github-draft',
-    RELEASE_TAG: 'candidate/android/7.2.0.339-release.2007000339'}});
-  assert.equal(admitted.releaseReady, false);
-  const semantic = await androidReleasePreflight(sha, {...options, environment: {...environment, RELEASE_DESTINATION: 'github-draft',
-    RELEASE_TAG: 'candidate/android/0.8.0-alpha.1'}});
-  assert.equal(semantic.releaseReady, false);
+  const draft = (suffix, read = api) => androidReleasePreflight(sha, {...options, api: read,
+    environment: {...environment, RELEASE_DESTINATION: 'github-draft', RELEASE_TAG: 'candidate/android/' + suffix}});
+  for (const suffix of ['7.2.0.339-release.2007000339', '0.8.0-alpha.1',
+    'v0.8.0.1-alpha', 'v0.8.1.1-beta', 'v8.99.99.999-release']) {
+    assert.equal((await draft(suffix)).releaseReady, false, suffix);
+  }
+  for (const suffix of ['7.2.0.339-release.1', '0.8.0.1-alpha', 'v0.8.0-alpha', 'v0.8.0.1-alpha.2007800001',
+    'v9.0.0.1-alpha', 'v0.100.0.1-beta', 'v0.8.100.1-beta', 'v0.08.0.1-alpha', 'v0.8.0.01-alpha',
+    'v0.8.0.0-release', 'v0.8.0.1000-release', 'v0.8.0.1-stable']) {
+    await assert.rejects(draft(suffix), /Exact Android candidate tag/u, suffix);
+  }
+  const movedTag = (repo, path) => path.startsWith('/commits/') ? {sha: 'b'.repeat(40)} : api(repo, path);
+  await assert.rejects(draft('v0.8.0.1-alpha', movedTag), /points to another source/u);
 });
 
 test('a pinned Package continues after a protected main fast-forward', async () => {

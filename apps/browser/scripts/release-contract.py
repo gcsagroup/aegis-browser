@@ -13,6 +13,11 @@ spec = importlib.util.spec_from_file_location('macos_sparkle', Path(__file__).wi
 sparkle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sparkle)
 
+android_version_spec = importlib.util.spec_from_file_location(
+    'android_version', Path(__file__).with_name('android_version.py'))
+android_version_policy = importlib.util.module_from_spec(android_version_spec)
+android_version_spec.loader.exec_module(android_version_policy)
+
 
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -158,13 +163,23 @@ def read_version(text, *, android=False):
 
 
 def android_install_version(browser, header):
-    version, number, label = read_version(header, android=True)
     args = (browser / 'args/aegis-android.gn').read_text()
     codes = re.findall(r'^android_override_version_code = "([0-9]+)"$', args, re.M)
     names = re.findall(r'^android_override_version_name = "([^"\n]+)"$', args, re.M)
     code = int(codes[0]) if len(codes) == 1 else 0
     if not 1 <= code <= 2100000000:
         raise ValueError('Android版本号超出发行范围，需保持升级连续性的版本迁移')
+    metadata = browser / 'args/android-delivery-version.json'
+    if metadata.exists() and 'productVersion' in json.loads(metadata.read_text()):
+        version = android_version_policy.read_product(browser)
+        short, expected_code = android_version_policy.coordinates(version)
+        build = int(version.rsplit('.', 1)[-1])
+        if (names != [short] or code != expected_code or
+                f'kProductVersion[] = "{version}";' not in header or
+                f'kProductVersionLabel[] = "Ver {short} ({build})";' not in header):
+            raise ValueError('Android 补丁或 GN 字段与产品版本来源不一致')
+        return version, build, short, code
+    version, number, label = read_version(header, android=True)
     if code % 10000 != number or names != [label] or str(code) != codes[0]:
         raise ValueError('产品版本与对应平台的打包元数据不一致')
     return version, number, label, code
@@ -203,6 +218,8 @@ def validate_version(src, browser, previous=0, enforce_history=False, platform='
     if enforce_history:
         validate_android_history(browser, code, android_label)
     version, number = (android_version, android_number) if platform == 'android' else desktop_product
+    if platform == 'android' and android_version_policy.product_from_coordinates(android_label, code) is not None:
+        number = code - android_version_policy.CODE_BASE
     require_forward(version, number, previous, macos=platform == 'mac')
     return version, number
 
