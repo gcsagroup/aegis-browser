@@ -785,3 +785,6 @@
 0785-link-conflict-dialog-accessibility.patch
 0786-cancel-empty-link-decision.patch
 0787-show-authorizable-quota.patch
+0788-generate-desktop-version-train-metadata.patch
+0789-allow-seven-digit-mac-product-builds.patch
+0790-version-comparison-test.patch
