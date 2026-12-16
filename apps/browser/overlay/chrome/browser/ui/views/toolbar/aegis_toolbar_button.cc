@@ -2978,7 +2978,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       };
       row(Copy(u"总额度", u"Total quota", u"總額度"), bytes("quotaBytes"));
       row(Copy(u"已用", u"Used", u"已用"), bytes("usedBytes"));
-      row(Copy(u"剩余", u"Remaining", u"剩餘"), bytes("remainingBytes"));
+      if (const auto* available = data->FindString("availableBytes")) {
+        if (*status == "active" && *available == "0") {
+          status_text = Copy(u"剩余额度已预留，暂不可用", u"Remaining quota is reserved",
+                             u"剩餘額度已預留，暫時無法使用");
+        }
+        row(Copy(u"预留流量", u"Reserved data", u"預留流量"), bytes("heldBytes"));
+        row(Copy(u"当前可用", u"Available now", u"目前可用"), bytes("availableBytes"));
+      } else {
+        row(Copy(u"剩余", u"Remaining", u"剩餘"), bytes("remainingBytes"));
+      }
       row(Copy(u"上传", u"Uploaded", u"上傳"), bytes("uploadedBytes"));
       row(Copy(u"下载", u"Downloaded", u"下載"), bytes("downloadedBytes"));
       const auto* quota_source = data->FindString("quotaSource");

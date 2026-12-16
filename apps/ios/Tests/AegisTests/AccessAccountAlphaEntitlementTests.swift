@@ -22,6 +22,21 @@ final class AccessAccountAlphaEntitlementTests: XCTestCase {
         return result
     }
 
+    func testManagedReservationsPreserveConfirmedTotalsAndRejectMixedResponses() throws {
+        var fields = legacy
+        fields["heldBytes"] = "9007199254740988"
+        XCTAssertThrowsError(try validated(fields))
+        fields["availableBytes"] = "0"
+        XCTAssertEqual(try validated(fields).remainingBytes, "9007199254740988")
+        XCTAssertThrowsError(try validated(none.merging(fields) { old, _ in old }))
+        fields["availableBytes"] = "1"
+        XCTAssertThrowsError(try validated(fields))
+        fields["heldBytes"] = "9007199254740987"
+        XCTAssertEqual(try validated(fields).availableBytes, "1")
+        fields["heldBytes"] = NSNull()
+        XCTAssertThrowsError(try validated(fields))
+    }
+
     func testLegacyWireAndLegacyConstructorRemainCompatible() throws {
         let result = try validated(legacy)
         XCTAssertNil(result.quotaSource)
