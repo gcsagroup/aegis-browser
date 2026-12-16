@@ -332,8 +332,10 @@ test('159 下拉搜索独立更新查询，不写入页面搜索历史', () => {
     '../search_metrics_recorder.js': {SearchMetricsRecorder: class {}},
   }, {customElements: {define() {}}});
   const view = new SettingsUiElement();
+  // 模板单独传递回调，脱离属性调用时也要更新原组件。
+  const changeSearch = view.onSearchChanged_;
   for (const detail of ['隐私', '隐私设置', '']) {
-    view.onSearchChanged_({detail});
+    changeSearch({detail});
     assert.equal(view.lastSearchQuery_, detail);
   }
   assert.throws(() => view.onSearchResultInteraction_(), assert.AssertionError);

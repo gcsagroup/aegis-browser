@@ -129,7 +129,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
    * Prevent clicks on sidebar items from navigating. These are only links for
    * accessibility purposes, taps are handled separately.
    */
-  protected onLinkClick_(event: Event) {
+  protected readonly onLinkClick_ = (event: Event) => {
     const link = (event.target as HTMLElement).closest('a');
     if (!link) return;
     if (link.id === 'extensionsLink') {
@@ -138,7 +138,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
     }
     if (link.id === 'autofill') this.onAutofillClick_();
     event.preventDefault();
-  }
+  };
 
   /**
    * Keeps both menus in sync. `path` needs to come from
@@ -149,7 +149,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
     this.$.menu.selected = path;
   }
 
-  protected onIronActivate_(event: CustomEvent<{selected: string}>) {
+  protected readonly onIronActivate_ = (event: CustomEvent<{selected: string}>) => {
     const path = event.detail.selected;
     this.metricsBrowserProxy_.recordSettingsNavCategoryClicked();
 
@@ -167,7 +167,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
       event.preventDefault();
       this.currentRouteChanged(Router.getInstance().currentRoute);
     }
-  }
+  };
 
   protected onExtensionsLinkClick_() {
     chrome.metricsPrivate.recordUserAction(

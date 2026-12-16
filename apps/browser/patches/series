@@ -786,3 +786,4 @@
 0786-downloads-event-binding.patch
 0787-bump-desktop-build-451.patch
 0788-bump-desktop-build-452.patch
+0789-bind-settings-event-handlers.patch

@@ -279,7 +279,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
   /**
    * Handles the 'search-changed' event fired from the toolbar.
    */
-  protected onSearchChanged_(e: CustomEvent<string>) {
+  protected readonly onSearchChanged_ = (e: CustomEvent<string>) => {
     if (this.isSettingsSearch2026Enabled_) {
       this.lastSearchQuery_ = e.detail;
       return;
@@ -309,12 +309,12 @@ export class SettingsUiElement extends SettingsUiElementBase {
     if (router.getQueryParameters().get('search') !== (query || null)) {
       this.$.toolbar.getSearchField().setValue(this.lastSearchQuery_, true);
     }
-  }
+  };
 
   /**
    * Handles the 'search-finished' event fired from settings-main.
    */
-  protected onSearchFinished_(e: CustomEvent<SearchFinishedDetail>) {
+  protected readonly onSearchFinished_ = (e: CustomEvent<SearchFinishedDetail>) => {
     assert(!this.isSettingsSearch2026Enabled_);
     this.searchMetricsRecorder_.onSearchFinished(
         e.detail.query, e.detail.matchCount);
@@ -328,33 +328,33 @@ export class SettingsUiElement extends SettingsUiElementBase {
     this.searchResult_ = null;
     link.focus({preventScroll: true});
     this.restorePosition_(result.top);
-  }
+  };
 
   /**
    * Handles the 'search-result-interaction' event fired from settings-main.
    */
-  protected onSearchResultInteraction_() {
+  protected readonly onSearchResultInteraction_ = () => {
     assert(!this.isSettingsSearch2026Enabled_);
     this.searchMetricsRecorder_.onSearchResultInteraction();
-  }
+  };
 
   /**
    * Called when a section is selected.
    */
-  protected onIronActivate_() {
+  protected readonly onIronActivate_ = () => {
     this.$.drawer.close();
-  }
+  };
 
-  protected onSettingsHomeClick_(event: MouseEvent) {
+  protected readonly onSettingsHomeClick_ = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
         event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     Router.getInstance().navigateTo(routes.AEGIS, undefined, true);
-  }
+  };
 
-  protected onCrToolbarMenuClick_() {
+  protected readonly onCrToolbarMenuClick_ = () => {
     this.$.drawer.toggle();
-  }
+  };
 
   /**
    * When this is called, The drawer animation is finished, and the dialog no
@@ -364,7 +364,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
    * used to scroll the container, and pressing tab focuses a component in
    * settings.
    */
-  protected onMenuClose_() {
+  protected readonly onMenuClose_ = () => {
     if (!this.$.drawer.wasCanceled()) {
       // If a navigation happened, SettingsMain handles focusing the
       // corresponding section.
@@ -378,20 +378,20 @@ export class SettingsUiElement extends SettingsUiElementBase {
     listenOnce(this.$.container, ['blur', 'pointerdown'], () => {
       this.$.container.removeAttribute('tabindex');
     });
-  }
+  };
 
   protected getLeftMenuHidden_(): boolean {
     // 分类包含子项。窄窗口始终使用带完整标签和键盘导航的原生抽屉。
     return this.narrow_;
   }
 
-  protected onToolbarNarrowChanged_(e: CustomEvent<{value: boolean}>) {
+  protected readonly onToolbarNarrowChanged_ = (e: CustomEvent<{value: boolean}>) => {
     this.narrow_ = e.detail.value;
-  }
+  };
 
-  protected onToolbarSpinnerActiveChanged_(e: CustomEvent<{value: boolean}>) {
+  protected readonly onToolbarSpinnerActiveChanged_ = (e: CustomEvent<{value: boolean}>) => {
     this.toolbarSpinnerActive_ = e.detail.value;
-  }
+  };
 
   private onNarrowChanged_() {
     if (this.$.drawer.open && !this.narrow_) {
