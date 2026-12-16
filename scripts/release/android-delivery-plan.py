@@ -63,7 +63,7 @@ def reject_constant(_value):
 
 
 def candidate_tag(version, profile, build):
-    return f'candidate/android/{version}-{profile}.{build}'
+    return receipt.release_tag(version, profile, build, candidate=True)
 
 
 def blank():
