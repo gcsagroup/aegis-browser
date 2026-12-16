@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import BrowserKit
 @testable import Aegis
@@ -553,6 +554,61 @@ final class AccessAccountSessionTests: XCTestCase {
         XCTAssertFalse(account.hasSelectedProxy(for: tab.id, host: try XCTUnwrap(slow.host)))
         XCTAssertThrowsError(try downloads.start(.init(urls: [slow]), accessSession: route))
         try await waitUntil { downloads.items.contains { $0.id == transfer && [.failed, .cancelled].contains($0.state) } }
+    }
+
+    private final class RejectedNavigation: NSObject, WKNavigationDelegate {
+        var rejected = false
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            rejected = (error as NSError).code != NSURLErrorCancelled
+        }
+    }
+
+    // 本机目标只接受计量节点转发且不带认证头的请求。这里独立验证 WebKit 传输层。
+    func testControlledWebKitUsesSeparateAccountLeases() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let origin = env["AEGIS_S3_ORIGIN"] else { throw XCTSkip("需要本机计量节点") }
+        let client = try AccessAccountClient(origin: origin, allowSimulatorLoopback: true)
+        let target = try XCTUnwrap(env["AEGIS_S3_HTTPS_URL"].flatMap(URL.init(string:)))
+            .deletingLastPathComponent().appendingPathComponent("page")
+        guard client.endpoint.host == "127.0.0.1", target.host == "paid-wire.invalid" else {
+            throw AccountQueryError.invalid
+        }
+        func provision(_ prefix: String, mode: AccessNodeMode) async throws -> (AccessAccountCredential, AccessNodeLease) {
+            let identity = AccessAccountCredential(accountID: try XCTUnwrap(env[prefix + "ID"]),
+                                                   token: try XCTUnwrap(env[prefix + "TOKEN"]),
+                                                   endpoint: client.endpoint.absoluteString)
+            let status = try await client.read(identity)
+            let lease = try await client.issue(identity, contextID: UUID(), mode: mode, periodID: XCTUnwrap(status.periodId))
+            return (identity, lease)
+        }
+        func open(_ lease: AccessNodeLease, observer: RejectedNavigation? = nil) throws -> WKWebView {
+            let route = try lease.proxyConfiguration()
+            XCTAssertFalse(route.allowFailover)
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.websiteDataStore.proxyConfigurations = [route]
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: config)
+            view.navigationDelegate = observer
+            _ = try XCTUnwrap(view.load(URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)))
+            return view
+        }
+        let (a, regular) = try await provision("AEGIS_S3_", mode: .regular)
+        let (b, otr) = try await provision("AEGIS_S3_B_", mode: .private)
+        XCTAssertTrue(regular.credentialId != otr.credentialId)
+        let first = try open(regular), second = try open(otr)
+        XCTAssertFalse(first.configuration.websiteDataStore === second.configuration.websiteDataStore)
+        try await waitUntil(timeout: .seconds(12)) {
+            first.title == "Metered webpage" && second.title == "Metered webpage"
+        }
+        try await client.revoke(b, lease: otr)
+        let observer = RejectedNavigation()
+        let denied = try open(otr, observer: observer)
+        let live = try open(regular)
+        try await waitUntil(timeout: .seconds(12)) {
+            live.title == "Metered webpage" && observer.rejected
+        }
+        XCTAssertNotEqual(denied.title, "Metered webpage")
+        try await client.revoke(a, lease: regular)
     }
 
     private func waitUntil(timeout: Duration = .seconds(24), _ predicate: () -> Bool) async throws {

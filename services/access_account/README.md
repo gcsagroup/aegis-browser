@@ -285,6 +285,23 @@ authority to respond. Revocation, exhaustion, expiry, or failure to obtain
 a current authorization closes the stream. This periodic check has bounded
 latency. Byte-exact transfer cutoff and settlement are tracked separately.
 
+### iOS 模拟器的账户网页与撤销验收
+
+用下文的原版客户端和计量服务端，在 Mac 上启动隔离节点。回执路径应为新文件。
+
+```sh
+python3 -m services.access_account.tests.wire.native --client /path/to/xray-stock \
+  --server /path/to/xray-quota --enforce-quota --receipt /path/to/new-native-receipt.json
+```
+
+仅向临时模拟器导入程序返回的测试根证书。将临时环境文件中的 `AEGIS_S3_*` 变量传给测试进程
+（用 xcodebuild 时加 `TEST_RUNNER_` 前缀），不要打印或保存令牌。
+单独运行 `AegisTests/AccessAccountSessionTests/testControlledWebKitUsesSeparateAccountLeases`。
+普通与私密使用不同账户和网站数据存储。撤销私密授权后，该凭据应被拒绝，普通账户仍能访问。
+等待旧流关闭后终止节点进程，检查回执中只有三次成功的 `/page` 请求，
+每次 `xrayPeer` 与 `clean` 均为真，两账户分别计量，无未关闭或不完整的流。
+此测试只覆盖 WebKit 传输。真机上原标签的失败页重试和账户切换需另行验收。
+
 ## Metering a managed Xray node
 
 The metered profile uses the authenticated VLESS client on the REALITY server
