@@ -520,13 +520,13 @@ class DeliveryCommandMatrix(unittest.TestCase):
             root = Path(temp)
             metadata = root / 'apps/browser/args/android-delivery-version.json'
             metadata.parent.mkdir(parents=True)
-            metadata.write_text(json.dumps({'versionName': '0.8.0', 'versionCode': '1'}))
+            metadata.write_text(json.dumps({'productVersion': '12.0.0.453'}))
             with mock.patch.object(delivery, 'git_output', side_effect=['', SHA, TREE]):
                 self.assertEqual(delivery.source_identity(root),
-                                 {'sha': SHA, 'tree': TREE, 'version': '0.8.0', 'build': '1'})
-            metadata.write_text(json.dumps({'versionName': '0.8.0.1', 'versionCode': '1'}))
+                                 {'sha': SHA, 'tree': TREE, 'version': '12.0.0.453', 'build': '2008000453'})
+            metadata.write_text(json.dumps({'productVersion': '12.0.1.10000'}))
             with mock.patch.object(delivery, 'git_output', side_effect=['', SHA, TREE]):
-                with self.assertRaisesRegex(ValueError, 'three components'):
+                with self.assertRaisesRegex(ValueError, 'allocation'):
                     delivery.source_identity(root)
 
     def test_emulated_arm64_bundle_uses_x64_host_tools(self):

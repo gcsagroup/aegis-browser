@@ -476,3 +476,5 @@
 0475-android-site-preferences-delegate.patch
 0476-android-159-reader-sheet-content-uri.patch
 0477-android-159-history-range-completion.patch
+0478-start-android-product-version-train.patch
+0479-read-android-product-version-from-package.patch
