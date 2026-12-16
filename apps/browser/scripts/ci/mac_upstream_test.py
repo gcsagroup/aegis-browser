@@ -151,7 +151,7 @@ class PullRequestTest(unittest.TestCase):
             os.chdir(repo)
             try:
                 summary = root / "summary.md"
-                with patch.dict(os.environ, GH_TOKEN="test", GITHUB_STEP_SUMMARY=str(summary)), \
+                with patch.dict(os.environ, GH_TOKEN=os.urandom(16).hex(), GITHUB_STEP_SUMMARY=str(summary)), \
                         patch.object(pr, "gh", side_effect=query), patch.object(pr, "output") as output:
                     before = git(repo, "ls-remote", "--heads", "origin")
                     pr.ensure_pr(report)
