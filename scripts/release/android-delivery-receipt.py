@@ -1,10 +1,25 @@
 """Copyable Android delivery identity pins. Never a substitute for producer checks."""
+import importlib.util
+from pathlib import Path
 import re
 
 VERSION = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2,3}\Z')
 CODE = re.compile(r'[1-9][0-9]{0,9}\Z')
 PROFILES = {'alpha', 'beta', 'release'}
 MAX_CODE = 2100000000
+
+version_spec = importlib.util.spec_from_file_location(
+    'android_version', Path(__file__).resolve().parents[2] / 'apps/browser/scripts/android_version.py')
+android_version = importlib.util.module_from_spec(version_spec)
+version_spec.loader.exec_module(android_version)
+
+
+def release_tag(version, profile, code, *, candidate=False):
+    product = android_version.product_from_coordinates(version, code)
+    prefix = 'candidate/android/' if candidate else 'android/'
+    if product is not None:
+        return f'{prefix}v{product}-{profile}'
+    return f'{prefix}{version}-{profile}.{code}'
 
 
 def require(condition, message):
@@ -28,6 +43,11 @@ def require_version_code(version, build):
     legacy_build = version_build_number(version)
     require(1 <= code <= MAX_CODE and (legacy_build is None or code % 10000 == legacy_build),
             'versionCode must stay in range and match any legacy product build number')
+    if legacy_build is not None and int(version.split('.')[0]) >= 12:
+        historical = (version.startswith('12.0.0.') and 1 <= legacy_build <= 452
+                      and code == 2_007_000_000 + legacy_build)
+        require(historical or android_version.product_from_coordinates(version, code) == version,
+                'Android versionCode does not match the product version')
     return code
 
 
