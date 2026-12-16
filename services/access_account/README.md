@@ -336,6 +336,12 @@ disabled for this profile.
 再开始计费验收。检查重启后生成的配置仍保留 Vision。若面板在移除用户时重启整个
 内核，还须检查另一账户原连接是否仍然可用。面板异步采样不能替代节点的实时额度检查。
 
+启用强制额度检查时，旧连接在绑定目标、写入、取得预留后和空闲轮询时核对原入站用户。
+内核移除用户或同名重建后，旧连接失效。验收时同时保留一个其他账户的连接，
+核对活动流、空闲流、新连接、确认字节和未结预留。面板操作必须实际传递给运行中的内核。
+仅修改面板数据库不能撤销旧连接。若内核被强制重启，仍需核查缺失的结束记录，
+不得将未收到终态的流直接标为完成或退还未知字节。
+
 The build helper reads the pinned commit from an upstream Git checkout,
 applies the writer changes in a new directory, and runs adapter tests:
 
