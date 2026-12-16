@@ -5,13 +5,14 @@ import XCTest
 
 @MainActor
 final class LinkBookmarkSyncTests: XCTestCase {
+    // 门户开发端口只用于开发包默认值，不能作为正式包来源。
     func testPortalIsFixedOriginAndDevelopmentIsExplicit() async throws {
-        for value in ["", "http://localhost:5176", "http://portal.example",
+        for value in ["", "http://localhost:5276", "http://portal.example",
                       "https://user@portal.example", "https://portal.example/login",
                       "https://portal.example#other", "https://portal.example?test", "https://127.0.0.1"] {
             XCTAssertNil(LinkBookmarkPortal.portal(value, development: false))
         }
-        XCTAssertEqual(LinkBookmarkPortal.portal("", development: true)?.absoluteString, "http://localhost:5176")
+        XCTAssertEqual(LinkBookmarkPortal.portal("", development: true)?.absoluteString, "http://localhost:5276")
         XCTAssertEqual(LinkBookmarkPortal.portal("https://portal.example:443", development: false)?.absoluteString,
                        "https://portal.example")
     }

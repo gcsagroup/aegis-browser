@@ -2,6 +2,7 @@
 #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -26,6 +27,8 @@
 #include "url/origin.h"
 
 namespace {
+using aegis::link::BrowserLoginState;
+
 // 专用页面仅提供账号登录；是否来自原生操作仍由当前标签的 LoginReturn 状态判定。
 constexpr char kLoginPath[] = "/login/browser";
 constexpr char kEntry[] = "/login/browser#aegis-native";
@@ -37,6 +40,20 @@ GURL Portal() {
 bool IsPortalForm(const GURL& url) {
   return url::Origin::Create(Portal()).IsSameOriginWith(url) &&
          (url.path() == kLoginPath || url.path() == kRegisterPath);
+}
+
+// 本机开发端口可能被其他站点占用，导致登录入口被路由器自动改回首页。
+// 只处理固定入口的自动跳转，用户主动访问首页、返回历史或离站时应释放标签。
+bool RedirectedToPortalHome(content::NavigationHandle& nav) {
+  if (nav.IsHistory() || nav.GetURL().GetWithoutRef() != Portal()) {
+    return false;
+  }
+  const auto& chain = nav.GetRedirectChain();
+  if (nav.WasServerRedirect() && !chain.empty() && IsPortalForm(chain.front())) {
+    return true;
+  }
+  return nav.IsRendererInitiated() && !nav.HasUserGesture() &&
+         IsPortalForm(nav.GetPreviousPrimaryMainFrameURL());
 }
 
 // 授权地址由门户表单发起。仅记住其声明的本门户回调路径，不保存授权码、state 或第三方地址。
@@ -67,20 +84,29 @@ class LoginReturn : public content::WebContentsObserver,
                     public content::WebContentsUserData<LoginReturn> {
  public:
   void Begin() {
+    if (state_ == BrowserLoginState::kInProgress) {
+      return;
+    }
     request_.reset();
     social_callback_path_.clear();
     at_social_landing_ = false;
-    waiting_ = true;
     completed_ = false;
     submitted_here_ = false;
-    // 旧书签只表达登录意图。设置详情是可独立访问的页面，应保留在返回历史里。
+    // 重试不堆叠错误页面，普通网页和设置详情仍保留在返回历史里。
     content::NavigationController::LoadURLParams login(Portal().Resolve(kEntry));
     login.should_replace_current_entry =
+        state_ == BrowserLoginState::kRecovery ||
         web_contents()->GetLastCommittedURL() == GURL(aegis::link::kSigninPage);
+    state_ = BrowserLoginState::kInProgress;
     login.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
-    web_contents()->GetController().LoadURLWithParams(login);
+    auto navigation = web_contents()->GetController().LoadURLWithParams(login);
+    if (navigation) {
+      entry_navigation_id_ = navigation->GetNavigationId();
+    } else {
+      state_ = BrowserLoginState::kInactive;
+    }
   }
-  bool in_progress() const { return waiting_; }
+  BrowserLoginState state() const { return state_; }
   // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
   void DidStartNavigation(content::NavigationHandle* nav) override {
     if (nav->IsInPrimaryMainFrame() && request_) {
@@ -88,7 +114,17 @@ class LoginReturn : public content::WebContentsObserver,
     }
   }
   void DidFinishNavigation(content::NavigationHandle* nav) override {
-    if (!nav->IsInPrimaryMainFrame() || !nav->HasCommitted()) {
+    if (!nav->IsInPrimaryMainFrame()) {
+      return;
+    }
+    // 初次请求被取消时仍停在原页。只释放这次入口，表单内取消的其他导航不影响复用。
+    if (nav->GetNavigationId() == entry_navigation_id_) {
+      entry_navigation_id_ = 0;
+      if (!nav->HasCommitted()) {
+        state_ = BrowserLoginState::kInactive;
+      }
+    }
+    if (!nav->HasCommitted()) {
       return;
     }
     const auto& url = nav->GetURL();
@@ -97,11 +133,23 @@ class LoginReturn : public content::WebContentsObserver,
     const bool login_page =
         url::Origin::Create(url) == url::Origin::Create(Portal()) &&
         (url.path() == kLoginPath || url.path().starts_with("/login/browser/"));
-    if (waiting_) {
-      waiting_ = !nav->IsErrorPage() && ContinueLogin(
-          *nav, login_page || url == Portal().Resolve("/account"));
-      if (!waiting_) {
+    if (state_ == BrowserLoginState::kRecovery &&
+        url != GURL(aegis::link::kLoginRecoveryPage) &&
+        url != GURL(aegis::link::kLoginUnavailablePage)) {
+      state_ = BrowserLoginState::kInactive;
+      completed_ = false;
+    }
+    if (state_ == BrowserLoginState::kInProgress) {
+      if (nav->IsErrorPage() ||
+          !ContinueLogin(*nav, login_page || url == Portal().Resolve("/account"))) {
+        state_ = BrowserLoginState::kInactive;
         social_callback_path_.clear();
+        if ((nav->IsErrorPage() && login_page) || RedirectedToPortalHome(*nav)) {
+          // 入口失败与成功回执核验失败不同，不能据此提交凭据或完成登录。
+          submitted_here_ = false;
+          ShowRecovery(aegis::link::kLoginUnavailablePage);
+          return;
+        }
       } else if (IsPortalForm(url)) {
         submitted_here_ = true;
       }
@@ -112,11 +160,11 @@ class LoginReturn : public content::WebContentsObserver,
       submitted_here_ = false;
       completed_ = false;
     }
-    if (!waiting_ || nav->IsErrorPage()) {
+    if (state_ != BrowserLoginState::kInProgress) {
       return;
     }
     // 新门户只改变成功回执的片段。旧门户仍可返回固定账号地址。
-    // 完成信号自身不携带身份，普通标签手动输入地址也没有 waiting_。
+    // 地址不携带身份，手动打开同一地址的标签没有正在进行的原生登录。
     if (url != Portal().Resolve("/login/browser/success#aegis-complete") &&
         url != Portal().Resolve("/login/browser/registered#aegis-complete") &&
         url != Portal().Resolve("/account")) {
@@ -133,6 +181,15 @@ class LoginReturn : public content::WebContentsObserver,
   bool TakeCompletion() { return std::exchange(completed_, false); }
 
  private:
+  // 只替换本次失败的导航，保留原来的设置页和登录标签的归属。
+  void ShowRecovery(const char* page) {
+    state_ = BrowserLoginState::kRecovery;
+    content::NavigationController::LoadURLParams recovery{GURL(page)};
+    recovery.should_replace_current_entry = true;
+    recovery.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
+    web_contents()->GetController().LoadURLWithParams(recovery);
+  }
+
   // 普通登录留在门户内。OAuth 可经多个 HTTPS 页面，只有经过原回调的服务端
   // 重定向才能接回本次登录；返回后仍须等待专用回执并独立核验 Profile 会话。
   bool ContinueLogin(content::NavigationHandle& nav, bool portal_login_page) {
@@ -207,7 +264,7 @@ class LoginReturn : public content::WebContentsObserver,
     auto* tab = web_contents();
     if (!tab || tab->GetLastCommittedURL() != receipt)
       return;
-    waiting_ = false;
+    state_ = BrowserLoginState::kInactive;
     auto* profile = Profile::FromBrowserContext(tab->GetBrowserContext());
     const auto* info = loader->ResponseInfo();
     const int code = info && info->headers ? info->headers->response_code() : 0;
@@ -223,15 +280,15 @@ class LoginReturn : public content::WebContentsObserver,
     if (code == 401 || code == 403 || data)
       aegis::link::ClearSession(profile);
     completed_ = true;
-    tab->GetController().LoadURL(GURL(aegis::link::kLoginRecoveryPage), content::Referrer(),
-                                 ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
+    ShowRecovery(aegis::link::kLoginRecoveryPage);
   }
 
   friend class content::WebContentsUserData<LoginReturn>;
   explicit LoginReturn(content::WebContents* tab)
       : content::WebContentsObserver(tab),
         content::WebContentsUserData<LoginReturn>(*tab) {}
-  bool waiting_ = false;
+  BrowserLoginState state_ = BrowserLoginState::kInactive;
+  int64_t entry_navigation_id_ = 0;
   bool submitted_here_ = false;
   bool completed_ = false;
   bool at_social_landing_ = false;
@@ -248,9 +305,9 @@ void BeginBrowserLogin(content::WebContents* tab) {
   LoginReturn::CreateForWebContents(tab);
   LoginReturn::FromWebContents(tab)->Begin();
 }
-bool IsBrowserLoginInProgress(content::WebContents* tab) {
+BrowserLoginState GetBrowserLoginState(content::WebContents* tab) {
   auto* login = LoginReturn::FromWebContents(tab);
-  return login && login->in_progress();
+  return login ? login->state() : BrowserLoginState::kInactive;
 }
 bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form) {
   auto* login = LoginReturn::FromWebContents(tab);

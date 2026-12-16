@@ -163,8 +163,12 @@ function renderSelection() {
   updateAttention();
 }
 const welcomeWindow = !embedded && await call("isWelcomeWindow");
-// 普通旧入口替换为原生设置路由，专用窗口和后台任务继续使用原有文档及存储。
-const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search &&
+// 入口加载失败时仅显示本地重试操作。切回标签不会把当前站点当作可用的账号门户。
+const loginUnavailable = !embedded && !location.search && location.hash === "#login-unavailable";
+// 只有普通旧账号地址需要进入设置。登录书签即使切到其他标签也不再跳转。
+const legacyAccount = !embedded && !welcomeWindow && !background && !location.search;
+const directSignin = legacyAccount && location.hash === "#signin";
+const redirectToSettings = legacyAccount && !directSignin && !loginUnavailable &&
   location.hash !== "#login-recovery";
 let user,
   busy = false;
@@ -173,7 +177,7 @@ document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
 // 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
-if (!welcomeWindow && menuView() !== "signout") {
+if (!welcomeWindow && !loginUnavailable && !directSignin && menuView() !== "signout") {
   document.body.classList.add("settings-surface", "account-settings");
   const back = el("account-back");
   back.title = tr("back");
@@ -219,6 +223,7 @@ function show(account) {
 }
 // 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
 async function refresh(mode = "identity") {
+  if (loginUnavailable || directSignin) return;
   const expected = user?.epoch;
   if (busy) return;
   busy = true;
@@ -384,9 +389,15 @@ document.addEventListener("visibilitychange", () => {
 // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
 // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
 if (redirectToSettings) {
-  // 旧版头像菜单和书签的显式登录意图也直接交给浏览器，不再途经设置页。
-  if (location.hash === "#signin") await call("login");
-  else location.replace("chrome://settings/aegisLink");
+  location.replace("chrome://settings/aegisLink");
+} else if (directSignin) {
+  await call("login");
+  // 已有登录表单时，原书签页仍可手动切回该表单，不会自动夺回焦点。
+  show(null);
+} else if (loginUnavailable) {
+  show(null);
+  feedback("network");
+  el("login").textContent = tr("retry");
 } else if (dedicatedSignout) {
   document.body.classList.add("signout-window");
   void openSignoutDialog({ call, zh, traditional });

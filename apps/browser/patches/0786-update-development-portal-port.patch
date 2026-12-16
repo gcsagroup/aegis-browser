@@ -1,0 +1,27 @@
+From c6965a99ec624a3d75b1044d0518c59babe20991 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 16:11:39 +0800
+Subject: [PATCH] Use port 5276 for the Aegis Link development portal
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+开发包与门户的本地启动端口保持一致，不改变显式配置及测试和正式包的来源约束。
+---
+ chrome/browser/ui/webui/aegis/link_environment.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/link_environment.py b/chrome/browser/ui/webui/aegis/link_environment.py
+index b966e1961f2b7e0e94101ddd9d088a95506da479..07fe4804d787ab1395602491e833d46940fd13c8 100644
+--- a/chrome/browser/ui/webui/aegis/link_environment.py
++++ b/chrome/browser/ui/webui/aegis/link_environment.py
+@@ -10,7 +10,8 @@ def portal_origin(environment, address):
+     if environment not in ("development", "testing", "production"):
+         raise ValueError("unsupported Aegis Link environment")
+     if not address and environment == "development":
+-        address = "http://localhost:5176"
++        # 与 Aegis Link 门户的本地开发端口保持一致，显式配置仍优先。
++        address = "http://localhost:5276"
+     site = urlsplit(address)
+     if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]+)?", address):
+         raise ValueError("set aegis_link_portal to an HTTP(S) origin without a path or credentials")

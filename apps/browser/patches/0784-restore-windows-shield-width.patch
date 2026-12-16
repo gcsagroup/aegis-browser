@@ -1,0 +1,54 @@
+From 21fd3a84af815a780e5a388c9ce1bbfb851d5a00 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 15:01:11 +0800
+Subject: [PATCH] Restore the Windows shield width to 462 DIP
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Windows x64 恢复与其他 Windows 架构一致的宽度上限，保留窄窗口自适应及原生弹窗回归测试。
+---
+ chrome/browser/aegis/agent/aegis_agent_browsertest.cc   | 6 +++---
+ chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc | 4 +---
+ 2 files changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 42c76dae861a1cbb505d74da7f9181b4669f6c34..2eb10a75fcdfd8b70abcb4a89aa455f02d400996 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -5956,9 +5956,9 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+ }
+ 
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-// 从工具栏打开盾牌，即使窗口足够宽，快捷菜单也应维持 360 DIP。
++// 宽窗口下，Windows x64 的站点盾牌应使用 Windows 默认的 462 DIP 宽度。
+ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+-                       ShieldKeepsCompactWidthInWideWindow) {
++                       ShieldUsesWindowsWidthInWideWindow) {
+   ASSERT_TRUE(embedded_test_server()->Start());
+   ASSERT_TRUE(ui_test_utils::NavigateToURL(
+       browser(), embedded_test_server()->GetURL("/title1.html")));
+@@ -5970,7 +5970,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+   auto* bubble = views::BubbleDialogDelegate::GetAnchoredDialog(
+       views::BubbleAnchor(button));
+   ASSERT_TRUE(bubble);
+-  EXPECT_EQ(360, bubble->fixed_width());
++  EXPECT_EQ(462, bubble->fixed_width());
+ }
+ #endif
+ 
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 97af7cd08b1458b11af21f1a1f9744ebda96f991..29b4f83f4596b5733a77b19073fa47f7698a7fab 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -143,9 +143,7 @@ constexpr bool kTabbedShield = true;
+ using aegis::FindPrivacyCity;
+ using aegis::kPrivacyCities;
+ using aegis::PrivacyCity;
+-// Windows x64 盾牌宽度上限为 360 DIP，窄窗口仍按可用空间收缩。
+-constexpr int kBubbleWidth =
+-    kUnifiedShield ? 360 : (BUILDFLAG(IS_WIN) ? 462 : 448);
++constexpr int kBubbleWidth = BUILDFLAG(IS_WIN) ? 462 : 448;
+ #else
+ constexpr bool kTabbedShield = false;
+ constexpr int kBubbleWidth = 440;

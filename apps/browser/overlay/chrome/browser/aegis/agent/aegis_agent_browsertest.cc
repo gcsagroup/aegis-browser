@@ -5956,9 +5956,9 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
 }
 
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-// 从工具栏打开盾牌，即使窗口足够宽，快捷菜单也应维持 360 DIP。
+// 宽窗口下，Windows x64 的站点盾牌应使用 Windows 默认的 462 DIP 宽度。
 IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
-                       ShieldKeepsCompactWidthInWideWindow) {
+                       ShieldUsesWindowsWidthInWideWindow) {
   ASSERT_TRUE(embedded_test_server()->Start());
   ASSERT_TRUE(ui_test_utils::NavigateToURL(
       browser(), embedded_test_server()->GetURL("/title1.html")));
@@ -5970,7 +5970,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
   auto* bubble = views::BubbleDialogDelegate::GetAnchoredDialog(
       views::BubbleAnchor(button));
   ASSERT_TRUE(bubble);
-  EXPECT_EQ(360, bubble->fixed_width());
+  EXPECT_EQ(462, bubble->fixed_width());
 }
 #endif
 
