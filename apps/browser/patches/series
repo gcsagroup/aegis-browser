@@ -796,3 +796,7 @@
 0796-update-development-portal-port.patch
 0797-link-conflict-dialog-accessibility.patch
 0798-cancel-empty-link-decision.patch
+0799-show-authorizable-quota.patch
+0800-generate-desktop-version-train-metadata.patch
+0801-allow-seven-digit-mac-product-builds.patch
+0802-version-comparison-test.patch

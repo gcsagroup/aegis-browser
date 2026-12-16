@@ -61,6 +61,10 @@ def _response(account, usage, now):
         status = "exhausted"
     else:
         status = "active"
+    # 保留旧客户端校验的已结算余额。超期或预留占满时不再授予新流量。
+    if "available_bytes" in usage.keys():
+        result.update(heldBytes=str(usage["held_bytes"]),
+                      availableBytes=str(usage["available_bytes"] if status == "active" else 0))
     age = None if measured is None else now - measured
     freshness = ("unavailable" if age is None or age > 15000 else
                  "delayed" if age > 5000 else "current")

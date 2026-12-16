@@ -382,7 +382,7 @@ class FullPlanAndReceiptCartesianMatrix(unittest.TestCase):
                     expected_prof = 'alpha' if prod == 'Auto' else prod.lower()
                     self.assertEqual(
                         (normalized['operation'], normalized['destination'], normalized['tag']),
-                        ('package', 'github-draft', f'candidate/ios/{VERSION}-{expected_prof}.{BUILD}'),
+                        ('package', 'github-draft', f'candidate/ios/v{VERSION}.{BUILD}-{expected_prof}'),
                     )
                 elif op in {'distribute-internal', 'distribute-external'}:
                     suffix = op.removeprefix('distribute-')

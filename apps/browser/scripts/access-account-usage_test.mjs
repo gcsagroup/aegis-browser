@@ -206,6 +206,16 @@ test('snapshot render immediately qualifies stale/unknown data and ages visible 
     await tick();
     assert.equal(fields.freshness.textContent, 'Measurement time unknown or usage stale');
     assert.equal(fields.status.textContent, 'Service reports available quota');
+    observed = {...reply, entitlement: {...reply.entitlement, heldBytes: '1024', availableBytes: '0'}};
+    interval();
+    await tick();
+    assert.equal(fields.status.textContent, 'Remaining quota is reserved');
+    assert.match(fields.values.textContent, /Reserved data · 1.00 KiB/);
+    assert.match(fields.values.textContent, /Available now · 0 B/);
+    observed = reply;
+    interval();
+    await tick();
+    assert.equal(fields.status.textContent, 'Service reports available quota');
     now = 1400;
     interval();
     assert.equal(fields.status.textContent, 'Authorization expired');

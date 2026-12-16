@@ -1,0 +1,183 @@
+From 4f5cd701625a90736ceb110f57e69d51190d363a Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 18:49:07 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=8C=BA=E5=88=86=E5=B7=B2=E7=BB=93=E7=AE=97?=
+ =?UTF-8?q?=E4=BD=99=E9=A2=9D=E3=80=81=E9=A2=84=E7=95=99=E6=B5=81=E9=87=8F?=
+ =?UTF-8?q?=E5=92=8C=E5=BD=93=E5=89=8D=E5=8F=AF=E7=94=A8=E9=A2=9D=E5=BA=A6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/access/access_account_mac.mm | 12 +++++++++++-
+ chrome/browser/aegis/access/access_account_win.cc | 12 ++++++++++++
+ .../aegis/access/access_account_win_unittest.cc   |  4 ++++
+ .../settings/aegis_page/access_account_usage.ts   | 15 ++++++++++++---
+ .../ui/views/toolbar/aegis_toolbar_button.cc      | 11 ++++++++++-
+ 5 files changed, 49 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_account_mac.mm b/chrome/browser/aegis/access/access_account_mac.mm
+index 50f507548cdebf7b415f6e34334ff3c780825785..5eb37adf43cd13d9f4fc099d27dcc19c43694968 100644
+--- a/chrome/browser/aegis/access/access_account_mac.mm
++++ b/chrome/browser/aegis/access/access_account_mac.mm
+@@ -117,7 +117,8 @@ NSDictionary* Entitlement(NSData* data, NSString* account, int64_t* evaluatedAt)
+   bool subscribed = ![status isEqual:@"not_subscribed"];
+   const bool alpha = body[@"quotaSource"] || body[@"panelExpiryMode"] ||
+                      body[@"panelExpiresAt"];
+-  if (alpha && !subscribed) return nil;
++  const bool reserved = body[@"heldBytes"] || body[@"availableBytes"];
++  if ((reserved && alpha) || ((reserved || alpha) && !subscribed)) return nil;
+   NSMutableDictionary* out = [@{@"entitlementAccountId": account} mutableCopy];
+   for (NSString* field in fields) {
+     id value = body[field];
+@@ -135,6 +136,14 @@ NSDictionary* Entitlement(NSData* data, NSString* account, int64_t* evaluatedAt)
+         *received < *start || !quota || !up || !down || !used || !remaining ||
+         *up > INT64_MAX || *down > INT64_MAX || *quota > INT64_MAX ||
+         *up + *down != *used || *remaining != (*used < *quota ? *quota - *used : 0)) return nil;
++    if (reserved) {
++      auto held = Bytes(body[@"heldBytes"]), available = Bytes(body[@"availableBytes"]);
++      if (!held || *held > INT64_MAX || !available) return nil;
++      uint64_t room = [status isEqual:@"active"] && *remaining > *held ? *remaining - *held : 0;
++      if (*available != room) return nil;
++      out[@"heldBytes"] = body[@"heldBytes"];
++      out[@"availableBytes"] = body[@"availableBytes"];
++    }
+     if (alpha) {
+       if (![body[@"quotaSource"] isEqual:@"3xui_alpha"] ||
+           !body[@"panelExpiresAt"]) return nil;
+@@ -201,6 +210,7 @@ AegisAccountReply PrepareReply(NSDictionary* result, AegisAccountBindingChange c
+     if (now >= std::min([entitlement[@"periodEnd"] longLongValue],
+                         [entitlement[@"expiresAt"] longLongValue])) {
+       updated[@"status"] = @"expired";
++      if (updated[@"availableBytes"]) updated[@"availableBytes"] = @"0";
+     }
+     return @{@"state": @"available", @"entitlement": updated,
+              @"queryElapsedMs": @(elapsed), @"evaluatedAt": @(now)};
+diff --git a/chrome/browser/aegis/access/access_account_win.cc b/chrome/browser/aegis/access/access_account_win.cc
+index 04be43bbdfc343b14946bfd786574299f08a4189..86b416041fa3be9824828d39a58bba096e23bd70 100644
+--- a/chrome/browser/aegis/access/access_account_win.cc
++++ b/chrome/browser/aegis/access/access_account_win.cc
+@@ -321,6 +321,8 @@ std::optional<base::DictValue> ParseEntitlement(std::string_view bytes,
+   const bool panel = data->contains("quotaSource") ||
+                      data->contains("panelExpiryMode") ||
+                      data->contains("panelExpiresAt");
++  const bool reserved = data->contains("heldBytes") || data->contains("availableBytes");
++  if (reserved && (panel || !subscribed)) return std::nullopt;
+   if (!subscribed) {
+     return panel ? std::nullopt
+                  : std::optional<base::DictValue>(std::move(clean));
+@@ -342,6 +344,15 @@ std::optional<base::DictValue> ParseEntitlement(std::string_view bytes,
+       *up > max_count || *down > max_count || *quota > max_count ||
+       *up + *down != *used ||
+       *remaining != (*used < *quota ? *quota - *used : 0)) return std::nullopt;
++  if (reserved) {
++    const auto held = Bytes(*data, "heldBytes");
++    const auto available = Bytes(*data, "availableBytes");
++    if (!held || *held > max_count || !available) return std::nullopt;
++    const uint64_t room = status == "active" && *remaining > *held ? *remaining - *held : 0;
++    if (*available != room) return std::nullopt;
++    clean.Set("heldBytes", *data->FindString("heldBytes"));
++    clean.Set("availableBytes", *data->FindString("availableBytes"));
++  }
+   if (panel) {
+     const auto* panel_expiry = data->Find("panelExpiresAt");
+     if (!Matches(*data, "quotaSource", "3xui_alpha") || !panel_expiry) {
+@@ -427,6 +438,7 @@ AccountSnapshot Query(base::FilePath profile) {
+         if (now >= std::min(*Milliseconds(*entitlement, "expiresAt"),
+                             *Milliseconds(*entitlement, "periodEnd"))) {
+           entitlement->Set("status", "expired");
++          if (entitlement->contains("availableBytes")) entitlement->Set("availableBytes", "0");
+         }
+         reply.Set("queryElapsedMs", static_cast<double>(elapsed));
+         reply.Set("evaluatedAt", static_cast<double>(now));
+diff --git a/chrome/browser/aegis/access/access_account_win_unittest.cc b/chrome/browser/aegis/access/access_account_win_unittest.cc
+index fb10e6f0415fd65e7052705c4727d4c58c0f24b9..760eaa93fcfa1825e978ff85ceba1766a2bf5532 100644
+--- a/chrome/browser/aegis/access/access_account_win_unittest.cc
++++ b/chrome/browser/aegis/access/access_account_win_unittest.cc
+@@ -67,6 +67,7 @@ class AccessAccountWindowsTest : public testing::Test {
+         "periodEnd":2000000000000,"expiresAt":2000000000000,
+         "uploadedBytes":"1","downloadedBytes":"2","usedBytes":"3",
+         "quotaBytes":"10","remainingBytes":"7","measuredAt":2000,
++        "heldBytes":"7","availableBytes":"0",
+         "receivedAt":2000,"snapshotAgeMs":0,"freshness":"current"
+       })");
+     }
+@@ -92,6 +93,9 @@ TEST_F(AccessAccountWindowsTest, ValidatesAccountAndRetiresRemovedBinding) {
+   const auto* remaining = active.FindDict("entitlement")->FindString("remainingBytes");
+   ASSERT_TRUE(remaining);
+   EXPECT_EQ(*remaining, "7");
++  const auto* available = active.FindDict("entitlement")->FindString("availableBytes");
++  ASSERT_TRUE(available);
++  EXPECT_EQ(*available, "0");
+   // Signing out must release the filename even while the UI holds a snapshot.
+   ASSERT_TRUE(base::DeleteFile(File()));
+   EXPECT_FALSE(base::PathExists(File()));
+diff --git a/chrome/browser/resources/settings/aegis_page/access_account_usage.ts b/chrome/browser/resources/settings/aegis_page/access_account_usage.ts
+index c8714f9de7302ab0f9459b8697308eba140d6621..09a2a70318206426a086779207c464dd70706eb0 100644
+--- a/chrome/browser/resources/settings/aegis_page/access_account_usage.ts
++++ b/chrome/browser/resources/settings/aegis_page/access_account_usage.ts
+@@ -11,6 +11,8 @@ export interface AccessUsageReply {
+     quotaBytes: string|null;
+     usedBytes: string|null;
+     remainingBytes: string|null;
++    heldBytes?: string;
++    availableBytes?: string;
+     uploadedBytes: string|null;
+     downloadedBytes: string|null;
+     measuredAt: number|null;
+@@ -160,7 +162,9 @@ export function startAccessUsage(
+       return;
+     }
+     const states = {
+-      active: text('服务端报告：额度有效', 'Service reports available quota', '伺服器回報：額度有效'),
++      active: reply.entitlement?.availableBytes === '0' ?
++          text('剩余额度已预留，暂不可用', 'Remaining quota is reserved', '剩餘額度已預留，暫時無法使用') :
++          text('服务端报告：额度有效', 'Service reports available quota', '伺服器回報：額度有效'),
+       exhausted: text('服务端报告：额度已耗尽', 'Service reports quota exhausted', '伺服器回報：額度已耗盡'),
+       expired: text('授权已到期', 'Authorization expired', '授權已到期'),
+       not_subscribed: text('尚无有效套餐', 'No active plan', '尚無有效方案'),
+@@ -202,7 +206,7 @@ export function startAccessUsage(
+       data.entitlementAccountId, data.status === 'not_subscribed', data.quotaBytes,
+       data.usedBytes, data.remainingBytes, data.uploadedBytes, data.downloadedBytes,
+       data.measuredAt, data.receivedAt, data.expiresAt, data.quotaSource,
+-      data.panelExpiryMode, data.panelExpiresAt,
++      data.panelExpiryMode, data.panelExpiresAt, data.heldBytes, data.availableBytes,
+     ]);
+     if (key === displayedValues) return;
+     displayedValues = key;
+@@ -215,7 +219,12 @@ export function startAccessUsage(
+     if (data.status === 'not_subscribed') return;
+     row(text('总额度', 'Total quota', '總額度'), formatUsageBytes(data.quotaBytes));
+     row(text('已用', 'Used'), formatUsageBytes(data.usedBytes));
+-    row(text('剩余', 'Remaining', '剩餘'), formatUsageBytes(data.remainingBytes));
++    if (data.heldBytes !== undefined && data.availableBytes !== undefined) {
++      row(text('预留流量', 'Reserved data', '預留流量'), formatUsageBytes(data.heldBytes));
++      row(text('当前可用', 'Available now', '目前可用'), formatUsageBytes(data.availableBytes));
++    } else {
++      row(text('剩余', 'Remaining', '剩餘'), formatUsageBytes(data.remainingBytes));
++    }
+     row(text('上传', 'Uploaded', '上傳'), formatUsageBytes(data.uploadedBytes));
+     row(text('下载', 'Downloaded', '下載'), formatUsageBytes(data.downloadedBytes));
+     const stamp = (raw: number|null|undefined) => raw == null ? '—' : new Date(raw).toLocaleString();
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 97af7cd08b1458b11af21f1a1f9744ebda96f991..a9e978dab444eb9c9d463883470727a296802d37 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -2978,7 +2978,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       };
+       row(Copy(u"总额度", u"Total quota", u"總額度"), bytes("quotaBytes"));
+       row(Copy(u"已用", u"Used", u"已用"), bytes("usedBytes"));
+-      row(Copy(u"剩余", u"Remaining", u"剩餘"), bytes("remainingBytes"));
++      if (const auto* available = data->FindString("availableBytes")) {
++        if (*status == "active" && *available == "0") {
++          status_text = Copy(u"剩余额度已预留，暂不可用", u"Remaining quota is reserved",
++                             u"剩餘額度已預留，暫時無法使用");
++        }
++        row(Copy(u"预留流量", u"Reserved data", u"預留流量"), bytes("heldBytes"));
++        row(Copy(u"当前可用", u"Available now", u"目前可用"), bytes("availableBytes"));
++      } else {
++        row(Copy(u"剩余", u"Remaining", u"剩餘"), bytes("remainingBytes"));
++      }
+       row(Copy(u"上传", u"Uploaded", u"上傳"), bytes("uploadedBytes"));
+       row(Copy(u"下载", u"Downloaded", u"下載"), bytes("downloadedBytes"));
+       const auto* quota_source = data->FindString("quotaSource");

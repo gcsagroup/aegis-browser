@@ -321,13 +321,14 @@ def exercise(rt, emit):
         db.commit()
     require(closed(old), "Expiry failed to close the previously open TLS connection")
     elapsed = time.time_ns() // 1000000 - expires
-    require(-30 <= elapsed < 1250, "Expiry cutoff outside bounded interval")
+    require(-30 <= elapsed < 1250, f"到期断流时间超出范围，偏差 {elapsed} 毫秒")
     until(lambda: rt.guard_target.state[b"E"]["closed"])
     rejection = denied(rt)
     echo(independent)
     final = await_reconciled(rt, clients, emit)
     value = entitlement(rt, "a")
-    require(value["status"] == "expired" and int(value["remainingBytes"]) > 0, "Wrong expiry state")
+    require(value["status"] == "expired" and int(value["remainingBytes"]) > 0
+            and value["availableBytes"] == "0", "到期后仍可授权或账面余额不符")
     require(int(value["usedBytes"]) == final["acceptedTargetTLS"] + final["deliveredClientTLS"]
             == rt.inspect()["confirmedBytes"] and rt.inspect()["heldBytes"] == 0,
             "Renewal/expiry TLS bytes did not reconcile with confirmed usage")

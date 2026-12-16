@@ -9,6 +9,7 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
     let planId, periodId: String?
     let periodStart, periodEnd, expiresAt: Int64?
     let quotaBytes, uploadedBytes, downloadedBytes, usedBytes, remainingBytes: String?
+    let heldBytes, availableBytes: String?
     let measuredAt, receivedAt, snapshotAgeMs: Int64?
     let freshness: Freshness?
     enum QuotaSource: String, Decodable { case threeXUIAlpha = "3xui_alpha" }
@@ -22,7 +23,7 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
          uploadedBytes: String?, downloadedBytes: String?, usedBytes: String?, remainingBytes: String?,
          measuredAt: Int64?, receivedAt: Int64?, snapshotAgeMs: Int64?, freshness: Freshness?,
          quotaSource: QuotaSource? = nil, panelExpiryMode: PanelExpiryMode? = nil,
-         panelExpiresAt: Int64? = nil) {
+         panelExpiresAt: Int64? = nil, heldBytes: String? = nil, availableBytes: String? = nil) {
         self.entitlementAccountId = entitlementAccountId
         self.status = status
         self.planId = planId
@@ -42,11 +43,14 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
         self.quotaSource = quotaSource
         self.panelExpiryMode = panelExpiryMode
         self.panelExpiresAt = panelExpiresAt
+        self.heldBytes = heldBytes
+        self.availableBytes = availableBytes
     }
 
     private enum CodingKeys: String, CodingKey {
         case entitlementAccountId, status, planId, periodId, periodStart, periodEnd, expiresAt
         case quotaBytes, uploadedBytes, downloadedBytes, usedBytes, remainingBytes
+        case heldBytes, availableBytes
         case measuredAt, receivedAt, snapshotAgeMs, freshness
         case quotaSource, panelExpiryMode, panelExpiresAt
     }
@@ -56,6 +60,10 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
         let alphaKeys: [CodingKeys] = [.quotaSource, .panelExpiryMode, .panelExpiresAt]
         let hasAlphaMetadata = alphaKeys.contains { fields.contains($0) }
         let status = try fields.decode(Status.self, forKey: .status)
+        let hasHolds = fields.contains(.heldBytes) || fields.contains(.availableBytes)
+        if hasHolds && (hasAlphaMetadata || status == .notSubscribed) {
+            throw AccountQueryError.invalid
+        }
         if hasAlphaMetadata {
             // Explicit null is not absence. An opt-in response must carry the whole group.
             guard alphaKeys.allSatisfy({ fields.contains($0) }), status != .notSubscribed else {
@@ -81,7 +89,9 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
             freshness: try fields.decodeIfPresent(Freshness.self, forKey: .freshness),
             quotaSource: hasAlphaMetadata ? try fields.decode(QuotaSource.self, forKey: .quotaSource) : nil,
             panelExpiryMode: hasAlphaMetadata ? try fields.decode(PanelExpiryMode.self, forKey: .panelExpiryMode) : nil,
-            panelExpiresAt: try fields.decodeIfPresent(Int64.self, forKey: .panelExpiresAt)
+            panelExpiresAt: try fields.decodeIfPresent(Int64.self, forKey: .panelExpiresAt),
+            heldBytes: hasHolds ? try fields.decode(String.self, forKey: .heldBytes) : nil,
+            availableBytes: hasHolds ? try fields.decode(String.self, forKey: .availableBytes) : nil
         )
     }
 
@@ -92,7 +102,7 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
             guard raw.allSatisfy({ $0 == nil }), planId == nil, periodId == nil, periodStart == nil,
                   periodEnd == nil, expiresAt == nil, receivedAt == nil, measuredAt == nil,
                   snapshotAgeMs == nil, freshness == nil, quotaSource == nil,
-                  panelExpiryMode == nil, panelExpiresAt == nil else { throw AccountQueryError.invalid }
+                  panelExpiryMode == nil, panelExpiresAt == nil, heldBytes == nil, availableBytes == nil else { throw AccountQueryError.invalid }
             return
         }
         guard let planId, !planId.isEmpty, let periodId, !periodId.isEmpty,
@@ -119,6 +129,12 @@ struct AccessAccountEntitlement: Decodable, Equatable, Sendable {
         let (sum, overflow) = bytes[1].addingReportingOverflow(bytes[2])
         guard !overflow, bytes[3] == sum, bytes[4] == (bytes[0] > sum ? bytes[0] - sum : 0) else {
             throw AccountQueryError.invalid
+        }
+        if heldBytes != nil || availableBytes != nil {
+            guard quotaSource == nil, let heldBytes, let held = UInt64(heldBytes),
+                  String(held) == heldBytes, held <= Int64.max,
+                  availableBytes == String(status == .active && bytes[4] > held ? bytes[4] - held : 0)
+            else { throw AccountQueryError.invalid }
         }
         if (status == .active && sum >= bytes[0]) || (status == .exhausted && sum < bytes[0]) {
             throw AccountQueryError.invalid

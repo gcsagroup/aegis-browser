@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Generate desktop product train and Mac install metadata
+
+---
+diff --git a/chrome/tools/build/aegis_product_plist.py b/chrome/tools/build/aegis_product_plist.py
+index 0e445c5231c777570b8e75b713e671f9e6957fb8..576537bd799dc1fc5cd414eebd3fff74bc8d804f 100644
+--- a/chrome/tools/build/aegis_product_plist.py
++++ b/chrome/tools/build/aegis_product_plist.py
+@@ -14,13 +14,27 @@ def product_version(header):
+     version = versions[0]
+     if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+         raise ValueError('产品版本必须是四段规范十进制数')
+-    major, minor, patch, build = map(int, version.split('.'))
+-    if any(part > 65535 for part in (major, minor, patch, build)):
+-        raise ValueError('产品版本分量超出上限')
+-    label = f'Ver {major}.{minor} ({build:03d})'
+-    if labels[0] != label:
++    parts = version.split('.')
++    if any(len(part) > 5 or int(part) > 65535 for part in parts):
++        raise ValueError('产品版本分量超出上限')
++    major, minor, patch, build = map(int, parts)
++    if not build:
++        raise ValueError('产品构建号必须大于零')
++    serial = mac_install_serial(header)
++    full_label = f'Ver {major}.{minor}.{patch} ({build:03d})'
++    legacy_label = f'Ver {major}.{minor} ({build:03d})'
++    if labels[0] != full_label and (serial is not None or labels[0] != legacy_label):
+         raise ValueError('产品版本和显示标签不一致')
+-    return version, label
++    return version, labels[0]
++
++
++def mac_install_serial(header):
++    if not re.search(r'\bkMacInstallSerial\b', header):
++        return None
++    serials = re.findall(r'^inline constexpr unsigned kMacInstallSerial = ([1-9][0-9]{0,6});$', header, re.M)
++    if len(serials) != 1 or len(re.findall(r'\bkMacInstallSerial\b', header)) != 1:
++        raise ValueError('Mac 安装序号定义无效')
++    return int(serials[0])
+ 
+ 
+ def main():
+@@ -29,12 +43,18 @@ def main():
+     parser.add_argument('--version-header', type=Path, required=True)
+     parser.add_argument('--output', type=Path, required=True)
+     args = parser.parse_args()
+-    version, label = product_version(args.version_header.read_text())
++    header = args.version_header.read_text()
++    version, label = product_version(header)
+     value = plistlib.loads(args.template.read_bytes())
+     if not isinstance(value, dict):
+         raise ValueError('App元数据模板必须是字典')
+     value['AegisProductVersion'] = version
+     value['AegisProductVersionLabel'] = label
++    serial = mac_install_serial(header)
++    if serial is None:
++        value.pop('AegisMacInstallSerial', None)
++    else:
++        value['AegisMacInstallSerial'] = serial
+     args.output.write_bytes(plistlib.dumps(value, sort_keys=False))
+ 
+ 
+diff --git a/chrome/tools/build/aegis_product_plist_test.py b/chrome/tools/build/aegis_product_plist_test.py
+index 11b6d3c6a5ed6dc07acc1af9018f367937e89b07..f8812f97ace87712999373b8028165ac7fab1007 100644
+--- a/chrome/tools/build/aegis_product_plist_test.py
++++ b/chrome/tools/build/aegis_product_plist_test.py
+@@ -17,9 +17,18 @@ class ProductVersionTest(unittest.TestCase):
+         self.assertEqual(product_version(header()), ('1.1.0.37', 'Ver 1.1 (037)'))
+         self.assertEqual(product_version(header('2.0.0.1001', 'Ver 2.0 (1001)')), ('2.0.0.1001', 'Ver 2.0 (1001)'))
+ 
++    def test_full_label_and_independent_mac_serial(self):
++        new = header('9.2.1.1', 'Ver 9.2.1 (001)')
++        serial = 'inline constexpr unsigned kMacInstallSerial = 379;\n'
++        self.assertEqual(product_version(new + serial), ('9.2.1.1', 'Ver 9.2.1 (001)'))
++        for text in (header('9.2.1.1', 'Ver 9.2 (001)') + serial, new + serial * 2,
++                     new + serial.replace('379', '10000000')):
++            with self.subTest(text=text), self.assertRaises(ValueError):
++                product_version(text)
++
+     def test_reject_invalid_and_ambiguous(self):
+         for text in ['', header() + header(), header(label='Ver 1.1 (003)'),
+-                     header('1.1.0.037'), header('1.1.0.-1'), header('1.1.0.65536'), header('1.1.37')]:
++                     header('1.1.0.037'), header('1.1.0.-1'), header('1.1.0.65536'), header('65536.1.0.1'), header('1.1.0.0'), header('1.1.37')]:
+             with self.subTest(text=text), self.assertRaises(ValueError):
+                 product_version(text)
+ 
+@@ -34,6 +43,9 @@ class ProductVersionTest(unittest.TestCase):
+             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0); self.assertEqual(output.read_bytes(), original)
+             source.write_text(header('2.0.0.1', 'Ver 2.0 (001)')); subprocess.run(command, check=True, capture_output=True)
+             self.assertEqual(plistlib.loads(output.read_bytes())['AegisProductVersionLabel'], 'Ver 2.0 (001)')
++            source.write_text(header('9.2.1.1', 'Ver 9.2.1 (001)') + 'inline constexpr unsigned kMacInstallSerial = 379;\n')
++            subprocess.run(command, check=True, capture_output=True)
++            self.assertEqual(plistlib.loads(output.read_bytes())['AegisMacInstallSerial'], 379)
+ 
+ 
+ if __name__ == '__main__':

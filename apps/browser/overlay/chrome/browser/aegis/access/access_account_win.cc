@@ -321,6 +321,8 @@ std::optional<base::DictValue> ParseEntitlement(std::string_view bytes,
   const bool panel = data->contains("quotaSource") ||
                      data->contains("panelExpiryMode") ||
                      data->contains("panelExpiresAt");
+  const bool reserved = data->contains("heldBytes") || data->contains("availableBytes");
+  if (reserved && (panel || !subscribed)) return std::nullopt;
   if (!subscribed) {
     return panel ? std::nullopt
                  : std::optional<base::DictValue>(std::move(clean));
@@ -342,6 +344,15 @@ std::optional<base::DictValue> ParseEntitlement(std::string_view bytes,
       *up > max_count || *down > max_count || *quota > max_count ||
       *up + *down != *used ||
       *remaining != (*used < *quota ? *quota - *used : 0)) return std::nullopt;
+  if (reserved) {
+    const auto held = Bytes(*data, "heldBytes");
+    const auto available = Bytes(*data, "availableBytes");
+    if (!held || *held > max_count || !available) return std::nullopt;
+    const uint64_t room = status == "active" && *remaining > *held ? *remaining - *held : 0;
+    if (*available != room) return std::nullopt;
+    clean.Set("heldBytes", *data->FindString("heldBytes"));
+    clean.Set("availableBytes", *data->FindString("availableBytes"));
+  }
   if (panel) {
     const auto* panel_expiry = data->Find("panelExpiresAt");
     if (!Matches(*data, "quotaSource", "3xui_alpha") || !panel_expiry) {
@@ -427,6 +438,7 @@ AccountSnapshot Query(base::FilePath profile) {
         if (now >= std::min(*Milliseconds(*entitlement, "expiresAt"),
                             *Milliseconds(*entitlement, "periodEnd"))) {
           entitlement->Set("status", "expired");
+          if (entitlement->contains("availableBytes")) entitlement->Set("availableBytes", "0");
         }
         reply.Set("queryElapsedMs", static_cast<double>(elapsed));
         reply.Set("evaluatedAt", static_cast<double>(now));

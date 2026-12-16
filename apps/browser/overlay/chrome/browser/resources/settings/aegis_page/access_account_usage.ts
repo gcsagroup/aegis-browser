@@ -11,6 +11,8 @@ export interface AccessUsageReply {
     quotaBytes: string|null;
     usedBytes: string|null;
     remainingBytes: string|null;
+    heldBytes?: string;
+    availableBytes?: string;
     uploadedBytes: string|null;
     downloadedBytes: string|null;
     measuredAt: number|null;
@@ -160,7 +162,9 @@ export function startAccessUsage(
       return;
     }
     const states = {
-      active: text('服务端报告：额度有效', 'Service reports available quota', '伺服器回報：額度有效'),
+      active: reply.entitlement?.availableBytes === '0' ?
+          text('剩余额度已预留，暂不可用', 'Remaining quota is reserved', '剩餘額度已預留，暫時無法使用') :
+          text('服务端报告：额度有效', 'Service reports available quota', '伺服器回報：額度有效'),
       exhausted: text('服务端报告：额度已耗尽', 'Service reports quota exhausted', '伺服器回報：額度已耗盡'),
       expired: text('授权已到期', 'Authorization expired', '授權已到期'),
       not_subscribed: text('尚无有效套餐', 'No active plan', '尚無有效方案'),
@@ -202,7 +206,7 @@ export function startAccessUsage(
       data.entitlementAccountId, data.status === 'not_subscribed', data.quotaBytes,
       data.usedBytes, data.remainingBytes, data.uploadedBytes, data.downloadedBytes,
       data.measuredAt, data.receivedAt, data.expiresAt, data.quotaSource,
-      data.panelExpiryMode, data.panelExpiresAt,
+      data.panelExpiryMode, data.panelExpiresAt, data.heldBytes, data.availableBytes,
     ]);
     if (key === displayedValues) return;
     displayedValues = key;
@@ -215,7 +219,12 @@ export function startAccessUsage(
     if (data.status === 'not_subscribed') return;
     row(text('总额度', 'Total quota', '總額度'), formatUsageBytes(data.quotaBytes));
     row(text('已用', 'Used'), formatUsageBytes(data.usedBytes));
-    row(text('剩余', 'Remaining', '剩餘'), formatUsageBytes(data.remainingBytes));
+    if (data.heldBytes !== undefined && data.availableBytes !== undefined) {
+      row(text('预留流量', 'Reserved data', '預留流量'), formatUsageBytes(data.heldBytes));
+      row(text('当前可用', 'Available now', '目前可用'), formatUsageBytes(data.availableBytes));
+    } else {
+      row(text('剩余', 'Remaining', '剩餘'), formatUsageBytes(data.remainingBytes));
+    }
     row(text('上传', 'Uploaded', '上傳'), formatUsageBytes(data.uploadedBytes));
     row(text('下载', 'Downloaded', '下載'), formatUsageBytes(data.downloadedBytes));
     const stamp = (raw: number|null|undefined) => raw == null ? '—' : new Date(raw).toLocaleString();

@@ -324,7 +324,8 @@ extension AccessAccountSession {
         let preparation = Task<AccessNodeLease, Error> {
             defer { if grant.epoch == epoch { grant.preparation = nil } }
             let entitlement = try await client.read(account)
-            guard try current(), entitlement.status == .active, let period = entitlement.periodId else {
+            guard try current(), entitlement.status == .active,
+                  entitlement.availableBytes != "0", let period = entitlement.periodId else {
                 throw AccountQueryError.unauthorized
             }
             // The server replaces grants for the same context. A late POST from

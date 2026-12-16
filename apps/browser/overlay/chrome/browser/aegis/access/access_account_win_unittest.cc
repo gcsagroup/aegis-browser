@@ -67,6 +67,7 @@ class AccessAccountWindowsTest : public testing::Test {
         "periodEnd":2000000000000,"expiresAt":2000000000000,
         "uploadedBytes":"1","downloadedBytes":"2","usedBytes":"3",
         "quotaBytes":"10","remainingBytes":"7","measuredAt":2000,
+        "heldBytes":"7","availableBytes":"0",
         "receivedAt":2000,"snapshotAgeMs":0,"freshness":"current"
       })");
     }
@@ -92,6 +93,9 @@ TEST_F(AccessAccountWindowsTest, ValidatesAccountAndRetiresRemovedBinding) {
   const auto* remaining = active.FindDict("entitlement")->FindString("remainingBytes");
   ASSERT_TRUE(remaining);
   EXPECT_EQ(*remaining, "7");
+  const auto* available = active.FindDict("entitlement")->FindString("availableBytes");
+  ASSERT_TRUE(available);
+  EXPECT_EQ(*available, "0");
   // Signing out must release the filename even while the UI holds a snapshot.
   ASSERT_TRUE(base::DeleteFile(File()));
   EXPECT_FALSE(base::PathExists(File()));

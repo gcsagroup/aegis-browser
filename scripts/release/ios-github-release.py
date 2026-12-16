@@ -343,7 +343,15 @@ def build_release_plan(candidate, publication=None):
     require(publication in {'prerelease', 'stable'}, 'Unknown publication stage')
     require(channel != 'beta' or publication == 'prerelease', 'A Beta package cannot become the stable release')
     profile, version, build = candidate['profile'], candidate['version'], candidate['build']
-    tag = f'ios/{version}-beta.{build}' if channel == 'beta' else f'ios/{version}-release.{build}'
+    suffix = 'beta' if channel == 'beta' else 'release'
+    if 'productVersion' in candidate['manifest']:
+        product = candidate['manifest']['productVersion']
+        require(product == f'{version}.{build}' and re.fullmatch(r'(?:(?:0|[1-9][0-9]{0,9})\.){3}[1-9][0-9]{0,9}', product),
+                'Sealed iOS product version differs from the package version and build')
+        tag = f'ios/v{product}-{suffix}'
+    else:
+        # The tag is part of the signed-off plan identity for an older sealed package.
+        tag = f'ios/{version}-{suffix}.{build}'
     asset_hashes = {asset['name']: asset['sha256'] for asset in candidate['manifest']['assets']
                     if asset['name'].endswith(('.ipa', '.dSYM.zip'))}
     asset_hashes.update({name: hashlib.sha256(content).hexdigest()

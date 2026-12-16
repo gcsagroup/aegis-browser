@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Allow seven-digit Mac builds in the reset train
+
+---
+diff --git a/chrome/tools/build/aegis_product_plist.py b/chrome/tools/build/aegis_product_plist.py
+index 576537bd799dc1fc5cd414eebd3fff74bc8d804f..693fa6542075c30bfdf5bbf49c765af1713d309f 100644
+--- a/chrome/tools/build/aegis_product_plist.py
++++ b/chrome/tools/build/aegis_product_plist.py
+@@ -15,12 +15,15 @@ def product_version(header):
+     if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+         raise ValueError('产品版本必须是四段规范十进制数')
+     parts = version.split('.')
+-    if any(len(part) > 5 or int(part) > 65535 for part in parts):
++    if any(len(part) > 5 or int(part) > 65535 for part in parts[:3]) or len(parts[3]) > 7:
+         raise ValueError('产品版本分量超出上限')
+     major, minor, patch, build = map(int, parts)
+     if not build:
+         raise ValueError('产品构建号必须大于零')
+     serial = mac_install_serial(header)
++    mac_reset_train = serial is not None and (0, 8, 0) <= (major, minor, patch) < (7, 5, 0)
++    if build > (9999999 if mac_reset_train else 65535):
++        raise ValueError('产品构建号超出上限')
+     full_label = f'Ver {major}.{minor}.{patch} ({build:03d})'
+     legacy_label = f'Ver {major}.{minor} ({build:03d})'
+     if labels[0] != full_label and (serial is not None or labels[0] != legacy_label):
+diff --git a/chrome/tools/build/aegis_product_plist_test.py b/chrome/tools/build/aegis_product_plist_test.py
+index f8812f97ace87712999373b8028165ac7fab1007..e1ac8ccaec7d34dcd230a048c534fef6da683eaf 100644
+--- a/chrome/tools/build/aegis_product_plist_test.py
++++ b/chrome/tools/build/aegis_product_plist_test.py
+@@ -26,6 +26,15 @@ class ProductVersionTest(unittest.TestCase):
+             with self.subTest(text=text), self.assertRaises(ValueError):
+                 product_version(text)
+ 
++    def test_mac_plist_generator_accepts_the_wider_product_build(self):
++        serial = 'inline constexpr unsigned kMacInstallSerial = 65915;\n'
++        for build in (65536, 9999999):
++            version = f'0.8.0.{build}'
++            label = f'Ver 0.8.0 ({build})'
++            self.assertEqual(product_version(header(version, label) + serial), (version, label))
++        with self.assertRaises(ValueError):
++            product_version(header('0.8.0.10000000', 'Ver 0.8.0 (10000000)') + serial)
++
+     def test_reject_invalid_and_ambiguous(self):
+         for text in ['', header() + header(), header(label='Ver 1.1 (003)'),
+                      header('1.1.0.037'), header('1.1.0.-1'), header('1.1.0.65536'), header('65536.1.0.1'), header('1.1.0.0'), header('1.1.37')]:

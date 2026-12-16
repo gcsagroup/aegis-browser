@@ -15,6 +15,19 @@ spec.loader.exec_module(contract)
 
 
 class ContractTests(unittest.TestCase):
+    def test_regular_mac_candidate_accepts_only_the_bridge_cutover(self):
+        product = '0.8.0.1'
+        header = ('inline constexpr char kProductVersion[] = "0.8.0.1";\n'
+                  'inline constexpr char kProductVersionLabel[] = "Ver 0.8.0 (001)";\n'
+                  'inline constexpr unsigned kMacInstallSerial = 396;\n')
+        self.write(self.src / self.header, header)
+        self.write(self.browser / 'overlay' / self.header, header)
+        self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-0.8.0.1}"')
+        self.assertEqual(contract.validate_version(self.src, self.browser, '10.1.0.395', platform='mac'), (product, 1))
+        for previous, platform in (('10.1.0.394', 'mac'), ('9.2.0.379', 'mac'), ('10.1.0.395', 'windows')):
+            with self.subTest(previous=previous, platform=platform), self.assertRaises(ValueError):
+                contract.validate_version(self.src, self.browser, previous, platform=platform)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -22,7 +35,8 @@ class ContractTests(unittest.TestCase):
         self.browser = self.root / 'browser'
         self.src = self.root / 'src'
         self.header = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
-        self.write(self.src / self.header, 'kProductVersion[] = "2.1.0.126"; // Ver 2.1 (126)')
+        self.write(self.src / self.header, 'inline constexpr char kProductVersion[] = "2.1.0.126";\n'
+                                          'inline constexpr char kProductVersionLabel[] = "Ver 2.1 (126)";')
         self.write(self.browser / 'overlay' / self.header, (self.src / self.header).read_text())
         self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-2.1.0.126}"')
         self.write(self.browser / 'args/aegis-android.gn',
@@ -31,8 +45,8 @@ class ContractTests(unittest.TestCase):
         self.write(self.android_patch.parent / 'series', self.android_patch.name)
         target = self.header.as_posix()
         self.write(self.android_patch, f'diff --git a/{target} b/{target}\nnew file mode 100644\n'
-                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1 @@\n+'
-                   + (self.src / self.header).read_text() + '\n')
+                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1,2 @@\n+'
+                   + (self.src / self.header).read_text().replace('\n', '\n+') + '\n')
         self.write(self.browser / 'overlay/chrome/common/aegis/features.h', 'BASE_DECLARE_FEATURE(kAegisEnabled);')
         self.features = {'schemaVersion': 1, 'features': [
             {'id': 'kAegisEnabled', 'platforms': sorted(contract.PLATFORMS)}]}
@@ -80,12 +94,17 @@ class ContractTests(unittest.TestCase):
         text = (self.src / self.header).read_text()
         android_src = self.root / 'android-src'
         self.write(android_src / self.header, text + '\n')
-        desktop = text.replace('126', '127')
+        desktop = ('inline constexpr char kProductVersion[] = "2.1.1.1";\n'
+                   'inline constexpr unsigned kMacInstallSerial = 127;\n'
+                   'inline constexpr char kProductVersionLabel[] = "Ver 2.1.1 (001)";')
         self.write(self.src / self.header, desktop)
         self.write(self.browser / 'overlay' / self.header, desktop)
         package = self.browser / 'scripts/package.sh'
-        package.write_text(package.read_text().replace('126', '127'))
-        self.assertEqual(contract.validate_version(self.src, self.browser), ('2.1.0.127', 127))
+        package.write_text(package.read_text().replace('2.1.0.126', '2.1.1.1'))
+        self.assertEqual(contract.validate_version(self.src, self.browser, '2.1.0.126', platform='windows'), ('2.1.1.1', 1))
+        for previous in ('2.1.1.1', '2.1.1.2', '2.2.0.1'):
+            with self.assertRaisesRegex(ValueError, '递增'):
+                contract.validate_version(self.src, self.browser, previous, platform='windows')
         self.assertEqual(contract.validate_version(android_src, self.browser, platform='android'), ('2.1.0.126', 126))
         with self.assertRaisesRegex(ValueError, '版本头不一致'):
             contract.validate_version(self.src, self.browser, platform='android')
@@ -223,7 +242,8 @@ class ContractTests(unittest.TestCase):
             contract.load(self.browser)
 
     def test_single_header_bump_cannot_build(self):
-        self.write(self.src / self.header, 'kProductVersion[] = "2.1.0.127"; // Ver 2.1 (127)')
+        self.write(self.src / self.header, 'inline constexpr char kProductVersion[] = "2.1.0.127";\n'
+                                          'inline constexpr char kProductVersionLabel[] = "Ver 2.1 (127)";')
         with self.assertRaisesRegex(ValueError, '版本头不一致'):
             contract.validate_version(self.src, self.browser)
 
