@@ -58,11 +58,19 @@ LOG="$RUN_ROOT/xcodebuild.log"
 RESULT="$RUN_ROOT/result.xcresult"
 
 PRODUCTS="${AEGIS_EMBEDDED_CORE_PRODUCTS:-$RUN_ROOT/EmbeddedCore}"
+TORRENT_PRODUCTS="$(cd "$RUN_ROOT" && pwd -P)/AegisTorrent"
+case "$DESTINATION" in
+  *Simulator*) torrent_target=iphonesimulator ;;
+  *iOS*) torrent_target=iphoneos ;;
+  *) torrent_target=ios ;;
+esac
 if [[ -n "${AEGIS_EMBEDDED_CORE_PRODUCTS:-}" ]]; then
   python3 -B scripts/release/ios_embedded_core.py verify --root "$ROOT" \
     --source-lock apps/ios/EmbeddedCore/embedded-core-lock.json --products "$PRODUCTS"
+  # 外部提供的 Go 核心可以只读，不往它的目录写 BT 产物。
+  python3 -B apps/browser/mobile-torrent/build.py "$torrent_target" "$TORRENT_PRODUCTS"
 else
-  bash scripts/release/prepare-ios-package-core.sh "$ROOT" "$PRODUCTS"
+  AEGIS_TORRENT_APPLE_TARGET="$torrent_target" bash scripts/release/prepare-ios-package-core.sh "$ROOT" "$PRODUCTS"
 fi
 
 printf 'Using destination %s\n' "$DESTINATION"
@@ -74,6 +82,7 @@ xcodebuild test \
   -destination "$DESTINATION" \
   -parallel-testing-enabled NO \
   "AEGIS_EMBEDDED_CORE_PRODUCTS=$PRODUCTS" \
+  "AEGIS_TORRENT_PRODUCTS=$TORRENT_PRODUCTS" \
   "${ONLY[@]}" \
   -resultBundlePath "$RESULT" \
   -derivedDataPath "$RUN_ROOT/DerivedData" \

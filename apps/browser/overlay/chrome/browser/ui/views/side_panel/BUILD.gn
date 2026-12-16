@@ -58,6 +58,9 @@ source_set("side_panel") {
     "tabs_from_other_devices/tabs_from_other_devices_side_panel_metrics.cc",
     "tabs_from_other_devices/tabs_from_other_devices_side_panel_metrics.h",
   ]
+  if (is_mac) {
+    sources += [ "aegis_agent/assistant_escape_mac.mm" ]
+  }
   public_deps = [
     "//chrome/browser:file_select_helper",
     "//base",

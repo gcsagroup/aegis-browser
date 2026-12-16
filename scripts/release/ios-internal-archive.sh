@@ -42,6 +42,7 @@ fi
 # Resolve once, including relative overrides, before invoking Xcode in apps/ios.
 PRODUCTS="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' \
   "${AEGIS_EMBEDDED_CORE_PRODUCTS:-$ROOT/.artifacts/ios-embedded-core}")"
+python3 -B "$ROOT/apps/browser/mobile-torrent/build.py" iphoneos "$(dirname "$PRODUCTS")/AegisTorrent"
 LOCK_FILE="$ROOT/apps/ios/EmbeddedCore/embedded-core-lock.json"
 if ! python3 -B "$ROOT/scripts/release/ios_embedded_core.py" verify --root "$ROOT" \
   --source-lock "$LOCK_FILE" --products "$PRODUCTS" --mode "${AEGIS_EMBEDDED_CORE_DIGEST_MODE:-strict}"; then

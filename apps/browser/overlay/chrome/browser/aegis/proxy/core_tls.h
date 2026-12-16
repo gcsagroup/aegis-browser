@@ -9,6 +9,7 @@
 #include "base/time/time.h"
 #include "base/values.h"
 #include "crypto/keypair.h"
+#include "net/socket/socket_descriptor.h"
 #include "third_party/boringssl/src/include/openssl/ssl.h"
 
 namespace aegis::proxy {
@@ -44,8 +45,8 @@ class CoreTlsSocket final {
   };
 
   // The FD remains owned by the caller and must be nonblocking.
-  static std::unique_ptr<CoreTlsSocket> Accept(int fd, SSL_CTX& front);
-  static std::unique_ptr<CoreTlsSocket> Connect(int fd,
+  static std::unique_ptr<CoreTlsSocket> Accept(net::SocketDescriptor fd, SSL_CTX& front);
+  static std::unique_ptr<CoreTlsSocket> Connect(net::SocketDescriptor fd,
                                                std::string_view exact_peer_der);
   ~CoreTlsSocket();
   CoreTlsSocket(const CoreTlsSocket&) = delete;

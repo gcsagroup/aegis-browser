@@ -52,6 +52,7 @@ final class AppLanguageUITests: XCTestCase {
         reveal(taiwan, in: app)
         XCTAssertTrue(taiwan.isSelected)
         app.navigationBars["語言"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         app.buttons["settings-done"].tap()
         XCTAssertEqual(app.textFields["address-field"].label, "搜索或輸入網址")
         XCTAssertTrue(app.webViews.staticTexts["安心瀏覽，清楚掌控。"].waitForExistence(timeout: 8))
@@ -81,6 +82,7 @@ final class AppLanguageUITests: XCTestCase {
         // Reuse the same Settings scene and then return to its existing browser.
         reveal(german, in: app); german.tap()
         app.navigationBars["Sprache"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 5))
         app.buttons["settings-done"].tap()
         let address = app.textFields["address-field"]
@@ -153,6 +155,7 @@ final class AppLanguageUITests: XCTestCase {
         XCTAssertTrue(traditional.isSelected)
         capturePicker(app, name: "Language picker — 繁體中文 selected — standard text")
         app.navigationBars["語言"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         app.buttons["settings-done"].tap()
         XCTAssertEqual(address.label, "搜索或輸入網址")
         reveal(field, in: app)
@@ -175,6 +178,9 @@ final class AppLanguageUITests: XCTestCase {
     }
 
     private func openPicker(_ app: XCUIApplication) {
+        let general = app.buttons["general-browser-settings"]
+        reveal(general, in: app)
+        general.tap()
         let link = app.buttons["language-settings-link"]
         reveal(link, in: app); link.tap()
         XCTAssertTrue(app.buttons["language-choice-system"].waitForExistence(timeout: 5))
@@ -207,8 +213,10 @@ final class AppLanguageUITests: XCTestCase {
         // presented list (or the external document), including iPad sheets.
         for down in [false, true] {
             for _ in 0..<8 {
-                let list = app.collectionViews.firstMatch
-                let surface = list.exists ? list : app.webViews.firstMatch
+                // iPad 左栏目录常驻，语言入口和地区选项属于右栏的表单。
+                let containing = element.exists && !element.identifier.isEmpty
+                    ? app.collectionViews.containing(.any, identifier: element.identifier).allElementsBoundByIndex : []
+                let surface = containing.last ?? app.collectionViews.allElementsBoundByIndex.last ?? app.webViews.firstMatch
                 XCTAssertTrue(surface.exists)
                 let bounds = surface.frame.intersection(app.frame)
                 let navigationBottom = app.navigationBars.allElementsBoundByIndex.last?.frame.maxY ?? bounds.minY

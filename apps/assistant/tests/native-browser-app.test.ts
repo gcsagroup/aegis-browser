@@ -1684,7 +1684,7 @@ test('history menu is keyboard accessible and loads a historical session in the 
   assert.equal(page.element('history-panel').hidden, true); assert.equal(page.dom.window.document.activeElement, page.button('more'));
   h.native.addTab({ title: '独立页 E', activate: true });
   await page.wait(() => page.sessionId !== x && page.element('messages').childElementCount > 0, 'another chat');
-  assert.equal(page.element('conversation-title').textContent, 'Aegis 助手');
+  assert.equal(page.element('conversation-title').textContent, '新对话');
   page.button('more').click(); page.openHistory(x);
   await page.wait(() => page.sessionId === x && page.rows('assistant').includes('fixture-answer-1'), 'history retains original official chat');
   assert.equal(page.element('history-panel').hidden, true);
@@ -2055,4 +2055,26 @@ for(const timing of ['error-before-binding','error-after-binding'] as const) tes
   await page.wait(()=>!page.button('model-toggle').disabled&&page.element('status').classList.contains('error'),'binding keeps the new settings error',true);
   assert.match(page.element('status').textContent!,/设置页打开结果未能确认/);assert.doesNotMatch(page.element('status').textContent!,/PRIVATE/);
   assert.equal(page.input.value,'设置期间保留的草稿');assert.equal(page.sessionId,other);assert.equal(requests,1);assert.equal(h.model.calls.length,0);
+});
+
+test('模板只改当前会话草稿，替换和撤销都不启动模型', {timeout: 20_000}, async t => {
+  const h = await setup(t), a = await h.native.open('draft-prompts');
+  const page = await h.open(a.token);
+  const click = (name: string) => {
+    const candidates = page.dom.window.document.querySelectorAll<HTMLButtonElement>('.draft-prompts button');
+    const button = Array.from(candidates).find(button => button.textContent === name);
+    assert.ok(button && !button.closest('[hidden]'));
+    button.click();
+  };
+  page.edit('原稿');
+  click('摘要');
+  assert.match(page.input.value, /^原稿\n请总结/);
+  click('替换原稿');
+  assert.doesNotMatch(page.input.value, /原稿/);
+  click('撤销');
+  assert.equal(page.input.value, '原稿');
+  click('更多模板');
+  click('比较');
+  assert.match(page.input.value, /^原稿\n请比较/);
+  assert.equal(h.model.calls.length, 0);
 });

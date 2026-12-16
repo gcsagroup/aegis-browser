@@ -75,3 +75,17 @@ input[type=checkbox] { flex: none; }
 @media (pointer: coarse) {
   button, .file, summary, input:not([type=checkbox]) { min-height: 44px; }
 }
+
+.script-review { margin-block: 10px; }
+.script-review pre {
+  color: var(--settings-text, CanvasText);
+  background: var(--settings-soft, Canvas);
+  max-height: 15rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border-radius: 8px;
+}
+#editor :is(textarea, pre) { scroll-margin-block: 68px; }
+#editor :is(button, summary, textarea):focus-visible { outline: 2px solid var(--settings-accent, Highlight); outline-offset: 2px; }

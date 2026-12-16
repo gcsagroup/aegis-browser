@@ -168,7 +168,7 @@ struct BrowserLibraryView: View {
                     importPreview = try WorkspaceStore.previewImport(Data(contentsOf: url)); confirmImport = true
                 } catch { message = .error(error) }
             }
-            .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: "Aegis 工作区") { result in
+            .fileExporter(isPresented: $exporting, document: exportDocument, contentType: .json, defaultFilename: AegisLocalization.additional("Aegis 工作区")) { result in
                 switch result {
                 case .success: message = .resource("工作区文件已保存。")
                 case let .failure(error): message = .error(error)

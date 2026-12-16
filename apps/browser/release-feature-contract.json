@@ -420,7 +420,8 @@
       "name": "用户脚本、AI草稿、试用与隐私隔离",
       "platforms": [
         "mac-arm64",
-        "win-x64"
+        "win-x64",
+        "android-arm64"
       ],
       "testFiltersByPlatform": {
         "mac-arm64": [
@@ -430,8 +431,15 @@
         "win-x64": [
           "EnhancementStoreTest.*",
           "EnhancementBrowserTest.TrialDoesNotPersistAndPrivateProfileStartsEmpty"
+        ],
+        "android-arm64": [
+          "EnhancementStoreTest.*"
         ]
-      }
+      },
+      "regressionScripts": [
+        "tests/enhancements/android-userjs.test.mjs"
+      ],
+      "additionalChecks": "Android 从盾牌进入脚本管理，检查 AI 草稿、导入导出、临时试运行、授权与撤销、站点暂停、版本回退和无痕隔离。"
     },
     {
       "id": "kAegisMarkdownReader",
@@ -1054,6 +1062,52 @@
       ],
       "additionalChecks": "断网打开本地和下载的 Word、Excel、Markdown、纯文本及 PDF，核对格式、分页和原文件不变。检查外部资源被阻止、不可执行文档脚本、超限及损坏文件安全回退，关闭或切换文档后旧授权失效。",
       "androidAcceptance": "在 ARM64 真机分别从文件选择器、系统打开方式及下载列表打开文件。核对只读授权、PDF 分页和隔离渲染，外部应用打开需用户确认，取消后原文件保持不变。"
+    },
+    {
+      "id": "torrent-magnet",
+      "name": "桌面种子文件与磁力链接下载",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "TorrentTaskRegistryTest.*",
+          "AegisTorrentSafetyTest.*",
+          "AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds"
+        ],
+        "win-x64": [
+          "TorrentTaskRegistryTest.*",
+          "AegisTorrentSafetyTest.*",
+          "AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds",
+          "TorrentDestinationWinTest.*",
+          "AegisTorrentWinBrowserTest.SandboxedDownloads"
+        ]
+      },
+      "additionalChecks": "用本机双节点验证文件完整性、取消和资料隔离。拒绝越界路径与链接，Windows 还须核对 AppContainer 限制和目录授权。",
+      "regressionScripts": [
+        "tests/enhancements/android-torrent.test.mjs",
+        "mobile-torrent/tests/test_build.py",
+        "mobile-torrent/tests/transfer.py"
+      ],
+      "androidAcceptance": "ARM64 真机使用本次包，分别从种子文件和磁力链接启动受控下载，核对用户确认、文件摘要、后台恢复、撤销和目录限制。"
+    },
+    {
+      "id": "site-user-agent",
+      "name": "站点浏览器标识和工作线程请求头",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "regressionScripts": [
+        "tests/enhancements/site-panel.test.mjs",
+        "scripts/verify-site-language-runtime.mjs",
+        "scripts/verify-worker-site-headers.py"
+      ],
+      "additionalChecks": "用两个受控站点核对主文档、专用和共享 Worker、Service Worker 的语言与浏览器标识。分别检查同站重定向和跨站恢复，切换普通与隐私资料并清除例外。",
+      "androidAcceptance": "先在隔离模拟器上运行 verify-worker-site-headers.py，再在 ARM64 真机上独立复验站点例外、跨站恢复和隐私资料隔离。"
     }
   ]
 }

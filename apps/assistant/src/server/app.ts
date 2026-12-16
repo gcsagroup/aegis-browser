@@ -22,9 +22,9 @@ const staticFiles = new Map([
 
 export async function listenAssistantApp(host: Context, token: string, options: { browser?: NativeBrowserClient; playwrightWorkspace?: boolean; uiLocale?: string } = {}) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('A fresh 256-bit application capability is required');
-  const bridge = createAssistantHttpBridge(host, { browser: options.browser });
-  const modelSettings = createModelSettings(host);
   const locale = normalizeUiLocale(options.uiLocale);
+  const bridge = createAssistantHttpBridge(host, { browser: options.browser, locale });
+  const modelSettings = createModelSettings(host);
   const graph = host.clientModules.graph();
   const scripts = new Map<string, string>();
   const injections = bootInjections(graph).map((row, index) => {

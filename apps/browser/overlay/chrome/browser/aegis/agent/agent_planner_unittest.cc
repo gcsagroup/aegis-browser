@@ -1202,6 +1202,31 @@ TEST(AegisAgentPlannerTest,
             scope.allowed_tools.size());
 }
 
+TEST(AegisAgentPlannerTest, RecoveryLanguageDoesNotTreatUnicodeAsChinese) {
+  AgentToolRegistry registry;
+  AgentTaskScope scope = MaximumScope();
+  scope.allowed_tools.insert("page.extract");
+  for (const auto request : {"Summarize the café page", "Read the page ✅",
+                             "このページを要約", "Résumé du site"}) {
+    const auto event =
+        BuildBrowserReadOnlyRecoveryPlan(request, scope, registry);
+    ASSERT_TRUE(event);
+    std::string error;
+    const auto plan = ParseAndValidateTaskPlan(*event, scope, registry, &error);
+    ASSERT_TRUE(plan) << error;
+    ASSERT_FALSE(plan->steps.empty());
+    EXPECT_EQ(plan->steps.front().title, "Read the current page");
+    EXPECT_TRUE(plan->scope.IsNoBroaderThan(scope));
+  }
+  const auto tw = BuildBrowserReadOnlyRecoveryPlan("讀取目前頁面", scope,
+                                                   registry, "zh-Hant-HK");
+  ASSERT_TRUE(tw);
+  std::string error;
+  const auto plan = ParseAndValidateTaskPlan(*tw, scope, registry, &error);
+  ASSERT_TRUE(plan) << error;
+  EXPECT_EQ(plan->steps.front().title, "讀取目前頁面");
+}
+
 TEST(AegisAgentPlannerTest,
      BrowserReadOnlyRecoveryKeepsResearchInsideApprovedScope) {
   AgentToolRegistry registry;

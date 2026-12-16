@@ -25,10 +25,11 @@
 .header {
   align-items: center;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   min-height: 64px;
-  padding: 0 20px;
+  padding: 10px 20px;
 }
 
 .title {
@@ -266,4 +267,31 @@ button:disabled {
 :host([embedded]) .composer,
 :host([embedded]) .task {
   padding-inline: 0;
+}
+
+:host([hidden]),
+[hidden] {
+   display: none !important;
+}
+
+.header > div,
+.field,
+.task-heading > .title {
+   min-width: 0;
+}
+
+.task progress {
+  width: 100%;
+  accent-color: var(--cr-link-color, #1967d2);
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--cr-link-color, #1967d2);
+  outline-offset: 2px;
 }

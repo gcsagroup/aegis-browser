@@ -49,6 +49,8 @@ public final class AccessDiagnosticLog: @unchecked Sendable {
     public static let preferenceKey = "access.diagnostics.logLevel"
     private static let secretLimit = 256
     private let queue = DispatchQueue(label: "aegis.access.diagnostics")
+    // 内置核心按进程合并日志，无法可靠判断某行属于哪个窗口。正式实例统一隐藏两端地址。
+    private let allowSyntheticTargets: Bool
     private let limit: Int
     private let pollInterval: DispatchTimeInterval
     private let readsPerPoll: Int
@@ -92,12 +94,13 @@ public final class AccessDiagnosticLog: @unchecked Sendable {
     private var saveInFlight: UUID?
     private var flushWaiters: [@Sendable (Result<Void, Error>) -> Void] = []
 
-    init(capacity: Int = 256 * 1024, storageDirectory: URL? = nil,
+    init(allowSyntheticTargets: Bool = false, capacity: Int = 256 * 1024, storageDirectory: URL? = nil,
          initialLevel: AccessLogLevel = .warning,
          pollInterval: DispatchTimeInterval = .milliseconds(100),
          readsPerPoll: Int = 4,
          afterClearPipeSnapshot: (() -> Void)? = nil,
          storageQueue: DispatchQueue? = nil) {
+        self.allowSyntheticTargets = allowSyntheticTargets
         limit = max(256, capacity)
         self.pollInterval = pollInterval
         self.readsPerPoll = readsPerPoll
@@ -704,7 +707,8 @@ public final class AccessDiagnosticLog: @unchecked Sendable {
     }
 
     private func safeTarget(_ raw: String) -> String {
-        guard !raw.contains("@") else { return "[redacted]" }
+        // 新采集、旧历史回读和共享压缩包使用同一套规范化记录。
+        guard allowSyntheticTargets, !raw.contains("@") else { return "[redacted]" }
         var target = raw
         if target.hasPrefix("http://") || target.hasPrefix("https://") || target.hasPrefix("//") {
             let https = target.hasPrefix("https://")

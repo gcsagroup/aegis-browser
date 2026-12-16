@@ -2,6 +2,7 @@
 // 使用真实的普通和私密 Profile 检查站点选择以及预设的生命周期。
 #include "chrome/browser/aegis/aegis_city_presets.h"
 #include "chrome/browser/aegis/aegis_prefs.h"
+#include "chrome/browser/aegis/aegis_service.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/test/base/chrome_render_view_host_test_harness.h"
@@ -24,6 +25,40 @@ class DesktopCityPresetNativeTest : public ChromeRenderViewHostTestHarness {
   }
   network::TestURLLoaderFactory loader_;
 };
+TEST_F(DesktopCityPresetNativeTest, RegionalCityLanguages) {
+  auto* service = AegisServiceFactory::GetForProfile(profile());
+  ASSERT_TRUE(service);
+  const GURL url("https://shop.example.test/");
+  ASSERT_TRUE(service->SetSiteContentLanguage(url, "ja"));
+  for (const auto& city : kPrivacyCities) {
+    SCOPED_TRACE(city.id);
+    const std::string tag(city.language);
+    ASSERT_TRUE(service->SetSitePrivacyPreset(url, city.id));
+    ASSERT_TRUE(service->SetSiteTimeZone(url, city.time_zone));
+    ASSERT_TRUE(service->SetSiteGeolocationPin(
+        url, AegisService::GeolocationPin{city.latitude, city.longitude}));
+    ASSERT_TRUE(service->SetHostContentLanguage(
+        url, tag.starts_with("zh-") ? tag : tag.substr(0, 2)));
+    MigrateCityLanguages(profile(), *service);
+    EXPECT_EQ(service->SiteContentLanguage(url), tag);
+    EXPECT_EQ(CurrentCity(profile(), service, url).language, tag);
+    EXPECT_EQ(service->SiteContentLanguage(GURL("https://docs.example.test/")), "ja");
+  }
+  // 手动修改后的城市、同一时区的自定义预设和显式跟随浏览器均不参与升级。
+  ASSERT_TRUE(service->SetHostContentLanguage(url, "en"));
+  ASSERT_TRUE(service->SetSiteTimeZone(url, "Europe/London"));
+  MigrateCityLanguages(profile(), *service);
+  EXPECT_EQ(service->SiteContentLanguage(url), "en");
+  ASSERT_TRUE(service->SetSiteTimeZone(url, "Australia/Sydney"));
+  ASSERT_TRUE(service->SetSitePrivacyPreset(url, "custom"));
+  MigrateCityLanguages(profile(), *service);
+  EXPECT_EQ(service->SiteContentLanguage(url), "en");
+  ASSERT_TRUE(service->SetSitePrivacyPreset(url, "sydney"));
+  ASSERT_TRUE(service->SetHostContentLanguage(url, ""));
+  MigrateCityLanguages(profile(), *service);
+  EXPECT_TRUE(service->SiteContentLanguage(url).empty());
+}
+
 TEST_F(DesktopCityPresetNativeTest, RegularCrudAndHostSelection) {
   const GURL a("https://shop.example.test/");
   const GURL b("https://docs.example.test/");

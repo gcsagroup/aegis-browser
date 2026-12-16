@@ -28,9 +28,9 @@ index f818303294cdfc4346630e167ae0141547670a4c..105d73ab36b63944514ffa3dbcc1010a
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/v8 b/v8
-index a5781658ca075fb88a0b38696afcd000cd5b0b14..e065388f85bf3deb737b3c155ef948ba50ff1836 160000
+index 2528657885ce91de2b35d2cc637e6383b8ae3dcd..eef043d5cadb521670ec90e50113a8e0aeeecec4 160000
 --- a/v8
 +++ b/v8
 @@ -1 +1 @@
--Subproject commit a5781658ca075fb88a0b38696afcd000cd5b0b14
-+Subproject commit e065388f85bf3deb737b3c155ef948ba50ff1836
+-Subproject commit 2528657885ce91de2b35d2cc637e6383b8ae3dcd
++Subproject commit eef043d5cadb521670ec90e50113a8e0aeeecec4

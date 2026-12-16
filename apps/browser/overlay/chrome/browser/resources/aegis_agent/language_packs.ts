@@ -6,7 +6,7 @@ import {languagePacks, translationRoutes, detectSource} from 'chrome-untrusted:/
 import type {LanguagePack, TranslationRoute} from 'chrome-untrusted://aegis-agent/local_ai/catalog.js';
 export function packText(zh: string, en: string, tw: string): string {
   const locale = loadTimeData.getString('aegisLocale');
-  return /^zh-(TW|HK|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
+  return /^zh[-_](TW|HK|MO|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
 }
 const languageNames = new Map([['en', 'English'], ['zh', '简体中文'], ['ja', '日本語'], ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['ru', 'Русский']]);
 const name = (code: string) => languageNames.get(code) || code;

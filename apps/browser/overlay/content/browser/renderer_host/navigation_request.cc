@@ -2546,6 +2546,11 @@ NavigationRequest::~NavigationRequest() {
       }
     }
     subframe_history_navigation_throttles_.clear();
+
+    if (network_restrictions_storage_partition_) {
+      network_restrictions_storage_partition_
+          ->ClearNetworkRestrictionsAfterDelay({network_restrictions_id_});
+    }
   }
 
   // If this NavigationRequest is the last one referencing the pending
@@ -2568,6 +2573,29 @@ NavigationRequest::~NavigationRequest() {
   RecordEarlyRenderFrameHostSwapMetrics();
 
   if (IsNavigationStarted()) {
+    if (!HasCommitted() && IsServedFromBackForwardCache() &&
+        navigation_discard_reason_ ==
+            NavigationDiscardReason::kFailedSecurityCheck) {
+      // When a back/forward cache restore fails `ValidateDidCommitParams()` in
+      // `CommitPageActivation()`, `ReceivedBadMessage()` terminates the
+      // renderer process asynchronously. Evict the cached entry with
+      // `kRendererProcessKilled` before running `DidFinishNavigation()` so
+      // observers retrying history navigation do not attempt to restore the
+      // dying entry again, and metrics record `kRendererProcessKilled` instead
+      // of `kNavigationCancelledWhileRestoring`.
+      //
+      // This is done here rather than in `CommitPageActivation()` because the
+      // FrameTreeNode no longer points to this NavigationRequest at this
+      // point: evicting while it still did would synchronously restart the
+      // navigation and delete `this`. Evicted frames are destroyed
+      // asynchronously, so `bfcached_rfh` stays valid here.
+      RenderFrameHostImpl* bfcached_rfh =
+          GetRenderFrameHostRestoredFromBackForwardCache();
+      if (bfcached_rfh && bfcached_rfh->IsInBackForwardCache()) {
+        bfcached_rfh->EvictFromBackForwardCacheWithReason(
+            BackForwardCacheMetrics::NotRestoredReason::kRendererProcessKilled);
+      }
+    }
     GetDelegate()->DidFinishNavigation(this);
     if (subresource_loader_proxy_task_runner_) {
       subresource_loader_proxy_task_runner_->Start();
@@ -2893,9 +2921,16 @@ void NavigationRequest::OnPrerenderingActivationChecksComplete(
   // CommitDeferringConditions, ReserveHostToActivate() returns an invalid
   // PrerenderHostId, and then NavigationRequest continues as regular
   // navigation.
-  reserved_prerender_host_info_ =
+  base::WeakPtr<NavigationRequest> this_ptr(weak_factory_.GetWeakPtr());
+  std::optional<ReservedPrerenderHostInfo> reserved_prerender_host_info =
       GetPrerenderHostRegistry().ReserveHostToActivate(
           *this, candidate_prerender_host_id.value());
+  if (!this_ptr) {
+    // DO NOT ADD CODE after this. The previous call to
+    // ReserveHostToActivate() has destroyed the NavigationRequest.
+    return;
+  }
+  reserved_prerender_host_info_ = std::move(reserved_prerender_host_info);
 
   activating_prerender_host_id_ =
       reserved_prerender_host_info_.has_value()
@@ -3700,6 +3735,8 @@ void NavigationRequest::ResetForCrossDocumentRestart() {
   navigation_handle_timing_ = NavigationHandleTiming();
 
   policy_container_builder_->ResetForCrossDocumentRestart();
+  CHECK(!network_restrictions_storage_partition_);
+  network_restrictions_id_ = network::GetNoOpNetworkRestrictionsId();
   commit_params_->soft_navigation_heuristics_task_id = std::nullopt;
 
   CheckSoftNavigationHeuristicsInvariants();
@@ -5954,12 +5991,13 @@ void NavigationRequest::SelectFrameHostForOnResponseStarted(
     if (nav_entry && !nav_entry->GetURL().IsAboutBlank() &&
         !SiteInstance::ShouldAssignSiteForURL(nav_entry->GetURL()) &&
         SiteInstanceImpl::ShouldAssignSiteForUrlInfo(GetUrlInfo())) {
-      scoped_refptr<FrameNavigationEntry> frame_entry =
-          nav_entry->root_node()->frame_entry;
+      base::WeakPtr<NavigationRequest> weak_self(weak_factory_.GetWeakPtr());
       if (!base::FeatureList::IsEnabled(
               features::
                   kKeepUnassignedSiteInstanceInOriginalBrowsingInstance) ||
-          frame_entry->site_instance() == instance) {
+          nav_entry->root_node()->frame_entry->site_instance() == instance) {
+        scoped_refptr<FrameNavigationEntry> frame_entry =
+            nav_entry->root_node()->frame_entry;
         scoped_refptr<SiteInstanceImpl> new_site_instance =
             base::WrapRefCounted<SiteInstanceImpl>(
                 static_cast<SiteInstanceImpl*>(
@@ -5979,6 +6017,18 @@ void NavigationRequest::SelectFrameHostForOnResponseStarted(
             frame_entry->policy_container_policies()
                 ? frame_entry->policy_container_policies()->ClonePtr()
                 : nullptr);
+      }
+      // When the `SiteInstance` changes, `AddOrUpdateFrameEntry()` replaces the
+      // root `FrameNavigationEntry` and clears its child entries. Dropping
+      // those child entries (or releasing `frame_entry` at the end of the `if`
+      // block above) can drop the last `SiteInstanceImpl` reference in a
+      // `SiteInstanceGroup` and synchronously run
+      // `RenderProcessHostImpl::Cleanup()`, which may evict a BackForwardCache
+      // entry and destroy `this`.
+      if (!weak_self) {
+        // DO NOT ADD CODE after this. Replacing the root `FrameNavigationEntry`
+        // above has destroyed the NavigationRequest.
+        return;
       }
     }
   }
@@ -6201,6 +6251,16 @@ void NavigationRequest::OnRequestFailedInternal(
   // RenderFrameHost R2 to commit an error page after this, deleting R1 won't
   // try to delete this NavigationRequest along with it.
   render_frame_host_ = std::nullopt;
+
+  if (network_restrictions_storage_partition_) {
+    network_restrictions_storage_partition_->ClearNetworkRestrictionsAfterDelay(
+        {network_restrictions_id_});
+    network_restrictions_storage_partition_.reset();
+  }
+  // Browser-generated error pages commit unrestricted (with the NoOp ID) rather
+  // than keeping restrictions registered for a failed response or an unshared
+  // copy of the active document's ID from a failed same-document navigation.
+  network_restrictions_id_ = network::GetNoOpNetworkRestrictionsId();
 
   // Do not update ssl_info_ on HTTP_RESPONSE_CODE_FAILURE (e.g., HTTP 4xx/5xx
   // errors). In these cases, URLLoaderCompletionStatus does not have ssl_info.
@@ -7996,8 +8056,39 @@ void NavigationRequest::CommitPageActivation() {
   CHECK_NE(IsServedFromBackForwardCache(), IsPrerenderedPageActivation());
 
   NavigationControllerImpl* controller = GetNavigationController();
+  mojom::DidCommitProvisionalLoadParamsPtr params;
 
   if (IsServedFromBackForwardCache()) {
+    // `commit_params_->origin_to_commit` is normally populated in
+    // `ReadyToCommitNavigation()`, which runs below. Populate it early here so
+    // `ValidateDidCommitParams()` can verify `params->origin` against it.
+    // Calling `GetOriginToCommit()` here is safe because `state_` is already
+    // `WILL_PROCESS_RESPONSE`, and for page activations it simply returns
+    // `GetRenderFrameHost()->GetLastCommittedOrigin()`.
+    commit_params_->origin_to_commit = GetOriginToCommit().value();
+
+    // Validate a copy of the commit params before `RestoreEntry()` and
+    // `RestorePage()` remove the entry from the back/forward cache and move its
+    // main RenderFrameHost into `speculative_render_frame_host_`. Validating a
+    // clone avoids applying any in-place mutations (such as `FilterURL()`)
+    // twice when `DidCommitPageActivation()` -> `DidCommitNavigationInternal()`
+    // validates `params` again at commit time. If validation fails (which
+    // asynchronously terminates the renderer process), abort the navigation
+    // cleanly while the page is still in the back/forward cache so it is never
+    // left stranded in `speculative_render_frame_host_`.
+    // TODO(crbug.com/591015477): Remove this pre-validation once page
+    // activations stop using `speculative_render_frame_host_`.
+    params = MakeDidCommitProvisionalLoadParamsForBFCacheRestore();
+    mojom::DidCommitProvisionalLoadParamsPtr params_for_validation =
+        params->Clone();
+    if (!GetRenderFrameHost()->ValidateDidCommitParams(
+            this, params_for_validation.get(),
+            /*is_same_document_navigation=*/false)) {
+      frame_tree_node_->ResetNavigationRequest(
+          NavigationDiscardReason::kFailedSecurityCheck);
+      return;
+    }
+
     std::unique_ptr<BackForwardCacheImpl::Entry> activated_entry;
     // Navigations served from the back-forward cache must be a history
     // navigation, and thus should have a valid |pending_history_list_index|
@@ -8169,10 +8260,13 @@ void NavigationRequest::CommitPageActivation() {
   // Commit the page activation. This includes committing the RenderFrameHost
   // and restoring extra state, such as proxies, etc.
   // Note that this will delete the NavigationRequest.
+  // For back/forward cache restores, reuse the `params` built (and
+  // pre-validated) above: they can't be built again because
+  // `TakeLastCommitParams()` hands over the page's saved params.
   GetRenderFrameHost()->DidCommitPageActivation(
       this, IsPrerenderedPageActivation()
                 ? MakeDidCommitProvisionalLoadParamsForPrerenderActivation()
-                : MakeDidCommitProvisionalLoadParamsForBFCacheRestore());
+                : std::move(params));
 
   // DO NOT ADD CODE AFTER THIS, as the NavigationRequest might have been
   // deleted by the previous call.
@@ -9488,6 +9582,21 @@ void NavigationRequest::OnNavigationEventProcessed(
       return;
   }
   NOTREACHED();
+}
+
+void NavigationRequest::RegisterNetworkRestrictions(
+    network::ConnectionAllowlists allowlists,
+    base::OnceClosure on_complete) {
+  CHECK(!network_restrictions_id_.is_empty());
+  CHECK_NE(network_restrictions_id_, network::GetNoOpNetworkRestrictionsId());
+  CHECK(!network_restrictions_storage_partition_, base::NotFatalUntil::M165);
+  CHECK(GetRenderFrameHost());
+  StoragePartitionImpl* storage_partition =
+      GetRenderFrameHost()->GetStoragePartition();
+  network_restrictions_storage_partition_ = storage_partition->GetWeakPtr();
+  storage_partition->RestrictNetworkForIdsInNetworkContext(
+      {{network_restrictions_id_, std::move(allowlists)}},
+      std::move(on_complete));
 }
 
 void NavigationRequest::OnWillStartRequestProcessed(

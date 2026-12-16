@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import secrets
 import signal
 # 系统工具、已编译的具名测试及实际待验收的浏览器均以独立 argv 启动。
@@ -166,6 +167,8 @@ def smoke(dmg, receipt):
     version, chromium = product_version(), (BROWSER / "CHROMIUM_VERSION").read_text().strip()
     require(dmg.name == f"GCSA-aegis-{version}-mac-arm64.dmg", "DMG 版本与源码不符")
     before = digest(dmg)
+    requirement = runpy.run_path(str(Path(__file__).with_name("macos-developer-id.py")))["DEVELOPER_ID_REQUIREMENT"]
+    system("codesign", "--verify", "--strict", "--test-requirement", requirement, dmg)
     with tempfile.TemporaryDirectory(prefix="aegis-final-dmg-") as temporary:
         temp = Path(temporary).resolve()
         mount = temp / "disk"
@@ -177,7 +180,7 @@ def smoke(dmg, receipt):
             info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             require(info.get("AegisProductVersion") == version and info.get("CFBundleExecutable") == "Aegis Browser",
                     "最终 App 的产品版本或可执行文件不符")
-            system("codesign", "--verify", "--deep", "--strict", app)
+            system("codesign", "--verify", "--deep", "--strict", "--test-requirement", requirement, app)
             system("spctl", "--assess", "--type", "execute", app, timeout=120)
             system("xcrun", "stapler", "validate", app, timeout=120)
             system("xcrun", "stapler", "validate", dmg, timeout=120)

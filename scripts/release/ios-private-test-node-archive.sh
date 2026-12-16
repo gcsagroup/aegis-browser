@@ -16,7 +16,7 @@ input="$private_dir/node.vless"
 cleanup() {
   if [[ $? == 0 ]]; then
     rm -f "$input"
-    rm -rf "$private_dir/DerivedData"
+    rm -rf "$private_dir/DerivedData" "$private_dir/AegisTorrent"
   else
     rm -rf "$private_dir"
   fi
@@ -25,9 +25,12 @@ trap cleanup EXIT
 printf '%s\n' "$node_uri" > "$input"
 unset node_uri
 umask "$original_umask"
-project="$(cd "$(dirname "$0")/../../apps/ios" && pwd)/Aegis.xcodeproj"
+root="$(cd "$(dirname "$0")/../.." && pwd -P)"
+project="$root/apps/ios/Aegis.xcodeproj"
+python3 -B "$root/apps/browser/mobile-torrent/build.py" iphoneos "$private_dir/AegisTorrent"
 xcodebuild -project "$project" -scheme Aegis -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$private_dir/DerivedData" -archivePath "$private_dir/Aegis.xcarchive" \
+  AEGIS_TORRENT_PRODUCTS="$private_dir/AegisTorrent" \
   "$@" AEGIS_ACCESS_RELEASE_CHANNEL="$channel" AEGIS_PRIVATE_TEST_NODE_FILE="$input" archive
 # Check the finished app before handing the archive to the private signer.
 python3 - "$private_dir/Aegis.xcarchive/Products/Applications/Aegis.app" "$channel" "$input" <<'VERIFY'

@@ -2,9 +2,10 @@
 
 #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 
-#include <utility>
-#include <optional>
 #include <algorithm>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 #include "base/command_line.h"
 #include "base/files/file_util.h"
@@ -37,6 +38,24 @@
 
 namespace aegis::assistant {
 namespace {
+
+std::string AssistantUiLocale() {
+  return g_browser_process ? g_browser_process->GetApplicationLocale() : "en";
+}
+
+// 启动任务在后台线程使用提交时捕获的语言，不访问浏览器全局对象。
+const char* RuntimeText(std::string_view locale,
+                        const char* simplified,
+                        const char* english,
+                        const char* traditional) {
+  if (!locale.starts_with("zh")) {
+    return english;
+  }
+  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
+             ? traditional
+             : simplified;
+}
 
 constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
 constexpr char kNodeSwitch[] = "aegis-assistant-node";
@@ -320,13 +339,19 @@ void AssistantRuntime::RecordCapture(CaptureStage stage, int width, int height,
 
 void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
   if (!native_channel_valid_) {
-    std::move(callback).Run({}, "助手原生通道参数无效。"); return;
+    std::move(callback).Run(
+        {}, RuntimeText(AssistantUiLocale(), "助手原生通道参数无效。",
+                        "The assistant channel settings are invalid.",
+                        "助手原生通道參數無效。"));
+    return;
   }
   if (state_ == State::kReady) {
     int exit_code = 0;
     if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
         base::TERMINATION_STATUS_STILL_RUNNING) {
-      Fail("助手进程已退出，请重试。");
+      Fail(RuntimeText(AssistantUiLocale(), "助手进程已退出，请重试。",
+                       "The assistant process stopped. Try again.",
+                       "助手程序已結束，請重試。"));
       std::move(callback).Run({}, error_);
       return;
     }
@@ -360,7 +385,12 @@ void AssistantRuntime::OnSurfaceServiceReady(
   base::DictValue registration;
   if (!native_channel_ || state_ != State::kReady ||
       !browser_broker_->OpenSurface(surface_id, window, registration)) {
-    std::move(callback).Run({}, "助手窗口范围未能登记，请重试。"); return;
+    std::move(callback).Run(
+        {},
+        RuntimeText(AssistantUiLocale(), "助手窗口范围未能登记，请重试。",
+                    "Could not register the assistant window scope. Try again.",
+                    "無法登記助手視窗範圍，請重試。"));
+    return;
   }
   const std::string capability = *registration.FindString("capability");
   native_channel_->Request("surface/open", std::move(registration), base::BindOnce(
@@ -379,7 +409,13 @@ void AssistantRuntime::OnSurfaceOpened(
       result.FindBool("accepted") != true ||
       !browser_broker_->ConfirmSurface(surface_id)) {
     CloseSurface(surface_id);
-    std::move(callback).Run({}, "助手窗口连接登记失败，请重试。"); return;
+    std::move(callback).Run(
+        {},
+        RuntimeText(
+            AssistantUiLocale(), "助手窗口连接登记失败，请重试。",
+            "Could not register the assistant window connection. Try again.",
+            "助手視窗連線登記失敗，請重試。"));
+    return;
   }
   std::move(callback).Run(ready_origin_ + "/#" + capability, {});
 }
@@ -439,8 +475,22 @@ void AssistantRuntime::OnNativeFailed(size_t generation) {
   if (generation == generation_ &&
       (state_ == State::kReady || state_ == State::kStarting))
     Fail(state_ == State::kStarting
-        ? "助手启动连接已中断。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_CHANNEL_CLOSED）。"
-        : "助手连接已中断。请重新打开侧栏，并先检查原任务状态，避免重复操作（HOST_CONNECTION_CLOSED）。");
+             ? RuntimeText(AssistantUiLocale(),
+                           "助手启动连接已中断。请重新打开侧栏；如仍失败，请联"
+                           "系管理员（HOST_START_CHANNEL_CLOSED）。",
+                           "The assistant disconnected during startup. Reopen "
+                           "the sidebar. If this continues, contact your "
+                           "administrator (HOST_START_CHANNEL_CLOSED).",
+                           "助手啟動時連線中斷。請重新開啟側欄，若仍失敗，請聯"
+                           "絡管理員（HOST_START_CHANNEL_CLOSED）。")
+             : RuntimeText(AssistantUiLocale(),
+                           "助手连接已中断。请重新打开侧栏，并先检查原任务状态"
+                           "，避免重复操作（HOST_CONNECTION_CLOSED）。",
+                           "The assistant disconnected. Reopen the sidebar and "
+                           "check the task status before trying again "
+                           "(HOST_CONNECTION_CLOSED).",
+                           "助手連線中斷。請重新開啟側欄，並先檢查原任務狀態，"
+                           "避免重複操作（HOST_CONNECTION_CLOSED）。"));
 }
 
 void AssistantRuntime::LaunchChild(const base::FilePath& ready_path,
@@ -472,7 +522,11 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
   auto child = std::make_unique<Child>(std::move(io_runner), can_launch);
   child->ready_path = ready_path;
   if (!*can_launch) {
-    child->error = "助手上一个进程未能退出，请重启开发浏览器。";
+    child->error =
+        RuntimeText(ui_locale, "助手上一个进程未能退出，请重启开发浏览器。",
+                    "The previous assistant process is still running. Restart "
+                    "the development browser.",
+                    "上一個助手程序未能結束，請重新啟動開發版瀏覽器。");
     return child;
   }
   const auto* command = base::CommandLine::ForCurrentProcess();
@@ -487,7 +541,11 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
       (!config.empty() && (!config.IsAbsolute() || !base::PathExists(config))) ||
       !base::PathExists(entry) || !base::PathExists(node) ||
       !base::CreateDirectory(ready_path.DirName())) {
-    child->error = "助手启动路径未配置完整，请检查开发配置。";
+    child->error =
+        RuntimeText(ui_locale, "助手启动路径未配置完整，请检查开发配置。",
+                    "The assistant startup paths are incomplete. Check your "
+                    "development settings.",
+                    "助手啟動路徑設定不完整，請檢查開發設定。");
     return child;
   }
   base::CommandLine launch(node);
@@ -512,7 +570,10 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
   if (!child->job.is_valid() ||
       !::SetInformationJobObject(child->job.get(), JobObjectExtendedLimitInformation,
                                 &limits, sizeof(limits))) {
-    child->error = "助手进程托管未能建立，请重新打开侧栏。";
+    child->error = RuntimeText(
+        ui_locale, "助手进程托管未能建立，请重新打开侧栏。",
+        "Could not manage the assistant process. Reopen the sidebar.",
+        "無法建立助手程序管理，請重新開啟側欄。");
     return child;
   }
   // LaunchProcess fails closed if assignment fails. Child descendants remain
@@ -568,7 +629,12 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
   if (native_channel) {
     child->pipes = CreateAssistantStdioPipes(options);
     if (!child->pipes) {
-      child->error = "助手原生通道未能创建，请检查开发环境。"; return child;
+      child->error =
+          RuntimeText(ui_locale, "助手原生通道未能创建，请检查开发环境。",
+                      "Could not create the assistant channel. Check your "
+                      "development environment.",
+                      "無法建立助手原生通道，請檢查開發環境。");
+      return child;
     }
   }
   child->process = base::LaunchProcess(launch, options);
@@ -579,7 +645,10 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
     child->pipes->child_stderr.Close();
   }
   if (!child->process.IsValid()) {
-    child->error = "无法启动助手进程，请重试。";
+    child->error =
+        RuntimeText(ui_locale, "无法启动助手进程，请重试。",
+                    "Could not start the assistant process. Try again.",
+                    "無法啟動助手程序，請重試。");
   } else {
     // Reserve the Profile on this IO sequence before posting the result to UI.
     // A timed-out launch can otherwise be followed by a retry before its stale
@@ -681,7 +750,14 @@ void AssistantRuntime::Poll() {
     return;
   }
   if (base::TimeTicks::Now() >= deadline_) {
-    Fail("助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_TIMEOUT）。");
+    Fail(RuntimeText(
+        AssistantUiLocale(),
+        "助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_"
+        "TIMEOUT）。",
+        "Assistant startup timed out. Reopen the sidebar. If this continues, "
+        "contact your administrator (HOST_START_TIMEOUT).",
+        "助手服務啟動逾時。請重新開啟側欄，若仍失敗，請聯絡管理員（HOST_START_"
+        "TIMEOUT）。"));
     return;
   }
   if (poll_pending_) {
@@ -707,7 +783,14 @@ void AssistantRuntime::Poll() {
   int exit_code = 0;
   if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
       base::TERMINATION_STATUS_STILL_RUNNING) {
-    Fail("助手服务在启动时退出。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_EXITED）。");
+    Fail(RuntimeText(
+        AssistantUiLocale(),
+        "助手服务在启动时退出。请重新打开侧栏；如仍失败，请联系管理员（HOST_"
+        "START_EXITED）。",
+        "The assistant stopped during startup. Reopen the sidebar. If this "
+        "continues, contact your administrator (HOST_START_EXITED).",
+        "助手服務在啟動時結束。請重新開啟側欄，若仍失敗，請聯絡管理員（HOST_"
+        "START_EXITED）。"));
     return;
   }
   poll_pending_ = true;
@@ -725,7 +808,9 @@ void AssistantRuntime::OnReady(size_t generation, Ready ready) {
   }
   poll_pending_ = false;
   if (ready.kind == Ready::Kind::kInvalid) {
-    Fail("助手启动身份校验失败，请重试。");
+    Fail(RuntimeText(AssistantUiLocale(), "助手启动身份校验失败，请重试。",
+                     "Could not verify the assistant at startup. Try again.",
+                     "助手啟動身分驗證失敗，請重試。"));
     return;
   }
   if (ready.kind == Ready::Kind::kReady) {

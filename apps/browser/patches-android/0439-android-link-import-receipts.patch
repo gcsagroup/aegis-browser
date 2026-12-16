@@ -1,0 +1,205 @@
+From 707b6a30fd5b28405bc427fe613c0c2b242a75ee Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:16:20 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=98=B2=E6=AD=A2=E9=87=8D=E5=A4=8D=E5=AF=BC?=
+ =?UTF-8?q?=E5=85=A5=E5=9C=B0=E5=9D=80=EF=BC=8C=E5=9B=9E=E8=AF=BB=E9=AA=8C?=
+ =?UTF-8?q?=E8=AF=81=E6=8C=81=E4=B9=85=E5=8C=96=E7=BB=93=E6=9E=9C=EF=BC=8C?=
+ =?UTF-8?q?=E4=BF=9D=E7=95=99=E5=B7=B2=E6=9C=89=E5=8E=86=E5=8F=B2=E6=A0=87?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/account_bookmark_sync.js  | 15 ++-
+ .../ui/webui/aegis/link_account_handler.cc    | 96 +++++++++++++++++--
+ 2 files changed, 100 insertions(+), 11 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 198b0cd063ab3b140de9549b6dd922faa492ef77..15c5c12944ea23f05bb4e4bdc12e4fdab01507a7 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -173,7 +173,9 @@ async function personalPlan(call, input, local, tree) {
+     requireValid(typeof labels[id] === "string");
+     return {id, value, title: labels[id], url: "···" + id.slice(-8)};
+   };
+-  return {upload: send.map(describe), download: receive.map(describe)};
++  // 原生地址簿按内容排除重复或空地址。缺少摘要仍按数据异常处理。
++  const visible = ([id]) => labels[id] !== null;
++  return {upload: send.filter(visible).map(describe), download: receive.filter(visible).map(describe)};
+ }
+ 
+ async function verifyAccount(call, user) {
+@@ -230,6 +232,17 @@ export async function commitBookmarks(call, user, preview, selected) {
+     await verifyAccount(call, user);
+     const append = bookmarks ? download : entries(download);
+     await call(bookmarks ? "bookmarkProfile" : "collectionProfile", { ...input, expected: current.local, append });
++    if (collection === "addresses") {
++      // 只回读，不重复提交。原生存储仍忙、切换账号或超时均不能显示同步成功。
++      for (let attempt = 0; attempt < 25; ++attempt) {
++        await verifyAccount(call, user);
++        const result = await call("collectionProfile", { ...input, verifyAdded: append });
++        if (result?.pending === false) return;
++        requireValid(result?.pending === true, "conflict");
++        await new Promise(resolve => setTimeout(resolve, 200));
++      }
++      throw Error("conflict");
++    }
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index bc3f00bd8b27689eca24a879d4f7315aa1ca1e75..1d5037d7db966231d80f60b09a46b1c4b703a4c6 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -52,6 +52,7 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_ANDROID)
++#include <algorithm>
+ #include <set>
+ #include "base/strings/string_util.h"
+ #include "chrome/browser/autofill/personal_data_manager_factory.h"
+@@ -65,6 +66,7 @@
+ #include "base/time/time.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
++#include "components/history/core/browser/history_backend.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/common/pref_names.h"
+ #include "components/reading_list/core/reading_list_model.h"
+@@ -188,13 +190,46 @@ std::optional<base::DictValue> LinkAddresses(Profile* profile,
+   if (!personal)
+     return std::nullopt;
+   auto& manager = personal->address_data_manager();
+-  if (!manager.has_initial_load_finished() || !manager.IsAutofillProfileEnabled() ||
+-      manager.IsAwaitingPendingAddressChanges())
++  if (!manager.has_initial_load_finished() || !manager.IsAutofillProfileEnabled())
+     return std::nullopt;
+-
++  // AddProfile 异步落库，只有本地地址簿完成更新且所选内容都匹配才算成功。
++  if (input.contains("verifyAdded")) {
++    const auto* expected = input.FindDict("verifyAdded");
++    if (!expected || expected->empty() || expected->size() > 512 ||
++        input.contains("append") || input.contains("preview"))
++      return std::nullopt;
++    base::DictValue result;
++    if (manager.IsAwaitingPendingAddressChanges()) {
++      result.Set("pending", true);
++      return result;
++    }
++    for (const auto [key, value] : *expected) {
++      auto wanted = ParseLinkAddress(key, value);
++      const auto* saved = manager.GetProfileByGUID(key);
++      if (!wanted || !saved || saved->record_type() != wanted->record_type() ||
++          saved->Compare(*wanted) != 0)
++        return std::nullopt;
++    }
++    result.Set("pending", false);
++    return result;
++  }
++  if (manager.IsAwaitingPendingAddressChanges())
++    return std::nullopt;
++  const auto profiles = manager.GetProfilesByRecordType(
++      LocalAddress::RecordType::kLocalOrSyncable);
++  auto existing = [&](const LocalAddress& row) {
++    return std::ranges::find_if(profiles, [&](const LocalAddress* item) {
++      return item->Compare(row) == 0;
++    });
++  };
++  auto duplicate = [](const std::vector<LocalAddress>& rows,
++                      const LocalAddress& row) {
++    return std::ranges::any_of(rows, [&](const LocalAddress& item) {
++      return item.Compare(row) == 0;
++    });
++  };
+   base::DictValue current;
+-  for (const auto* item : manager.GetProfilesByRecordType(
+-           LocalAddress::RecordType::kLocalOrSyncable)) {
++  for (const auto* item : profiles) {
+     auto data = autofill::CreateEntityDataFromAutofillProfile(*item);
+     if (!data)
+       return std::nullopt;
+@@ -206,10 +241,17 @@ std::optional<base::DictValue> LinkAddresses(Profile* profile,
+     if (!preview || preview->size() > 512 || input.contains("append"))
+       return std::nullopt;
+     base::DictValue labels;
++    std::vector<LocalAddress> incoming;
+     for (const auto [key, value] : *preview) {
+       auto row = ParseLinkAddress(key, value);
+       if (!row)
+         return std::nullopt;
++      if (row->IsEmpty(manager.app_locale())) {
++        labels.Set(key, base::Value());
++        continue;
++      }
++      if (!current.contains(key))
++        incoming.push_back(*row);
+       // 预览不显示电话、邮箱、姓名或详细门牌号。
+       auto city = row->GetRawInfo(autofill::ADDRESS_HOME_CITY);
+       auto postal = row->GetRawInfo(autofill::ADDRESS_HOME_ZIP);
+@@ -217,6 +259,18 @@ std::optional<base::DictValue> LinkAddresses(Profile* profile,
+         city += u" · ***" + postal.substr(postal.size() - 3);
+       labels.Set(key, base::UTF16ToUTF8(city.substr(0, 100)));
+     }
++    // 两端可能为同一地址分配不同标识。和地址簿用同一个判重条件。
++    std::vector<LocalAddress> distinct;
++    for (const auto& row : incoming) {
++      const auto it = existing(row);
++      if (it != profiles.end() || duplicate(distinct, row)) {
++        labels.Set(row.guid(), base::Value());
++        if (it != profiles.end() && labels.contains((*it)->guid()))
++          labels.Set((*it)->guid(), base::Value());
++      } else {
++        distinct.push_back(row);
++      }
++    }
+     return labels;
+   }
+   if (!input.contains("append"))
+@@ -228,7 +282,8 @@ std::optional<base::DictValue> LinkAddresses(Profile* profile,
+   std::vector<LocalAddress> additions;
+   for (const auto [key, value] : *append) {
+     auto row = ParseLinkAddress(key, value);
+-    if (!row || manager.GetProfileByGUID(key) || current.contains(key))
++    if (!row || row->IsEmpty(manager.app_locale()) || manager.GetProfileByGUID(key) ||
++        existing(*row) != profiles.end() || duplicate(additions, *row))
+       return std::nullopt;
+     additions.push_back(std::move(*row));
+   }
+@@ -354,10 +409,31 @@ std::optional<base::DictValue> HistoryVisits(
+       return std::nullopt;
+     selected.push_back({std::move(url), when, base::UTF8ToUTF16(value.GetString())});
+   }
+-  for (const auto& visit : selected) {
+-    service->AddPage(visit.url, visit.when, history::SOURCE_SYNCED);
+-    service->SetPageTitle(visit.url, visit.title);
+-  }
++  // 同一网址共用一个标题。新网址取本批最后一次访问的标题，保留所有访问时间。
++  std::sort(selected.begin(), selected.end(),
++            [](const Visit& a, const Visit& b) { return a.when > b.when; });
++  // 预览不包括隐藏网址，且之后可能新增访问。在历史线程连续查重和写入，
++  // 只在首次建行时附带标题，避免单独改标题时连带修改近期重定向链。
++  service->ScheduleDBTaskForUI(base::BindOnce(
++      [](std::vector<Visit> visits, history::HistoryBackend* backend,
++         history::URLDatabase* db) {
++        if (!db)
++          return;
++        for (auto& visit : visits) {
++          if (!backend->CanAddURL(visit.url))
++            continue;
++          history::HistoryAddPageArgs args;
++          args.url = visit.url;
++          args.time = visit.when;
++          args.visit_source = history::SOURCE_SYNCED;
++          args.top_level_url = visit.url;
++          args.frame_url = visit.url;
++          if (!backend->GetURL(visit.url, nullptr))
++            args.title = std::move(visit.title);
++          backend->AddPage(args);
++        }
++      },
++      std::move(selected)));
+   return base::DictValue();
+ }
+ 

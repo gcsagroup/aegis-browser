@@ -17,6 +17,29 @@ final class ModelClientTests: XCTestCase {
                           ModelConfiguration(endpoint: "https://b.example/v1").credentialAccount)
     }
 
+    func testSystemInstructionUsesRequestedLanguageForEachProviderAndMode() throws {
+        for provider in [ModelProvider.compatible, .anthropic, .gemini] {
+            let configuration = ModelConfiguration(provider: provider, endpoint: "https://model.example/v1", model: "test")
+            let client = ModelClient(configuration: configuration, key: "")
+            let modes: [(String, [String], Bool)] = [("de-DE", [], false), ("en-GB", ["原文"], false), ("ja-JP", ["原文"], true)]
+            for (language, sources, structured) in modes {
+                let request = try client.completionRequest(goal: "任务", sources: sources, language: language, structured: structured)
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+                let instruction: String?
+                switch provider {
+                case .compatible:
+                    instruction = (body["messages"] as? [[String: String]])?.first?["content"]
+                case .anthropic:
+                    instruction = body["system"] as? String
+                case .gemini:
+                    let system = body["systemInstruction"] as? [String: Any]
+                    instruction = (system?["parts"] as? [[String: String]])?.first?["text"]
+                }
+                XCTAssertTrue(try XCTUnwrap(instruction).contains(language))
+            }
+        }
+    }
+
     func testOutboundRequestRedactsPIIAndRejectsSecrets() throws {
         let client = ModelClient(configuration: ModelConfiguration(endpoint: "https://model.example/v1", model: "test"), key: "test-key")
         let request = try client.completionRequest(goal: "总结", sources: ["邮件 alice@example.com"], language: "zh-Hans")

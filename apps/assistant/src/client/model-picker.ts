@@ -27,11 +27,11 @@ export function createModelPicker(options: {
   const choices = new Map<string, HTMLButtonElement>();
   const groups = new Map<string, HTMLElement>();
   const search = document.createElement('input'); search.type = 'search'; search.className = 'model-search';
-  search.placeholder = uiText('搜索模型…'); search.setAttribute('aria-label', uiText('搜索模型')); search.autocomplete = 'off';
-  const list = document.createElement('div'); list.className = 'model-list'; list.setAttribute('role', 'menu'); list.setAttribute('aria-label', uiText('模型'));
-  const extras = document.createElement('div'); extras.setAttribute('role', 'menu'); extras.setAttribute('aria-label', uiText('模型选项'));
+  search.placeholder = uiText('model.searchPlaceholder'); search.setAttribute('aria-label', uiText('model.search')); search.autocomplete = 'off';
+  const list = document.createElement('div'); list.className = 'model-list'; list.setAttribute('role', 'menu'); list.setAttribute('aria-label', uiText('model.name'));
+  const extras = document.createElement('div'); extras.setAttribute('role', 'menu'); extras.setAttribute('aria-label', uiText('model.options'));
   const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'menu-row model-configure';
-  configure.append(icon(document, 'edit'), document.createTextNode(uiText('配置自定义模型'))); configure.hidden = !options.openSettings;
+  configure.append(icon(document, 'edit'), document.createTextNode(uiText('model.configureCustom'))); configure.hidden = !options.openSettings;
   configure.addEventListener('click', () => {
     if (!options.openSettings || configure.disabled || panel.hidden) return;
     configure.disabled = true; close(true);
@@ -39,12 +39,15 @@ export function createModelPicker(options: {
   });
   const detail = document.createElement('div'); detail.id = 'model-details'; detail.hidden = true;
   const modelLink = document.createElement('button'); modelLink.id = 'model-select'; modelLink.type = 'button'; modelLink.className = 'model-select';
-  modelLink.setAttribute('aria-label', uiText('选择模型')); modelLink.append(document.createElement('span'), icon(document, 'chevron'));
-  const back = document.createElement('button'); back.id = 'model-back'; back.type = 'button'; back.className = 'menu-row model-back'; back.textContent = uiText('返回'); back.hidden = true;
+  const modelLinkName = document.createElement('span');
+  modelLink.setAttribute('aria-label', uiText('model.choose')); modelLink.append(modelLinkName, icon(document, 'chevron'));
+  const back = document.createElement('button'); back.id = 'model-back'; back.type = 'button'; back.className = 'menu-row model-back'; back.textContent = uiText('common.back'); back.hidden = true;
   const effortLabel = document.createElement('span'); effortLabel.id = 'model-effort'; effortLabel.className = 'model-effort'; effortLabel.hidden = true;
-  button.querySelector('span')!.classList.add('model-name'); button.insertBefore(effortLabel, button.querySelector('svg'));
+  const buttonName = button.querySelector('span') ?? document.createElement('span');
+  if (!buttonName.parentNode) button.prepend(buttonName);
+  buttonName.classList.add('model-name'); button.insertBefore(effortLabel, button.querySelector('svg'));
   let mode: 'details'|'models' = 'models';
-  panel.setAttribute('aria-label', uiText('模型与思考强度')); panel.append(detail, back, search, list, extras, configure);
+  panel.setAttribute('aria-label', uiText('model.andReasoning')); panel.append(detail, back, search, list, extras, configure);
   let menuFocusKey: string | undefined;
   panel.tabIndex = -1;
   const sameRoute = (a: ModelSelection | undefined, b: ModelSelection) => a?.provider === b.provider && a.model === b.model;
@@ -104,20 +107,29 @@ export function createModelPicker(options: {
     const selection = staged(), official = selected();
     const model = modelOf(selection);
     const switching = !!binding && pending.has(binding.sessionId);
-    button.querySelector('span')!.textContent = (model?.name ?? selection?.model) || (catalog ? uiText('未配置模型') : uiText('正在读取模型…'));
-    button.setAttribute('aria-busy', String(switching)); panel.setAttribute('aria-busy', String(switching));
-    button.title = selection ? uiText('当前对话模型：{0}', {'0': model?.name ?? selection.model}) : uiText('选择当前对话使用的模型');
-    button.setAttribute('aria-label', selection ? uiText('切换模型，当前为{0}', {'0': model?.name ?? selection.model}) : uiText('选择模型'));
+    button.setAttribute('aria-busy', String(switching));
+    const name = (model?.name || selection?.model || '').trim();
+    const configureNow = needsConnection();
+    const fallback = failure || catalog?.failures.length ? uiText('model.listUnavailable') :
+      !catalog ? uiText('model.reading') : configureNow ? uiText('model.configure') :
+      catalog.groups.some(group => group.models.length) ? uiText('model.choose') : uiText('model.notConfigured');
+    buttonName.textContent = configureNow ? fallback : name || fallback;
+    button.classList.toggle('configure-model', configureNow);
+    if (configureNow) button.removeAttribute('aria-haspopup');
+    else button.setAttribute('aria-haspopup', 'dialog');
     button.disabled = !binding || !catalog && !failure || !options.available() || options.busy() || pending.has(binding.sessionId);
     const nextSelection = staged();
     const effort = effortOf(nextSelection);
     effortLabel.hidden = !model?.reasoning || !effort || isThinkingToggle(model);
     effortLabel.textContent = effortLabel.hidden ? '' : reasoningLabel(model, effort);
     effortLabel.dataset.staged = String(!!nextSelection && !same(official, nextSelection));
-    button.setAttribute('aria-label', selection ? uiText('模型与思考强度，{0}，{1}{2}', {'0': model?.name ?? selection.model, '1': !same(official, selection) ? uiText('下次发送使用') : uiText('当前'), '2': effortLabel.hidden ? '' : effortLabel.textContent}) : uiText('选择模型'));
-    button.title = selection && !same(official, selection) ? uiText('模型与思考强度（下次发送）') : uiText('模型与思考强度');
-    modelLink.querySelector('span')!.textContent = model?.name ?? selection?.model ?? '';
-    modelLink.title = model?.name ?? selection?.model ?? uiText('选择模型');
+    const label = !selection || !name || configureNow ? fallback : effortLabel.hidden ?
+      uiText('model.switch', {'0': name}) :
+      uiText('model.reasoningDescription', {'0': name, '1': !same(official, selection) ? uiText('model.nextSend') : uiText('common.current'), '2': effortLabel.textContent});
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    modelLinkName.textContent = model?.name ?? selection?.model ?? '';
+    modelLink.title = model?.name ?? selection?.model ?? uiText('model.choose');
     reasoning.update(nextSelection, model, button.disabled);
     if (button.disabled && !panel.hidden) close();
     if (button.disabled && document.activeElement === button && document.hasFocus()) document.getElementById('input')?.focus({ preventScroll: true });
@@ -140,21 +152,21 @@ export function createModelPicker(options: {
     const children: HTMLElement[] = [], extraChildren: HTMLElement[] = [];
     if (catalog && selection && !model && binding && selectionDrafts.has(binding.sessionId)) {
       const hint = document.createElement('p'); hint.className = 'model-picker-hint';
-      hint.textContent = uiText('所选模型当前不可用，请重新选择。'); children.push(hint);
+      hint.textContent = uiText('model.selectionUnavailable'); children.push(hint);
     }
     const query = search.value.trim().toLocaleLowerCase();
     const wanted = new Set<string>();
     if (!catalog) {
       const hint = document.createElement('p'); hint.className = 'model-picker-hint';
-      hint.textContent = failure ? uiText('模型列表暂不可用') : uiText('正在加载模型…'); children.push(hint);
+      hint.textContent = failure ? uiText('model.listUnavailable') : uiText('model.loading'); children.push(hint);
     }
     if (catalog?.failures.length) {
       const hint = document.createElement('p'); hint.className = 'model-picker-hint';
-      hint.textContent = uiText('有模型连接暂不可用，请打开设置检查。'); children.push(hint);
+      hint.textContent = uiText('model.connectionUnavailable'); children.push(hint);
     }
     if (catalog && !catalog.groups.length && !catalog.failures.length) {
       const hint = document.createElement('p'); hint.className = 'model-picker-hint';
-      hint.textContent = uiText('尚未配置模型。请打开设置，添加模型连接。'); children.push(hint);
+      hint.textContent = uiText('model.setupRequired'); children.push(hint);
     }
     for (const group of catalog?.groups ?? []) {
       const visible = group.models.filter(model => !query || [group.name, model.name, model.id].some(text => text.toLocaleLowerCase().includes(query)));
@@ -197,10 +209,10 @@ export function createModelPicker(options: {
       reconcile(section, rows); children.push(section);
     }
     if (catalog?.groups.length && !wanted.size) {
-      const hint = document.createElement('p'); hint.className = 'model-picker-hint'; hint.textContent = uiText('没有匹配的模型'); children.push(hint);
+      const hint = document.createElement('p'); hint.className = 'model-picker-hint'; hint.textContent = uiText('model.noMatch'); children.push(hint);
     }
     if (failure || catalog?.failures.length) {
-      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'menu-row'; retry.textContent = uiText('重新加载模型');
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'menu-row'; retry.textContent = uiText('model.reload');
       retry.setAttribute('role', 'menuitem'); retry.addEventListener('click', () => { void load(true); }); extraChildren.push(retry);
     }
     // Reconcile existing choices rather than replacing focused model rows.
@@ -311,8 +323,19 @@ export function createModelPicker(options: {
     if (disposed || !same(officialSelection(owner), draft)) throw failure();
     confirmedSelection(owner, draft);
   }
+  // 仅成功读取到空列表时直达设置。服务故障仍可从列表重试。
+  function needsConnection() {
+    return !!options.openSettings && !!catalog && !failure &&
+      !catalog.failures.length && !catalog.groups.some(group => group.models.length);
+  }
   const toggle = () => {
     if (button.disabled) return;
+    if (needsConnection() && options.openSettings && panel.hidden) {
+      if (configure.disabled) return;
+      configure.disabled = true;
+      void options.openSettings().finally(() => { if (!disposed) configure.disabled = false; });
+      return;
+    }
     if (!panel.hidden) { close(true); return; }
     options.opened(); search.value = ''; mode = hasRange(modelOf(staged())) ? 'details' : 'models';
     panel.hidden = false; button.setAttribute('aria-expanded', 'true'); render(); void load(true);
@@ -351,7 +374,7 @@ export function createModelPicker(options: {
     captureSelection,
     ready(mode: 'next'|'current' = 'next') { const selection = mode === 'current' ? selected() : staged(); return !!selection?.provider && !!modelOf(selection) && !!binding && (mode === 'current' || selectionReady(binding)); },
     pending: (id: string) => pending.has(id),
-    pendingNotice: (id: string) => pending.has(id) && waiting.has(id) ? uiText('正在确认模型设置…') : undefined,
+    pendingNotice: (id: string) => pending.has(id) && waiting.has(id) ? uiText('model.confirming') : undefined,
     update: render, close,
     bind(next: SessionBinding | undefined) {
       close(); removeProjection?.(); ++catalogGeneration; loading = undefined; catalog = undefined; failure = false; binding = next;

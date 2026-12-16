@@ -43,6 +43,11 @@ aegis_access::AccessBuildIdentity AccessBuildIdentityForCurrentBuild() {
       BUILDFLAG(AEGIS_ACCESS_INTERNAL_OPTIONS));
 }
 
+bool CanUseFixedHttpsProxyForCurrentBuild() {
+  return aegis_access::CanUseFixedHttpsProxy(AccessBuildIdentityForCurrentBuild(),
+                                            BUILDFLAG(AEGIS_DEV_LOCAL_NODE_ALLOWED));
+}
+
 bool CanUseAccessOptionsForCurrentBuild(aegis_access::AccessOptionsOperation operation) {
   return aegis_access::CanUseAccessOptions(AccessBuildIdentityForCurrentBuild(), operation);
 }

@@ -7,18 +7,18 @@ Subject: [PATCH] feat(access): load pinned private test resources in explicit
 ---
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 72fc67ce9f5afe60c4ad149482e84079c6d0ea79..ad7ea8fe3e1d35826b824c4f79ca810721800ce1 100644
+index c23feddc4c63494fca831d510da5d676242e2906..fef24c0e35f7028bbba4c41a96e87d4bc907df3c 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -15,6 +15,7 @@ import("//build/config/win/console_app.gni")
- import("//build/config/win/manifest.gni")
+@@ -16,6 +16,7 @@ import("//build/config/win/manifest.gni")
  import("//build/private_code_test/private_code_test.gni")
  import("//build/toolchain/toolchain.gni")
+ import("//build/util/compatible_versions.gni")
 +import("//chrome/browser/aegis/access/alpha_access.gni")
  import("//chrome/browser/buildflags.gni")
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
-@@ -1440,6 +1441,10 @@ if (is_win) {
+@@ -1454,6 +1455,10 @@ if (is_win) {
        "//chrome/browser/resources/media/mei_preload:component_bundle",
        "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
      ]

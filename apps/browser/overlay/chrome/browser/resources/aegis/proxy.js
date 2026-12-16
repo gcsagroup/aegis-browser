@@ -3,15 +3,16 @@ import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { proxyPanel, planDetails } from "./account_proxy.js";
 
 // 仅向设置外壳报告已确认的访客状态，外壳统一显示登录按钮并负责用户点击。
-export function initializeProxy(root, signal, setSigninRequired) {
-  const zh = navigator.language.startsWith("zh");
+export function initializeProxy(root, signal, setSigninRequired, locale = navigator.language) {
+  const zh = /^zh/i.test(locale);
+  const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
   const el = (id) => root.querySelector("#" + id);
   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
   const identity = el("identity");
   const plan = el("plan");
   const planStatus = el("planStatus");
-  const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
-  const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000));
+  const checking = traditional ? "正在確認登入狀態…" : zh ? "正在确认登录状态…" : "Checking sign-in status…";
+  const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000), traditional);
 
   let account;
   let pending = false;
@@ -63,7 +64,7 @@ export function initializeProxy(root, signal, setSigninRequired) {
       show(user);
       const subscription = await call("subscription", { account });
       if (request !== revision) return;
-      const { active, status, details } = planDetails(subscription, zh);
+      const { active, status, details } = planDetails(subscription, zh, traditional);
       planStatus.dataset.active = String(active);
       planStatus.textContent = status;
       plan.textContent = details;
@@ -85,8 +86,8 @@ export function initializeProxy(root, signal, setSigninRequired) {
         root.hidden = false;
         planStatus.textContent = "";
         plan.textContent = verified
-          ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
-          : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
+          ? (traditional ? "暫時無法讀取方案，稍後會自動重試。" : zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
+          : (traditional ? "暫時無法確認登入狀態，稍後會自動重試。" : zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
         delay = 10000;
       }
     } finally {

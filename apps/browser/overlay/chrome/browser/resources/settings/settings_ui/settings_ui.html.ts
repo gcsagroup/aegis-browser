@@ -18,8 +18,10 @@ export function getHtml(this: SettingsUiElement) {
     ?narrow="${this.narrow_}" @narrow-changed="${this.onToolbarNarrowChanged_}"
     narrow-threshold="980" ?show-menu="${this.getLeftMenuHidden_()}">
 <if expr="not _google_chrome and not _is_chrome_for_testing">
-  <img id="settingsAppIcon" slot="product-logo" src="/aegis/account_icon.png"
-      width="24" height="24" alt="">
+  <a slot="product-logo" href="/aegis" id="aegisSettingsLink"
+      aria-label="$i18n{aegisSettingsTitle}" @click="${this.onSettingsHomeClick_}">
+    <img id="settingsAppIcon" src="/aegis/account_icon.png" width="24" height="24" alt="">
+  </a>
 </if>
 </cr-toolbar>
 ${this.isSettingsSearch2026Enabled_ ? html`
@@ -39,9 +41,8 @@ ${this.isSettingsSearch2026Enabled_ ? html`
 </cr-drawer>
 <div id="container" class="no-outline cr-scrollable">
   <div id="scrollableShadow" class="cr-scrollable-top-shadow"></div>
-  <div id="left" ?hidden="${this.getLeftMenuHidden_()}"
-      ?collapsed="${this.getLeftMenuCollapsed_()}">
-    <settings-menu id="leftMenu" .collapsed="${this.getLeftMenuCollapsed_()}"
+  <div id="left" ?hidden="${this.getLeftMenuHidden_()}">
+    <settings-menu id="leftMenu"
         @iron-activate="${this.onIronActivate_}">
     </settings-menu>
   </div>

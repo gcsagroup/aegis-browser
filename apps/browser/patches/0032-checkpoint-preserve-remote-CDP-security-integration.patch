@@ -287,7 +287,7 @@ diff --git a/chrome/browser/android/BUILD.gn b/chrome/browser/android/BUILD.gn
 index 67572de752734ba87ceaa736ecb0bb1b1af52f76..71eb8e69cf4110704159b409ad56f3f018469334 100644
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
-@@ -841,6 +841,7 @@ if (is_android) {
+@@ -844,6 +844,7 @@ if (is_android) {
        "//chrome/browser/webauthn:webauthn_request_delegate_android",
        "//chrome/browser/webauthn:webauthn_request_delegate_android_impl",
        "//chrome/common:non_code_constants",
@@ -417,7 +417,7 @@ diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
 index 3b1f62af565729fbd8c4bfa17e514d291c20dc47..2122ec9c5b6ef0a449652381e7f0cc56e708b768 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
-@@ -291,6 +291,7 @@ static_library("devtools") {
+@@ -297,6 +297,7 @@ static_library("devtools") {
        "//chrome/browser/ui/android/tab_model",
        "//chrome/browser/ui/browser_window",
        "//chrome/browser/ui/browser_window:create_browser_window",
@@ -437,7 +437,7 @@ index 072f64bb6995bba852c9a9551a640addd55c92f2..aa508855949b6fa46b59c89521a27f3f
  #include "base/strings/strcat.h"
  #include "base/strings/utf_string_conversions.h"
  #include "base/values.h"
-@@ -182,6 +183,36 @@ bool GetExtensionInfo(content::WebContents* wc,
+@@ -198,6 +199,36 @@ bool GetExtensionInfo(content::WebContents* wc,
  
  ChromeDevToolsManagerDelegate* g_instance;
  
@@ -474,7 +474,7 @@ index 072f64bb6995bba852c9a9551a640addd55c92f2..aa508855949b6fa46b59c89521a27f3f
  }  // namespace
  
  // static
-@@ -430,20 +461,20 @@ bool ChromeDevToolsManagerDelegate::AllowInspectingTarget(
+@@ -456,20 +487,20 @@ bool ChromeDevToolsManagerDelegate::AllowInspectingTarget(
    return IsInspectionAllowed(profile, agent_host);
  }
  
@@ -513,7 +513,7 @@ diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome
 index 8e33a3a6d8d8dd10df9a1917bb9d627b9928ffdb..623986c1aa760b5afc3da12b769cd95acf603124 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-@@ -41,6 +41,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
+@@ -47,6 +47,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
    ~ChromeDevToolsManagerDelegate() override;
  
    static ChromeDevToolsManagerDelegate* GetInstance();
@@ -524,7 +524,7 @@ index 8e33a3a6d8d8dd10df9a1917bb9d627b9928ffdb..623986c1aa760b5afc3da12b769cd95a
    void UpdateDeviceDiscovery();
  
    // Resets |device_manager_|.
-@@ -90,8 +94,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
+@@ -96,8 +100,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
  
    bool AllowInspectingRenderFrameHost(content::RenderFrameHost* rfh) override;
    bool AllowInspectingTarget(content::DevToolsAgentHost* agent_host) override;
@@ -570,7 +570,7 @@ diff --git a/chrome/browser/devtools/devtools_browsertest.cc b/chrome/browser/de
 index debc07f40bf39c6cd3324fcebee9b721fcc48a78..4dd3934311af19e8eb0519e4763ca6f1b9d2753e 100644
 --- a/chrome/browser/devtools/devtools_browsertest.cc
 +++ b/chrome/browser/devtools/devtools_browsertest.cc
-@@ -4043,6 +4043,28 @@ IN_PROC_BROWSER_TEST_F(DevToolsTest, ExistsForWebContentsAfterClosing) {
+@@ -4244,6 +4244,28 @@ IN_PROC_BROWSER_TEST_F(DevToolsTest, ExistsForWebContentsAfterClosing) {
    ASSERT_TRUE(content::DevToolsAgentHost::HasFor(GetInspectedTab()));
  }
  
@@ -1174,10 +1174,10 @@ index 44ffa91fcac7c787cc84cc54446e44de127b8271..2b42eeb94bb0393350b673eb9e5ae198
    session->SetAgentHost(this);
    if (!AttachSession(session)) {
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f189eb69eb9 100644
+index 0240728feb1394c660f37781483631e97092c92f..81526bae12f7ad683fb98c7698f1d94792ca4cf8 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
-@@ -347,8 +347,9 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
+@@ -354,8 +354,9 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
          agent_host_(agent_host),
          peer_address_(peer_address) {
      CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M159);
@@ -1189,7 +1189,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
    }
  
    ~DevToolsAgentHostClientImpl() override {
-@@ -364,6 +365,30 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
+@@ -371,6 +372,30 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
              .peer_address = peer_address_};
    }
  
@@ -1220,7 +1220,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
    void AgentHostClosed(DevToolsAgentHost* agent_host) override {
      CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M159);
      CHECK(agent_host == agent_host_.get(), base::NotFatalUntil::M159);
-@@ -403,6 +428,8 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
+@@ -410,6 +435,8 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
    const int connection_id_;
    scoped_refptr<DevToolsAgentHost> agent_host_;
    const net::IPEndPoint peer_address_;
@@ -1229,7 +1229,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
  };
  
  static bool TimeComparator(scoped_refptr<DevToolsAgentHost> host1,
-@@ -687,6 +714,15 @@ void DevToolsHttpHandler::OnJsonRequest(
+@@ -702,6 +729,15 @@ void DevToolsHttpHandler::OnJsonRequest(
      GURL url(base::UnescapeBinaryURLComponent(escaped_url));
      if (!url.is_valid())
        url = GURL(url::kAboutBlankURL);
@@ -1245,7 +1245,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      // TODO(dsv): Remove for "for_tab" support once DevTools Frontend
      // no longer needs it for e2e tests
      scoped_refptr<DevToolsAgentHost> agent_host =
-@@ -699,6 +735,14 @@ void DevToolsHttpHandler::OnJsonRequest(
+@@ -714,6 +750,14 @@ void DevToolsHttpHandler::OnJsonRequest(
                 "Could not create new page");
        return;
      }
@@ -1260,7 +1260,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      std::string host = info.GetHeaderValue("host");
      base::DictValue descriptor = SerializeDescriptor(agent_host, host);
      SendJson(connection_id, net::HTTP_OK, descriptor, "");
-@@ -714,6 +758,16 @@ void DevToolsHttpHandler::OnJsonRequest(
+@@ -729,6 +773,16 @@ void DevToolsHttpHandler::OnJsonRequest(
        return;
      }
  
@@ -1277,7 +1277,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      DevToolsManager* manager = DevToolsManager::GetInstance();
      if (manager->delegate() &&
          !manager->delegate()->AllowInspectingTarget(agent_host.get())) {
-@@ -774,7 +828,10 @@ void DevToolsHttpHandler::RespondToJsonList(int connection_id,
+@@ -789,7 +843,10 @@ void DevToolsHttpHandler::RespondToJsonList(int connection_id,
    std::sort(agent_hosts.begin(), agent_hosts.end(), TimeComparator);
    base::ListValue list_value;
    for (auto& agent_host : agent_hosts) {
@@ -1289,7 +1289,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
        list_value.Append(SerializeDescriptor(agent_host, host));
      }
    }
-@@ -824,10 +881,21 @@ void DevToolsHttpHandler::HandleDebuggingApproval(
+@@ -838,10 +895,21 @@ void DevToolsHttpHandler::HandleDebuggingApproval(
              thread_->task_runner(),
              base::BindRepeating(&DevToolsSocketFactory::CreateForTethering,
                                  base::Unretained(socket_factory_.get())));
@@ -1315,7 +1315,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      AcceptWebSocket(connection_id, request);
    } else {
      Send403(connection_id, "Connection rejected");
-@@ -883,10 +951,21 @@ void DevToolsHttpHandler::OnWebSocketRequest(
+@@ -897,10 +965,21 @@ void DevToolsHttpHandler::OnWebSocketRequest(
              thread_->task_runner(),
              base::BindRepeating(&DevToolsSocketFactory::CreateForTethering,
                                  base::Unretained(socket_factory_.get())));
@@ -1341,7 +1341,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      AcceptWebSocket(connection_id, request);
      return;
    }
-@@ -901,7 +980,15 @@ void DevToolsHttpHandler::OnWebSocketRequest(
+@@ -915,7 +994,15 @@ void DevToolsHttpHandler::OnWebSocketRequest(
    scoped_refptr<DevToolsAgentHost> agent =
        DevToolsAgentHost::GetForId(target_id);
    if (!agent) {
@@ -1358,7 +1358,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
      return;
    }
  
-@@ -912,10 +999,13 @@ void DevToolsHttpHandler::OnWebSocketRequest(
+@@ -926,10 +1013,13 @@ void DevToolsHttpHandler::OnWebSocketRequest(
      return;
    }
  
@@ -1376,7 +1376,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
  
    AcceptWebSocket(connection_id, request);
  }
-@@ -1073,8 +1163,16 @@ base::DictValue DevToolsHttpHandler::SerializeDescriptor(
+@@ -1085,8 +1175,16 @@ base::DictValue DevToolsHttpHandler::SerializeDescriptor(
    std::string id = agent_host->GetId();
    dictionary.Set(kTargetIdField, id);
    std::string parent_id = agent_host->GetParentId();
@@ -1395,7 +1395,7 @@ index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f18
    dictionary.Set(kTargetTypeField, agent_host->GetType());
    dictionary.Set(kTargetTitleField,
                   base::EscapeForHTML(agent_host->GetTitle()));
-@@ -1096,4 +1194,20 @@ base::DictValue DevToolsHttpHandler::SerializeDescriptor(
+@@ -1108,4 +1206,20 @@ base::DictValue DevToolsHttpHandler::SerializeDescriptor(
    return dictionary;
  }
  
@@ -1436,7 +1436,7 @@ index 107e08a782efa89707fedf315ac07ed2a22a88b3..deb1ac3df844b9e9ea3f0ad71427ef3f
    std::set<std::string> remote_allow_origins_;
    // The thread used by the devtools handler to run server socket.
 diff --git a/content/browser/devtools/devtools_http_handler_unittest.cc b/content/browser/devtools/devtools_http_handler_unittest.cc
-index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa81537904396 100644
+index 07d8845e14b02551caede3cc8c1a3020fcb4f104..46537b9968fbb2ea222d7ba1c2fb7d6ed53de675 100644
 --- a/content/browser/devtools/devtools_http_handler_unittest.cc
 +++ b/content/browser/devtools/devtools_http_handler_unittest.cc
 @@ -23,6 +23,7 @@
@@ -1455,7 +1455,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
  #include "content/public/browser/devtools_manager_delegate.h"
  #include "content/public/browser/devtools_socket_factory.h"
  #include "content/public/common/content_client.h"
-@@ -160,6 +162,9 @@ class MockDevToolsManagerDelegate : public DevToolsManagerDelegate {
+@@ -161,6 +163,9 @@ class MockDevToolsManagerDelegate : public DevToolsManagerDelegate {
      EXPECT_CALL(*this, ClientAttached(testing::_)).Times(testing::AtLeast(0));
      ON_CALL(*this, AllowInspectingTarget(testing::_))
          .WillByDefault(testing::Return(true));
@@ -1465,7 +1465,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
    }
    MOCK_METHOD(scoped_refptr<DevToolsAgentHost>,
                CreateNewTarget,
-@@ -173,9 +178,12 @@ class MockDevToolsManagerDelegate : public DevToolsManagerDelegate {
+@@ -174,9 +179,12 @@ class MockDevToolsManagerDelegate : public DevToolsManagerDelegate {
                AcceptDebugging,
                (base::OnceCallback<void(AcceptConnectionResult)> callback),
                (override));
@@ -1481,7 +1481,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
                (override));
    MOCK_METHOD(bool,
                AllowInspectingTarget,
-@@ -192,15 +200,61 @@ MockDevToolsManagerDelegate* MockDevToolsManagerDelegate::last_instance =
+@@ -193,15 +201,61 @@ MockDevToolsManagerDelegate* MockDevToolsManagerDelegate::last_instance =
  
  class MockDevToolsAgentHostWithType : public MockDevToolsAgentHost {
   public:
@@ -1545,7 +1545,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
  };
  
  class BrowserClient : public ContentBrowserClient {
-@@ -213,7 +267,7 @@ class BrowserClient : public ContentBrowserClient {
+@@ -214,7 +268,7 @@ class BrowserClient : public ContentBrowserClient {
    }
  };
  
@@ -1554,27 +1554,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
  
  class DevToolsHttpHandlerTest : public testing::Test {
   public:
-@@ -500,7 +554,8 @@ class DevToolsHttpHandlerWithServerTest : public DevToolsHttpHandlerTest {
- 
-   std::unique_ptr<net::URLRequest> RunRequestUntilCompletion(
-       std::string url,
--      std::map<std::string, std::string> headers = {}) {
-+      std::map<std::string, std::string> headers = {},
-+      std::string* response_body = nullptr) {
-     net::TestDelegate delegate;
-     auto request = request_context_->CreateRequest(
-         GURL(url), net::DEFAULT_PRIORITY, &delegate,
-@@ -512,6 +567,9 @@ class DevToolsHttpHandlerWithServerTest : public DevToolsHttpHandlerTest {
-     request->Start();
-     delegate.RunUntilComplete();
-     EXPECT_GE(delegate.request_status(), 0);
-+    if (response_body) {
-+      *response_body = delegate.data_received();
-+    }
-     return request;
-   }
- 
-@@ -576,6 +634,160 @@ class DevToolsWebSocketHandlerTest : public DevToolsHttpHandlerWithServerTest {
+@@ -581,6 +635,160 @@ class DevToolsWebSocketHandlerTest : public DevToolsHttpHandlerWithServerTest {
    }
  };
  
@@ -1739,7 +1719,7 @@ diff --git a/content/browser/devtools/devtools_pipe_handler.cc b/content/browser
 index 55570d132b2202a82f5346cd1d51c9e880907976..bd7efd304dbaab61407fec0b928ae8d600ba3b43 100644
 --- a/content/browser/devtools/devtools_pipe_handler.cc
 +++ b/content/browser/devtools/devtools_pipe_handler.cc
-@@ -464,6 +464,32 @@ void DevToolsPipeHandler::DispatchProtocolMessage(
+@@ -463,6 +463,32 @@ void DevToolsPipeHandler::DispatchProtocolMessage(
  
  void DevToolsPipeHandler::AgentHostClosed(DevToolsAgentHost* agent_host) {}
  
@@ -2051,7 +2031,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
      return id;
    }
  
-@@ -654,6 +712,30 @@ class TargetHandler::Session : public DevToolsAgentHostClient {
+@@ -656,6 +714,30 @@ class TargetHandler::Session : public DevToolsAgentHostClient {
  
    bool IsTrusted() override { return GetRootClient()->IsTrusted(); }
  
@@ -2082,7 +2062,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    bool MayReadLocalFiles() override {
      return GetRootClient()->MayReadLocalFiles();
    }
-@@ -960,6 +1042,12 @@ bool TargetHandler::AutoAttach(TargetAutoAttacher* source,
+@@ -962,6 +1044,12 @@ bool TargetHandler::AutoAttach(TargetAutoAttacher* source,
        host->GetType() == DevToolsAgentHost::kTypeServiceWorker) {
      return false;
    }
@@ -2095,7 +2075,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    std::optional<std::string> session_id =
        Session::Attach(this, host, waiting_for_debugger, flatten_auto_attach_);
    if (!session_id) {
-@@ -1015,12 +1103,47 @@ void TargetHandler::SetAttachedTargetsOfType(
+@@ -1017,12 +1105,47 @@ void TargetHandler::SetAttachedTargetsOfType(
  }
  
  void TargetHandler::TargetInfoChanged(DevToolsAgentHost* host) {
@@ -2144,7 +2124,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
  }
  
  void TargetHandler::AutoAttacherDestroyed(TargetAutoAttacher* auto_attacher) {
-@@ -1170,6 +1293,13 @@ void TargetHandler::AutoAttachRelated(
+@@ -1172,6 +1295,13 @@ void TargetHandler::AutoAttachRelated(
      callback->sendFailure(Response::InvalidParams(kTargetNotFound));
      return;
    }
@@ -2158,7 +2138,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    TargetAutoAttacher* auto_attacher = host->auto_attacher();
    if (!auto_attacher) {
      callback->sendFailure(
-@@ -1216,6 +1346,12 @@ Response TargetHandler::AttachToTarget(const std::string& target_id,
+@@ -1218,6 +1348,12 @@ Response TargetHandler::AttachToTarget(const std::string& target_id,
    if (!agent_host) {
      return Response::InvalidParams(kTargetNotFound);
    }
@@ -2171,7 +2151,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    std::optional<std::string> session_id =
        Session::Attach(this, agent_host.get(), false, flatten.value_or(false));
    if (!session_id) {
-@@ -1232,6 +1368,12 @@ Response TargetHandler::AttachToBrowserTarget(std::string* out_session_id) {
+@@ -1234,6 +1370,12 @@ Response TargetHandler::AttachToBrowserTarget(std::string* out_session_id) {
    scoped_refptr<DevToolsAgentHost> agent_host =
        DevToolsAgentHost::CreateForBrowser(
            nullptr, DevToolsAgentHost::CreateServerSocketCallback());
@@ -2184,7 +2164,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    std::optional<std::string> session_id =
        Session::Attach(this, agent_host.get(), false, true);
    if (!session_id) {
-@@ -1286,7 +1428,13 @@ Response TargetHandler::GetTargetInfo(
+@@ -1288,7 +1430,13 @@ Response TargetHandler::GetTargetInfo(
    if (!agent_host) {
      return Response::InvalidParams(kTargetNotFound);
    }
@@ -2199,7 +2179,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    return Response::Success();
  }
  
-@@ -1300,6 +1448,12 @@ Response TargetHandler::ActivateTarget(const std::string& target_id) {
+@@ -1302,6 +1450,12 @@ Response TargetHandler::ActivateTarget(const std::string& target_id) {
    if (!agent_host) {
      return Response::InvalidParams(kTargetNotFound);
    }
@@ -2212,7 +2192,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    agent_host->Activate();
    return Response::Success();
  }
-@@ -1311,6 +1465,12 @@ Response TargetHandler::CloseTarget(const std::string& target_id,
+@@ -1313,6 +1467,12 @@ Response TargetHandler::CloseTarget(const std::string& target_id,
    if (!agent_host) {
      return Response::InvalidParams(kTargetNotFound);
    }
@@ -2225,7 +2205,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    if (access_mode_ == AccessMode::kAutoAttachOnly) {
      // Only allow to close the targets that we are attached to.
      if (target_id != owner_target_id_ &&
-@@ -1340,6 +1500,14 @@ void TargetHandler::ExposeDevToolsProtocol(
+@@ -1342,6 +1502,14 @@ void TargetHandler::ExposeDevToolsProtocol(
      callback->sendFailure(Response::InvalidParams(kTargetNotFound));
      return;
    }
@@ -2240,7 +2220,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
  
    if (BrowserToPageConnector::GetInstanceMap()[agent_host.get()]) {
      callback->sendFailure(Response::ServerError(base::StringPrintf(
-@@ -1433,8 +1601,27 @@ Response TargetHandler::CreateTarget(
+@@ -1435,8 +1603,27 @@ Response TargetHandler::CreateTarget(
        return response;
      }
  
@@ -2268,7 +2248,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
      return Response::Success();
    }
  
-@@ -1448,12 +1635,33 @@ Response TargetHandler::CreateTarget(
+@@ -1450,12 +1637,33 @@ Response TargetHandler::CreateTarget(
                         DevToolsSession::Mode::kSupportsTabTarget)
            ? DevToolsManagerDelegate::kTab
            : DevToolsManagerDelegate::kFrame;
@@ -2302,7 +2282,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
    return Response::Success();
  }
  
-@@ -1472,7 +1680,11 @@ Response TargetHandler::GetTargets(
+@@ -1474,7 +1682,11 @@ Response TargetHandler::GetTargets(
    CHECK(effective_filter, base::NotFatalUntil::M159);
    *target_infos = std::make_unique<protocol::Array<Target::TargetInfo>>();
    for (const auto& host : DevToolsAgentHost::GetOrCreateAll()) {
@@ -2315,7 +2295,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
  #if !BUILDFLAG(IS_ANDROID)
        // Do not return initial WebUI as the DevTools targets.
        // TODO(crbug.com/444358999): consider adding this into the `filter` when
-@@ -1481,7 +1693,7 @@ Response TargetHandler::GetTargets(
+@@ -1483,7 +1695,7 @@ Response TargetHandler::GetTargets(
          continue;
        }
  #endif  //  !BUILDFLAG(IS_ANDROID)
@@ -2324,7 +2304,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
      }
    }
    return Response::Success();
-@@ -1496,13 +1708,17 @@ bool TargetHandler::ShouldForceDevToolsAgentHostCreation() {
+@@ -1498,13 +1710,17 @@ bool TargetHandler::ShouldForceDevToolsAgentHostCreation() {
  void TargetHandler::DevToolsAgentHostCreated(DevToolsAgentHost* host) {
    CHECK(discover(), base::NotFatalUntil::M159);
    CHECK(host, base::NotFatalUntil::M159);
@@ -2344,7 +2324,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
      reported_hosts_.insert(host);
    }
  }
-@@ -1748,6 +1964,13 @@ Response TargetHandler::GetDevToolsTarget(
+@@ -1750,6 +1966,13 @@ Response TargetHandler::GetDevToolsTarget(
    if (!agent_host) {
      return protocol::Response::InvalidParams(kTargetNotFound);
    }
@@ -2358,7 +2338,7 @@ index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8
  
    if (scoped_refptr<DevToolsAgentHost> devtools_agent_host =
            agent_host->GetDevToolsAgentHost()) {
-@@ -1769,6 +1992,13 @@ Response TargetHandler::OpenDevTools(const std::string& target_id,
+@@ -1771,6 +1994,13 @@ Response TargetHandler::OpenDevTools(const std::string& target_id,
    if (!agent_host) {
      return protocol::Response::InvalidParams(kTargetNotFound);
    }
@@ -2389,7 +2369,7 @@ diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/cont
 index 90f05282de9032f8ee20343f119b1af374f189e0..5322e0f2d428ec4eee77a8c1ff0b40c4835955f3 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
-@@ -84,6 +84,7 @@
+@@ -85,6 +85,7 @@
  #include "third_party/blink/public/common/features.h"
  #include "third_party/blink/public/mojom/devtools/devtools_agent.mojom.h"
  #include "third_party/blink/public/public_buildflags.h"
@@ -2397,7 +2377,7 @@ index 90f05282de9032f8ee20343f119b1af374f189e0..5322e0f2d428ec4eee77a8c1ff0b40c4
  
  #if BUILDFLAG(IS_ANDROID)
  #include "content/browser/renderer_host/compositor_impl_android.h"
-@@ -825,8 +826,9 @@ void RenderFrameDevToolsAgentHost::OnNavigationRequestWillBeSent(
+@@ -839,8 +840,9 @@ void RenderFrameDevToolsAgentHost::OnNavigationRequestWillBeSent(
    std::vector<DevToolsSession*> restricted_sessions;
    bool is_webui = frame_host_ && frame_host_->web_ui();
    for (DevToolsSession* session : sessions()) {
@@ -2408,7 +2388,7 @@ index 90f05282de9032f8ee20343f119b1af374f189e0..5322e0f2d428ec4eee77a8c1ff0b40c4
    }
    if (!restricted_sessions.empty())
      ForceDetachRestrictedSessions(restricted_sessions);
-@@ -1167,7 +1169,50 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+@@ -1186,7 +1188,50 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
        !manager->delegate()->AllowInspectingRenderFrameHost(frame_host)) {
      return false;
    }
@@ -2464,7 +2444,7 @@ diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/conte
 index 8b07b6c46abd837395d25fcbcd628e603ce9a506..241f8cffaeb7f4690d7a19d62c25d523a8cf1c1f 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.h
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.h
-@@ -86,6 +86,9 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
+@@ -91,6 +91,9 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
    static void AttachToWebContents(WebContents* web_contents);
    static bool ShouldAllowSession(RenderFrameHost* frame_host,
                                   DevToolsSession* session);
@@ -2478,7 +2458,7 @@ diff --git a/content/browser/devtools/web_contents_devtools_agent_host.cc b/cont
 index 1bbcd3ed0fe29907d0a121c652d05ce130a80da3..4f5c80cea69962103a9286acb3904501fa192e53 100644
 --- a/content/browser/devtools/web_contents_devtools_agent_host.cc
 +++ b/content/browser/devtools/web_contents_devtools_agent_host.cc
-@@ -376,7 +376,23 @@ void WebContentsDevToolsAgentHost::RenderFrameHostChanged(
+@@ -382,7 +382,23 @@ void WebContentsDevToolsAgentHost::RenderFrameHostChanged(
  void WebContentsDevToolsAgentHost::ReadyToCommitNavigation(
      NavigationHandle* navigation_handle) {
    CHECK(web_contents());
@@ -2596,7 +2576,7 @@ diff --git a/content/public/browser/devtools_manager_delegate.cc b/content/publi
 index d25e534bb725f75b901b8013188f26fb987ac427..382d80e16e6f34a4187f63d10327aa434415e1b5 100644
 --- a/content/public/browser/devtools_manager_delegate.cc
 +++ b/content/public/browser/devtools_manager_delegate.cc
-@@ -69,6 +69,13 @@ DevToolsAgentHost::List DevToolsManagerDelegate::RemoteDebuggingTargets(
+@@ -71,6 +71,13 @@ DevToolsAgentHost::List DevToolsManagerDelegate::RemoteDebuggingTargets(
    return DevToolsAgentHost::GetOrCreateAll();
  }
  

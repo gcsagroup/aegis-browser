@@ -5,6 +5,24 @@ import Combine
 import CryptoKit
 import SwiftUI
 
+/// 在发送确认与提交之间，服务地址、模型和凭据都必须仍然一致。
+struct ModelSendDestination {
+    let configuration: ModelConfiguration
+    private let credentialDigest: SHA256.Digest
+
+    init(_ configuration: ModelConfiguration) {
+        self.configuration = configuration
+        credentialDigest = SHA256.hash(data: Data(ModelCredentialStore.read(for: configuration).utf8))
+    }
+
+    func approvedKey(for current: ModelConfiguration) throws -> String {
+        guard current == configuration else { throw PageSnapshotError.changed }
+        let key = ModelCredentialStore.read(for: current)
+        guard SHA256.hash(data: Data(key.utf8)) == credentialDigest else { throw PageSnapshotError.changed }
+        return key
+    }
+}
+
 /// One sheet's selection, document consent and asynchronous operation. No state
 /// survives a revoked window lifetime, even if an injected service ignores cancel.
 @MainActor
@@ -34,10 +52,59 @@ final class PageAssistantModel: ObservableObject {
         let privateSessionID: UUID
         let lifetime: UUID
         let credentialDigest: String
+        let previewLanguage = AegisLocalization.current
+        var sourceTexts: [String] {
+            sources.enumerated().map { AegisLocalization.additional("来源 [\($0.offset + 1)]：\($0.element.title)\n\($0.element.text)", snapshot: previewLanguage) }
+        }
+        var preview: String { PIIScanner.scan(([goal] + sourceTexts).joined(separator: "\n\n")).redacted }
     }
 
     @Published private(set) var selected: Set<UUID> = []
-    @Published var goal = AegisLocalization.string("总结主要内容，并给出来源引用。")
+    @Published var goal = ""
+    @Published private(set) var skipped: [UUID: String] = [:]
+    @Published private(set) var previousDraft: String?
+    private var generatedDraft: String?
+    private var draftAfterTemplate: String?
+    var canUndoTemplate: Bool { previousDraft != nil && draftAfterTemplate == goal }
+    static let sourceLimit = 5
+
+    var hasCustomDraft: Bool {
+        !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && goal != generatedDraft
+    }
+    // 只有本次已读完、仍绑定原页面的资料才处于待确认。发送前不落盘，也不创建历史记录。
+    var awaitingConfirmation: Bool {
+        !busy && error == nil && !snapshots.isEmpty && output.isEmpty && status == "等待确认发送"
+            && sourcesMatch(identities) && lifetime.isCurrent(lifetime.generation)
+    }
+
+    var resolvedGoal: String {
+        if !snapshots.isEmpty, goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return AegisLocalization.string("总结主要内容，并给出来源引用。")
+        }
+        return goal
+    }
+    func applyTemplate(_ text: String, replacing: Bool = false) {
+        guard !busy else { return }
+        consent = nil
+        let append = hasCustomDraft && !replacing
+        previousDraft = goal
+        goal = append ? goal + "\n" + text : text
+        generatedDraft = append ? nil : text
+        draftAfterTemplate = goal
+    }
+    func undoTemplate() {
+        guard !busy, canUndoTemplate, let previousDraft else { return }
+        consent = nil
+        goal = previousDraft
+        self.previousDraft = nil
+        draftAfterTemplate = nil
+        generatedDraft = nil
+    }
+    static func supports(_ tab: BrowserTab) -> Bool {
+        guard !tab.isDisposed, tab.protectionIncident == nil, let url = tab.requestedURL ?? tab.url, url.host != nil else { return false }
+        return ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+    }
+
     @Published private(set) var snapshots: [PageSnapshot] = []
     @Published private(set) var output = ""
     @Published private(set) var outputComplete = false
@@ -77,7 +144,8 @@ final class PageAssistantModel: ObservableObject {
         guard self.browser !== browser else { return }
         revoke(clearSources: true)
         self.browser = browser; self.settings = settings; self.tasks = tasks
-        if let id = browser.activeTab?.id { selected = [id] }
+        selected = []
+        if let tab = browser.activeTab, Self.supports(tab) { selected.insert(tab.id) }
         browser.$profile.dropFirst().sink { [weak self] _ in self?.revoke(clearSources: true) }.store(in: &environmentObservers)
         browser.$standardTabs.dropFirst().sink { [weak self] tabs in self?.tabsChanged(tabs, profile: .standard) }.store(in: &environmentObservers)
         browser.$privateTabs.dropFirst().sink { [weak self] tabs in self?.tabsChanged(tabs, profile: .privateMode) }.store(in: &environmentObservers)
@@ -92,14 +160,27 @@ final class PageAssistantModel: ObservableObject {
     }
 
     func select(_ id: UUID, included: Bool) {
+        guard !busy, selected.contains(id) != included else { return }
+        if included {
+            guard selected.count < Self.sourceLimit, let tab = browser?.visibleTabs.first(where: { $0.id == id }),
+                  Self.supports(tab) else { return }
+        }
         revoke(clearSources: true)
-        if included && selected.count < 5 { selected.insert(id) } else { selected.remove(id) }
+        if included { selected.insert(id) } else { selected.remove(id) }
+    }
+
+    func removePendingSources() {
+        guard awaitingConfirmation else { return }
+        revoke(clearSources: true)
+        selected = []
     }
 
     func restore(_ record: AssistantTaskRecord) {
-        guard let browser else { return }
+        guard let browser, record.visible(inPrivateMode: browser.profile.isPrivate) else { return }
         revoke(clearSources: true); goal = record.goal; selected = []
-        for url in record.sources.prefix(5) {
+        previousDraft = nil
+        generatedDraft = nil
+        for url in record.sources.prefix(Self.sourceLimit) where ["http", "https"].contains(url.scheme ?? "") {
             if let tab = browser.visibleTabs.first(where: { $0.url == url }) { selected.insert(tab.id) }
             else if browser.visibleTabs.count < 50 { let tab = browser.newTab(); tab.load(url); selected.insert(tab.id) }
         }
@@ -114,7 +195,8 @@ final class PageAssistantModel: ObservableObject {
 
     private func sourcesMatch(_ values: [SourceIdentity]) -> Bool {
         guard let browser, !browser.isWindowClosed else { return false }
-        return !values.isEmpty && values.allSatisfy { identity in
+        if values.isEmpty { return selected.isEmpty && snapshots.isEmpty && skipped.isEmpty }
+        return values.allSatisfy { identity in
             browser.visibleTabs.contains { identity.matches($0) }
         }
     }
@@ -139,7 +221,7 @@ final class PageAssistantModel: ObservableObject {
         let profile = browser.profile, lifetimeToken = lifetime.generation, token = generation
         guard active(token, profile: profile, lifetimeToken: lifetimeToken) else { return }
         let tabs = browser.visibleTabs.filter { selected.contains($0.id) }
-        guard !tabs.isEmpty, tabs.count <= 5 else { return }
+        guard !tabs.isEmpty, tabs.count <= Self.sourceLimit else { return }
         error = nil; busy = true; status = "正在读取页面"
         browser.protectAssistantTabs(Set(tabs.map(\.id)))
         lifetime.operation = Task { @MainActor [weak self] in
@@ -149,7 +231,17 @@ final class PageAssistantModel: ObservableObject {
                 for tab in tabs {
                     guard active(token, profile: profile, lifetimeToken: lifetimeToken), !tab.isDisposed,
                           browser.visibleTabs.contains(where: { $0 === tab }) else { throw PageSnapshotError.changed }
-                    let source = try await readPage(tab, profile.isPrivate)
+                    let source: PageSnapshot
+                    do {
+                        source = try await readPage(tab, profile.isPrivate)
+                    } catch let reason as PageSnapshotError {
+                        guard active(token, profile: profile, lifetimeToken: lifetimeToken) else { throw reason }
+                        // 导航失效仍撤销整次授权，仅跳过单独不可读取的页面。
+                        if case .changed = reason { throw reason }
+                        skipped[tab.id] = reason.localizedDescription
+                        if tabs.count == 1 { throw reason }
+                        continue
+                    }
                     guard active(token, profile: profile, lifetimeToken: lifetimeToken),
                           let identity = SourceIdentity(tab), identity.matches(tab),
                           source.id == identity.tabID, source.url == identity.url, source.navigationEpoch == identity.epoch else { throw PageSnapshotError.changed }
@@ -157,6 +249,7 @@ final class PageAssistantModel: ObservableObject {
                     // A captured source can change while the next read ignores cancellation.
                     observeDocuments(captured)
                 }
+                guard !captured.isEmpty else { throw PageSnapshotError.unavailable }
                 guard active(token, profile: profile, lifetimeToken: lifetimeToken), sourcesMatch(captured) else {
                     revokeIfCurrent(token)
                     return
@@ -180,16 +273,25 @@ final class PageAssistantModel: ObservableObject {
         guard let browser, let settings, !busy, sourcesMatch(identities), lifetime.isCurrent(lifetime.generation) else {
             error = PageSnapshotError.changed; return
         }
-        consent = Consent(configuration: settings.model, goal: goal, sources: snapshots, identities: identities,
+        guard !resolvedGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let proposal = Consent(configuration: settings.model, goal: resolvedGoal, sources: snapshots, identities: identities,
                           profile: browser.profile, privateSessionID: browser.privateSessionID,
                           lifetime: lifetime.generation, credentialDigest: digest(credential(settings.model)))
+        let text = ([proposal.goal] + proposal.sourceTexts).joined(separator: "\n\n")
+        guard text.utf8.count <= 180_000 else { error = ModelClientError.tooLarge; return }
+        guard !PIIScanner.scan(text).matches.contains(where: { $0.kind == .secret }) else {
+            error = ModelClientError.sensitiveData
+            return
+        }
+        error = nil
+        consent = proposal
     }
     func dismissConsent() { consent = nil }
 
     private func valid(_ consent: Consent) -> Bool {
         guard let browser, let settings, !browser.isWindowClosed, browser.profile == consent.profile,
               browser.privateSessionID == consent.privateSessionID, browser.agentIsAvailable,
-              settings.model == consent.configuration, lifetime.isCurrent(consent.lifetime),
+              resolvedGoal == consent.goal, settings.model == consent.configuration, lifetime.isCurrent(consent.lifetime),
               digest(credential(consent.configuration)) == consent.credentialDigest else { return false }
         return sourcesMatch(consent.identities)
     }
@@ -218,9 +320,12 @@ final class PageAssistantModel: ObservableObject {
             guard active(token, profile: approved.profile, lifetimeToken: approved.lifetime), valid(approved) else { revokeIfCurrent(token); return }
             do {
                 taskID = nil
-                if !approved.profile.isPrivate { taskID = try tasks.begin(goal: approved.goal, sources: approved.sources.map(\.url)) }
+                // 历史记录仅接收与预览一致的脱敏问题，凭据仍在授权前直接拦截。
+                if !approved.profile.isPrivate {
+                    taskID = try tasks.begin(goal: PIIScanner.scan(approved.goal).redacted, sources: approved.sources.map(\.url))
+                }
                 let recordID = taskID
-                let sourceTexts = approved.sources.enumerated().map { "来源 [\($0.offset + 1)]：\($0.element.title)\n\($0.element.text)" }
+                let sourceTexts = approved.sourceTexts
                 guard active(token, profile: approved.profile, lifetimeToken: approved.lifetime), valid(approved) else { revokeIfCurrent(token); return }
                 streamingGeneration = token
                 let text = try await stream(approved.configuration, key, approved.goal, sourceTexts, AegisLocalization.current.dialect) { [weak self] partial in
@@ -257,7 +362,7 @@ final class PageAssistantModel: ObservableObject {
         if busy { outputComplete = false; status = "已暂停，可重新运行" }
         busy = false
         if clearSources {
-            snapshots = []; identities = []; output = ""; outputComplete = false; error = nil
+            skipped = [:]; snapshots = []; identities = []; output = ""; outputComplete = false; error = nil
             documentObservers.removeAll()
             if !wasBusy { status = "准备中" }
         }
@@ -270,7 +375,10 @@ final class PageAssistantModel: ObservableObject {
         guard outputComplete, sourcesMatch(identities), let browser, let tasks else { return }
         do {
             if let taskID { try tasks.saveReport(report, for: taskID) }
-            else if browser.profile.isPrivate { taskID = try tasks.saveCompletedReport(goal: resultGoal, sources: snapshots.map(\.url), report: report) }
+            else if browser.profile.isPrivate {
+                taskID = try tasks.saveCompletedReport(goal: PIIScanner.scan(resultGoal).redacted,
+                                                       sources: snapshots.map(\.url), report: report)
+            }
             else { return }
             status = "研究结果已加密保存。"
         } catch { self.error = error }

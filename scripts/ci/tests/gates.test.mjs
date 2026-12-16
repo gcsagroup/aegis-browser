@@ -529,6 +529,7 @@ test('workflow validator enforces automatic platform reporting and its execution
     [0, (w) => { w.jobs['quality-summary'].needs = []; }],
     [0, (w) => { w.jobs['quality-summary'].needs.push('shell-coverage'); }],
     [0, (w) => { w.jobs.quality['runs-on'] = 'ubuntu-24.04'; }],
+    [0, (w) => { w.jobs.quality['runs-on'] = w.jobs.quality['runs-on'].replace("github.run_attempt == '1' && ", ''); }],
     ...[[0, 'quality'], [5, 'cpp-unit-tests']].flatMap(([index, job]) => [
       [index, (w) => { w.jobs[job]['runs-on'] = ['self-hosted', 'macOS', 'ARM64', 'aegis-test']; }],
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.event.pull_request.head.repo.full_name == github.repository", 'true'); }],

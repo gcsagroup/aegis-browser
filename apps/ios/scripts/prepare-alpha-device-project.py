@@ -29,6 +29,8 @@ REPLACEMENTS = {
     "Shared/MarkdownShareInbox.swift": (OLD_GROUP, GROUP, 1),
     "Shared/AppLocalization.swift": (OLD_GROUP, GROUP, 1),
     "Shared/ExternalPageLink.swift": ('"gcsa-aegis"', '"' + SCHEME + '"', 1),
+    # 正式版和 Alpha 的链接都留在浏览器内，磁力链接仍交给下载面板。
+    "BrowserKit/NavigationPolicy.swift": ('"gcsa-aegis", "magnet"', f'"gcsa-aegis", "{SCHEME}", "magnet"', 1),
     "SharedWebExtension/background.js": ('`gcsa-aegis://open?url=', '`' + SCHEME + '://open?url=', 1),
 }
 IDS = {"Aegis": "", "SafariWebExtension": ".safari", "ShareExtension": ".share",
@@ -36,8 +38,17 @@ IDS = {"Aegis": "", "SafariWebExtension": ".safari", "ShareExtension": ".share",
        "AgentKit": ".agentkit", "AegisTests": ".tests", "AegisUITests": ".uitests"}
 SNAPSHOT_PATHS = ("apps/ios", "apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared",
                   "apps/browser/overlay/chrome/browser/resources/aegis/file_viewer",
+                  "assets/site-panel", "fixtures/access/share-links",
                   "packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json",
                   "scripts/release/ios_embedded_core.py")
+BUILD_PHASES = {
+    ("Aegis", "postBuildScripts"): {
+        "Install BT notices", "Select private Access test node", "Select Aegis Firebase registration",
+        "Select private Access subscription", "Select private Alpha test nodes", "Select private Beta test nodes",
+    },
+    ("AccessKit", "postBuildScripts"): {"Install verified EmbeddedCore manifest"},
+    ("AegisTests", "preBuildScripts"): {"Generate GeoSite WebKit test identity"},
+}
 
 
 def digest(data):
@@ -223,7 +234,8 @@ def prepare_variant(root, out, products, team_id, node, source_commit, snapshot,
             if 'gcsa-aegis://' in text or '"gcsa-aegis"' in text or '<string>gcsa-aegis</string>' in text:
                 found_scheme.add(rel)
     if found_group != expected_group or found_scheme != {
-            "Shared/ExternalPageLink.swift", "SharedWebExtension/background.js", "AegisApp/Info.plist"}:
+            "Shared/ExternalPageLink.swift", "SharedWebExtension/background.js",
+            "BrowserKit/NavigationPolicy.swift", "AegisApp/Info.plist"}:
         raise ValueError("unrecognized runtime AppGroup or external scheme reference")
     files, overlays = {}, []
 
@@ -292,13 +304,16 @@ def prepare_variant(root, out, products, team_id, node, source_commit, snapshot,
             if rel == "SharedWebExtension":
                 source.setdefault("excludes", []).append("background.js")
                 extra.append({"path": mapping["SharedWebExtension/background.js"], "buildPhase": "resources"})
+            if rel == "BrowserKit":
+                source.setdefault("excludes", []).append("NavigationPolicy.swift")
+                extra.append({"path": mapping["BrowserKit/NavigationPolicy.swift"]})
         target["sources"].extend(extra)
-        for script in target.get("postBuildScripts", []):
-            allowed_scripts = {"Select private Access test node", "Select Aegis Firebase registration",
-                               "Select private Access subscription",
-                               "Install verified EmbeddedCore manifest"}
-            if script.get("name") not in allowed_scripts:
+        # 按目标和阶段逐项检查，防止测试身份生成脚本进入正式应用。
+        for phase in ("preBuildScripts", "postBuildScripts"):
+            if any(script.get("name") not in BUILD_PHASES.get((name, phase), ())
+                   for script in target.get(phase, [])):
                 raise ValueError("unrecognized build script; review source-root conversion")
+        for script in (*target.get("preBuildScripts", []), *target.get("postBuildScripts", [])):
             # Core verification uses the independently recorded absolute
             # xcfilelist. Only the source compiler and app scripts use the snapshot.
             script_ios = root / "apps/ios" if script["name"] == "Install verified EmbeddedCore manifest" else build_ios
@@ -332,6 +347,14 @@ def prepare_variant(root, out, products, team_id, node, source_commit, snapshot,
                    generatedSpecSha256=digest(generated), appId=APP, appGroup=GROUP,
                    externalScheme=SCHEME, teamId=team_id, firebase="disabled",
                    coreVerification="NOT_RUN", build="NOT_RUN", device="NOT_RUN", overlays=overlays)
+    # 变体生成器不编译依赖，只记录将由真机工程读取的三项输入。
+    bt = products.parent / "AegisTorrent"
+    receipt["torrentInputsSha256"] = {}
+    for name in ("aegis_torrent.h", "iphoneos/libAegisTorrent.a", "AegisTorrentNotices.txt"):
+        item = bt / name
+        if not item.is_file() or item.is_symlink() or not item.stat().st_size:
+            raise ValueError("缺少真机 BT 产物，请先运行 prepare-ios-package-core.sh")
+        receipt["torrentInputsSha256"][name] = digest(item.read_bytes())
     if source_commit:
         receipt["sourceCommit"] = source_commit
         receipt["sourceArchiveSha256"] = archive_digest

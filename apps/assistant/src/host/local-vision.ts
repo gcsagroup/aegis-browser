@@ -1,3 +1,4 @@
+import type {UiLocale} from '../ui-locale.ts';
 import type {Context} from '@deepseek-ai/cordis';
 import {defineDomain,domainTable,type Domain} from '@deepseek-ai/dsh-storage-domain';
 import type {ImageAttachmentRef} from '@deepseek-ai/dsh-attachment';
@@ -24,7 +25,7 @@ export interface LocalVisionInternals{
   assets?:AssetInternals;runtime?:RuntimeInternals;
   createRuntime?:(assets:LocalVisionAssets)=>VisionRuntime;
 }
-export interface LocalVisionOptions{dataRoot:string;onModelRequestFact?:ModelRequestObserver}
+export interface LocalVisionOptions{dataRoot:string;uiLocale?:UiLocale;onModelRequestFact?:ModelRequestObserver}
 declare module '@deepseek-ai/cordis'{interface Context{localVision:LocalVisionService}}
 
 /** Profile-owned opt-in and resource lifetime. Official storage owns durability;
@@ -40,7 +41,7 @@ export class LocalVisionService{
     this.runtime=internals.createRuntime?.(this.assets)??new LocalVisionRuntime(async signal=>{
       await this.assets.verifyInstalled(signal);
       return this.assets.paths();
-    },ctx.attachments,internals.runtime,options.onModelRequestFact);
+    },ctx.attachments,internals.runtime,options.onModelRequestFact,options.uiLocale);
     this.initialized=(async()=>{try{
       this.domain=await ctx.storageDomain.open(spec);const saved=this.domain.table('settings').get('preferences');
       if(saved){this.enabled=saved.enabled&&saved.packageId===assets.package.id;this.revision=saved.revision;}

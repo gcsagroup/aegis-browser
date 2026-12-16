@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import ast
 import base64
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -22,6 +23,8 @@ spec.loader.exec_module(dmg)
 
 SHA = 'a' * 40
 ROOT = Path(__file__).resolve().parents[2]
+DEVELOPER_ID = f'Developer ID Application: Example ({dmg.SIGNING["DEVELOPER_ID_TEAM"]})'
+FINGERPRINT = dmg.SIGNING['DEVELOPER_ID_SHA1']
 
 
 def environment(**extra):
@@ -54,7 +57,7 @@ class MacosDmgTests(unittest.TestCase):
             self.assertEqual(dmg.read_signed_entitlements(binary), entitlements)
 
     def test_touch_id_profile_is_bound_to_current_company_build(self):
-        team, bundle = 'ABCDE12345', 'app.gcsa.aegis'
+        team, bundle = dmg.SIGNING['DEVELOPER_ID_TEAM'], 'app.gcsa.aegis'
         app_id = f'{team}.{bundle}'
         group = app_id + '.webauthn'
         cert = b'test certificate'
@@ -100,8 +103,9 @@ class MacosDmgTests(unittest.TestCase):
                     self.assertEqual(result['renderer'], base['renderer'])
                     keychain = root / 'job.keychain-db'
                     keychain.touch()
-                    commands = dmg.sign_plan(app, env['AEGIS_MACOS_DEVELOPER_ID'], str(keychain),
-                                             False, result, fingerprint)
+                    with patch.dict(dmg.SIGNING, DEVELOPER_ID_SHA1=fingerprint):
+                        commands = dmg.sign_plan(app, env['AEGIS_MACOS_DEVELOPER_ID'], str(keychain),
+                                                 True, result, fingerprint)
                     main = next(command for command in commands if '--sign' in command and command[-1] == str(app))
                     self.assertEqual(main[main.index('--entitlements') + 1], result['app'])
                     self.assertEqual(main[main.index('--sign') + 1], fingerprint)
@@ -134,6 +138,9 @@ class MacosDmgTests(unittest.TestCase):
             for relative in ('Contents/MacOS/Browser', 'Contents/Frameworks/libcodec.dylib',
                              'Contents/Frameworks/GCSA Aegis Helper (Renderer).app/Contents/MacOS/Renderer',
                              'Contents/Frameworks/GCSA Aegis Helper (GPU).app/Contents/MacOS/GPU',
+                             'Contents/Frameworks/GCSA Aegis Helper (Aperitif Renderer).app/Contents/MacOS/Renderer',
+                             'Contents/Frameworks/GCSA Aegis Helper (Aperitif GPU).app/Contents/MacOS/GPU',
+                             'Contents/Frameworks/GCSA Aegis Helper (Aperitif Alerts).app/Contents/MacOS/Alerts',
                              'Contents/Helpers/crashpad_handler'):
                 path = app / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +149,7 @@ class MacosDmgTests(unittest.TestCase):
             keychain = root / 'job.keychain-db'
             keychain.touch()
             env.update(MACOS_SIGNING_MODE='developer-id', MACOS_NOTARIZATION_SIGNING='1',
-                       AEGIS_MACOS_DEVELOPER_ID='Developer ID Application: Example (ABCDE12345)',
+                       AEGIS_MACOS_DEVELOPER_ID=DEVELOPER_ID, AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT=FINGERPRINT,
                        AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain))
             roles = []
 
@@ -151,14 +158,20 @@ class MacosDmgTests(unittest.TestCase):
                 if '--entitlements' in command:
                     path = Path(command[command.index('--entitlements') + 1])
                     self.assertEqual(plistlib.loads(path.read_bytes()), {'com.apple.security.cs.allow-jit': True})
-                    roles.append(path.name)
+                    roles.append((Path(command[-1]).name, path.name))
 
             with patch.object(dmg, 'verify_app_identity', return_value=report):
                 receipt = dmg.package(env, inspect)
-            signing = [command for command in calls if '--force' in command]
+            signing = [command for command in calls if '--force' in command and not command[-1].endswith('.dmg')]
             self.assertTrue(all('--timestamp' in command and '--timestamp=none' not in command and
                                 command[command.index('--options') + 1] == 'runtime' for command in signing))
-            self.assertEqual(set(roles), {'app-entitlements.plist', 'helper-renderer-entitlements.plist', 'helper-gpu-entitlements.plist'})
+            self.assertCountEqual(roles, [
+                (app.name, 'app-entitlements.plist'),
+                ('GCSA Aegis Helper (Renderer).app', 'helper-renderer-entitlements.plist'),
+                ('GCSA Aegis Helper (GPU).app', 'helper-gpu-entitlements.plist'),
+                ('GCSA Aegis Helper (Aperitif Renderer).app', 'helper-renderer-entitlements.plist'),
+                ('GCSA Aegis Helper (Aperitif GPU).app', 'helper-gpu-entitlements.plist'),
+            ])
             signed = [command[-1] for command in signing]
             for relative in binaries:
                 self.assertTrue(any(path.endswith('/' + relative) for path in signed))
@@ -284,29 +297,51 @@ class MacosDmgTests(unittest.TestCase):
             helper.mkdir(parents=True)
             keychain = root / 'developer-id.keychain-db'
             keychain.touch()
-            fingerprint = 'C' * 40
-            env.update(MACOS_SIGNING_MODE='developer-id',
-                       AEGIS_MACOS_DEVELOPER_ID='Developer ID Application: Example (ABCDE12345)',
-                       AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain), AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT=fingerprint)
-            with self.fake_verifier(report):
+            env.pop('MACOS_SIGNING_MODE')
+            env.update(AEGIS_MACOS_DEVELOPER_ID=DEVELOPER_ID,
+                       AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain), AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT=FINGERPRINT)
+            roles = {role: role + '.plist' for role in ('app', 'renderer', 'gpu')}
+            with self.fake_verifier(report), patch.object(dmg, 'signing_entitlements', return_value=nullcontext(roles)):
                 receipt = dmg.package(env, runner=runner)
-            self.assertEqual(receipt['signingCertificateSha1'], fingerprint)
+            self.assertEqual(receipt['signingCertificateSha1'], FINGERPRINT)
+            self.assertEqual(receipt['signingMode'], 'developer-id')
+            self.assertTrue(receipt['notarizationSigning'])
             signing = [call for call in calls if '--sign' in call]
-            self.assertEqual(len(signing), 2)
+            self.assertEqual(len(signing), 3)
+            self.assertEqual(Path(signing[-1][-1]).name, receipt['dmg']['name'])
             for call in signing:
-                self.assertIn('--keychain', call)
-                self.assertEqual(call[call.index('--sign') + 1], fingerprint)
+                self.assertIn('--timestamp', call)
+                self.assertEqual(call[call.index('--sign') + 1], FINGERPRINT)
                 self.assertEqual(call[call.index('--keychain') + 1], str(keychain))
-            final_check = next(call for call in calls if '--test-requirement' in call)
-            requirement = final_check[final_check.index('--test-requirement') + 1]
-            self.assertIn(f'certificate leaf = H"{fingerprint}"', requirement)
-            self.assertIn('certificate leaf[subject.CN] = "Developer ID Application: Example (ABCDE12345)"', requirement)
+            checks = [call for call in calls if '--test-requirement' in call]
+            self.assertEqual([call[-1] for call in checks], [call[-1] for call in signing[1:]])
+            for check in checks:
+                requirement = check[check.index('--test-requirement') + 1]
+                self.assertIn(f'certificate leaf = H"{FINGERPRINT}"', requirement)
+                self.assertIn(f'certificate leaf[subject.CN] = "{DEVELOPER_ID}"', requirement)
+                self.assertIn(f'certificate leaf[subject.OU] = "{dmg.SIGNING["DEVELOPER_ID_TEAM"]}"', requirement)
+
+    def test_developer_id_rejects_missing_or_replaced_fingerprint_and_downgrade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            app, env, _, calls, runner = self.package_fixture(root)
+            keychain = root / 'job.keychain-db'
+            keychain.touch()
+            env.update(MACOS_SIGNING_MODE='developer-id', AEGIS_MACOS_DEVELOPER_ID=DEVELOPER_ID,
+                       AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain))
+            for change in ({}, {'AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT': 'C' * 40},
+                           {'AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT': FINGERPRINT, 'MACOS_NOTARIZATION_SIGNING': '0'}):
+                with self.subTest(change=change), self.assertRaises(dmg.DeliveryError):
+                    dmg.package({**env, **change}, runner=runner)
+            self.assertFalse(Path(env['MACOS_OUTPUT_DIR']).exists())
+            self.assertEqual(calls, [])
+            with self.assertRaises(dmg.DeliveryError):
+                dmg.sign_plan(app, DEVELOPER_ID, str(keychain), fingerprint=FINGERPRINT)
 
     def test_developer_id_without_verified_keychain_cannot_sign(self):
         with tempfile.TemporaryDirectory() as directory:
             app, env, report, calls, runner = self.package_fixture(Path(directory).resolve())
-            env.update(MACOS_SIGNING_MODE='developer-id',
-                       AEGIS_MACOS_DEVELOPER_ID='Developer ID Application: Example (ABCDE12345)')
+            env.update(MACOS_SIGNING_MODE='developer-id', AEGIS_MACOS_DEVELOPER_ID=DEVELOPER_ID)
             with self.fake_verifier(report), self.assertRaisesRegex(dmg.DeliveryError, 'keychain'):
                 dmg.package(env, runner=runner)
             self.assertEqual(calls, [])
@@ -315,6 +350,9 @@ class MacosDmgTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/macos-delivery.yml').read_text()
         self.assertIn('AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}',
                       workflow)
+        self.assertIn('default: developer-id', workflow)
+        self.assertIn("success() && inputs.signing_mode != ''", workflow)
+        self.assertEqual(workflow.split('\n  internal-dmg:\n', 1)[1].count('MACOS_SIGNING_MODE: ad-hoc'), 2)
 
     def test_access_plan_reuses_existing_self_hosted_label_and_skips_dmg(self):
         plan = dmg.normalize(environment())
@@ -626,6 +664,24 @@ for ((i=1; i<=$#; ++i)); do
 done
 ''',
                 depot / 'df': "#!/bin/bash\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nfixture 99999999 0 99999999 0%% /\\n'\n",
+                browser / 'scripts/verify-build-source.py': '''
+import os
+import subprocess
+import sys
+if sys.argv[1:] != ['--source', os.path.join(os.environ['CHROMIUM_ROOT'], 'src')]:
+    raise SystemExit(95)
+subprocess.run(['/bin/bash', '-c', 'source "$FAKE_DEPOT/check-lock" source'], check=True)
+''',
+                browser / 'scripts/verify-file-viewer-resources.py': '''
+import os
+import subprocess
+import sys
+out = os.environ['FAKE_OUT']
+src = os.path.join(os.environ['CHROMIUM_ROOT'], 'src')
+if sys.argv[1:] != ['--product', '--src', src, '--out', out, os.path.join(out, 'GCSA Aegis.app')]:
+    raise SystemExit(94)
+subprocess.run(['/bin/bash', '-c', 'source "$FAKE_DEPOT/check-lock" resources'], check=True)
+''',
                 browser / 'scripts/sign-chromium-app.sh': '#!/bin/bash\nsource "$FAKE_DEPOT/check-lock" sign\n',
                 release / 'macos-internal-dmg.sh': '''#!/bin/bash
 set -euo pipefail
@@ -653,14 +709,16 @@ exit "$FAKE_PACKAGE_STATUS"
                 'FAKE_PHASE_LOG': str(log),
                 'FAKE_PACKAGE_STATUS': str(package_status),
             }
-            if developer_id:
+            if not (ad_hoc_cd or stable_input):
                 shutil.copyfile(ROOT / 'scripts/release/macos-developer-id.py', release / 'macos-developer-id.py')
-                fingerprint = 'A' * 40
-                public_name = 'Developer ID Application: GCSA (R3JK7R29AC)'
+                fingerprint = FINGERPRINT
+                public_name = DEVELOPER_ID
                 keychain = root / 'job.keychain-db'
                 keychain.touch()
-                env.update(MACOS_SIGNING_MODE='developer-id', AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain),
+                env.update(AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain),
                            AEGIS_MACOS_DEVELOPER_ID=public_name)
+                if developer_id:
+                    env['MACOS_SIGNING_MODE'] = 'developer-id'
                 security = depot / 'security'
                 security.write_text(f'#!/bin/bash\n[[ "$5" == "{keychain}" ]] || exit 90\n'
                                     f"echo '  1) {fingerprint} \"{public_name}\"'\n")
@@ -686,7 +744,7 @@ exit "$FAKE_PACKAGE_STATUS"
                 self.fail(f'Build lock fixture exceeded {error.timeout}s for package status '
                           f'{package_status}; completed lock checks: {completed}\n{output}')
             self.assertEqual(result.returncode, package_status, result.stdout)
-            phases = ['gn', 'begin', 'compile']
+            phases = ['source', 'gn', 'begin', 'compile', 'resources']
             if platform.system() == 'Darwin' and not (ad_hoc_cd or stable_input):
                 phases.append('sign')
             phases.append('finalize')

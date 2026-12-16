@@ -1,10 +1,15 @@
 // 仅同步当前普通个人资料的历史访问，不枚举窗口或标签页。删除按 URL 和精确访问时间定位。
 #include "chrome/browser/ui/webui/aegis/link_history.h"
+#include <algorithm>
+#include <vector>
+
+#include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/history/core/browser/history_backend.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
@@ -79,15 +84,47 @@ ProfileResult HistoryData(Profile* profile,
   }
   if (!removals.empty())
     history->ExpireHistory(removals, base::DoNothing(), tracker);
+  struct Visit {
+    GURL url;
+    base::Time when;
+    std::u16string title;
+  };
+  std::vector<Visit> selected;
   for (const auto [key, value] : *next) {
     if (visits.contains(key))
       continue;
     GURL url;
     base::Time time;
     parse(key, url, time);
-    history->AddPage(url, time, history::SOURCE_SYNCED);
-    history->SetPageTitle(url, base::UTF8ToUTF16(value.GetString()));
+    selected.push_back({std::move(url), time, base::UTF8ToUTF16(value.GetString())});
   }
+  if (selected.empty())
+    return base::Value(true);
+  // 同一网址共用一个标题。新网址取本批最后一次访问的标题，保留所有访问时间。
+  std::sort(selected.begin(), selected.end(),
+            [](const Visit& a, const Visit& b) { return a.when > b.when; });
+  // 预览不包括隐藏网址，且之后可能新增访问。在历史线程连续查重和写入，
+  // 只在首次建行时附带标题，避免单独改标题时连带修改近期重定向链。
+  history->ScheduleDBTaskForUI(base::BindOnce(
+      [](std::vector<Visit> visits, history::HistoryBackend* backend,
+         history::URLDatabase* db) {
+        if (!db)
+          return;
+        for (auto& visit : visits) {
+          if (!backend->CanAddURL(visit.url))
+            continue;
+          history::HistoryAddPageArgs args;
+          args.url = visit.url;
+          args.time = visit.when;
+          args.visit_source = history::SOURCE_SYNCED;
+          args.top_level_url = visit.url;
+          args.frame_url = visit.url;
+          if (!backend->GetURL(visit.url, nullptr))
+            args.title = std::move(visit.title);
+          backend->AddPage(args);
+        }
+      },
+      std::move(selected)));
   return base::Value(true);
 }
 }  // namespace aegis::link

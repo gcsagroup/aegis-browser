@@ -6,6 +6,8 @@ Alpha 固定僅供內部測試，原生匯出開啟 `testFlightInternalTestingOn
 
 ## cloud 預設與明確 manual 回退
 
+簽發新的 Alpha、Beta 和 Release 套件前，請在 Actions 儲存庫變數或本機封裝環境中設定 `AEGIS_LINK_PRODUCTION_PORTAL`。填入正式 HTTPS 來源，使用小寫網域，可指定連接埠，不含結尾斜線、路徑、憑證、查詢參數或片段。缺少有效設定或主程式封存檔中的 `AegisLinkPortal` 與設定不符時，封裝會停止。復原交付時須保留原入口網站網址。
+
 CLI、Fastlane、Simple/Full Actions 和 candidate tag 建立的新 iOS 套件預設使用 `cloud`。雲端簽章在獲准的自托管 macOS runner 使用 Xcode 27.2（build 27B52，`/Applications/Xcode.app`）和具 cloud-managed Distribution 權限的 ASC key，執行新的 archive→export，不匯入分發 P12。
 
 需要回退時明確選擇：CLI 使用 `--signing-mode manual`，Fastlane 使用 `signing_mode:manual`，Actions 將 **Signing mode** 選為 **manual**。本機打包使用此明確回退。cloud 失敗會停止當次嘗試；核對回執與遠端狀態後，以未占用 build 與新 run ID 發起 manual 打包，不自動重傳。

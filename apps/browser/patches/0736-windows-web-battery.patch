@@ -1,0 +1,40 @@
+From c21302b1ec4663c5f59e00dcf334cf3478490b50 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:01:37 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=B0=86=E7=BD=91=E9=A1=B5=E7=94=B5=E6=B1=A0?=
+ =?UTF-8?q?=E8=AF=BB=E5=8F=96=E4=BF=9D=E6=8A=A4=E6=89=A9=E5=B1=95=E5=88=B0?=
+ =?UTF-8?q?=20Windows=EF=BC=8C=E6=B2=BF=E7=94=A8=E9=A1=B6=E5=B1=82?=
+ =?UTF-8?q?=E7=AB=99=E7=82=B9=E9=80=89=E6=8B=A9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ third_party/blink/renderer/modules/battery/battery_manager.cc | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/modules/battery/battery_manager.cc b/third_party/blink/renderer/modules/battery/battery_manager.cc
+index ae224c8e5a313ddceba5215786c98d85e3d3ec96..42f8d10ade983b3fabbdf681b1a8217035de43c8 100644
+--- a/third_party/blink/renderer/modules/battery/battery_manager.cc
++++ b/third_party/blink/renderer/modules/battery/battery_manager.cc
+@@ -6,7 +6,7 @@
+ 
+ #include "build/build_config.h"
+ #include "third_party/blink/public/mojom/frame/lifecycle.mojom-blink.h"
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+ #include "third_party/blink/renderer/core/aegis/farbling.h"
+ #endif
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
+@@ -41,7 +41,7 @@ ScriptPromise<BatteryManager> BatteryManager::getBattery(
+             "getBattery is not allowed in a fenced frame tree.",
+             DOMException::GetErrorName(DOMExceptionCode::kNotAllowedError)));
+   }
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+   // 在订阅设备状态前检查顶层站点的保护设置，嵌入页遵循同一选择。
+   if (aegis::ShouldFarbleFingerprint(window)) {
+     return ScriptPromise<BatteryManager>::RejectWithDOMException(
+-- 
+2.52.0
+

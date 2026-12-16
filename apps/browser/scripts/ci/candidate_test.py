@@ -17,13 +17,33 @@ spec.loader.exec_module(ci)
 
 
 class CandidateTests(unittest.TestCase):
+    def test_torrent_needs_safety_and_transfer_without_retries(self):
+        safety = 'AegisTorrentSafetyTest.RejectsSymlinkEntry'
+        transfer = 'AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds'
+
+        def summary(*cases):
+            return {'all_tests': list(cases), 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in cases}]}
+
+        self.assertEqual(ci.torrent_cases(summary(safety, transfer)), [safety, transfer])
+        for invalid in [summary(), summary(safety), summary(transfer)]:
+            with self.assertRaises(ValueError):
+                ci.torrent_cases(invalid)
+        for attempts in [[], [{'status': 'SKIPPED'}], [{'status': 'FAILURE'}, {'status': 'SUCCESS'}]]:
+            invalid = summary(safety, transfer)
+            invalid['per_iteration_data'][0][transfer] = attempts
+            with self.assertRaises(ValueError):
+                ci.torrent_cases(invalid)
+
     def test_native_targets_follow_platform_and_deduplicate_shared_binaries(self):
         features = ci.contract.load(ci.BROWSER)[0]['features']
         mac, win, android = (ci.build_targets(name, features) for name in ('mac', 'windows', 'android'))
         for desktop in (mac, win):
             self.assertIn('aegis_gesture_unittests', desktop)
+            self.assertEqual(desktop.count('aegis_torrent_unittests'), 1)
             self.assertEqual(desktop.count('interactive_ui_tests'), 1)
         self.assertNotIn('aegis_gesture_unittests', android)
+        self.assertNotIn('aegis_torrent_unittests', android)
         self.assertIn('aegis_uninstall_view_unittests', win)
         self.assertNotIn('aegis_uninstall_view_unittests', mac)
         self.assertIn('access_internal_test_core_mac_unittests', mac)

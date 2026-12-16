@@ -32,11 +32,13 @@
 #if BUILDFLAG(IS_MAC)
 // 手动节点配置仅在 macOS 编译，弹窗目标按相同条件依赖该服务。
 #include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
-#include "chrome/common/aegis/pref_names.h"  // nogncheck: 仅 macOS 的依赖。
+#endif
+#include "chrome/common/aegis/pref_names.h"  // nogncheck
 #include "components/prefs/scoped_user_pref_update.h"
 #include "net/base/net_errors.h"
 #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
 #include "net/http/access_proxy_route.h"
+#if BUILDFLAG(IS_MAC)
 #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
 #else
 #include "chrome/browser/aegis/access/access_log_export_win.h"
@@ -55,6 +57,8 @@ const void* const kAccessSiteProxyBubbleControllerKey =
 constexpr std::string_view kTestProfileGroupPrefix = "internal-test-profile:";
 constexpr base::TimeDelta kTestProfilePublicationTimeout = base::Seconds(30);
 
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 std::optional<std::string> FixedGroupForEndpoint(const GURL& endpoint) {
   if (!endpoint.is_valid() || !endpoint.SchemeIs("https") || !endpoint.has_host() ||
       endpoint.has_username() || endpoint.has_password() || endpoint.has_query() ||
@@ -63,6 +67,8 @@ std::optional<std::string> FixedGroupForEndpoint(const GURL& endpoint) {
   return net::FixedHttpsProxyGroup(endpoint.HostNoBrackets(), endpoint.EffectiveIntPort());
 }
 
+#endif
+#if BUILDFLAG(IS_MAC)
 const char* TestProfileSwitchCompletionMessage(
     AccessMutationTransactionStatus status) {
   switch (status) {
@@ -355,14 +361,16 @@ AccessSiteProxyBubbleController::SnapshotForCommittedUrl(
       committed_url, presentation, state.connection,
       state.failure_reason.empty() ? state.operation_failure_reason
                                    : state.failure_reason);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if (host.host && profile_->IsRegularProfile()) {
     snapshot.strict_group = StrictSiteProxyGroupForUrl(profile_, committed_url);
     if (snapshot.strict_group) {
       snapshot.strict_binding_ready = IsStrictBindingReady(*host.host, *snapshot.strict_group);
       snapshot.strict_last_proxy_error = unavailable_fixed_groups_.contains(*snapshot.strict_group);
     } else {
+#if BUILDFLAG(IS_MAC)
       snapshot.selectable_strict_group = SelectableStrictProxyGroup();
+#endif
     }
   }
 #endif
@@ -687,6 +695,8 @@ AccessSiteProxyBubbleController::SelectableStrictProxyGroup() const {
   return active ? std::make_optional(TestProfileGroup(*active)) : std::nullopt;
 }
 
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 bool AccessSiteProxyBubbleController::IsStrictBindingReady(
     const AccessSiteHost& host, const std::string& group) const {
   auto* transport = AccessNetworkContextTransport::Get(profile_);
@@ -702,7 +712,11 @@ bool AccessSiteProxyBubbleController::IsStrictBindingReady(
     const auto endpoint = transport->PreparedProxyForGroup(*owner, group);
     if (!endpoint || !transport->HasAcknowledgedFixedHttpsProxy(*endpoint) ||
         unavailable_fixed_groups_.contains(group)) return false;
+#if BUILDFLAG(IS_MAC)
   } else if (!IsActiveTestProfileGroup(*owner, group, *common)) {
+#else
+  } else {
+#endif
     return false;
   }
   const std::string prefix = "strict-site:" + host.value + ":";
@@ -730,6 +744,10 @@ bool AccessSiteProxyBubbleController::SetStrictSiteProxy(
     profile_->GetPrefs()->CommitPendingWrite(std::move(reload));
     return true;
   }
+#if BUILDFLAG(IS_WIN)
+  // Windows 只允许通过校验后的固定 HTTPS 入口创建绑定。
+  return false;
+#else
   if (SelectableStrictProxyGroup() != group) return false;
   auto* options = AccessOptionsService::GetOrCreate(profile_);
   auto* transport = AccessNetworkContextTransport::Get(profile_);
@@ -754,6 +772,7 @@ bool AccessSiteProxyBubbleController::SetStrictSiteProxy(
       weak_factory_.GetWeakPtr(), host, *owner, *selected,
       prepared ? std::make_optional(prepared->first) : std::nullopt, std::move(reload)));
   return true;
+#endif
 }
 
 void AccessSiteProxyBubbleController::FlushStrictPinAndInitialize(
@@ -771,6 +790,9 @@ void AccessSiteProxyBubbleController::FlushStrictPinAndInitialize(
 
 std::optional<GURL> AccessSiteProxyBubbleController::SavedFixedHttpsProxy(
     const std::string& group) const {
+#if BUILDFLAG(IS_WIN)
+  if (!CanUseFixedHttpsProxyForCurrentBuild()) return std::nullopt;
+#endif
   const auto* saved = profile_->GetPrefs()->GetDict(aegis::prefs::kStrictHttpsProxyEndpoints)
                           .FindString(group);
   if (!saved) return std::nullopt;
@@ -782,6 +804,9 @@ std::optional<GURL> AccessSiteProxyBubbleController::SavedFixedHttpsProxy(
 bool AccessSiteProxyBubbleController::SetFixedHttpsProxyForSite(
     const AccessSiteHost& host, const GURL& endpoint, base::OnceClosure on_bound) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+#if BUILDFLAG(IS_WIN)
+  if (!CanUseFixedHttpsProxyForCurrentBuild()) return false;
+#endif
   const auto group = FixedGroupForEndpoint(endpoint);
   if (!group || !profile_->IsRegularProfile() || publication_in_flight_ ||
       !MakeAccessSiteHost(host.value).host) return false;
@@ -917,6 +942,8 @@ void AccessSiteProxyBubbleController::ObserveFixedHttpsProxyResult(
   }
 }
 
+#endif
+#if BUILDFLAG(IS_MAC)
 void AccessSiteProxyBubbleController::PublishStrictSiteProxy(
     AccessSiteHost host, OwnershipKey owner, AccessLocalCoreReady selected,
     std::optional<uint64_t> revision, base::OnceClosure reload, bool restored) {
@@ -1384,6 +1411,8 @@ void AccessSiteProxyBubbleController::RetireTestProfileConsumer(
       std::move(completion));
 }
 
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 std::optional<aegis_access::GenerationTuple>
 AccessSiteProxyBubbleController::CaptureTestProfilePolicy(
     const OwnershipKey& owner, const std::string& group) const {
@@ -1408,6 +1437,8 @@ AccessSiteProxyBubbleController::CaptureTestProfilePolicy(
   return runtime->CaptureCommonGenerationTupleOnUiThread(owner);
 }
 
+#endif
+#if BUILDFLAG(IS_MAC)
 bool AccessSiteProxyBubbleController::IsActiveTestProfileGroup(
     const OwnershipKey& owner, const std::string& group,
     const aegis_access::GenerationTuple& common) const {
@@ -1751,11 +1782,13 @@ bool AccessSiteProxyBubbleController::IsCurrentPreparedCore(
 void AccessSiteProxyBubbleController::EnsureLocalCoreForRequest(
     const OwnershipKey& owner, const std::string& group,
     base::OnceCallback<void(bool)> completion) {
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if (group.starts_with("fixed-https:")) {
     RestoreFixedHttpsProxy(owner, group, std::move(completion));
     return;
   }
+#endif
+#if BUILDFLAG(IS_MAC)
   if (IsTestProfileProxyGroup(group)) {
     RestoreTestProfileForRequest(owner, group, std::move(completion));
     return;

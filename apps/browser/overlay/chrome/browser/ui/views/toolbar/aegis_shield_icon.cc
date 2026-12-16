@@ -50,6 +50,16 @@ class MarkedShield : public gfx::CanvasImageSource {
                       .detach();
     canvas->DrawPath(shield, fill);
     const SkColor foreground = color_utils::GetColorWithMaxContrast(color_);
+    if (mark_ == u"✓") {
+      auto check = SkPathBuilder().moveTo(6, 9).lineTo(9, 12).lineTo(14, 7).detach();
+      fill.setColor(foreground);
+      fill.setStyle(cc::PaintFlags::kStroke_Style);
+      fill.setStrokeWidth(2);
+      fill.setStrokeCap(cc::PaintFlags::kRound_Cap);
+      fill.setStrokeJoin(cc::PaintFlags::kRound_Join);
+      canvas->DrawPath(check, fill);
+      return;
+    }
     // 停止状态使用实心方块，小尺寸和系统强制配色下也能辨认。
     if (mark_ == u"■") {
       canvas->FillRect(gfx::Rect(7, 6, 6, 6), foreground);
@@ -129,7 +139,8 @@ ShieldStatus GetShieldStatus(AegisService* service,
 ui::ImageModel ShieldImage(ShieldStatus status,
                            int count,
                            int size,
-                           const ui::ColorProvider& colors) {
+                           const ui::ColorProvider& colors,
+                           bool panel) {
   const SkColor color = ShieldColor(status, count, colors);
   std::u16string mark;
   if (status == ShieldStatus::kStopped)
@@ -140,6 +151,8 @@ ui::ImageModel ShieldImage(ShieldStatus status,
     mark = count > 99 ? u"99+" : base::NumberToString16(count);
   else if (status == ShieldStatus::kLimited)
     mark = u"!";
+  else if (panel && status == ShieldStatus::kActive)
+    mark = u"✓";
   if (mark.empty())
     return ui::ImageModel::FromVectorIcon(vector_icons::kShieldIcon, color,
                                           size);

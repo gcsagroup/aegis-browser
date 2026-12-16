@@ -435,7 +435,13 @@ test('generated XLSX has a real download card and download remains scoped to for
 });
 
 test('ordinary chat exposes no document reader, makes one model call, and hides Native settings without a browser', { timeout: 30_000 }, async t => {
-  const h = await setup(t), page = await h.open(); page.edit('你好'); await page.wait(() => !page.button('send').disabled, 'send ready'); page.button('send').click();
+  const h = await setup(t), page = await h.open();
+  await page.wait(() => !!page.dom.window.document.querySelector('.draft-prompts:not([hidden]) button'), '普通会话显示草稿模板');
+  const draft = page.dom.window.document.querySelector<HTMLElement>('.draft-prompts')!;
+  draft.querySelector<HTMLButtonElement>('button')!.click();
+  assert.ok(page.input.value.length > 0);
+  assert.equal(h.model.calls.length, 0, '填入模板不能联网或提交');
+  page.edit('你好'); await page.wait(() => !page.button('send').disabled, 'send ready'); page.button('send').click();
   await page.wait(() => page.rows('assistant').includes('CONTROLLED FILE FINAL') && page.button('stop').hidden, 'normal answer');
   assert.equal(h.model.calls.length, 1); assert.equal(h.model.calls[0]!.tools?.some(tool => tool.name === 'read_document'), false);
   const material = await h.host.sessionQuery.readSession(page.sessionId as Parameters<typeof h.host.sessionQuery.readSession>[0]); assert.equal(material.events.some(event => event.type === 'tool/call'), false);

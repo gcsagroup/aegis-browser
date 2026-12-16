@@ -1172,7 +1172,7 @@ index 8d1550b1d156b2cbbc0ed956c33a4a942304ba99..cb8aa6dd30f7576ba585c8886c99af09
 +<translation id="5354352846738712842">Google 密码管理工具需要兼容的 Google Play 服务和浏览器支持，当前版本无法使用该服务。</translation>
  </translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index 99be3a33c2d4a2cfa90ce8435967cd2097603f83..4bfb34d3ac88388df8f7cc25bf1b5fbf3644d94a 100644
+index ba4389737f55a271907c46f4751d2d9a9f0ffbd6..9f10d531028a18ba9a0c9079655dd2ddc2d1dd83 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2195,4 +2195,17 @@

@@ -20,3 +20,10 @@ AEGIS_EMBEDDED_CORE_DIGEST_MODE=ci-rebuild \
     "$lock" \
     "$IOS_CI_ROOT/EmbeddedCore"
 test -d "$IOS_CI_ROOT/EmbeddedCore/AegisEmbeddedCore.xcframework"
+
+# 未签名归档直接使用真机静态库。第三方源码与编译中间件仅保留在本次任务的临时目录。
+bt="$IOS_CI_ROOT/AegisTorrent"
+python3 -B apps/browser/mobile-torrent/build.py iphoneos "$bt" --cache "$IOS_CI_SCRATCH/mobile-torrent"
+test -s "$bt/iphoneos/libAegisTorrent.a"
+test -s "$bt/aegis_torrent.h"
+test -s "$bt/AegisTorrentNotices.txt"

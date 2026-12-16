@@ -149,8 +149,12 @@ class AccessNetworkContextTransport
       const aegis_access::OwnershipKey& owner,
       const aegis_access::GenerationTuple& common, const std::string& group,
       const std::string& registration_id) const;
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   bool HasAcknowledgedFixedHttpsProxy(
       const aegis_access::RegisteredProxyEndpoint& endpoint) const;
+#endif
+#if BUILDFLAG(IS_MAC)
   bool HasAcknowledgedLegacyProxy(
       const aegis_access::OwnershipKey& owner,
       const aegis_access::GenerationTuple& common, const std::string& group,

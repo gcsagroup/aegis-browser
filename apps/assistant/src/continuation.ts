@@ -1,3 +1,5 @@
+import {uiText} from './ui-locale.ts';
+
 // Older generated task commands remain recognizable in persisted history; display only.
 const LEGACY_TASK_CONTINUATION_PROMPT = '继续刚才未完成的任务，请先核对当前状态再继续。';
 
@@ -13,9 +15,9 @@ export function continuationPrompt(intent:'pending'|'task',cause:'user-stop'|'er
 /** Display a known explicit command without exposing its model-facing guidance.
  * Exact generated values only: ordinary user prose is never prefix-filtered. */
 export function continuationLabel(text: string): string|undefined {
-  if (text === LEGACY_TASK_CONTINUATION_PROMPT) return '继续任务';
+  if (text === LEGACY_TASK_CONTINUATION_PROMPT) return uiText('continuation.task');
   for (const intent of ['pending', 'task'] as const) for (const cause of ['user-stop', 'error', 'ended'] as const) {
-    if (text === continuationPrompt(intent, cause)) return intent === 'pending' ? '继续处理待处理消息' : '继续任务';
+    if (text === continuationPrompt(intent, cause)) return uiText(intent === 'pending' ? 'continuation.pending' : 'continuation.task');
   }
   return undefined;
 }

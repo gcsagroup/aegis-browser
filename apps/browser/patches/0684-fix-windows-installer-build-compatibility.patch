@@ -184,7 +184,7 @@ index 200a4750168dad28f73e922270272f9c21ddd042..0c8ebb7ad25a50073d13d653669e899c
    if (const SecurityOrigin* origin = DomWindow()->GetSecurityOrigin()) {
      const std::string language =
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index d0655aaea4aaf2304677d973e21b98028ce9615e..61277949e56ebc343f23d1dbd0f44921aefa68ce 100644
+index 14af111c0fd03910ff24b4042e850b44009e6965..f33c45a5416d40f6d9bf1aa77a927dbb38a2e7b1 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -2158,7 +2158,7 @@ bool ProcessAriaStateButtonNode(

@@ -62,6 +62,7 @@ class AssistantSidePanelView final : public views::View,
   void DestroyPage();
   void CheckService();
   void SyncPageVisibility();
+  void StartWatchingKeys();
   void StopWatchingKeys();
   void OnWidgetDestroying(views::Widget* widget) override;
   void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
@@ -123,7 +124,7 @@ class AssistantSidePanelView final : public views::View,
   std::string surface_id_;
   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
   base::ScopedObservation<views::Widget, views::WidgetObserver> key_widget_{this};
-  std::unique_ptr<KeyHandler> key_handler_;
+  std::unique_ptr<ui::EventHandler> key_handler_;
   bool escape_pressed_ = false;
   raw_ptr<views::Label> status_ = nullptr;
   raw_ptr<views::View> loading_view_ = nullptr;

@@ -151,23 +151,31 @@ TEST(AegisAgentResearchTest,
     source.Set("available", false);
     source.Set("content_hash", "");
     source.Set("captured_ms", "");
-    auto partial = BuildPartialResearchCompletion(*record);
+    auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
     ASSERT_TRUE(partial);
     EXPECT_EQ(partial->source_urls.size(), 2u);
     EXPECT_EQ(partial->unfinished_items.front(), "未读取来源：" + url);
+    const auto english = BuildPartialResearchCompletion(*record, "en-US");
+    ASSERT_TRUE(english);
+    EXPECT_EQ(english->unfinished_items.front(), "Unread source: " + url);
+    EXPECT_EQ(english->source_urls, partial->source_urls);
+    EXPECT_TRUE(english->summary.contains("could not be read"));
+    const auto tw = BuildPartialResearchCompletion(*record, "zh-Hant");
+    ASSERT_TRUE(tw);
+    EXPECT_EQ(tw->unfinished_items.front(), "未讀取來源：" + url);
   }
   auto record = Record();
   ASSERT_TRUE(record);
   for (auto& item : *record->FindList("sources")) {
     item.GetDict().Set("excerpt", " ");
   }
-  EXPECT_FALSE(BuildPartialResearchCompletion(*record));
+  EXPECT_FALSE(BuildPartialResearchCompletion(*record, "zh-CN"));
 }
 
 TEST(AegisAgentResearchTest, PartialReadKeepsActualExcerptsAndMissingSources) {
   auto record = Record(true);
   ASSERT_TRUE(record);
-  auto partial = BuildPartialResearchCompletion(*record);
+  auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
   ASSERT_TRUE(partial);
   EXPECT_EQ(partial->outcome, "partial");
   EXPECT_EQ(partial->source_urls.size(), 2u);
@@ -183,7 +191,7 @@ TEST(AegisAgentResearchTest, PartialReadKeepsActualExcerptsAndMissingSources) {
     item.GetDict().Set("content_hash", "");
     item.GetDict().Set("captured_ms", "");
   }
-  EXPECT_FALSE(BuildPartialResearchCompletion(*record));
+  EXPECT_FALSE(BuildPartialResearchCompletion(*record, "zh-CN"));
 }
 
 TEST(AegisAgentResearchTest, PartialExcerptRetainsSplitInlineValuesAndBounds) {
@@ -211,7 +219,7 @@ TEST(AegisAgentResearchTest, PartialExcerptRetainsSplitInlineValuesAndBounds) {
   evidence.push_back(BoundObservation(2, Observation(2)));
   auto record = BuildAgentResearchRecord(task, completion, evidence, urls);
   ASSERT_TRUE(record);
-  auto partial = BuildPartialResearchCompletion(*record);
+  auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
   ASSERT_TRUE(partial);
   EXPECT_NE(partial->summary.find("稳定指标为 43。方法"), std::string::npos);
   EXPECT_EQ(partial->summary.find("不应混入正文的标题"), std::string::npos);

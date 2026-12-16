@@ -8,34 +8,12 @@ Content-Transfer-Encoding: 8bit
 
 产品分支 fd180f18 原补丁 0615-site-environment-engine.patch。
 ---
- .../ChromeSiteSettingsDelegate.java           |  19 ++++
- .../browser/chrome_content_browser_client.cc  |   8 +-
- .../reduce_accept_language_factory.cc         |   5 +
- .../site_settings/SingleWebsiteSettings.java  |  76 +++++++++++++
- .../site_settings/SiteSettingsDelegate.java   |  10 ++
- .../renderer_host/navigation_request.cc       |  32 +++++-
- .../service_worker_loader_helpers.cc          |  13 +++
- .../worker_host/worker_script_fetcher.cc      |  13 +++
- ...duce_accept_language_controller_delegate.h |   3 +
- .../browser/reduce_accept_language_utils.cc   |   5 +
- .../core/execution_context/navigator_base.cc  |  12 ++
- .../renderer/core/frame/local_dom_window.cc   |  10 +-
- .../blink/renderer/core/frame/navigator.cc    | 107 +++++++++++++++++-
- .../blink/renderer/core/frame/navigator.h     |   2 +
- .../renderer/core/geolocation/geolocation.cc  |  57 +++++++++-
- .../renderer/core/geolocation/geolocation.h   |   5 +
- .../renderer/core/loader/frame_loader.cc      |  18 ++-
- .../core/workers/worker_global_scope.cc       |  24 +++-
- .../core/workers/worker_global_scope.h        |   2 +-
- .../core/workers/worklet_global_scope.cc      |  15 +++
- .../core/workers/worklet_global_scope.h       |   2 +-
- 21 files changed, 425 insertions(+), 13 deletions(-)
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 index 7ade6fc56523dac8512f00b00aab51ae638dbf95..1383900677820b2ed54f53a99c2adc85b2b82caf 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-@@ -390,5 +390,24 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
+@@ -404,5 +404,24 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
                  Profile profile,
                  @JniType("std::string") String origin,
                  @JniType("std::string") String file);
@@ -61,10 +39,10 @@ index 7ade6fc56523dac8512f00b00aab51ae638dbf95..1383900677820b2ed54f53a99c2adc85
      }
  }
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 0cd6a56b1510e9eb014269e5cd10000c22c278ad..a67637764dc42014161eeb8db4f23deed67060a8 100644
+index 26f39d52c92d085b07f6446ca63775092bed09f7..d79da3f856b11bc482c5df36b52f552be8a13142 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -6275,10 +6275,14 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+@@ -6324,10 +6324,14 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
            profile->GetPrefs()->GetBoolean(aegis::prefs::kCnameUncloakEnabled),
            profile->GetPrefs()->GetBoolean(aegis::prefs::kLinkSanitizeEnabled),
            profile->GetPrefs()->GetString(aegis::prefs::kPausedSites),
@@ -202,7 +180,7 @@ diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/c
 index 7348e24ca93fde81f048f28869eb84c944379fd4..54294c8bafa2be5460d488b7a9af9263577ef18d 100644
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-@@ -217,4 +217,14 @@ public interface SiteSettingsDelegate {
+@@ -224,4 +224,14 @@ public interface SiteSettingsDelegate {
  
      /** Enable/Disable unused site permission autorevocation. */
      void setPermissionAutorevocationEnabled(boolean isEnabled);
@@ -218,10 +196,10 @@ index 7348e24ca93fde81f048f28869eb84c944379fd4..54294c8bafa2be5460d488b7a9af9263
 +    }
  }
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c91292f28 100644
+index 63efc989963914d309817d2f7b43084b379094cd..683fe43759cdad220db1945daa193c2b64f24ba7 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -363,7 +363,7 @@ bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
+@@ -365,7 +365,7 @@ bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
    // 普通子文档按自己的请求域名选择语言，不从外层页面继承。
    return !frame_tree_node.IsInFencedFrameTree();
  #else
@@ -230,7 +208,7 @@ index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c
  #endif
  }
  
-@@ -377,6 +377,20 @@ std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
+@@ -379,6 +379,20 @@ std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
                    : std::string();
  }
  
@@ -251,7 +229,7 @@ index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c
  // This should match blink::ResourceRequest::needsHTTPOrigin.
  bool NeedsHTTPOrigin(const std::string& method) {
    // Blink version of this function checks if the Origin header might have
-@@ -2249,6 +2263,11 @@ NavigationRequest::NavigationRequest(
+@@ -2251,6 +2265,11 @@ NavigationRequest::NavigationRequest(
          GetUserAgentOverride(), common_params_->initiator_origin,
          common_params_->referrer.get(), frame_tree_node,
          commit_params_->is_browser_initiated);
@@ -263,7 +241,7 @@ index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c
  
      if (begin_params_->is_form_submission) {
        // During form resubmit, `commit_params_->post_content_type` is populated
-@@ -6963,9 +6982,12 @@ void NavigationRequest::OnRedirectChecksComplete(
+@@ -7037,9 +7056,12 @@ void NavigationRequest::OnRedirectChecksComplete(
      // On a redirect, unless devtools has overridden the User-Agent header, we
      // should send the User-Agent string based on policy.
      if (!devtools_user_agent_override_) {
@@ -277,7 +255,7 @@ index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c
      }
    }
  
-@@ -11527,8 +11549,12 @@ void NavigationRequest::SetIsOverridingUserAgent(bool override_ua) {
+@@ -11664,8 +11686,12 @@ void NavigationRequest::SetIsOverridingUserAgent(bool override_ua) {
          is_overriding_user_agent(), frame_tree_node_, &headers,
          common_params_->url);
    }
@@ -398,7 +376,7 @@ index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..48c6fbf05e0314d4904bdc206fa001a1
    // We need to check the ReduceUserAgentMinorVersion feature flag for
    // Android WebView, which does not currently ship a reduced User-Agent.
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index 02f36e53043d74dc05f694dd1959898c69be766f..189ff9cd5d6ad2a09816c827651ffd45c27b5d54 100644
+index 89ce52fd8616c085ccd48bd5fb4778eccf8344f7..90038b5f2dd909d56692fe1ffb2e08258859a9e1 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
 @@ -26,6 +26,8 @@
@@ -410,7 +388,7 @@ index 02f36e53043d74dc05f694dd1959898c69be766f..189ff9cd5d6ad2a09816c827651ffd45
  #include <memory>
  #include <optional>
  #include <utility>
-@@ -456,8 +458,14 @@ String LocalDOMWindow::UserAgent() const {
+@@ -457,8 +459,14 @@ String LocalDOMWindow::UserAgent() const {
  }
  
  UserAgentMetadata LocalDOMWindow::GetUserAgentMetadata() const {
@@ -707,7 +685,7 @@ index d62adcc1724e2d6ae6e39d265fd7c31be5d915fd..42d49e7224103ff06d05e486ee143a29
    HeapMojoRemote<device::mojom::blink::Geolocation> geolocation_;
    HeapMojoRemote<mojom::blink::GeolocationService> geolocation_service_;
 diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
-index e9fcd70bb64cfe7d59444773bf9c52d47b967f25..c202ce49b50d4d177e1a6302cd712b74513455ea 100644
+index d8b221b7f95082a6f4505973b163ad8d52723094..5fa64631d502bccbfaf35e9d379afcb861422af0 100644
 --- a/third_party/blink/renderer/core/loader/frame_loader.cc
 +++ b/third_party/blink/renderer/core/loader/frame_loader.cc
 @@ -36,6 +36,8 @@
@@ -717,9 +695,9 @@ index e9fcd70bb64cfe7d59444773bf9c52d47b967f25..c202ce49b50d4d177e1a6302cd712b74
 +#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
 +
  #include <memory>
+ #include <optional>
  #include <utility>
- 
-@@ -1615,7 +1617,21 @@ String FrameLoader::ApplyUserAgentOverride(const String& user_agent) const {
+@@ -1619,7 +1621,21 @@ String FrameLoader::ApplyUserAgentOverride(const String& user_agent) const {
  }
  
  String FrameLoader::UserAgent() const {
@@ -743,7 +721,7 @@ index e9fcd70bb64cfe7d59444773bf9c52d47b967f25..c202ce49b50d4d177e1a6302cd712b74
  
  std::optional<blink::UserAgentMetadata> FrameLoader::UserAgentMetadata() const {
 diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-index 22c02e5d2672db7928e490946187e01d4234a29f..ff4bbbdedb98d6853ecbd804a51423f5d240d7ba 100644
+index 604734634f07fa7e9bf6a69bda03edcd05b5e7b8..e00f8e494d01b0d7cf440522af4c66abb911ef53 100644
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
 @@ -28,6 +28,8 @@
@@ -790,10 +768,10 @@ index 22c02e5d2672db7928e490946187e01d4234a29f..ff4bbbdedb98d6853ecbd804a51423f5
  
  scheduler::WorkerScheduler* WorkerGlobalScope::GetScheduler() {
 diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.h b/third_party/blink/renderer/core/workers/worker_global_scope.h
-index 96a02a306e6ae2451e66be46cf8a17f41c32b133..75720de5a29c55c40d7ca5488dd79b4dd5c570eb 100644
+index d194b8aa6c48b8719fa1a3537799752b192b7c46..2f384d9f0c1858ffe89fe5daf78b4b50ed57fc1b 100644
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.h
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.h
-@@ -147,7 +147,7 @@ class CORE_EXPORT WorkerGlobalScope
+@@ -144,7 +144,7 @@ class CORE_EXPORT WorkerGlobalScope
    bool IsWorkerGlobalScope() const final { return true; }
    bool IsContextThread() const final;
    const KURL& BaseURL() const final;
@@ -815,7 +793,7 @@ index 15d771e0e6c77488d9c77e1973c4bb6bbe8711e6..0714932be17da5886bae69884e916761
  #include <memory>
  
  #include "base/task/single_thread_task_runner.h"
-@@ -333,6 +335,19 @@ void WorkletGlobalScope::FetchAndInvokeScript(
+@@ -335,6 +337,19 @@ void WorkletGlobalScope::FetchAndInvokeScript(
                      ModuleScriptCustomFetchType::kWorkletAddModule, client);
  }
  

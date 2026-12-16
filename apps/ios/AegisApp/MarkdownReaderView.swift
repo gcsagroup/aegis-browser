@@ -194,7 +194,7 @@ final class MarkdownReaderModel: NSObject, ObservableObject, WKNavigationDelegat
       "family": defaults.string(forKey: "markdown.family") ?? "sans",
       "width": defaults.object(forKey: "markdown.width") as? Int ?? 820,
       "spacing": defaults.object(forKey: "markdown.spacing") as? Int ?? 180]
-    return ["embedded": true, "locale": Bundle.main.preferredLocalizations.first ?? "zh-Hans", "preferences": preferences]
+    return ["embedded": true, "locale": AegisLocalization.current.dialect, "preferences": preferences]
   }
   func configure() {
     guard ready, !closed else { return }
@@ -286,7 +286,7 @@ final class MarkdownReaderModel: NSObject, ObservableObject, WKNavigationDelegat
         let result = try await resources(original, directory, references)
         guard self.current(token), self.document?.id == original.id, self.resourceID == id, !Task.isCancelled else { return }
         self.document?.resources = result.resources
-        self.errorPresentation = .resource("已加载 \(result.resources.count) 张本地图片。")
+        self.errorPresentation = .resource(LocalizedStringResource("已加载 \(result.resources.count) 张本地图片。", table: "UIExtras"))
         self.resourceTask = nil
         self.renderID = UUID().uuidString; self.rendered = false; self.render()
       } catch {
@@ -459,6 +459,7 @@ struct MarkdownReaderView: View {
         automatic = model.document?.sourceURL.map { browser.preferences.site(for: $0).markdownPreview == true } ?? false
         showsAssistant = false
       }
+      .onChange(of: localizationLocale) { _, _ in model.configure() }
       .onChange(of: fontSize) { _, value in model.updateFont(value) }
       .onDisappear { model.close() }
       .dropDestination(for: URL.self) { urls, _ in
@@ -499,7 +500,7 @@ struct MarkdownReaderView: View {
     guard model.isOpen, let document = model.document else { return }
     do {
       guard document.text.count <= 24_000 else {
-        throw EnhancementError.invalid("本文超过资料库单条 24,000 字限制，未保存截断副本。请导出原文或 PDF。")
+        throw EnhancementError.invalid(AegisLocalization.string("本文超过资料库单条 24,000 字限制，未保存截断副本。请导出原文或 PDF。"))
       }
       try library.save(
         ReadingRecord(

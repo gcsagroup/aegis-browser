@@ -303,7 +303,7 @@ def manual_package_receipt(delivery, owner, package, *, verify_binary=False):
             url = ''
         if key == '$(AEGIS_GEOSITE_POLICY_PUBLIC_KEY)':
             key = ''
-        if recovery.bundle_settings_digest(url, key, registration) != owner['archive_settings_sha256']:
+        if recovery.bundle_settings_digest(url, key, registration, info.get('AegisLinkPortal')) != owner['archive_settings_sha256']:
             raise ValueError('IPA archive settings differ from the original allocation')
         audience_args = []
         if private_alpha:

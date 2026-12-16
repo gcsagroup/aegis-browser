@@ -3,15 +3,15 @@ import {icon, setCloseIcon} from './icons.ts';
 
 /** Local picture viewport only; the caller owns the Blob URL and its lifetime. */
 export function createImageLightbox(document: Document, name: string, url: string, opener: HTMLElement) {
-  const dialog = document.createElement('dialog'); dialog.className = 'image-lightbox image-preview-dialog'; dialog.setAttribute('aria-label', uiText('图片预览：{0}', {'0': name}));
+  const dialog = document.createElement('dialog'); dialog.className = 'image-lightbox image-preview-dialog'; dialog.setAttribute('aria-label', uiText('image.preview', {'0': name}));
   const header = document.createElement('div'); header.className = 'image-lightbox-header';
   const title = document.createElement('span'); title.textContent = name;
-  const close = document.createElement('button'); close.className = 'icon-button'; close.type = 'button'; setCloseIcon(close); close.setAttribute('aria-label', uiText('关闭图片预览'));
+  const close = document.createElement('button'); close.className = 'icon-button'; close.type = 'button'; setCloseIcon(close); close.setAttribute('aria-label', uiText('image.close'));
   close.addEventListener('click', () => dialog.close()); header.append(title, close);
   const surface = document.createElement('div'); surface.className = 'image-lightbox-surface';
   const picture = document.createElement('img'); picture.src = url; picture.alt = name; picture.draggable = false; surface.append(picture);
   const controls = document.createElement('div'); controls.className = 'image-zoom-controls';
-  const percent = document.createElement('output'); percent.setAttribute('aria-label', uiText('缩放比例'));
+  const percent = document.createElement('output'); percent.setAttribute('aria-label', uiText('image.scale'));
   function button(label: string, content: string | SVGSVGElement, action: () => void) {
     const result = document.createElement('button'); result.type = 'button'; result.className = 'icon-button'; result.setAttribute('aria-label', label); result.title = label;
     result.append(content); result.addEventListener('click', action); return result;
@@ -39,9 +39,9 @@ export function createImageLightbox(document: Document, name: string, url: strin
     surface.scrollLeft = next === undefined ? 0 : x * picture.naturalWidth * current() - surface.clientWidth / 2;
     surface.scrollTop = next === undefined ? 0 : y * picture.naturalHeight * current() - surface.clientHeight / 2;
   }
-  const smaller = button(uiText('缩小'), '−', () => setZoom(current() / 1.25));
-  const larger = button(uiText('放大'), '+', () => setZoom(current() * 1.25));
-  const reset = button(uiText('适应窗口'), icon(document, 'capture'), () => setZoom(undefined));
+  const smaller = button(uiText('image.zoomOut'), '−', () => setZoom(current() / 1.25));
+  const larger = button(uiText('image.zoomIn'), '+', () => setZoom(current() * 1.25));
+  const reset = button(uiText('image.fit'), icon(document, 'capture'), () => setZoom(undefined));
   controls.append(smaller, percent, larger, reset); dialog.append(header, surface, controls); document.body.append(dialog);
   picture.addEventListener('load', resize);
   surface.addEventListener('wheel', event => {

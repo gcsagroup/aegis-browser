@@ -33,6 +33,9 @@ let creatingTaskPreviousId = '';
 let selectedTaskId: string|null = null;
 let taskCreationError = '';
 let modelBusy = false;
+let scanVersion = 0;
+let scanning = false;
+let reviewing = false;
 let modelRoutingBusy = false;
 let typesafeBusy = false;
 let goalUserEdited = false;
@@ -43,8 +46,6 @@ let editingPoolId = '';
 let editingPoolRevision = -1;
 let poolDraftDirty = false;
 let typesafeEnabledDirty = false;
-let autoRunTaskId = '';
-let autoRunInFlight = false;
 let activeView: 'task'|'automation'|'research'|'reading' = 'task';
 let researchTabs: ResearchTab[] = [];
 const selectedResearchTabs = new Set<number>();
@@ -187,7 +188,7 @@ function humanStatus(next: TaskSnapshot): string {
   if (state === 'idle' || state === 'draft') {
     return loadTimeData.getString('statusIdle');
   }
-  if (state === 'planning' || state === 'awaiting_task_consent') {
+  if (state === 'planning') {
     return loadTimeData.getString('statusPlanning');
   }
   if (['running', 'reflecting', 'verifying'].includes(state)) {
@@ -203,7 +204,7 @@ function humanStatus(next: TaskSnapshot): string {
     return loadTimeData.getString(
         state === 'cancelled' ? 'statusCancelled' : 'statusExpired');
   }
-  if (state === 'awaiting_action_approval') {
+  if (state === 'awaiting_action_approval' || state === 'awaiting_task_consent') {
     return loadTimeData.getString('statusApproval');
   }
   if (state === 'user_takeover') {
@@ -218,6 +219,9 @@ function humanStatus(next: TaskSnapshot): string {
 
 function renderView() {
   const taskView = element('task-view');
+  element('tool-label').textContent = activeView === 'task' ?
+      packText('全部工具', 'All tools', '全部工具') :
+      packText('切换工具', 'Switch tools', '切換工具');
   const automationView = element('automation-view');
   const taskButton = element<HTMLButtonElement>('task-view-button');
   const automationButton =
@@ -236,7 +240,8 @@ function renderView() {
       'aria-selected', String(activeView === 'automation'));
   taskButton.disabled = busy;
   automationButton.disabled = busy;
-  element('target-card').hidden = !taskSelected;
+  element('target-card').hidden = !taskSelected ||
+      !(snapshot?.activeOrigin && refersToCurrentPage(element<HTMLTextAreaElement>('goal').value));
 }
 
 function researchMessage(error: string): string {
@@ -381,11 +386,12 @@ async function refreshSavedResearch() {
 function updateResearchSelection() {
   element('research-selection').textContent =
       `${selectedResearchTabs.size} / 10 · ` + loadTimeData.getString('researchSelectRange');
-  element<HTMLButtonElement>('research-start').disabled = busy ||
+  const unavailable = !snapshot?.agentEnabled || !snapshot.modelConfigured;
+  element<HTMLButtonElement>('research-start').disabled = unavailable || busy ||
       selectedResearchTabs.size < 3 || selectedResearchTabs.size > 10 ||
       !element<HTMLTextAreaElement>('research-goal').value.trim();
   element<HTMLButtonElement>('research-group').disabled =
-      busy || selectedResearchTabs.size < 1 || selectedResearchTabs.size > 10;
+      unavailable || busy || selectedResearchTabs.size < 1 || selectedResearchTabs.size > 10;
 }
 
 async function refreshResearchTabs() {
@@ -423,7 +429,8 @@ async function refreshResearchTabs() {
       label.append(check, description);
       list.append(label);
     }
-    error.textContent = result.error;
+    error.textContent = result.error ?
+        packText('当前窗口不可用', 'The current window is unavailable.', '目前視窗無法使用') : '';
     error.hidden = !result.error;
     updateResearchSelection();
   } catch {
@@ -494,6 +501,29 @@ function humanRisk(value: string): string {
   return level ? loadTimeData.getString('riskLevel' + level) : value;
 }
 
+// 只有浏览器内置步骤同时匹配标识、工具和原始标题才会本地化。
+function planStepTitle(step: PlanSummary['steps'][number]): string {
+  const id = /^selected-page-(\d+)$/.exec(step.stepId)?.[1];
+  if (id && step.toolName === 'page.observe' &&
+      step.title === '读取所选网页 ' + id) {
+    return packText('读取所选网页 ', 'Read selected page ', '讀取所選網頁 ') + id;
+  }
+  if (step.stepId === 'selected-tab-list' && step.toolName === 'tab.list' &&
+      step.title === '核对所选标签') {
+    return packText(step.title, 'Check selected tabs', '核對所選分頁');
+  }
+  if (step.stepId === 'selected-tab-group' && step.toolName === 'tab.group' &&
+      step.title === '将所选标签放入一个组') {
+    return packText(step.title, 'Group selected tabs', '將所選分頁加入同一群組');
+  }
+  if (step.stepId === 'verify-source' && step.toolName === 'page.observe' &&
+      step.title === '重新读取来源并核对正文') {
+    return packText(step.title, 'Read the source again and verify its text',
+                    '重新讀取來源並核對內文');
+  }
+  return step.title;
+}
+
 function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
   const card = element('plan-card');
   card.hidden = !hasTask;
@@ -560,13 +590,15 @@ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
       scope, loadTimeData.getString('tools'), plan.tools.join(', '));
   addDefinition(
       scope, loadTimeData.getString('budget'),
-      `${plan.maxToolCalls} tools · ${plan.maxModelCalls} model · ` +
-          `${plan.maxNetworkRequests} network · ${plan.maxDuration}`);
+      [plan.maxToolCalls + packText(' 次工具调用', ' tool calls', ' 次工具呼叫'),
+       plan.maxModelCalls + packText(' 次模型调用', ' model calls', ' 次模型呼叫'),
+       plan.maxNetworkRequests + packText(' 次网络请求', ' network requests', ' 次網路請求'),
+       plan.maxDuration].join(' · '));
   const steps = element('plan-steps');
   steps.replaceChildren();
   for (const step of plan.steps) {
     const li = document.createElement('li');
-    li.textContent = step.title;
+    li.textContent = planStepTitle(step);
     const detail = document.createElement('small');
     detail.textContent = `${step.toolName} · ${humanRisk(step.risk)}`;
     li.append(detail);
@@ -756,6 +788,43 @@ function renderTimeline(next: TaskSnapshot) {
       return loadTimeData.getString('timelineRequiredToolFailed')
           .replace('$1', match?.[1] || 'browser action');
     }
+    // 时间线只在展示时翻译内置状态，原始任务记录和诊断保留。
+    switch (value) {
+      case '当前页面已改变，请从目标页面重新开始任务':
+        return packText(value, 'The page changed. Restart the task from the target page.', '目前頁面已變更，請從目標頁面重新開始任務');
+      case '当前页面绑定已失效，请重新开始任务':
+        return packText(value, 'The page is no longer linked. Restart the task.', '目前頁面繫結已失效，請重新開始任務');
+      case '所选网页已改变，请重新选择来源':
+        return packText(value, 'The selected page changed. Select the sources again.', '所選網頁已變更，請重新選取來源');
+      case '来源绑定或研究证据已失效':
+        return packText(value, 'The linked source or research evidence is no longer valid.', '來源繫結或研究證據已失效');
+      case '未取得可保存的研究正文':
+        return packText(value, 'No research text is available to save.', '未取得可儲存的研究內文');
+      case '页面文档已改变，旧结果不能作为当前完成证据':
+        return packText(value, 'The page changed. Earlier results cannot verify completion.', '頁面文件已變更，舊結果不能作為目前的完成證據');
+      case '重新观察已改变的只读文档':
+        return packText(value, 'Reading the changed document again in read-only mode.', '重新觀察已變更的唯讀文件');
+      case '研究来源文档已改变':
+        return packText(value, 'The research source document changed.', '研究來源文件已變更');
+      case '研究观察身份不匹配':
+        return packText(value, 'The research observation no longer matches its source.', '研究觀察與來源不符');
+      case '无法保存不可读来源的进度':
+        return packText(value, 'Could not save progress for an unreadable source.', '無法儲存無法讀取之來源的進度');
+      case '已记录不可读来源，继续读取其他已选网页':
+        return packText(value, 'Unreadable source recorded. Reading the remaining selected pages.', '已記錄無法讀取的來源，繼續讀取其他所選網頁');
+      case '来源回查未取得授权':
+        return packText(value, 'Permission to recheck the source was not granted.', '未取得重新查核來源的授權');
+      case '未取得可比较的完整正文':
+        return packText(value, 'The full text was not available for comparison.', '未取得可比較的完整內文');
+      case '已在浏览器内比较来源正文':
+        return packText(value, 'Source text compared in the browser.', '已在瀏覽器內比較來源內文');
+      case '收藏整理已撤销':
+        return packText(value, 'Bookmark changes were undone.', '已復原書籤整理');
+      case '原始收藏树已回读核对':
+        return packText(value, 'Original bookmarks restored and verified.', '已讀回並核對原始書籤樹狀結構');
+      case '未取得完整、可验证的翻译原文，任务已停止；未请求模型猜测内容。':
+        return packText(value, 'Task stopped. The full source could not be verified, so the model was not asked to guess.', '未取得完整、可驗證的翻譯原文，任務已停止，未要求模型猜測內容。');
+    }
     const keyByValue: {[key: string]: string} = {
       'Actor execution service unavailable': 'timelineDetail1',
       'Actor execution service unavailable after recovery': 'timelineDetail2',
@@ -855,18 +924,61 @@ function renderTimeline(next: TaskSnapshot) {
   }
 }
 
-function renderMonitors(monitors: MonitorSummary[]) {
+function renderMonitors(monitors: MonitorSummary[], task?: TaskSnapshot|null) {
   const list = element('monitors');
   list.replaceChildren();
-  element('empty-automations').hidden = monitors.length !== 0;
-  element('automation-count').textContent = String(monitors.length);
+  // 仅展示当前资料中实际可打开的任务。已保存的监控不重复计数。
+  const current = task?.taskId && !monitors.some(m => m.taskId === task.taskId) ? task : null;
+  const total = monitors.length + (current ? 1 : 0);
+  element('empty-automations').hidden = total !== 0;
+  element('automation-count').textContent = String(total);
   const kindLabels: {[key: string]: string} = {
     'price': loadTimeData.getString('automationPrice'),
     'inventory': loadTimeData.getString('automationInventory'),
     'page_change': loadTimeData.getString('automationPageChange'),
     'url_status': loadTimeData.getString('automationUrlStatus'),
   };
-  for (const monitor of monitors) {
+  const filter = element<HTMLSelectElement>('monitor-filter');
+  filter.hidden = !total;
+  const matches = (category: string) => !filter.value || filter.value === category;
+  const visible = monitors.filter(item => matches(item.paused ? 'paused' : 'active'));
+  let count = visible.length;
+  if (current) {
+    const state = current.state;
+    const category = ['awaiting_task_consent', 'awaiting_action_approval', 'user_takeover', 'recovering'].includes(state) ?
+        'pending' : state === 'paused_by_user' ? 'paused' :
+        ['completed', 'failed', 'cancelled', 'expired'].includes(state) ? 'done' : 'active';
+    if (matches(category)) {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = humanStatus(current);
+      const description = document.createElement('small');
+      description.textContent = current.goal;
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.disabled = busy;
+      open.textContent = packText('打开任务', 'Open task', '開啟任務');
+      open.addEventListener('click', () => {
+        if (snapshot?.taskId !== current.taskId) return;
+        activeView = 'task';
+        renderView();
+        const target = ['approval-card', 'result-card', 'plan-card', 'task-view']
+            .map(id => document.getElementById(id)).find(node => node && !node.hidden);
+        if (target) {
+          target.tabIndex = -1;
+          target.focus();
+          target.scrollIntoView({block: 'nearest'});
+        }
+      });
+      item.append(title, description, open);
+      list.append(item);
+      count++;
+    }
+  }
+  const match = element('monitor-match');
+  match.hidden = !filter.value || !total;
+  match.textContent = count + ' / ' + total;
+  for (const monitor of visible) {
     const li = document.createElement('li');
     const title = document.createElement('strong');
     title.textContent = `${kindLabels[monitor.kind] || monitor.kind} · ${
@@ -1039,7 +1151,7 @@ function renderModel(next: TaskSnapshot) {
   provider.disabled = modelBusy;
   baseUrl.disabled = modelBusy;
   model.disabled = modelBusy;
-  element<HTMLSelectElement>('model-options').disabled = modelBusy;
+  element<HTMLSelectElement>('model-options').disabled = modelBusy || scanning;
   element<HTMLInputElement>('model-api-key').disabled = modelBusy;
   element<HTMLButtonElement>('detect-models-button').disabled = modelBusy;
   element<HTMLButtonElement>('save-model-button').disabled = modelBusy;
@@ -1212,22 +1324,6 @@ function friendlyModelError(error: string): string {
   return loadTimeData.getString('modelConnectionError');
 }
 
-function maybeAutoRun(next: TaskSnapshot) {
-  if (autoRunTaskId && next.taskId === autoRunTaskId &&
-      next.state === 'awaiting_task_consent' && !autoRunInFlight) {
-    autoRunInFlight = true;
-    proxy.handler.consentAndRun(next.taskId)
-        .then(({snapshot: updated}) => render(updated))
-        .finally(() => {
-          autoRunInFlight = false;
-        });
-  }
-  if (next.taskId === autoRunTaskId &&
-      ['completed', 'failed', 'cancelled', 'expired'].includes(next.state)) {
-    autoRunTaskId = '';
-  }
-}
-
 function renderRoutingObservations(next: TaskSnapshot) {
   const hasTask = Boolean(next.taskId);
   element('routing-observations-details').hidden = !hasTask;
@@ -1255,7 +1351,7 @@ function render(next: TaskSnapshot) {
       pendingApproval: null, undoAvailable: false, lastError: ''};
   } else if (selectedTaskId !== null && next.taskId !== selectedTaskId) {
     // 监控列表属于整个工作区；旧任务结果仍隔离，但删除旧监控也必须更新列表。
-    renderMonitors(next.monitors);
+    renderMonitors(next.monitors, snapshot);
     if (snapshot) {
       snapshot = {...snapshot, monitors: next.monitors};
     }
@@ -1270,13 +1366,23 @@ function render(next: TaskSnapshot) {
     element('save-research-status').textContent = '';
     element('download-review-status').textContent = '';
   }
+  const newAnswer = !!next.resultSummary &&
+      (snapshot?.taskId !== next.taskId || !snapshot?.resultSummary);
   snapshot = next;
   element('status').dataset['tone'] = taskCreationError && !next.taskId ?
       'danger' : statusTone(next);
   const statusText = taskCreationError && !next.taskId ?
       loadTimeData.getString('statusFailed') : busy && !next.taskId ?
       loadTimeData.getString('statusUnderstanding') :
-      humanStatus(next);
+      !next.taskId && !next.agentEnabled ?
+      packText('已关闭', 'Off', '已關閉') :
+      !next.taskId && !next.modelConfigured ?
+      packText('未配置模型', 'No model configured', '未設定模型') :
+      !next.taskId && next.modelName ? next.modelName : humanStatus(next);
+  element('title').textContent = next.taskId ?
+      packText('当前任务', 'Current task', '目前任務') :
+      packText('新任务', 'New task', '新任務');
+  element('status').title = statusText;
   // 相同状态不重复修改 live region，也不抢正在编辑的焦点。
   if (element('status').textContent !== statusText) {
     element('status').textContent = statusText;
@@ -1294,31 +1400,58 @@ function render(next: TaskSnapshot) {
   }
 
   const banner = element('disabled-banner');
-  banner.hidden = next.agentEnabled;
+  const desktop = !loadTimeData.getBoolean('isAndroid');
+  const ready = next.agentEnabled && next.modelConfigured;
+  const setup = element<HTMLAnchorElement>('setup-action');
+  setup.hidden = !desktop || ready;
+  setup.textContent = !next.agentEnabled ?
+      packText('启用助手', 'Enable assistant', '啟用助手') :
+      packText('配置模型', 'Configure model', '設定模型');
+  setup.hash = next.agentEnabled ? 'api-key' : 'enable';
+  banner.hidden = next.agentEnabled || desktop;
   banner.textContent = loadTimeData.getString('disabled');
+  element('plan-button').hidden = !setup.hidden;
+  element('simple-help').textContent = ready ?
+      packText('将需求发送给模型生成计划。确认计划后再执行，敏感操作另行确认。',
+          'Send your request to the model for a plan. Review it before execution. Sensitive actions require separate approval.',
+          '將需求傳給模型產生計畫。確認計畫後再執行，敏感操作另行確認。') :
+      packText('可先起草，内容暂不会发送。', 'Draft here without sending.', '可先起草，內容暫不會傳送。');
 
   goal.disabled = busy;
   const automationGoal = element<HTMLTextAreaElement>('automation-goal');
   automationGoal.disabled = busy;
   element<HTMLSelectElement>('automation-schedule').disabled = busy;
   element<HTMLButtonElement>('plan-button').disabled =
-      busy || !next.modelConfigured || !goal.value.trim();
+      busy || (!next.agentEnabled && desktop) || !next.modelConfigured || !goal.value.trim();
   element<HTMLButtonElement>('create-automation-button').disabled =
-      busy || !next.modelConfigured || !automationGoal.value.trim() ||
+      busy || (!next.agentEnabled && desktop) || !next.modelConfigured || !automationGoal.value.trim() ||
       !element<HTMLSelectElement>('automation-schedule').value;
   element('automation-target').textContent = loadTimeData.getString(
       'automationTargetReview').replace('$1', next.activeOrigin ||
           loadTimeData.getString('noTarget'));
   renderView();
+  updateResearchSelection();
   renderModel(next);
   queueMicrotask(reportSettingsDraft);
   renderTypeSafe(next);
   renderPlan(next.plan || null, Boolean(next.taskId), next.state);
   renderRoutingObservations(next);
   renderResult(next);
+  const jump = element('view-answer');
+  if (!next.resultSummary) jump.hidden = true;
+  if (newAnswer && !settingsMode && activeView === 'task') {
+    jump.hidden = !reviewing;
+    if (!reviewing) {
+      requestAnimationFrame(() => {
+        if (!reviewing && next.taskId === snapshot?.taskId) {
+          element('result-title').scrollIntoView({block: 'start'});
+        }
+      });
+    }
+  }
   renderDownloadEvidence(next);
   renderTimeline(next);
-  renderMonitors(next.monitors);
+  renderMonitors(next.monitors, snapshot);
   const error = element('error');
   error.textContent = taskCreationError ||
       friendlyError(next.lastError, Boolean(next.plan));
@@ -1376,7 +1509,20 @@ function render(next: TaskSnapshot) {
   }
 
   const state = next.state;
-  element<HTMLButtonElement>('start-button').disabled = true;
+  // 计划到达、恢复或重绘时只展示授权范围。执行必须由用户单独确认。
+  const start = element<HTMLButtonElement>('start-button');
+  const pendingConsent = state === 'awaiting_task_consent' || state === 'recovering';
+  start.hidden = !next.taskId || !next.plan || !pendingConsent;
+  start.disabled = start.hidden || busy || !next.agentEnabled;
+  if (!start.hidden && next.plan) {
+    const count = next.plan.steps.length;
+    start.textContent = count ?
+        packText('确认执行 ' + count + ' 个步骤', 'Confirm ' + count + ' steps', '確認執行 ' + count + ' 個步驟') :
+        packText('确认执行计划', 'Confirm plan', '確認執行計畫');
+    const details = element('plan-card').querySelector<HTMLDetailsElement>('.task-details');
+    if (details && start.dataset['task'] !== next.taskId) details.open = true;
+  }
+  start.dataset['task'] = start.hidden ? '' : next.taskId;
   element<HTMLButtonElement>('pause-button').disabled =
       busy || state !== 'running';
   element<HTMLButtonElement>('resume-button').disabled =
@@ -1394,10 +1540,22 @@ function render(next: TaskSnapshot) {
   element<HTMLButtonElement>('stop-button').disabled =
       busy || !next.taskId ||
       ['completed', 'failed', 'cancelled', 'expired'].includes(state);
-  document.querySelector<HTMLElement>('.controls')!.hidden =
-      !next.taskId || Boolean(scheduledTaskStatus(next));
-  document.querySelector<HTMLElement>('.activity-card')!.hidden = !next.taskId;
-  maybeAutoRun(next);
+  const controls = document.querySelector<HTMLElement>('.controls');
+  const activity = document.querySelector<HTMLElement>('.activity-card');
+  if (!controls || !activity) throw new Error('Missing task controls');
+  controls.hidden = !next.taskId || Boolean(scheduledTaskStatus(next));
+  activity.hidden = !next.taskId;
+  if (desktop && !settingsMode) {
+    for (const button of controls.querySelectorAll('button')) {
+      button.hidden = button.disabled;
+    }
+    controls.hidden ||= !controls.querySelector('button:not([hidden])');
+    const stop = element<HTMLButtonElement>('stop-button');
+    if (!stop.disabled && !controls.hidden) {
+      element('plan-button').hidden = true;
+      element('task-view').after(controls);
+    }
+  }
 }
 
 function showCreatedTask(next: TaskSnapshot) {
@@ -1422,7 +1580,6 @@ async function withBusy(
     creatingTaskPreviousId = snapshot?.taskId || '';
     creatingTask = true;
     selectedTaskId = '';
-    autoRunTaskId = '';
     taskCreationError = '';
   }
   if (snapshot) {
@@ -1479,15 +1636,118 @@ function observeSettingsHeight() {
   reportHeight();
 }
 
+// 操作参数只写入问题草稿，沿用原来的计划预览和逐项确认。
+function addBrowserDraftActions(container: HTMLElement,
+    apply: (text: string, workflow: Workflow) => void) {
+  const label = document.createElement('label');
+  const value = document.createElement('input');
+  value.id = 'browser-action-value';
+  label.setAttribute('for', value.id);
+  value.autocomplete = 'off';
+  const insert = document.createElement('button');
+  insert.type = 'button';
+  insert.textContent = packText('填入草稿', 'Add to draft', '填入草稿');
+  const editor = document.createElement('div');
+  editor.hidden = true;
+  editor.append(label, value, insert);
+  const group = document.createElement('button');
+  const open = document.createElement('button');
+  group.type = open.type = 'button';
+  group.textContent = packText('标签分组', 'Group tabs', '分頁群組');
+  open.textContent = packText('打开链接', 'Open link', '開啟連結');
+  function choose(isGroup: boolean) {
+    value.value = '';
+    value.setCustomValidity('');
+    value.type = isGroup ? 'text' : 'url';
+    value.maxLength = isGroup ? 128 : 2048;
+    label.textContent = isGroup ? packText('组名', 'Group name', '群組名稱') :
+        packText('要打开的网址', 'URL to open', '要開啟的網址');
+    editor.hidden = false;
+    value.focus();
+  }
+  group.onclick = () => { choose(true); };
+  open.onclick = () => { choose(false); };
+  value.oninput = () => { value.setCustomValidity(''); };
+  insert.onclick = () => {
+    const text = value.value.trim();
+    const isGroup = value.type === 'text';
+    if (isGroup && !text) {
+      value.setCustomValidity(packText('请填写组名', 'Enter a group name', '請填寫群組名稱'));
+    } else if (!isGroup) {
+      try {
+        const url = new URL(text);
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw Error();
+      } catch {
+        value.setCustomValidity(packText('请输入不含账号或密码的 HTTP 或 HTTPS 网址',
+            'Enter an HTTP or HTTPS URL without credentials',
+            '請輸入不含帳號或密碼的 HTTP 或 HTTPS 網址'));
+      }
+    }
+    if (!value.reportValidity()) return;
+    const prompt = isGroup ?
+        packText('预览标签分组，组名为', 'Preview grouping tabs under', '預覽分頁群組，名稱為') :
+        packText('预览在新标签页打开链接', 'Preview opening this link in a new tab', '預覽在新分頁開啟連結');
+    apply(prompt + ' ' + text, Workflow.kBrowserSteward);
+    value.value = '';
+    editor.hidden = true;
+  };
+  container.append(group, open);
+  container.after(editor);
+}
+
+// 只有显式点击才替换原稿。继续输入、切换任务后不再允许旧操作覆盖新内容。
+function promptEditor(field: HTMLTextAreaElement) {
+  const actions = document.createElement('div');
+  actions.className = 'draft-actions';
+  const undo = document.createElement('button');
+  const replace = document.createElement('button');
+  undo.type = replace.type = 'button';
+  undo.textContent = packText('撤销', 'Undo', '復原');
+  replace.textContent = packText('替换原稿', 'Replace draft', '取代原稿');
+  actions.append(undo, replace);
+  actions.hidden = true;
+  field.after(actions);
+  field.addEventListener('input', () => { actions.hidden = true; });
+  return (prompt: string, workflow: Workflow|null = null) => {
+    if (field.disabled) return;
+    const original = field.value;
+    const previous = selectedWorkflow;
+    const combined = original ? original + '\n' + prompt : prompt;
+    let expected = original;
+    function update(value: string, route: Workflow|null) {
+      if (field.disabled || field.value !== expected) return;
+      field.value = expected = value;
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+      if (field.id === 'goal') selectedWorkflow = route;
+      field.focus();
+      field.setSelectionRange(value.length, value.length);
+    }
+    // 已达字数限制时保留整份原稿，仍可明确选择替换。
+    const fits = combined.length <= field.maxLength;
+    if (fits) update(combined, original ? null : workflow);
+    undo.hidden = !fits;
+    replace.hidden = !original;
+    undo.onclick = () => { update(original, previous); };
+    replace.onclick = () => {
+      update(prompt, workflow);
+      actions.hidden = undo.hidden = false;
+      replace.hidden = true;
+    };
+    actions.hidden = false;
+  };
+}
+
 function initializeLabels() {
   const language = document.documentElement.lang;
   const traditional = /^zh-(?:TW|HK|Hant)/i.test(language);
+  element('script-draft-link').hidden = loadTimeData.getBoolean('isAndroid');
+  element('script-draft-link').textContent = packText('AI 编写脚本', 'Write a script with AI', 'AI 編寫腳本');
   element('enhancement-link').hidden = loadTimeData.getBoolean('isAndroid');
   element('markdown-link').hidden = loadTimeData.getBoolean('isAndroid');
   element('enhancement-link').textContent = language.startsWith('zh') ? (traditional ? '網站增強與腳本' : '网站增强与脚本') : 'Website enhancements and scripts';
   element('markdown-link').textContent = language.startsWith('zh') ? (traditional ? 'Markdown 閱讀' : 'Markdown 阅读') : 'Markdown reader';
   element('platform-note').hidden = !loadTimeData.getBoolean('isAndroid');
-  text('title', 'title');
+  element('title').textContent = packText('新任务', 'New task', '新任務');
   text('subtitle', 'subtitle');
   text('task-view-button', 'taskCenter');
   text('protection-view-button', 'protectionWorkspace');
@@ -1537,18 +1797,32 @@ function initializeLabels() {
   element('research-goal').addEventListener('input', updateResearchSelection);
   updateResearchSelection();
   text('automation-view-button', 'automationWorkspace');
-  text('target-label', 'target');
+  element('target-label').textContent = packText('当前页', 'Current page', '目前頁面');
   text('goal-label', 'goal');
+  element<HTMLTextAreaElement>('goal').placeholder =
+      packText('希望我做什么？', 'What can I help with?', '希望我做什麼？');
+  element('more-label').textContent = packText('更多模板', 'More prompts', '更多範本');
+  element('view-answer').textContent = packText('查看新回答', 'View new answer', '查看新回答');
   text('simple-help', 'simpleHelp');
-  text('plan-button', 'plan');
+  element('plan-button').textContent = packText('生成计划', 'Create plan', '產生計畫');
   text('automation-title', 'automationTitle');
   text('automation-help', 'automationHelp');
   text('automation-goal-label', 'automationGoal');
   text('schedule-label', 'scheduleLabel');
   text('schedule-help', 'scheduleHelp');
   text('create-automation-button', 'createAutomation');
-  text('automations-title', 'automationsTitle');
+  element('automations-title').textContent = packText('当前任务与监控', 'Current task and monitors', '目前任務與監控');
   text('empty-automations', 'emptyAutomations');
+  const filter = element<HTMLSelectElement>('monitor-filter');
+  filter.append(
+      option('', packText('全部', 'All', '全部')),
+      option('pending', packText('待确认', 'Needs review', '待確認')),
+      option('active', packText('进行中', 'In progress', '進行中')),
+      option('paused', packText('已暂停', 'Paused', '已暫停')),
+      option('done', packText('已结束', 'Ended', '已結束')));
+  filter.addEventListener('change', () => {
+    if (snapshot) renderMonitors(snapshot.monitors, snapshot);
+  });
   text('scope-title', 'scope');
   text('details-label', 'details');
   text('result-title', 'resultTitle');
@@ -1566,6 +1840,7 @@ function initializeLabels() {
   text('model-name-label', 'modelNameLabel');
   text('api-key-label', 'apiKeyLabel');
   text('detect-models-button', 'detectModels');
+  element('cancel-scan').textContent = packText('停止等待', 'Stop waiting', '停止等候');
   text('save-model-button', 'saveModel');
   element('save-model-button').textContent = packText('保存默认连接', 'Save default connection', '儲存預設連線');
   element('cancel-model-button').textContent = packText('取消修改', 'Cancel edits', '取消修改');
@@ -1614,8 +1889,6 @@ function initializeLabels() {
   text('undo-button', 'undo');
   text('stop-button', 'stop');
   text('timeline-title', 'timeline');
-  element<HTMLTextAreaElement>('goal').placeholder =
-      loadTimeData.getString('goalPlaceholder');
   element<HTMLTextAreaElement>('automation-goal').placeholder =
       loadTimeData.getString('automationGoalPlaceholder');
 
@@ -1636,8 +1909,35 @@ function initializeLabels() {
   });
 
   const quick = element('quick-actions');
+  const applyGoal = promptEditor(goal);
+  const summary = document.createElement('button');
+  summary.type = 'button';
+  summary.textContent = packText('摘要', 'Summarize', '摘要');
+  summary.addEventListener('click', () => {
+    applyGoal(
+      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch);
+  });
+  const translate = document.createElement('button');
+  translate.type = 'button';
+  translate.textContent = packText('翻译', 'Translate', '翻譯');
+  translate.addEventListener('click', () => {
+    applyGoal(
+      packText('请把当前页的主要内容翻译成中文，保留原文结构。',
+          'Translate the main content of the current page into English, keeping its structure.',
+          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch);
+  });
+  quick.append(summary, translate);
+  const research = document.createElement('button');
+  research.type = 'button';
+  research.textContent = packText('研究', 'Research', '研究');
+  research.addEventListener('click', () => {
+    applyGoal(
+      packText('请研究以下问题，注明依据与仍需核实的部分：',
+          'Research this question. Cite sources and flag uncertainties.',
+          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch);
+  });
+  element('other-actions').append(research);
   const presets: Array<[Workflow, string, string]> = [
-    [Workflow.kResearch, 'quickSummary', 'quickSummaryGoal'],
     [Workflow.kResearch, 'quickResearch', 'quickResearchGoal'],
     [Workflow.kBrowserSteward, 'quickSteward', 'quickStewardGoal'],
     [Workflow.kBrowserSteward, 'quickUrlCheck', 'quickUrlCheckGoal'],
@@ -1649,17 +1949,15 @@ function initializeLabels() {
     button.type = 'button';
     button.textContent = loadTimeData.getString(labelKey);
     button.addEventListener('click', () => {
-      selectedWorkflow = workflow;
-      goal.value = loadTimeData.getString(goalKey);
-      goalUserEdited = true;
-      if (snapshot) {
-        render(snapshot);
-      }
+      applyGoal(loadTimeData.getString(goalKey), workflow);
     });
-    quick.append(button);
+    element('other-actions').append(button);
   }
 
+  addBrowserDraftActions(element('other-actions'), applyGoal);
+
   const automationGoal = element<HTMLTextAreaElement>('automation-goal');
+  const applyAutomation = promptEditor(automationGoal);
   const automationPresets: Array<[string, string]> = [
     ['automationPrice', 'automationPriceGoal'],
     ['automationInventory', 'automationInventoryGoal'],
@@ -1671,10 +1969,7 @@ function initializeLabels() {
     button.type = 'button';
     button.textContent = loadTimeData.getString(labelKey);
     button.addEventListener('click', () => {
-      automationGoal.value = loadTimeData.getString(goalKey);
-      if (snapshot) {
-        render(snapshot);
-      }
+      applyAutomation(loadTimeData.getString(goalKey));
     });
     element('automation-presets').append(button);
   }
@@ -1711,6 +2006,12 @@ function initializeLabels() {
 }
 
 function resetDetectedModels() {
+  // 停止等待旧请求。服务已收到的请求无法撤回，晚到结果不得覆盖当前表单。
+  ++scanVersion;
+  scanning = false;
+  element<HTMLSelectElement>('model-options').disabled = modelBusy;
+  element('cancel-scan').hidden = true;
+  element('detect-models-button').hidden = false;
   element<HTMLSelectElement>('model-options').replaceChildren();
   element('model-options').hidden = true;
   element('model-options-label').hidden = true;
@@ -1730,19 +2031,22 @@ function syncDetectedModel() {
 }
 
 async function detectModels() {
-  if (modelBusy) {
+  if (modelBusy || scanning) {
     return;
   }
-  modelBusy = true;
   resetDetectedModels();
-  if (snapshot) {
-    render(snapshot);
-  }
+  const version = scanVersion;
+  scanning = true;
+  element('cancel-scan').hidden = false;
+  element('detect-models-button').hidden = true;
+  element('model-feedback').textContent = packText('正在检测…', 'Checking…', '正在偵測…');
+  if (snapshot) render(snapshot);
   try {
     const response = await proxy.handler.listModels(
         element<HTMLSelectElement>('model-provider').value,
         element<HTMLInputElement>('model-base-url').value.trim(),
         element<HTMLInputElement>('model-api-key').value.trim());
+    if (version !== scanVersion) return;
     if (!response.ok) {
       element('model-feedback').textContent =
           friendlyModelError(response.error);
@@ -1768,12 +2072,15 @@ async function detectModels() {
         `${loadTimeData.getString('modelDetected')} (${response.models.length}) · ${new Date().toLocaleTimeString()}` :
         `${loadTimeData.getString('detectModels')}: 0`;
   } catch {
-    element('model-feedback').textContent =
-        loadTimeData.getString('modelConnectionError');
+    if (version === scanVersion) {
+      element('model-feedback').textContent = loadTimeData.getString('modelConnectionError');
+    }
   } finally {
-    modelBusy = false;
-    if (snapshot) {
-      render(snapshot);
+    if (version === scanVersion) {
+      scanning = false;
+      element('cancel-scan').hidden = true;
+      element('detect-models-button').hidden = false;
+      if (snapshot) render(snapshot);
     }
   }
 }
@@ -1816,6 +2123,7 @@ async function saveModel(clearApiKey = false) {
     catch { const input = element<HTMLInputElement>('model-base-url'); input.setCustomValidity(packText('请输入不含账号密码的 HTTP 或 HTTPS 服务地址。', 'Enter an HTTP or HTTPS endpoint without credentials in the URL.', '請輸入不含帳號密碼的 HTTP 或 HTTPS 服務位址。')); input.reportValidity(); return; }
   }
   const key = clearApiKey ? '' : element<HTMLInputElement>('model-api-key').value.trim();
+  if (scanning) resetDetectedModels();
   modelBusy = true; element('model-feedback').textContent = packText('保存中…', 'Saving…', '儲存中…'); render(snapshot);
   try {
     const response = await proxy.handler.configureModel(provider, base, model, key, clearApiKey, modelConnectionBaseline);
@@ -1980,6 +2288,21 @@ async function saveTypeSafe(clearApiKey = false) {
 }
 
 function bindActions() {
+  const drawer = element<HTMLDetailsElement>('tool-drawer');
+  drawer.addEventListener('click', event => {
+    if (event.target instanceof Element && event.target.closest('button, a')) {
+      drawer.open = false;
+      if (event.target.closest('button')) element('tool-label').focus();
+    }
+  });
+  document.addEventListener('wheel', () => { reviewing = true; }, {passive: true});
+  document.addEventListener('keydown', event => {
+    if (['PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) reviewing = true;
+  });
+  element('view-answer').onclick = () => {
+    element('result-title').focus();
+    element('view-answer').hidden = true;
+  };
   element('protection-view-button').addEventListener('click', () => {
     void proxy.handler.showProtection();
   });
@@ -1998,7 +2321,6 @@ function bindActions() {
         goal, [...selectedResearchTabs]);
       activeView = 'task';
       showCreatedTask(created.snapshot);
-      autoRunTaskId = created.snapshot.taskId;
       return created;
     }, true);
   });
@@ -2010,11 +2332,11 @@ function bindActions() {
         goal, [...selectedResearchTabs]);
       activeView = 'task';
       showCreatedTask(created.snapshot);
-      autoRunTaskId = created.snapshot.taskId;
       return created;
     }, true);
   });
   element('plan-button').addEventListener('click', () => {
+    reviewing = false;
     const goal = element<HTMLTextAreaElement>('goal').value.trim();
     if (isDownloadedFileReviewGoal(goal)) {
       void reviewCurrentDownload();
@@ -2039,7 +2361,6 @@ function bindActions() {
       if (!created.snapshot.taskId) {
         return created;
       }
-      autoRunTaskId = created.snapshot.taskId;
       return proxy.handler.requestPlan(created.snapshot.taskId);
     }, true);
   });
@@ -2061,19 +2382,28 @@ function bindActions() {
         if (!created.snapshot.taskId) {
           return created;
         }
-        autoRunTaskId = created.snapshot.taskId;
         return proxy.handler.requestPlan(created.snapshot.taskId);
       }, true);
     });
   element('detect-models-button').addEventListener('click', detectModels);
   element('model-options').addEventListener('change', selectDetectedModel);
-  element('model-name').addEventListener('input', syncDetectedModel);
-  element('model-base-url').addEventListener('input', resetDetectedModels);
+  element('model-name').addEventListener('input', () => {
+    if (scanning) resetDetectedModels();
+    syncDetectedModel();
+  });
+  element('model-base-url').addEventListener('input', () => {
+    element<HTMLInputElement>('model-api-key').value = '';
+    resetDetectedModels();
+  });
+  element('cancel-scan').addEventListener('click', () => {
+    resetDetectedModels();
+    element('detect-models-button').focus();
+  });
   element('model-api-key').addEventListener('input', resetDetectedModels);
   element('save-model-button').addEventListener('click', () => { void saveModel(); });
   element('clear-model-key-button').addEventListener('click', () => { void saveModel(true); });
   element('cancel-model-button').addEventListener('click', () => {
-    if (!snapshot || modelBusy) return; modelFormInitialized = false; element<HTMLInputElement>('model-api-key').value = ''; renderModel(snapshot);
+    if (!snapshot || modelBusy) return; resetDetectedModels(); modelFormInitialized = false; element<HTMLInputElement>('model-api-key').value = ''; renderModel(snapshot);
     element('model-feedback').textContent = packText('已恢复当前保存的连接。', 'Restored the saved connection.', '已還原目前儲存的連線。');
   });
   element('new-model-pool-button').addEventListener('click', () => { beginPoolEdit(''); });
@@ -2093,6 +2423,19 @@ function bindActions() {
       'click', () => saveTypeSafe(true));
   element('typesafe-enabled').addEventListener('change', () => {
     typesafeEnabledDirty = true;
+  });
+  element('start-button').addEventListener('click', () => {
+    const start = element<HTMLButtonElement>('start-button');
+    const task = snapshot;
+    if (!task?.taskId || !task.plan || !task.agentEnabled || busy ||
+        start.hidden || start.disabled || start.dataset['task'] !== task.taskId ||
+        !['awaiting_task_consent', 'recovering'].includes(task.state)) return;
+    void withBusy(() => proxy.handler.consentAndRun(task.taskId)).catch(() => {
+      if (snapshot?.taskId !== task.taskId) return;
+      const error = element('error');
+      error.textContent = packText('未能确认执行，请核对任务状态。', 'Unable to confirm. Check task status.', '未能確認執行，請核對任務狀態。');
+      error.hidden = false;
+    });
   });
   element('pause-button').addEventListener('click', () => withBusy(() =>
     proxy.handler.pause(snapshot?.taskId || '')));
@@ -2118,6 +2461,7 @@ function bindActions() {
         'https://api.anthropic.com/v1' :
         'https://generativelanguage.googleapis.com/v1beta';
     element<HTMLInputElement>('model-name').value = '';
+    element<HTMLInputElement>('model-api-key').value = '';
     resetDetectedModels(); renderModelKeyState();
   });
 }
@@ -2159,9 +2503,19 @@ try {
   proxy.handler.getSnapshot().then(({snapshot: initial}) => {
     main.inert = false; element('startup-state').hidden = true;
     render(initial);
-    if (!settingsMode) proxy.handler.showUI();
+    if (settingsSection === 'ai' && location.hash === '#api-key') {
+      focusDefaultKey();
+    }
+    if (!settingsMode) {
+      proxy.handler.showUI();
+      // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
+      if (window === window.top && activeView === 'task' &&
+          document.hasFocus() && document.activeElement === document.body) {
+        element('goal').focus({preventScroll: true});
+      }
+    }
     // 只有已消费的一次性原生启动请求才创建新任务。
-    if (launchAutoStart && initial.modelConfigured) {
+    if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
       element<HTMLButtonElement>('plan-button').click();
     }
   }).catch(showStartupError).finally(observeSettingsHeight);
@@ -2170,10 +2524,26 @@ try {
   observeSettingsHeight();
 }
 
-// 只接受统一设置父页面的查找请求，不接受网页发送的消息。
+function focusDefaultKey() {
+  element<HTMLDetailsElement>('model-details').open = true;
+  requestAnimationFrame(() => {
+    const key = element('model-api-key');
+    if (!key.checkVisibility()) return;
+    key.focus({preventScroll: true});
+    key.scrollIntoView({block: 'center'});
+  });
+}
+
+// 只接受统一设置父页面的定位请求，不接受网页发送的消息。
 function handleSettingsSearchMessage(event: MessageEvent) {
   if (event.source !== parent) { return; }
   if (event.origin !== 'chrome://settings') { return; }
+  if (event.data?.type === 'aegis-settings-focus') {
+    if (settingsSection === 'ai' && event.data.target === 'api-key') {
+      focusDefaultKey();
+    }
+    return;
+  }
   if (event.data?.type !== 'aegis-settings-search' || typeof event.data.query !== 'string') { return; }
   document.querySelectorAll('[data-search-match]').forEach(node => { node.removeAttribute('data-search-match'); });
   const query = event.data.query.trim().toLocaleLowerCase();

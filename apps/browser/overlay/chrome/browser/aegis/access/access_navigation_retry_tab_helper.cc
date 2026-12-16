@@ -19,7 +19,7 @@
 #include "content/public/common/page_type.h"
 #include "ui/base/page_transition_types.h"
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
@@ -30,7 +30,7 @@
 namespace aegis::access {
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(AccessNavigationRetryTabHelper);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 namespace {
 const char kRequiredProxyPageKey = 0;
 
@@ -324,7 +324,7 @@ void AccessNavigationRetryTabHelper::DidFinishNavigation(
   if (!navigation->IsInPrimaryMainFrame()) {
     return;
   }
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   const auto binding = required_proxy_navigations_.extract(navigation->GetNavigationId());
   if (!binding.empty() && !binding.mapped().is_empty()) {
     navigation->SetUserData(

@@ -42,7 +42,8 @@ def firebase_fixture(tier, **overrides):
 
 FIREBASE_ENV = {f'AEGIS_IOS_FIREBASE_{tier.upper()}_PLIST_BASE64': base64.b64encode(firebase_fixture(tier)).decode('ascii')
                 for tier in FIREBASE_IDENTITIES}
-ARCHIVE_SETTINGS_SHA = {profile: beta.archive_settings_digest(profile, FIREBASE_ENV) for profile in ('alpha', 'beta', 'release')}
+ARCHIVE_ENV = dict(FIREBASE_ENV, AEGIS_LINK_PRODUCTION_PORTAL='https://link.example.com')
+ARCHIVE_SETTINGS_SHA = {profile: beta.archive_settings_digest(profile, ARCHIVE_ENV) for profile in ('alpha', 'beta', 'release')}
 
 
 class WorkflowApi(FakeGitHub):
@@ -235,7 +236,7 @@ class RecoveryFixture(unittest.TestCase):
                    RELEASE_SIGNING_RUNNER_NAME='fixture-mac',
                    RELEASE_RECOVERABLE='true', RELEASE_RECOVERY_KIND=self.kind, RELEASE_SIGNING_MODE='manual',
                    AEGIS_APPLE_TEAM_ID=TEAM, AEGIS_IOS_CERT_SHA1=CERTIFICATE, AEGIS_IOS_PROFILES=json.dumps(PROFILES),
-                   **FIREBASE_ENV,
+                   **ARCHIVE_ENV,
                    AEGIS_IOS_BETA_TEST_NODE_ENABLED=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_EXTERNAL_BETA=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_ALPHA_NODES_ENABLED=str(self.kind in beta.ALPHA_KINDS).lower(),
@@ -287,7 +288,8 @@ class RecoveryFixture(unittest.TestCase):
         stem = f'Aegis-{self.profile}-{VERSION}-{build}-ios'
         assets = []
         signed = io.BytesIO()
-        app = dict(CFBundleIdentifier='com.gcsa.aegis', AegisReleaseProfile=self.profile, AegisFirebaseChannel=self.profile)
+        app = dict(CFBundleIdentifier='com.gcsa.aegis', AegisReleaseProfile=self.profile, AegisFirebaseChannel=self.profile,
+                   AegisLinkPortal=ARCHIVE_ENV['AEGIS_LINK_PRODUCTION_PORTAL'])
         with zipfile.ZipFile(signed, 'w') as archive:
             archive.writestr('Payload/Aegis.app/Info.plist', plistlib.dumps(app | (app_settings or {})))
             tier = 'prod' if self.profile == 'release' else 'dev'
@@ -1003,16 +1005,17 @@ class RecoveryFixture(unittest.TestCase):
         self.reserve(original, catalogue)
         self.api.runs[int(original.run_id)]['status'] = 'completed'
 
-    def test_geosite_and_effective_firebase_settings_are_pinned_for_standard_rebuild(self):
+    def test_portal_geosite_and_effective_firebase_settings_are_pinned_for_standard_rebuild(self):
         self.profile = 'release'
         self.add_run(3701)
         original = self.delivery(3701)
         self.claim_original(original, None)
         self.add_run(3702, recovery=True)
-        for key in ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY', 'AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64'):
+        for key in ('AEGIS_LINK_PRODUCTION_PORTAL', 'AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY',
+                    'AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64'):
             with self.subTest(key=key), self.context(3702, origin=3701):
                 os.environ[key] = (base64.b64encode(firebase_fixture('prod', IS_ANALYTICS_ENABLED=True)).decode('ascii')
-                                   if 'FIREBASE' in key else 'changed-fixture')
+                                   if 'FIREBASE' in key else 'https://other.example.com')
                 with self.assertRaisesRegex(ValueError, 'archive settings changed'):
                     action.package()
                 self.assertIsNone(self.records.read('archive-recovery', original.key))
@@ -1130,8 +1133,9 @@ class RecoveryFixture(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'original signing Mac'):
             delivery.owners()
 
-    def test_repair_rejects_different_embedded_geosite_or_firebase_settings(self):
-        for settings, registration in (({'AegisGeoSitePolicyPublicKey': 'replacement-key'}, None),
+    def test_repair_rejects_different_embedded_portal_geosite_or_firebase_settings(self):
+        for settings, registration in (({'AegisLinkPortal': 'https://other.example.com'}, None),
+                                       ({'AegisGeoSitePolicyPublicKey': 'replacement-key'}, None),
                                        ({}, b'replacement Firebase registration')):
             with self.subTest(settings=settings, registration=registration):
                 self.setUp()

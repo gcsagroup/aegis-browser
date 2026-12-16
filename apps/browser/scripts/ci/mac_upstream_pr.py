@@ -8,6 +8,7 @@ import re
 # 只运行以下固定的 GitHub CLI 和当前 Python。
 import subprocess  # nosec B404
 import sys
+import tempfile
 import time
 
 import candidate
@@ -147,6 +148,32 @@ def validated(head):
     return receipt(head, "validated")
 
 
+def preview(report):
+    """缺少 App 授权时仍在独立副本生成可验证的补丁，不修改主线检出或远端。"""
+    version, commit = mac_target(report)
+    base = git("rev-parse", "HEAD")
+    product = next_product(base)
+    root = Path.cwd()
+    directory = root / "ci-evidence/mac-preview"
+    directory.mkdir(parents=True)
+    patch = directory / "candidate.patch"
+    with tempfile.TemporaryDirectory() as scratch:
+        git("clone", "--quiet", "--shared", "--no-checkout", ".", scratch)
+        try:
+            os.chdir(scratch)
+            git("checkout", "--quiet", "--detach", base)
+            tree = update_tree(version, commit, product)
+            if not tree:
+                raise ValueError("主线已使用该 Chromium 版本，无需生成补丁")
+            git("diff", "--cached", "--binary", "--full-index", "--output=" + str(patch))
+        finally:
+            os.chdir(root)
+    candidate.write_json(directory / "preview.json", {
+        "status": "preview_only", "base": base, "tree": tree, "product": product,
+        "chromium": version, "commit": commit, "sha256": candidate.sha256(patch),
+    })
+
+
 def ensure_pr(report):
     version, commit = mac_target(report)
     base = git("rev-parse", "HEAD")
@@ -259,11 +286,17 @@ def promote(number, head):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", nargs="?", type=Path)
-    parser.add_argument("--promote", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--promote", action="store_true")
+    mode.add_argument("--preview", action="store_true")
     args = parser.parse_args()
     if args.promote:
         promote(os.environ["PR_NUMBER"], os.environ["HEAD_SHA"])
     elif args.report:
-        ensure_pr(json.loads(args.report.read_text()))
+        report = json.loads(args.report.read_text())
+        if args.preview:
+            preview(report)
+        else:
+            ensure_pr(report)
     else:
         parser.error("需要上游报告或 --promote")

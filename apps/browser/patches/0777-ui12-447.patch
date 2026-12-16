@@ -1,0 +1,59 @@
+From 213385555cef232064fe275937d94f1b2eb17564 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 05:07:30 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=9B=BE=E7=89=8C=E5=8D=A1=E7=89=87=E4=BC=98?=
+ =?UTF-8?q?=E5=85=88=E6=98=BE=E7=A4=BA=E5=AE=8C=E6=95=B4=E8=AF=AD=E8=A8=80?=
+ =?UTF-8?q?=E7=A0=81=E5=B9=B6=E4=BF=9D=E7=95=99=E6=9C=AC=E5=9C=B0=E5=8C=96?=
+ =?UTF-8?q?=E8=AF=BB=E5=B1=8F=E5=90=8D=E7=A7=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc       | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index f8a9934b4733fc8c14576708188b9f1b5a0a597d..29b4f83f4596b5733a77b19073fa47f7698a7fab 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -2189,7 +2189,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ 
+     auto* locale = CityRow(parent, 335);
+     auto field = [&](const gfx::VectorIcon& icon, const std::u16string& title,
+-                     const std::u16string& value, const char* key) {
++                     const std::u16string& value, const char* key,
++                     const std::u16string& compact = {}) {
+       auto* button = AddAction(locale, title + u" · " + value, Section(key));
+       auto* row = Horizontal(button, 8, 60, 6);
+       PanelIcon(button, icon, 18);
+@@ -2197,7 +2198,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       labels->SetCanProcessEventsWithinSubtree(false);
+       row->SetFlexForView(labels, 1);
+       PanelText(labels, title, 12, false, ui::kColorLabelForegroundSecondary);
+-      PanelText(labels, value, 14, true);
++      PanelText(labels, compact.empty() ? value : compact, 14, true);
+       PanelIcon(button, vector_icons::kKeyboardArrowRightFlippableIcon, 16);
+       button->SetTooltipText(title + u" · " + value);
+       if (site_width_ >= 335) {
+@@ -2206,14 +2207,17 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       }
+     };
+     const auto tag = service->SiteContentLanguage(address_);
+-    auto language = LanguageLabel(tag);
++    // 双列卡片只显示有效语言码，完整的本地化名称保留给读屏和悬停提示。
++    const auto language_code = LanguageLabel(tag);
++    auto language = language_code;
+     if (!tag.empty()) {
+       const auto display = l10n_util::GetDisplayNameForLocale(
+           tag, g_browser_process->GetApplicationLocale(), true);
+       if (!display.empty())
+-        language = display + u" · " + language;
++        language = display + u" · " + language_code;
+     }
+-    field(vector_icons::kGlobeIcon, Copy(u"语言", u"Language", u"語言"), language, "language");
++    field(vector_icons::kGlobeIcon, Copy(u"语言", u"Language", u"語言"),
++          language, "language", language_code);
+     field(kScheduleIcon, Copy(u"时区", u"Time zone", u"時區"), ZoneName(current.zone), "zone");
+     const auto coords = current.latitude && current.longitude
+         ? base::UTF8ToUTF16(base::StringPrintf("%.3f, %.3f", *current.latitude, *current.longitude))

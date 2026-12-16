@@ -4,22 +4,22 @@ import {createImageLightbox} from './image-lightbox.ts';
 /** Disposable picture presentation. The loader, not this view, owns attachment authorization. */
 export function createImageView(document: Document, name: string, load: () => Promise<Blob>, options: { signal?: AbortSignal; eager?: boolean } = {}) {
   const element = document.createElement('button'); element.type = 'button'; element.className = 'image-thumbnail';
-  element.setAttribute('aria-label', uiText('查看图片：{0}', {'0': name})); element.title = name;
+  element.setAttribute('aria-label', uiText('image.view', {'0': name})); element.title = name;
   const picture = document.createElement('img'); picture.alt = name; picture.hidden = true;
-  const caption = document.createElement('span'); caption.textContent = uiText('加载图片…'); element.append(picture, caption);
+  const caption = document.createElement('span'); caption.textContent = uiText('image.loading'); element.append(picture, caption);
   let disposed = false, activated = false; let pending: Promise<void> | undefined; let url: string | undefined;
   let lightbox: ReturnType<typeof createImageLightbox> | undefined;
   async function ensure() {
     if (disposed || url) return;
     activated = true;
     return pending ??= (async () => {
-      caption.textContent = uiText('加载图片…');
+      caption.textContent = uiText('image.loading');
       try {
         const blob = await load();
         if (disposed || options.signal?.aborted) return;
         url = URL.createObjectURL(blob); picture.src = url; picture.hidden = false; caption.hidden = true;
       } catch {
-        if (!disposed) { caption.hidden = false; caption.textContent = uiText('图片未能加载，点击重试'); }
+        if (!disposed) { caption.hidden = false; caption.textContent = uiText('image.retry'); }
       }
     })().finally(() => { pending = undefined; });
   }

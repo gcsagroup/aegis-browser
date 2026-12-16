@@ -98,7 +98,7 @@ class EmbeddedCoreInputsTests(unittest.TestCase):
                           'os.execv(sys.executable, [sys.executable, "-B", *sys.argv[1:]])\n')
         self.git = ["git", "--no-replace-objects", "-C", str(self.root)]
         subprocess.run([*self.git, "init", "-q"], check=True)
-        subprocess.run([*self.git, "add", "apps", "packages", "scripts"], check=True)
+        subprocess.run([*self.git, "add", "apps", "packages", "scripts", "assets", "fixtures"], check=True)
         subprocess.run([*self.git, "-c", "commit.gpgsign=false", "-c", "user.name=Fixture", "-c",
                         "user.email=fixture@example.invalid", "commit", "-qm", "synthetic freeze"], check=True)
         commit = subprocess.check_output([*self.git, "rev-parse", "HEAD"], text=True).strip()
@@ -414,6 +414,9 @@ class EmbeddedCoreInputsTests(unittest.TestCase):
         release.mkdir(parents=True)
         for name in ("ios_embedded_core.py", "ios-internal-archive.sh"):
             copy2(Path(__file__).with_name(name), release / name)
+        torrent = self.root / "apps/browser/mobile-torrent"
+        torrent.mkdir(parents=True)
+        copy2(Path(__file__).resolve().parents[1] / "ci/tests/ios-torrent-fixture.py", torrent / "build.py")
         legacy = self.root / "apps/ios/EmbeddedCore/Products/AegisEmbeddedCore.xcframework"
         legacy.mkdir(parents=True)
         (legacy / "legacy").write_bytes(b"old cache must not satisfy this build")
@@ -449,6 +452,8 @@ class EmbeddedCoreInputsTests(unittest.TestCase):
                                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 self.assertEqual(result.returncode, 73, result.stdout)
                 self.assertIn("AEGIS_EMBEDDED_CORE_PRODUCTS=" + str(self.products), args.read_text().splitlines())
+                for item in ("aegis_torrent.h", "iphoneos/libAegisTorrent.a", "AegisTorrentNotices.txt"):
+                    self.assertTrue((self.products.parent / "AegisTorrent" / item).is_file())
             self.assertEqual(prep.read_text().splitlines(), [str(self.lock), str(self.products)])
             self.assertTrue((legacy / "legacy").is_file())
             prep.unlink()

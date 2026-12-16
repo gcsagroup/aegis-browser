@@ -134,8 +134,10 @@ test('a removed-source discovery exposes explicit recovery; refusing it keeps Ke
 
 test('declining refresh sends no state request and preserves the draft, Key, original protocol, model metadata and revision', async t => {
   const service = controlledService(), h = await mount(t, service.handle);
-  h.editProvider(original.name); h.edit('name', 'Unsaved A'); h.edit('key', 'TEST_ONLY_UNSAVED_KEY');
+  h.editProvider(original.name); h.edit('name', 'Unsaved A'); h.edit('key', 'TEST_ONLY_PREVIOUS_PROTOCOL');
   h.protocol.value = 'openai-responses'; h.protocol.dispatchEvent(new h.dom.window.Event('change', {bubbles: true}));
+  assert.equal(h.input('key').value, '', '切换协议时清空原密钥，禁止带到新接口');
+  h.edit('key', 'TEST_ONLY_UNSAVED_KEY');
   await h.offerReload();
   const before = h.snapshot(), stateCalls = h.commands().filter(value => value.op === 'state').length;
   service.state(latestState()); h.confirm(false); await h.refresh();
@@ -149,8 +151,10 @@ test('declining refresh sends no state request and preserves the draft, Key, ori
 
 test('accepting discard does not clear a draft or Key when the state request fails', async t => {
   const service = controlledService(), h = await mount(t, service.handle);
-  h.editProvider(original.name); h.edit('name', 'Keep after read failure'); h.edit('key', 'TEST_ONLY_RETAIN_ON_READ_FAILURE');
+  h.editProvider(original.name); h.edit('name', 'Keep after read failure'); h.edit('key', 'TEST_ONLY_PREVIOUS_PROTOCOL');
   h.protocol.value = 'openai-responses'; h.protocol.dispatchEvent(new h.dom.window.Event('change', {bubbles: true}));
+  assert.equal(h.input('key').value, '', '切换协议时清空原密钥，禁止带到新接口');
+  h.edit('key', 'TEST_ONLY_RETAIN_ON_READ_FAILURE');
   await h.offerReload();
   const before = h.snapshot(); service.state(latestState());
   service.nextRead({ok: false, code: 'FAILED', error: '受控读取失败，草稿仍保留。'}); await h.refresh();
@@ -158,6 +162,7 @@ test('accepting discard does not clear a draft or Key when the state request fai
   assert.deepEqual(h.snapshot(), before); assert.equal(h.dirty, true); assert.match(h.status(), /读取失败/);
   await h.submit(); const saved = h.saves().at(-1)!; assert.ok(saved);
   assert.equal(saved.revision, 1); assert.deepEqual(saved.draft.models, original.models);
+  assert.equal(saved.draft.apiKey, 'TEST_ONLY_RETAIN_ON_READ_FAILURE');
 });
 
 test('typing during an accepted refresh invalidates its late state without replacing the new input or editor baseline', async t => {

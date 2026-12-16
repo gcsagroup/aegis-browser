@@ -1,0 +1,48 @@
+From c909abfbd9435a09601fb89caac3081e2f232974 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:42:07 +0800
+Subject: [PATCH] =?UTF-8?q?=E8=AE=A9=20Windows=20x64=20=E6=9C=AC=E6=9C=BA?=
+ =?UTF-8?q?=E4=BB=A3=E7=90=86=E6=97=A5=E5=BF=97=E4=BD=BF=E7=94=A8=E5=BD=93?=
+ =?UTF-8?q?=E5=89=8D=E8=B5=84=E6=96=99=E5=8F=8A=E5=85=B1=E7=94=A8=E7=8A=B6?=
+ =?UTF-8?q?=E6=80=81=E5=88=B7=E6=96=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 1c86103180561215dd77bd341655a647685ce16c..4cfa2389631a90fbdc60295064e4d4e338aef9d3 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -959,6 +959,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (paid_state != paid_status_) { Build(); return; }
+     UpdateQuotaVisibility();
+     PaintQuota();
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    // Windows x64 的订阅面板单独刷新，磁盘状态和预览有效期仍跟随当前资料。
+     if (expanded_.contains("core-logs") && access && access->CanViewCoreLogs() &&
+         (log_disk_status_ != access->core_logs()->disk_status() ||
+          log_view_version_ != access->core_logs()->view_version())) {
+@@ -3030,7 +3033,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                       bool show_button = true) {
+     if (!controller->CanViewCoreLogs()) return;
+     if (show_button)
+-      Button(parent, Copy(u"代理诊断日志", u"Proxy diagnostic logs", u"代理診斷日誌"),
++      Button(parent, Copy(u"本机代理诊断日志", u"Local proxy diagnostic logs", u"本機代理診斷日誌"),
+            base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
+                                std::string("core-logs")));
+     if (!expanded_.contains("core-logs")) return;
+@@ -3530,6 +3533,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                    u"瀏覽器代理 · 適用於所有一般分頁")
+             : Copy(u"此资料不支持浏览器代理", u"Proxy unavailable in this profile",
+                    u"此設定檔不支援瀏覽器代理"));
++      // 仅使用当前资料的本机日志。可见性由控制器判断，不读取普通窗口的订阅信息。
++      if (auto* controller = AccessBubble())
++        AppendCoreLogs(panel_, controller);
+ #else
+       AppendSiteProxySection(panel_);
+       auto* controller = AccessBubble();

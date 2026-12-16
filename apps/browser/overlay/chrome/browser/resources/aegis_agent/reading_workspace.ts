@@ -92,6 +92,8 @@ export class ReadingWorkspace {
     element('refresh').addEventListener('click', () => void this.refresh());
     element('search').addEventListener('input', () => this.renderRecords());
     element('archived').addEventListener('change', () => this.renderRecords());
+    element('notes-label').textContent = packText('仅看有批注的资料', 'Annotated items only', '只看有註記的資料');
+    element('notes').addEventListener('change', () => { this.renderRecords(); });
     element('group').addEventListener('input', () => this.updateButtons());
     for (const op of ['stash', 'split', 'capture', 'restore']) {
       element(op).addEventListener('click', () => {
@@ -266,14 +268,24 @@ export class ReadingWorkspace {
     const opened = new Set([...element('records').querySelectorAll<HTMLDetailsElement>('details[open]')].map(item => item.dataset['id']));
     const query = element<HTMLInputElement>('search').value;
     const archived = element<HTMLInputElement>('archived').checked;
-    const matching = this.records.filter(r => r.archived === archived && matchesReading(r, query));
+    const notes = element<HTMLInputElement>('notes').checked;
+    const matching = this.records.filter(r => r.archived === archived &&
+        (!notes || !!(r.note.trim() || r.quote.trim())) && matchesReading(r, query));
+    element('found').textContent = matching.length + ' / ' + this.records.length;
     element('records').replaceChildren();
     if (!matching.length) element('records').append(node('p', label('Empty')));
     for (const record of matching.slice().reverse()) {
       const details = node('details');
       details.className = 'reading-entry';
       details.dataset['id'] = record.id;
-      details.append(node('summary', record.title || record.url));
+      const heading = node('summary', record.title || record.url);
+      const markers = [
+        record.group,
+        record.kind === 'pdf' ? 'PDF · ' + record.page : '',
+        record.note || record.quote ? label('Note') : '',
+      ].filter(Boolean);
+      if (markers.length) heading.append(node('small', markers.join(' · ')));
+      details.append(heading);
       // 惰性展开，避免同时创建所有正文节点。
       details.addEventListener('toggle', () => {
         if (details.open && details.childElementCount === 1)
@@ -315,7 +327,19 @@ export class ReadingWorkspace {
         }
         pairs.append(node('p', paragraph), target);
       });
-      section.append(pairs);
+      const compare = node('button');
+      compare.type = 'button';
+      compare.className = 'reading-compare';
+      compare.setAttribute('aria-expanded', 'true');
+      compare.textContent = packText('收起双语对照', 'Hide translation', '收合雙語對照');
+      compare.addEventListener('click', () => {
+        pairs.hidden = !pairs.hidden;
+        compare.setAttribute('aria-expanded', String(!pairs.hidden));
+        compare.textContent = pairs.hidden ?
+            packText('查看双语对照', 'Compare translation', '檢視雙語對照') :
+            packText('收起双语对照', 'Hide translation', '收合雙語對照');
+      });
+      section.append(compare, pairs);
     }
     const field = (name: string, value: string, limit: number) => {
       const wrapper = node('label', label(name));

@@ -30,7 +30,7 @@ index 0e8cf9a54699179854c181484128373a3f61c955..efd46a21e63930aceb3fe6f2d9e7e9c5
            return;
          }
 diff --git a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
-index d8d9ce153a54a449d4113a03756a04f69bdf05b7..7b85546ce73926f3b2ea5c4fdc53632ffc39a799 100644
+index cc6fea430dc03504366081b41cda8932e1042927..c716bc9df161e1de65cdd96678b927d33ff032eb 100644
 --- a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
 @@ -383,6 +383,84 @@ class PageContentProtoProviderBrowserTest : public content::ContentBrowserTest {
@@ -140,7 +140,7 @@ index 2c7c0f40b8bbcf1212a8193fe76e82e4f9c69e03..41c708d91c69687949e06d66b48cd72e
  
  // Result containing extracted image bytes and associated metadata. Supports
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index eda367d60152a0f163493390c745be06039919a6..e6f8aa463eb2830eebb35b1d885b33e00f169bdd 100644
+index c4046838e50c99e9c91182e7d1882833e6924475..02a353f90238df7bb51598a27f54a85529c45330 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -35,6 +35,7 @@

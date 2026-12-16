@@ -1,3 +1,5 @@
+import {sendRefusals} from '../bridge-notices.ts';
+import {renderExportText, type UiLocale} from '../ui-locale.ts';
 import { randomUUID } from 'node:crypto';
 import { fileCodec } from '../files/codec.ts';
 import { supportsTextPreview } from '../files/formats.ts';
@@ -129,7 +131,7 @@ export interface AssistantHttpBridge {
 }
 
 /** Physical carrier only. No socket listener, model state, retry queue or history store. */
-export function createAssistantHttpBridge(host: Context, options: { leaseMs?: number; browser?: NativeBrowserClient } = {}): AssistantHttpBridge {
+export function createAssistantHttpBridge(host: Context, options: { leaseMs?: number; browser?: NativeBrowserClient; locale?: UiLocale } = {}): AssistantHttpBridge {
   const views = new Map<string, View>();
   const closingViews = new Set<Promise<unknown>>();
   const admissions = new Map<string, { requestId: string; done: Promise<void>; surfaceId?: string; cancel?: () => void }>();
@@ -380,8 +382,8 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
             code: 'gateway/bad-request', details: {},
             message: conversationStamp !== null ? '对话连接已变化，请确认当前对话后重试；草稿已保留。'
               : linkedSources.length && ['stale-document', 'scope-mismatch', 'not-shared', 'protocol-error'].includes(error.code)
-              ? '选中的跨窗口网页已变化，请重新选择后发送。' : ['stale-document', 'scope-mismatch'].includes(error.code)
-              ? '标签页已切换，请在当前页面重新发送。' : '标签页连接暂时不可用，请重试。',
+              ? sendRefusals['send.sourceChanged'] : ['stale-document', 'scope-mismatch'].includes(error.code)
+              ? sendRefusals['send.tabChanged'] : sendRefusals['send.tabUnavailable'],
           } } });
         }
         if (view.lifetime.signal.aborted || (view.surfaceId !== undefined && !options.browser.hasSurface(view.surfaceId))) {
@@ -408,7 +410,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
       return result;
     };
     const busy = () => json({ type: 'server-response', rpcId: value.rpcId, result: { ok: false, error: {
-      code: 'session/agent-busy', message: '当前回答尚未结束，请等待或停止后再发送。', details: {},
+      code: 'session/agent-busy', message: sendRefusals['send.answerRunning'], details: {},
     } } });
     const selectionRefusal = (error: SelectionAdmissionError) => json({type: 'server-response', rpcId: value.rpcId,
       result: {ok: false, error: {code: error.code, message: error.message, details: {}}}});
@@ -418,19 +420,19 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
       const check = () => {
         signal.throwIfAborted();
         if (host.agents.get(owner.id) !== owner || owner.status === 'running' || owner.inbox.nextTurn.length
-          || owner.inbox.nextStep.length || !current()) throw new SelectionAdmissionError('session/agent-busy', '当前回答尚未结束，请等待或停止后再发送。');
+          || owner.inbox.nextStep.length || !current()) throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.answerRunning']);
       };
       check();
       const catalog = await host.sessionController.modelCatalog(); check();
       if (!catalog.groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model)))
-        throw new SelectionAdmissionError('session/model-unavailable', '该模型当前不可用，请重新选择。');
+        throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.modelUnavailable']);
       const metadata = await refreshSelectedModelMetadata(host, selection, signal); check();
       const revision = () => host.settings.describe().find(row => row.ns === 'model-providers')?.revision;
-      if (revision() !== metadata.revision) throw new SelectionAdmissionError('session/agent-busy', '当前回答尚未结束，请等待或停止后再发送。');
+      if (revision() !== metadata.revision) throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.answerRunning']);
       const info = await host.llm.resolveModelInfo(selection.provider, selection.model, signal); check();
-      if (revision() !== metadata.revision) throw new SelectionAdmissionError('session/agent-busy', '当前回答尚未结束，请等待或停止后再发送。');
+      if (revision() !== metadata.revision) throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.answerRunning']);
       if (selection.reasoningEffort !== undefined && !info.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort))
-        throw new SelectionAdmissionError('session/model-unavailable', '该模型暂不支持此思考设置，请重新选择。');
+        throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.reasoningUnsupported']);
     };
     if (endpoint === 'session/modelCatalog') {
       const response = await dispatch();
@@ -495,11 +497,11 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
             throw new SelectionAdmissionError('session/agent-busy', '工作页任务尚未结束，请等待任务结束或停止后再切换模型发送；草稿已保留。');
           // A different model must not silently take ownership of older queued input.
           if (promptModel && (owner.inbox.nextTurn.length || owner.inbox.nextStep.length))
-            throw new SelectionAdmissionError('session/agent-busy', '当前还有待处理消息，请先处理或停止当前任务后再切换模型发送；草稿已保留。');
+            throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.pendingBeforeSwitch']);
           if (promptModel) {
             const catalog = await host.sessionController.modelCatalog(); signal.throwIfAborted();
             if (!catalog.groups.some(group => group.id === promptModel.provider && group.models.some(model => model.id === promptModel.model)))
-              throw new SelectionAdmissionError('session/model-unavailable', '该模型当前不可用，请重新选择。');
+              throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.modelUnavailable']);
           }
           await stopForInterruption(owner, interruption, signal);
           if (!promptModel) return;
@@ -507,7 +509,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
           const sameBoundary = () => end !== undefined && owner.session.snapshotEvents().findLast(event => event.type === 'turn/start' || event.type === 'turn/end')?.seq === end.seq;
           await prepareSelection(promptModel, owner, sameBoundary);
           try {await host.sessionController.selectModel({sessionId: owner.id, ...promptModel});}
-          catch {throw new SelectionAdmissionError('session/model-unavailable', '该模型当前不可用，请重新选择。');}
+          catch {throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.modelUnavailable']);}
           signal.throwIfAborted();
           const selected = owner.model.current();
           if (host.agents.get(owner.id) !== owner || owner.status === 'running' || owner.inbox.nextStep.length || owner.inbox.nextTurn.length || !sameBoundary()
@@ -923,7 +925,9 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
           const { conversationText } = await import('../client/conversation-export.js');
           using observed = await host.sessionQuery.observeSession(value.sessionId as SessionId, { signal, projectionMode: 'none' });
           signal.throwIfAborted();
-          return new Response(conversationText(observed.events, new Map(value.versions as [number, number][])), {
+          const versions = new Map(value.versions as [number, number][]);
+          const markdown = renderExportText(options.locale ?? 'zh-CN', () => conversationText(observed.events, versions));
+          return new Response(markdown, {
             headers: { 'content-type': 'text/markdown;charset=utf-8', 'cache-control': 'no-store' } });
         }
         if (url.pathname === '/bridge/session/export-log') {
@@ -1236,7 +1240,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
             ? '对话连接已变化，请重新读取后再试。' : '对话连接暂时不可用，请重试。'},
           ['stale-document', 'scope-mismatch'].includes(error.code) ? 409 : 503);
         if (error instanceof NativeChannelError) return json({ error: ['stale-document', 'scope-mismatch'].includes(error.code)
-          ? '标签页已切换，请在当前页面重新发送。' : '标签页连接暂时不可用，请重试。' }, ['stale-document', 'scope-mismatch'].includes(error.code) ? 409 : 503);
+          ? sendRefusals['send.tabChanged'] : sendRefusals['send.tabUnavailable'] }, ['stale-document', 'scope-mismatch'].includes(error.code) ? 409 : 503);
         return json({ error: error instanceof Refusal ? error.message : 'Assistant carrier request failed' }, error instanceof Refusal ? error.status : 500);
       }
     },

@@ -4,12 +4,106 @@ import Vision
 
 @MainActor
 final class AegisUITests: XCTestCase {
+    func testTorrentGermanConsentDoesNotExposeSourceKeys() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launch()
+        navigate(app, to: "magnet:?xt=urn:btih:8616a0d248d19638723956359d3b7a0edaaeb966&dn=aegis-test.txt")
+        let start = app.buttons["torrent-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        start.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.buttons["Direkte Verbindung zulassen und starten"].waitForExistence(timeout: 5))
+        XCTAssertFalse(alert.buttons["允许直连并开始"].exists)
+        XCTAssertFalse(app.buttons["torrent-pause-resume"].exists)
+        attachScreenshot("德语 BT 直连确认", app)
+    }
+
+    func testTorrentMagnetRequiresConfirmation() {
+        let app = launchApp()
+        navigate(app, to: "magnet:?xt=urn:btih:8616a0d248d19638723956359d3b7a0edaaeb966&dn=aegis-test.txt")
+        let start = app.buttons["torrent-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["torrent-pause-resume"].exists)
+        attachScreenshot("磁力链接离线预览", app)
+        start.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.buttons["允许直连并开始"].waitForExistence(timeout: 5))
+        attachScreenshot("BT 直连和上传确认", app)
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["torrent-pause-resume"].exists)
+        app.buttons["torrent-dismiss-preview"].tap()
+        XCTAssertTrue(app.buttons["torrent-import"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["torrent-start"].exists)
+    }
+
+    func testTorrentLoopbackFromWebPage() throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_BT_LOOPBACK"] == "1" else {
+            throw XCTSkip("需要本机测试 Tracker 和受控做种端")
+        }
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:18765/")
+        let link = app.webViews.links["下载磁力样例"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        let start = app.buttons["torrent-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        let options = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'torrent-options' OR label == '节点发现与限速'")
+        ).firstMatch
+        XCTAssertTrue(scrollUntilVisible(options, in: app))
+        options.tap()
+        // 受控端仅通过本机 Tracker 发现，不接触公网 DHT。
+        for name in ["DHT", "PEX"] {
+            let option = app.switches.matching(
+                NSPredicate(format: "identifier == %@ OR label == %@", "torrent-" + name.lowercased(), name)
+            ).firstMatch
+            XCTAssertTrue(scrollUntilVisible(option, in: app))
+            if option.value as? String == "1" { tapPortableSwitch(option) }
+            XCTAssertEqual(option.value as? String, "0")
+        }
+        options.tap()
+        if !start.isHittable { app.swipeDown() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        let allow = app.alerts.firstMatch.buttons["允许直连并开始"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 4))
+        allow.tap()
+        let completed = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'torrent-completed' OR (elementType == %d AND label CONTAINS 'aegis-test.txt')",
+            XCUIElement.ElementType.button.rawValue
+        )).firstMatch
+        XCTAssertTrue(completed.waitForExistence(timeout: 45))
+        XCTAssertTrue(scrollUntilVisible(completed, in: app))
+        completed.tap()
+        let export = app.buttons["torrent-export-0"]
+        XCTAssertTrue(export.waitForExistence(timeout: 5))
+        XCTAssertTrue(export.label.contains("aegis-test.txt"))
+        XCTAssertTrue(export.label.contains(ByteCountFormatter.string(fromByteCount: 98_304, countStyle: .file)))
+        attachScreenshot("磁力链接传输完成与导出", app)
+        export.tap()
+        // iPhone 的系统文件面板可只显示目录和保存按钮，iPad 还提供文件名输入框。
+        let picker = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'DOC.browsingRoot' OR identifier == 'File View'")
+        ).firstMatch
+        let save = app.buttons.matching(NSPredicate(format: "label == '保存' OR label == '存储' OR label == 'Save' OR label == '儲存'")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertTrue(save.isEnabled)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let filename = app.textFields.matching(NSPredicate(format: "identifier == 'DOCPicker.filenameTextField' OR value BEGINSWITH[c] 'aegis-test'")).firstMatch
+            XCTAssertTrue(filename.waitForExistence(timeout: 8))
+        }
+        attachScreenshot("BT 交给系统文件选择器", app)
+    }
+
     func testCurrentSiteLocationPermissionMatchesRuntime() throws {
         let app = launchApp()
         navigate(app, to: "http://127.0.0.1:8768/article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].firstMatch.waitForExistence(timeout: 12))
         tapBrowserButton("page-protection", in: app)
-        app.buttons["site-details"].tap()
+        app.buttons["site-protection-details"].tap()
         XCTAssertTrue(app.staticTexts["site-privacy-status"].waitForExistence(timeout: 6))
         let control = app.buttons["site-location-permission"]
         if #available(iOS 27, *) {
@@ -204,7 +298,7 @@ final class AegisUITests: XCTestCase {
         func openSettings() {
             app.buttons["browser-more"].tap()
             app.buttons["设置"].tap()
-            let hub = app.buttons["aegis-feature-settings"]
+            let hub = app.buttons["aegis-reading-settings"]
             XCTAssertTrue(scrollPortableControl(hub, in: app, shortScroll: true))
             hub.tap()
             let entry = app.buttons["image-ocr-settings"]
@@ -300,14 +394,107 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(browserButton("data-button", in: app).isEnabled)
     }
 
+    func testTaskCenterRoutesToPageGoalsAndVerifiedDownloads() {
+        let app = launchApp()
+        openAgent(app)
+        for (kind, goalPrefix) in [("research", "比较所选来源"), ("shopping", "比较所选页面的商品")] {
+            let route = app.buttons["workflow-\(kind)"]
+            XCTAssertTrue(scrollUntilVisible(route, in: app)); route.tap()
+            XCTAssertTrue(app.buttons["bookmark-organizer"].waitForExistence(timeout: 5))
+            let goal = app.descendants(matching: .any)["assistant-goal"]
+            XCTAssertTrue(goal.waitForExistence(timeout: 5))
+            XCTAssertTrue((goal.value as? String ?? "").hasPrefix(goalPrefix))
+            XCTAssertFalse(app.buttons["confirm-model-send"].exists)
+            app.buttons["bookmark-organizer"].tap()
+        }
+        attachScreenshot("任务中心与快捷模板", app)
+        let verified = app.buttons["workflow-safeDownload"]
+        XCTAssertTrue(scrollUntilVisible(verified, in: app)); verified.tap()
+        let address = app.textFields["download-url"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap(); address.typeText("http://127.0.0.1:8768/download")
+        let start = app.buttons["start-download"]
+        XCTAssertTrue(start.exists)
+        XCTAssertFalse(start.isEnabled)
+        let hash = app.textFields["download-hash"]
+        hash.tap(); hash.typeText(String(repeating: "a", count: 64))
+        XCTAssertTrue(start.isEnabled)
+    }
+
+    func testPrivateUserScriptDraftRequiresConsentAndRunsOnlyAfterTrialApproval() async throws {
+        let app = launchApp(extraArguments: ["--ui-testing-enhancements-reset"])
+        configurePortableModel(app)
+        enterPrivateBrowsing(in: app)
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        navigate(app, to: "http://127.0.0.1:8768/enhancements/page?token=DO_NOT_FORWARD")
+        XCTAssertTrue(app.webViews.staticTexts["网站增强验收文章"].firstMatch.waitForExistence(timeout: 12))
+        app.buttons["page-protection"].tap()
+        app.buttons["site-enhancements"].tap(); app.buttons["site-enhancements-more"].tap()
+        let create = app.buttons["site-new-script"]
+        XCTAssertTrue(scrollUntilVisible(create, in: app)); create.tap()
+        let goal = app.textFields["user-script-goal"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        goal.tap(); goal.typeText("AEGIS_SCRIPT_TRIAL " + marker)
+        let generate = app.buttons["user-script-generate"]
+        XCTAssertTrue(scrollUntilVisible(generate, in: app)); generate.tap()
+        XCTAssertTrue(app.alerts["确认发送给模型服务？"].waitForExistence(timeout: 5))
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        app.alerts.buttons["发送并生成"].tap()
+        let changes = app.buttons.matching(NSPredicate(format: "identifier == 'user-script-diff' OR label == '查看代码差异'")).firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 10))
+        try await assertFixtureRequests(marker, model: 1, download: 0)
+        XCTAssertTrue(scrollUntilVisible(changes, in: app))
+        changes.tap()
+        let diff = app.descendants(matching: .any)["user-script-changes"].firstMatch
+        XCTAssertTrue(diff.waitForExistence(timeout: 5))
+        XCTAssertTrue(diff.label.contains("AI_SCRIPT_APPLIED") || (diff.value as? String)?.contains("AI_SCRIPT_APPLIED") == true)
+        // 沿表单边缘拖动，避免由内嵌编辑器接收滚动。截图要能看见实际改动。
+        func showScriptRow(_ row: XCUIElement) -> Bool {
+            for _ in 0..<6 {
+                guard let form = app.collectionViews.allElementsBoundByIndex.last else { return false }
+                let bounds = form.frame.intersection(app.frame)
+                let bottom = bounds.maxY - 8
+                let top = max(app.navigationBars["编辑用户脚本"].frame.maxY, bounds.minY) + 8
+                let frame = row.exists ? row.frame : CGRect.null
+                if !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, row.isHittable { return true }
+                let down = !frame.isNull && !frame.isEmpty && frame.minY < top
+                let from = top + (bottom - top) * (down ? 0.28 : 0.72)
+                let to = top + (bottom - top) * (down ? 0.72 : 0.28)
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                let x = bounds.minX + 8 - app.frame.minX
+                let start = origin.withOffset(CGVector(dx: x, dy: from - app.frame.minY))
+                let end = origin.withOffset(CGVector(dx: x, dy: to - app.frame.minY))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+            }
+            return false
+        }
+        XCTAssertTrue(showScriptRow(diff))
+        attachScreenshot("私密脚本差异", app)
+        XCTAssertTrue(showScriptRow(changes))
+        changes.tap()
+        // 表单按需创建源码编辑器。实际滚动到编辑器，再核对待试运行的内容。
+        let draft = app.textViews.matching(NSPredicate(format: "identifier == 'user-script-source' AND value CONTAINS 'AI_SCRIPT_APPLIED'")).firstMatch
+        XCTAssertTrue(showScriptRow(draft))
+        let trial = app.buttons["user-script-trial"]
+        XCTAssertTrue(showScriptRow(trial)); trial.tap()
+        XCTAssertTrue(app.alerts["在真实页面试运行？"].waitForExistence(timeout: 5))
+        app.alerts.buttons["试运行"].tap()
+        app.navigationBars["编辑用户脚本"].buttons["完成"].tap()
+        app.buttons["website-done"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["AI_SCRIPT_APPLIED"].waitForExistence(timeout: 8))
+        attachScreenshot("私密脚本授权后试运行生效", app)
+    }
+
     func testPrivateBookmarkOrganizerUsesSavedBookmarksAndRequiresApproval() {
         let app = launchApp()
         tapBrowserButton("profile-menu", in: app); app.buttons["私密"].tap()
         openAgent(app)
         app.buttons["workflow-browserManager"].tap()
         XCTAssertTrue(app.staticTexts["pre-consent-zero-io"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["task-grant-limit"].firstMatch.exists)
         app.buttons["approve-task-button"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["action-approval-screen"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["action-approval-expiry"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["收藏夹整理已应用"].exists)
         let apply = app.buttons["confirm-bookmark-action"]
         XCTAssertTrue(scrollUntilVisible(apply, in: app)); apply.tap()
@@ -398,7 +585,9 @@ final class AegisUITests: XCTestCase {
         try await assertFixtureRequests(marker, model: 0, download: 0)
         XCTAssertTrue(scrollUntilVisible(analyze, in: app)); analyze.tap()
         let confirm = app.buttons["confirm-model-send"]
-        XCTAssertTrue(scrollUntilVisible(confirm, in: app)); confirm.tap()
+        XCTAssertTrue(scrollUntilVisible(confirm, in: app))
+        attachScreenshot("私密助手确认发送", app)
+        confirm.tap()
         let done = expectation(for: NSPredicate(format: "label == %@", "已完成"), evaluatedWith: app.staticTexts["assistant-status"])
         await fulfillment(of: [done], timeout: 20)
         try await assertFixtureRequests(marker, model: 1, download: 0)
@@ -430,6 +619,156 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["saved-assistant-report"].waitForExistence(timeout: 5))
     }
 
+    func testAssistantQuestionTemplateAndApprovalWithoutPage() async throws {
+        let app = launchApp()
+        configurePortableModel(app)
+        tapBrowserButton("agent-button", in: app)
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        XCTAssertTrue(app.staticTexts["assistant-no-page"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["read-pages"].exists)
+        XCTAssertFalse(app.staticTexts["准备中"].exists)
+        let goal = app.textFields["assistant-goal"].exists ? app.textFields["assistant-goal"] : app.textViews["assistant-goal"]
+        XCTAssertTrue(goal.isHittable)
+        goal.tap()
+        goal.typeText(marker)
+        let analyze = app.buttons["analyze-pages"]
+        XCTAssertTrue(analyze.isHittable)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(analyze.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        }
+        attachScreenshot("助手输入与键盘", app)
+        app.buttons["摘要"].tap()
+        let append = app.buttons["追加到草稿"].firstMatch
+        XCTAssertTrue(append.waitForExistence(timeout: 5))
+        append.tap()
+        XCTAssertTrue((goal.value as? String)?.hasPrefix(marker) == true)
+        XCTAssertTrue((goal.value as? String)?.contains("总结主要内容") == true)
+        app.buttons["assistant-template-undo"].tap()
+        XCTAssertEqual(goal.value as? String, marker)
+        XCTAssertTrue(analyze.isHittable)
+        analyze.tap()
+        let preview = app.staticTexts["assistant-send-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.label, marker)
+        XCTAssertTrue(app.buttons["confirm-model-send"].isHittable)
+        attachScreenshot("无网页提问发送范围", app)
+        app.navigationBars.buttons["取消"].tap()
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        XCTAssertEqual(goal.value as? String, marker)
+    }
+
+    private func sendStartupShortcut(_ app: XCUIApplication, key: String, holdCommand: Bool) {
+        if holdCommand {
+            // 物理键盘的按住、按键、松开顺序。每次只发送一次字母，不单独输入预热字符。
+            XCUIElement.perform(withKeyModifiers: .command) {
+                app.typeKey(key, modifierFlags: [])
+            }
+        } else {
+            app.typeKey(key, modifierFlags: .command)
+        }
+    }
+
+    private func sendFirstNewTabShortcut(_ app: XCUIApplication, holdCommand: Bool = false) {
+        // 等起始页挂载后直接发送一次 ⌘T。不能通过预热按键、点击或重新发命令获得焦点。
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(app.webViews.firstMatch.frame.height, app.frame.height * 0.8)
+        XCTAssertEqual(app.buttons["tabs-button"].value as? String, "标签 1")
+        sendStartupShortcut(app, key: "t", holdCommand: holdCommand)
+    }
+
+    func testIPadFirstShortcutAfterRepeatedRelaunch() throws {
+        try checkFirstShortcutAfterRepeatedRelaunch(holdCommand: false)
+    }
+
+    func testIPadFirstShortcutHoldingCommandAfterRepeatedRelaunch() throws {
+        try checkFirstShortcutAfterRepeatedRelaunch(holdCommand: true)
+    }
+
+    private func checkFirstShortcutAfterRepeatedRelaunch(holdCommand: Bool) throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅 iPad 键盘验收") }
+        let app = launchApp()
+        for attempt in 1...3 {
+            if attempt > 1 { app.terminate(); app.launch() }
+            XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+            let tabs = app.buttons["tabs-button"]
+            XCTAssertEqual(tabs.value as? String, "标签 1")
+            sendFirstNewTabShortcut(app, holdCommand: holdCommand)
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 2"), object: tabs)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            attachScreenshot("iPad 首次快捷键第 \(attempt) 次启动", app)
+        }
+    }
+
+    func testIPadFirstCloseShortcutAfterOpeningTabsFromMenu() throws {
+        try checkFirstCloseShortcutAfterOpeningTabsFromMenu(holdCommand: false)
+    }
+
+    func testIPadFirstCloseShortcutHoldingCommandAfterOpeningTabsFromMenu() throws {
+        try checkFirstCloseShortcutAfterOpeningTabsFromMenu(holdCommand: true)
+    }
+
+    private func checkFirstCloseShortcutAfterOpeningTabsFromMenu(holdCommand: Bool) throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅 iPad 键盘验收") }
+        let app = launchApp()
+        let tabs = app.buttons["tabs-button"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 8))
+        // 从菜单打开三页，再把 ⌘W 作为这次启动的首个键盘操作。关闭两页也会使断言失败。
+        for count in [2, 3] {
+            app.buttons["browser-more"].tap()
+            let add = app.buttons.matching(NSPredicate(format: "identifier == 'new-tab-button' OR label == '新建标签页'")).firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            add.tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 \(count)"), object: tabs)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        }
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 5))
+        let windowCount = app.windows.count
+        sendStartupShortcut(app, key: "w", holdCommand: holdCommand)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 2"), object: tabs)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertEqual(app.windows.count, windowCount)
+        XCTAssertEqual(tabs.value as? String, "标签 2")
+        attachScreenshot("iPad 首次关闭仅减少一个标签", app)
+    }
+
+    func testPendingSourcesRequireFreshReadingAfterRemoval() {
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:8768/article")
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
+        tapBrowserButton("agent-button", in: app)
+        let read = app.buttons["read-pages"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        read.tap()
+        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        app.buttons["assistant-history"].tap()
+        let revoke = app.buttons["assistant-pending-revoke"]
+        XCTAssertTrue(scrollUntilVisible(revoke, in: app))
+        revoke.tap()
+        XCTAssertTrue(app.staticTexts["暂无任务记录"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["assistant-pending-return"].exists)
+        attachScreenshot("撤销待确认资料后无残留任务", app)
+        app.navigationBars["任务记录"].buttons["完成"].tap()
+        let sources = app.buttons["assistant-sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
+        XCTAssertFalse(read.exists)
+        XCTAssertFalse(app.buttons["confirm-model-send"].exists)
+        sources.tap()
+        XCTAssertTrue(app.navigationBars["0/5"].waitForExistence(timeout: 5))
+        let source = app.switches.matching(NSPredicate(format: "identifier BEGINSWITH 'assistant-source-' AND enabled == YES")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        tapPortableSwitch(source)
+        XCTAssertTrue(app.navigationBars["1/5"].waitForExistence(timeout: 5))
+        app.navigationBars["1/5"].buttons["完成"].tap()
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["analyze-pages"].exists)
+        read.tap()
+        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["confirm-model-send"].exists)
+        attachScreenshot("撤销后重新读取仍需确认", app)
+    }
+
     func testRealPageModelAndCitation() {
         let app = launchApp()
         navigate(app, to: "http://127.0.0.1:8768/article")
@@ -453,13 +792,22 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(app.buttons["read-pages"].waitForExistence(timeout: 5))
         app.buttons["read-pages"].tap()
         XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        app.buttons["assistant-history"].tap()
+        let pending = app.buttons["assistant-pending-return"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["assistant-pending-revoke"].exists)
+        attachScreenshot("助手待确认的资料", app)
+        pending.tap()
         let analyze = app.buttons["analyze-pages"]
         XCTAssertTrue(scrollUntilVisible(analyze, in: app)); analyze.tap()
+        XCTAssertTrue(app.staticTexts["assistant-send-preview"].waitForExistence(timeout: 5))
+        attachScreenshot("网页问答发送预览", app)
         app.buttons["confirm-model-send"].tap()
         let output = app.staticTexts["assistant-output"]
         XCTAssertTrue(output.waitForExistence(timeout: 15))
         let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已完成"), object: app.staticTexts["assistant-status"])
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 15), .completed)
+        XCTAssertTrue(output.frame.intersects(app.scrollViews["assistant-scroll"].frame))
         XCTAssertTrue(output.label.contains("12 公顷"))
         XCTAssertTrue(output.label.contains("[1]"))
         XCTAssertFalse(output.label.contains("10 个来源已交叉核对"))
@@ -601,8 +949,6 @@ final class AegisUITests: XCTestCase {
         navigate(app, to: "http://127.0.0.1:8768/article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 20))
         app.buttons["browser-more"].tap(); app.buttons["设置"].tap()
-        let aegisSettings = app.buttons["aegis-feature-settings"]
-        XCTAssertTrue(scrollPortableControl(aegisSettings, in: app, shortScroll: true)); aegisSettings.tap()
         app.buttons["aegis-privacy-settings"].tap()
         let filterSettings = app.buttons["content-filter-settings"]
         XCTAssertTrue(scrollPortableControl(filterSettings, in: app, shortScroll: true)); filterSettings.tap()
@@ -870,9 +1216,11 @@ final class AegisUITests: XCTestCase {
     }
 
     func testEnglishAndTraditionalSettings() {
-        for (language, locale, settingsTitle, hubTitle, modelTitle) in [
-            ("en", "en_US", "Settings", "Aegis settings", "AI and models"),
-            ("zh-Hant", "zh_TW", "設定", "Aegis 設定", "AI 與模型")
+        for (language, locale, settingsTitle, directoryTitle, modelTitle, searchLabel, endpointLabel) in [
+            ("en", "en_US", "Settings", "Browsing and appearance", "AI and models",
+             "Search settings", "Service URL (including API version path)"),
+            ("zh-Hant", "zh_TW", "設定", "瀏覽與外觀", "AI 與模型",
+             "搜尋設定", "服務地址（包含 API 版本路徑）")
         ] {
             let app = XCUIApplication()
             app.launchArguments = ["--ui-testing", "-AppleLanguages", "(\(language))", "-AppleLocale", locale]
@@ -881,15 +1229,19 @@ final class AegisUITests: XCTestCase {
             app.buttons["browser-more"].tap()
             XCTAssertTrue(app.buttons[settingsTitle].waitForExistence(timeout: 5))
             app.buttons[settingsTitle].tap()
-            let hub = app.buttons["aegis-feature-settings"]
-            XCTAssertTrue(hub.waitForExistence(timeout: 5))
-            XCTAssertTrue(hub.label.contains(hubTitle))
-            hub.tap()
-            XCTAssertTrue(app.navigationBars[hubTitle].waitForExistence(timeout: 5))
+            let browsing = app.buttons["general-browser-settings"]
+            XCTAssertTrue(browsing.waitForExistence(timeout: 5))
+            XCTAssertTrue(browsing.label.contains(directoryTitle))
+            XCTAssertTrue(app.navigationBars[settingsTitle].exists)
+            XCTAssertEqual(app.textFields["settings-search"].label, searchLabel)
             let model = app.buttons["model-service-settings"]
-            XCTAssertTrue(model.waitForExistence(timeout: 5))
+            XCTAssertTrue(scrollPortableControl(model, in: app, shortScroll: true))
             XCTAssertTrue(model.label.contains(modelTitle))
             attachScreenshot("\(language)-设置", app)
+            model.tap()
+            let endpoint = app.textFields["model-endpoint"]
+            XCTAssertTrue(endpoint.waitForExistence(timeout: 5))
+            XCTAssertEqual(endpoint.label, endpointLabel)
             app.terminate()
         }
     }
@@ -900,7 +1252,17 @@ final class AegisUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["browser-more"].waitForExistence(timeout: 8))
         tapBrowserButton("agent-button", in: app)
-        XCTAssertTrue(app.buttons["read-pages"].waitForExistence(timeout: 5))
+        let question = app.descendants(matching: .any)["assistant-goal"].firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertEqual(question.label, "希望我做什么？")
+        XCTAssertTrue(question.isHittable)
+        XCTAssertFalse(app.buttons["read-pages"].exists)
+        XCTAssertTrue(app.staticTexts["assistant-no-page"].exists)
+        let missing = app.descendants(matching: .any)["assistant-model-missing"].firstMatch
+        XCTAssertTrue(missing.exists)
+        XCTAssertTrue(missing.label.contains("未配置模型") || app.staticTexts["未配置模型"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["assistant-configure"].isHittable)
+        XCTAssertFalse(app.buttons["assistant-model-settings"].exists)
         attachScreenshot("深色与大字体助手", app)
         app.buttons["完成"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -1100,11 +1462,13 @@ final class AegisUITests: XCTestCase {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅 iPad 键盘验收") }
         let app = launchApp()
         XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 8))
-        app.typeKey("t", modifierFlags: .command)
-        let twoTabs = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 2"), object: app.buttons["browser-more"])
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertEqual(app.buttons["tabs-button"].value as? String, "标签 1")
+        sendFirstNewTabShortcut(app)
+        let twoTabs = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 2"), object: app.buttons["tabs-button"])
         XCTAssertEqual(XCTWaiter.wait(for: [twoTabs], timeout: 5), .completed)
         app.typeKey("w", modifierFlags: .command)
-        let oneTab = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 1"), object: app.buttons["browser-more"])
+        let oneTab = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 1"), object: app.buttons["tabs-button"])
         XCTAssertEqual(XCTWaiter.wait(for: [oneTab], timeout: 5), .completed)
         app.typeKey("l", modifierFlags: .command)
         app.textFields["address-field"].typeText("http://127.0.0.1:8768/article\n")
@@ -1122,6 +1486,7 @@ final class AegisUITests: XCTestCase {
     func testIPadCommandsDoNotCloseUnderlyingTabInReadingOrMarkdown() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅 iPad 键盘验收") }
         let app = launchApp()
+        defer { app.terminate() }
         let originalDocument = "http://127.0.0.1:8768/enhancements/document.md"
         navigate(app, to: originalDocument)
         let rawPage = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "# Markdown 验收")).firstMatch
@@ -1133,31 +1498,36 @@ final class AegisUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
         returnToBrowserAfterShortcutPresentation("reading-capture-page", done: "reading-library-done", in: app)
         XCTAssertEqual(app.windows.count, windowCount)
-        XCTAssertEqual(app.buttons["browser-more"].value as? String, "标签 1")
+        XCTAssertEqual(app.buttons["tabs-button"].value as? String, "标签 1")
         XCTAssertEqual(app.textFields["address-field"].value as? String, originalDocument)
         XCTAssertTrue(rawPage.waitForExistence(timeout: 5))
-        app.buttons["page-protection"].tap(); app.buttons["site-details"].tap()
+        app.buttons["page-protection"].tap(); app.buttons["site-enhancements"].tap()
         let read = app.buttons["site-read-markdown"]
         XCTAssertTrue(scrollUntilVisible(read, in: app)); read.tap()
         XCTAssertTrue(app.buttons["markdown-actions"].waitForExistence(timeout: 10))
-        // Configure automatic preview using the auxiliary child reader. Hardware
-        // shortcuts below exercise the actual root route after a new navigation.
+        // 先验证盾牌面板的子阅读器，再通过新导航验证自动打开的根阅读器。
+        XCTAssertTrue(app.webViews.staticTexts["Markdown 验收"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["markdown-actions"].tap()
         app.buttons["文档来源与预览设置"].tap()
         let automatic = app.switches["本站自动预览 Markdown"]
         XCTAssertTrue(automatic.waitForExistence(timeout: 5))
         if automatic.value as? String != "1" { tapPortableSwitch(automatic) }
         XCTAssertEqual(automatic.value as? String, "1")
-        app.buttons["markdown-source-done"].tap() // Source settings.
-        app.typeKey("w", modifierFlags: .command) // The nested WebKit responder must consume this.
+        app.buttons["markdown-source-done"].tap()
+        XCTAssertTrue(app.buttons["markdown-source-done"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["markdown-actions"].waitForExistence(timeout: 5))
+        app.typeKey("w", modifierFlags: .command)
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.buttons["markdown-actions"].waitForExistence(timeout: 5))
         attachScreenshot("子 Markdown 的关闭快捷键保留前台窗口", app)
-        app.buttons["markdown-reader-done"].tap() // Child Markdown reader.
-        app.buttons["website-details-done"].tap() // Website sheet.
+        app.buttons["markdown-reader-done"].tap()
+        XCTAssertTrue(app.buttons["markdown-reader-done"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["site-read-markdown"].waitForExistence(timeout: 5))
+        app.buttons["website-done"].tap()
+        XCTAssertTrue(app.buttons["site-read-markdown"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["browser-more"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.windows.count, windowCount)
-        XCTAssertEqual(app.buttons["browser-more"].value as? String, "标签 1")
+        XCTAssertEqual(app.buttons["tabs-button"].value as? String, "标签 1")
         XCTAssertEqual(app.textFields["address-field"].value as? String, originalDocument)
         XCTAssertTrue(rawPage.waitForExistence(timeout: 5))
         let rootDocument = "http://127.0.0.1:8768/enhancements/document.md?case=root-route"
@@ -1169,10 +1539,19 @@ final class AegisUITests: XCTestCase {
         returnToBrowserAfterShortcutPresentation("markdown-actions", done: "markdown-reader-done", in: app)
         XCTAssertTrue(app.buttons["markdown-actions"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.windows.count, windowCount)
-        XCTAssertEqual(app.buttons["browser-more"].value as? String, "标签 1")
+        XCTAssertEqual(app.buttons["tabs-button"].value as? String, "标签 1")
         XCTAssertEqual(app.textFields["address-field"].value as? String, rootDocument)
         XCTAssertTrue(rawPage.waitForExistence(timeout: 5))
         attachScreenshot("阅读库与根 Markdown 阻止浏览器关闭快捷键", app)
+        // 同一个进程中验证弹窗退出后能立刻新建和关闭标签，避免只测重启后的状态。
+        app.typeKey("t", modifierFlags: .command)
+        let tabs = app.buttons["tabs-button"]
+        let added = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 2"), object: tabs)
+        XCTAssertEqual(XCTWaiter.wait(for: [added], timeout: 5), .completed)
+        app.typeKey("w", modifierFlags: .command)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "标签 1"), object: tabs)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        XCTAssertEqual(app.textFields["address-field"].value as? String, rootDocument)
     }
 
     private func returnToBrowserAfterShortcutPresentation(_ marker: String, done doneID: String, in app: XCUIApplication) {
@@ -1275,9 +1654,10 @@ final class AegisUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "tabs-button").count, 1)
         XCTAssertTrue(app.buttons["tabs-button"].isHittable)
         app.buttons["page-protection"].tap()
+        XCTAssertTrue(app.buttons["site-details"].waitForExistence(timeout: 5))
+        app.buttons["site-protection-details"].tap()
         XCTAssertTrue(app.switches["content-filter-toggle"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["site-privacy-status"].exists)
-        XCTAssertTrue(app.buttons["site-details"].exists)
         XCTAssertFalse(app.switches["access-site-proxy-toggle"].exists)
         XCTAssertTrue(app.staticTexts["filter-network-count"].exists)
         attachScreenshot("地址栏直接打开广告过滤", app)
@@ -1406,14 +1786,9 @@ final class AegisUITests: XCTestCase {
 
     private func revealAssistantHistory(in app: XCUIApplication) {
         let history = app.buttons["assistant-history"]
-        let navigation = app.navigationBars["AI 助手"]
-        let scroll = app.scrollViews["assistant-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 5))
-        for _ in 0..<8 {
-            if history.isHittable, history.frame.minY >= navigation.frame.maxY { return }
-            scroll.swipeDown()
-        }
-        XCTAssertTrue(history.isHittable && history.frame.minY >= navigation.frame.maxY)
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.isHittable)
+        XCTAssertTrue(app.navigationBars["AI 助手"].frame.intersects(history.frame))
     }
 
     private func assertFixtureRequests(_ marker: String, model: Int, download: Int) async throws {
@@ -1436,14 +1811,17 @@ final class AegisUITests: XCTestCase {
         let desktop = app.switches["desktop-default-toggle"]
         XCTAssertTrue(scrollPortableControl(desktop, in: app)); tapPortableSwitch(desktop); XCTAssertEqual(desktop.value as? String, "1")
         let save = app.buttons["save-browser-preferences"]
-        XCTAssertTrue(scrollPortableControl(save, in: app)); save.tap()
+        XCTAssertTrue(save.isHittable); save.tap()
         XCTAssertTrue(app.staticTexts["浏览设置已保存。"].waitForExistence(timeout: 5))
         attachScreenshot("浏览设置保存", app)
         app.terminate(); app.launchArguments += ["--ui-testing-preferences-keep"]; app.launch()
         app.buttons["browser-more"].tap(); app.buttons["设置"].tap(); app.buttons["general-browser-settings"].tap()
-        XCTAssertTrue(app.buttons["search-engine-picker"].label.contains("Bing"))
-        XCTAssertTrue(scrollPortableControl(desktop, in: app)); XCTAssertEqual(desktop.value as? String, "1")
-        app.navigationBars.buttons.element(boundBy: 0).tap(); app.buttons["完成"].tap()
+        let engine = app.buttons["search-engine-picker"]
+        XCTAssertTrue(engine.waitForExistence(timeout: 5))
+        XCTAssertTrue(engine.label.contains("Bing"))
+        XCTAssertTrue(scrollPortableControl(desktop, in: app, shortScroll: true))
+        XCTAssertEqual(desktop.value as? String, "1")
+        closeSettings(app)
         tapBrowserButton("downloads-button", in: app)
         let storage = app.buttons["下载设置与存储"]
         XCTAssertTrue(scrollPortableControl(storage, in: app, shortScroll: true)); storage.tap()
@@ -1465,7 +1843,7 @@ final class AegisUITests: XCTestCase {
         func saveSettings() {
             app.buttons["管理搜索引擎"].tap()
             let save = app.buttons["save-browser-preferences"]
-            XCTAssertTrue(scrollPortableControl(save, in: app)); save.tap()
+            XCTAssertTrue(save.isHittable); save.tap()
             XCTAssertTrue(app.staticTexts["浏览设置已保存。"].waitForExistence(timeout: 5))
         }
         openSettings()
@@ -1485,7 +1863,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(app.buttons["search-engine-picker"].label.contains("未启用搜索"))
         attachScreenshot("搜索引擎全部删除", app)
         saveSettings()
-        app.navigationBars.buttons.element(boundBy: 0).tap(); app.buttons["完成"].tap()
+        closeSettings(app)
         navigate(app, to: "do not send this search")
         XCTAssertTrue(app.staticTexts["尚未启用搜索引擎，请输入网址，或在浏览设置中恢复搜索引擎。"].waitForExistence(timeout: 5))
         navigate(app, to: "http://127.0.0.1:8768/article")
@@ -1523,12 +1901,18 @@ final class AegisUITests: XCTestCase {
         attachScreenshot("翻译首次发送范围完整可见", app)
         XCTAssertTrue(scrollPortableControl(confirm, in: app)); confirm.tap()
         XCTAssertTrue(app.staticTexts["reading-translation"].waitForExistence(timeout: 15))
-        let originalFrame = app.staticTexts["reading-original"].frame
-        let translationFrame = app.staticTexts["reading-translation"].frame
         if UIDevice.current.userInterfaceIdiom == .pad {
+            let originalFrame = app.staticTexts["reading-original"].frame
+            let translationFrame = app.staticTexts["reading-translation"].frame
             XCTAssertLessThanOrEqual(originalFrame.maxX, translationFrame.minX)
             XCTAssertEqual(originalFrame.minY, translationFrame.minY, accuracy: 5)
-        } else { XCTAssertGreaterThanOrEqual(translationFrame.minY, originalFrame.maxY) }
+        } else {
+            XCTAssertFalse(app.staticTexts["reading-original"].exists)
+            app.buttons["原文"].tap()
+            XCTAssertTrue(app.staticTexts["reading-original"].waitForExistence(timeout: 5))
+            app.buttons["译文"].tap()
+            XCTAssertTrue(app.staticTexts["reading-translation"].waitForExistence(timeout: 5))
+        }
         let save = app.buttons["reading-save"]
         XCTAssertTrue(scrollReadingControl(save, in: app)); save.tap()
         XCTAssertTrue(app.staticTexts["阅读资料已保存。"].waitForExistence(timeout: 5))
@@ -1545,7 +1929,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(scrollReadingControl(app.buttons["reading-save"], in: app)); app.buttons["reading-save"].tap()
         app.buttons["reading-editor-done"].tap()
         XCTAssertFalse(record.exists)
-        tapPortableSwitch(app.switches["查看归档"]); XCTAssertTrue(record.waitForExistence(timeout: 5))
+        app.buttons["查看归档"].tap(); XCTAssertTrue(record.waitForExistence(timeout: 5))
         attachScreenshot("阅读归档与重启恢复", app)
     }
 
@@ -1578,7 +1962,9 @@ final class AegisUITests: XCTestCase {
         configurePortableModel(app)
         navigate(app, to: "http://127.0.0.1:8768/article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
-        tapBrowserButton("agent-button", in: app); app.buttons["browser-operations"].tap()
+        tapBrowserButton("agent-button", in: app)
+        XCTAssertTrue(scrollUntilVisible(app.buttons["browser-operations"], in: app))
+        app.buttons["browser-operations"].tap()
         let goal = app.textFields["browser-operation-goal"].exists ? app.textFields["browser-operation-goal"] : app.textViews["browser-operation-goal"]
         XCTAssertTrue(scrollPortableControl(goal, in: app)); goal.tap(); goal.typeText("把选中的标签分组并保存工作区")
         if app.keyboards.firstMatch.exists { app.buttons["operation-dismiss-keyboard"].tap() }
@@ -1606,9 +1992,26 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(scrollPortableControl(watch, in: app)); watch.tap()
         app.buttons["foreground-watch-toggle"].tap()
         XCTAssertTrue(app.staticTexts["已检查 1 次"].waitForExistence(timeout: 10))
+        let now = app.buttons["foreground-watch-now"]
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        now.tap()
+        XCTAssertTrue(app.staticTexts["已检查 2 次"].waitForExistence(timeout: 12))
+        attachScreenshot("前台网页检查与立即检查", app)
         app.buttons["foreground-watch-toggle"].tap()
         XCTAssertTrue(app.buttons["确认并开始检查"].exists)
         attachScreenshot("前台网页检查已停止", app)
+        let save = app.buttons["watch-save"]
+        XCTAssertTrue(scrollPortableControl(save, in: app))
+        save.tap()
+        let pause = app.buttons["watch-pause"]
+        XCTAssertTrue(scrollPortableControl(pause, in: app))
+        pause.tap()
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
+        attachScreenshot("保存并暂停网页检查", app)
+        pause.tap()
+        XCTAssertTrue(app.buttons["watch-now"].waitForExistence(timeout: 5))
+        app.buttons["watch-remove"].tap()
+        XCTAssertTrue(pause.waitForNonExistence(timeout: 5))
     }
 
     private func scrollPortableControl(_ element: XCUIElement, in app: XCUIApplication, shortScroll: Bool = false) -> Bool {
@@ -1618,6 +2021,8 @@ final class AegisUITests: XCTestCase {
             let scrolls = identifier.map { app.scrollViews.containing(.any, identifier: $0).allElementsBoundByIndex } ?? []
             let lists = identifier.map { app.collectionViews.containing(.any, identifier: $0).allElementsBoundByIndex } ?? []
             let container = scrolls.last ?? lists.last ?? app.collectionViews.allElementsBoundByIndex.last ?? app.scrollViews.allElementsBoundByIndex.last
+            // iPad 切换设置页面时新旧表单会短暂共存，旧索引失效后重新读取当前容器。
+            if let container, !container.exists { continue }
             let bounds = (container?.frame ?? app.frame).intersection(app.frame)
             let top = max(bounds.minY, app.navigationBars.allElementsBoundByIndex.last?.frame.maxY ?? bounds.minY) + 8
             var bottom = bounds.maxY - 12
@@ -1659,17 +2064,22 @@ final class AegisUITests: XCTestCase {
 
     private func openModelSettings(_ app: XCUIApplication) {
         tapBrowserButton("open-browser-settings", in: app)
-        let hub = app.buttons["aegis-feature-settings"]
-        XCTAssertTrue(hub.waitForExistence(timeout: 5)); hub.tap()
+        XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5))
         let service = app.buttons["model-service-settings"]
-        XCTAssertTrue(scrollUntilVisible(service, in: app)); service.tap()
+        XCTAssertTrue(scrollPortableControl(service, in: app, shortScroll: true)); service.tap()
         XCTAssertTrue(app.textFields["model-endpoint"].waitForExistence(timeout: 5))
     }
 
     private func closeModelSettings(_ app: XCUIApplication) {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["模型设置已保存。"].waitForExistence(timeout: 5))
+        closeSettings(app)
+    }
+
+    private func closeSettings(_ app: XCUIApplication) {
         let done = app.buttons["settings-done"]
+        for _ in 0..<3 where !done.isHittable {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
         XCTAssertTrue(done.waitForExistence(timeout: 5)); done.tap()
         XCTAssertTrue(app.buttons["browser-more"].waitForExistence(timeout: 5))
     }
@@ -1690,13 +2100,15 @@ final class AegisUITests: XCTestCase {
         let blocked = app.descendants(matching: .any)["page-protection-blocked"]
         XCTAssertTrue(blocked.waitForExistence(timeout: 15))
         attachScreenshot("WebKit-动态钓鱼阻止页", app)
+        XCTAssertFalse(app.buttons["protection-continue-once"].exists)
+        app.buttons["保护明细"].firstMatch.tap()
+        XCTAssertTrue(scrollUntilVisible(app.buttons["protection-continue-once"], in: app))
         app.buttons["protection-continue-once"].tap()
         XCTAssertTrue(app.webViews.staticTexts["PayPal verify your account"].waitForExistence(timeout: 8))
         navigate(app, to: "http://127.0.0.1:8768/security/canvas")
         XCTAssertTrue(app.webViews.staticTexts["绘图与读取验收"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["fingerprint-observation"].waitForExistence(timeout: 5))
         tapBrowserButton("open-browser-settings", in: app)
-        app.buttons["aegis-feature-settings"].tap()
         app.buttons["aegis-privacy-settings"].tap()
         let protection = app.buttons["protection-options"]
         XCTAssertTrue(scrollPortableControl(protection, in: app, shortScroll: true)); protection.tap()
@@ -1709,8 +2121,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(scrollPortableControl(strict, in: app)); tapPortableSwitch(strict)
         XCTAssertEqual(strict.value as? String, "1")
         attachScreenshot("WebKit-保护设置", app)
-        for _ in 0..<3 { app.navigationBars.buttons.element(boundBy: 0).tap() }
-        app.buttons["settings-done"].tap()
+        closeSettings(app)
         navigate(app, to: "http://127.0.0.1:8768/security/canvas")
         XCTAssertTrue(app.webViews.staticTexts["绘图与读取验收"].waitForExistence(timeout: 8))
         attachScreenshot("WebKit-严格模式正常绘图", app)
@@ -1840,6 +2251,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
     private func readDirectQuota(_ app: XCUIApplication, name: String) throws -> [String: UInt64] {
         app.buttons["browser-more"].tap()
         tapMenuItem(labels: ["设置"], in: app)
+        app.buttons["network-settings"].tap()
         let entry = app.buttons["access-usage-link"]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
@@ -1869,8 +2281,8 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
         let used = try XCTUnwrap(values["used"])
         XCTAssertEqual(used, try XCTUnwrap(values["uploaded"]) + XCTUnwrap(values["downloaded"]))
         XCTAssertEqual(values["remaining"], used < 10_000_000_000 ? 10_000_000_000 - used : 0)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons["完成"].tap()
+        for _ in 0..<2 where !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
+        app.buttons["settings-done"].tap()
         return values
     }
 
@@ -1907,7 +2319,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
             attachJSON(route, name: "site-switch-\(site.id)-route.json")
         }
         app.buttons["page-protection"].tap()
-        app.buttons["site-details"].tap()
+        app.buttons["site-proxy"].tap(); app.buttons["site-proxy-more"].tap()
         let currentHost = app.staticTexts["access-site-proxy-host"]
         XCTAssertTrue(currentHost.waitForExistence(timeout: 5))
         XCTAssertTrue(first.contains(currentHost.label.lowercased()))
@@ -2344,7 +2756,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
             let done = app.navigationBars.buttons["完成"]
             if done.exists, done.isHittable { done.tap(); _ = done.waitForNonExistence(timeout: 3) }
         }
-        app.buttons["site-details"].tap()
+        app.buttons["site-proxy"].tap(); app.buttons["site-proxy-more"].tap()
         let committedHost = app.staticTexts["access-site-proxy-host"]
         guard committedHost.waitForExistence(timeout: 5), committedHost.label.lowercased() == addressHost else {
             return ["performed": false, "result": "COMMITTED_HOST_MISMATCH"]
@@ -2455,7 +2867,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
         }
         guard button.exists, button.isHittable else { return ["result": "MENU_UNAVAILABLE", "menu_closed": true] }
         button.tap()
-        app.buttons["site-details"].tap()
+        app.buttons["site-proxy"].tap(); app.buttons["site-proxy-more"].tap()
         let routeHost = app.staticTexts["access-site-proxy-host"]
         guard routeHost.waitForExistence(timeout: 5) else {
             let done = app.navigationBars.buttons["完成"]

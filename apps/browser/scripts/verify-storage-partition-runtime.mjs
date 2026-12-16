@@ -2,7 +2,9 @@
 
 import {dirname, join} from 'node:path';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
@@ -138,7 +140,11 @@ async function startFixture() {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {urls: stages.map(([site], step) => origin(site) + path('page', step)), rows,
-    close: () => new Promise(done => server.close(done))};
+    close: () => new Promise(done => {
+      server.close(done);
+      // 模拟器可能在最后一次回传后仍保留预连接。
+      server.closeAllConnections();
+    })};
 }
 
 async function requestStep(page, role, step, {headers = {}, body} = {}) {
@@ -219,10 +225,35 @@ async function selfTest() {
   process.stdout.write('存储隔离自测通过，覆盖隔离、泄漏、无能力、页面脚本及回环 HTTP 顺序校验。\n');
 }
 
+// 复用同一组页面和判断条件。每一步等到页面回传数据后才导航。
+async function runEmulator(serial, fixture, timeout) {
+  if (!/^emulator-\d+$/.test(serial)) throw new Error('请指定 Android 测试模拟器的序列号');
+  const adb = (...args) => promisify(execFile)('adb', ['-s', serial, ...args], {timeout});
+  const port = 'tcp:' + new URL(fixture.urls[0]).port;
+  await adb('reverse', '--no-rebind', port, port);
+  try {
+    for (const [index, url] of fixture.urls.entries()) {
+      await adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+        '--es', 'com.android.browser.application_id', 'org.gcsa.aegis.storageprobe',
+        '-d', url, 'com.gcsa.aegis');
+      const end = Date.now() + timeout;
+      while (fixture.rows.length === index && Date.now() < end) await delay(100);
+      if (fixture.rows.length !== index + 1) return [2, null];
+    }
+    return [0, null];
+  } catch (error) {
+    throw new Error('模拟器存储隔离检查失败，' + error.message, {cause: error});
+  } finally {
+    await adb('reverse', '--remove', port);
+  }
+}
+
 const {values: options} = parseArgs({options: {chromium: {type: 'string'}, headless: {type: 'boolean'},
+  'android-emulator': {type: 'string'},
   report: {type: 'string'}, 'timeout-ms': {type: 'string'}, 'existing-cookie-allow': {type: 'boolean'},
   'self-test': {type: 'boolean'}, help: {type: 'boolean'}}});
 if (options.help) {
+  console.log('Android 使用 --android-emulator emulator-端口号，在测试模拟器的普通窗口打开本机测试页。');
   console.log('用法：node apps/browser/scripts/verify-storage-partition-runtime.mjs [--chromium App路径] [--headless] [--timeout-ms 毫秒] [--report JSON路径] [--existing-cookie-allow] [--self-test]');
 } else if (options['self-test']) {
   await selfTest();
@@ -236,11 +267,18 @@ if (options.help) {
     if (options['existing-cookie-allow']) args.push('--existing-cookie-allow');
     if (options['timeout-ms']) args.push('--timeout-ms', options['timeout-ms']);
     for (const url of fixture.urls) args.push('--url', url);
-    const [code, signal] = await once(spawn(process.execPath, args, {stdio: 'inherit'}), 'exit');
+    const serial = options['android-emulator'];
+    if (serial !== undefined && (options.chromium || options.headless || !serial)) {
+      throw new Error('请单独指定有效的 Android 测试模拟器');
+    }
+    const [code, signal] = serial
+      ? await runEmulator(serial, fixture, Number(options['timeout-ms'] ?? 15000))
+      : await once(spawn(process.execPath, args, {stdio: 'inherit'}), 'exit');
     const existingCookieAllow = options['existing-cookie-allow'] === true;
     const {results, status} = evaluate(fixture.rows, code === 0, existingCookieAllow);
     const report = {kind: 'aegis-storage-partition-runtime', status, finishedAt: new Date().toISOString(),
-      chromium: options.chromium ?? process.env.AEGIS_CHROMIUM_BIN ?? null, runnerExit: {code, signal},
+      chromium: serial ? 'com.gcsa.aegis@' + serial : options.chromium ?? process.env.AEGIS_CHROMIUM_BIN ?? null,
+      runnerExit: {code, signal},
       cookiePolicy: existingCookieAllow ? 'existing-user-allow' : 'product-default',
       completedStages: fixture.rows.length, stages, hosts, results};
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');

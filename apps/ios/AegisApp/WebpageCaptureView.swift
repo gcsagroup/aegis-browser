@@ -7,6 +7,43 @@ struct WebpageCaptureItem: Identifiable {
     let id = UUID()
     let image: UIImage
     let recognizesText: Bool
+    var visibleOnly = false
+
+    // 导出、分享、OCR 只接收合成后的像素图。遮盖使用原图归一化坐标，缩放和裁剪不会改变其作用位置。
+    @MainActor
+    func rendered(crop: CGRect?, masks: [CGRect]) -> UIImage? {
+        if masks.isEmpty && crop == nil { return image }
+        guard let bitmap = image.cgImage else { return nil }
+        let width = image.size.width * image.scale
+        let height = image.size.height * image.scale
+        guard width > 0, height > 0 else { return nil }
+        let full = CGRect(x: 0, y: 0, width: width, height: height)
+        func pixels(_ selection: CGRect) -> CGRect {
+            CGRect(x: selection.minX * width, y: selection.minY * height,
+                   width: selection.width * width, height: selection.height * height)
+                .integral.intersection(full)
+        }
+        let area = crop.map(pixels) ?? full
+        guard !area.isEmpty else { return nil }
+        if masks.isEmpty && image.imageOrientation == .up {
+            return bitmap.cropping(to: area).map { UIImage(cgImage: $0) }
+        }
+        guard area.width * area.height <= 32_000_000 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = true
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: area.size, format: format).image { context in
+            context.cgContext.translateBy(x: -area.minX, y: -area.minY)
+            UIColor.white.setFill()
+            context.fill(full)
+            image.draw(in: full)
+            UIColor.black.setFill()
+            for mask in masks {
+                let region = pixels(mask)
+                if !region.isEmpty { context.fill(region) }
+            }
+        }
+    }
 }
 
 struct WebpageCaptureView: View {
@@ -16,23 +53,34 @@ struct WebpageCaptureView: View {
     @State private var zoom = 1.0
     @State private var editingCrop = false
     @State private var crop: CGRect?
+    @State private var editingMask = false
+    @State private var masks: [CGRect] = []
+    @State private var pendingMask: CGRect?
+    private var editing: Bool { editingCrop || editingMask }
     @State private var output: PNGDocument?
     @State private var saves = false
     @State private var sharedImage: WebpageCaptureItem?
     @State private var copied = false
+    @State private var showsRecognition = false
     @State private var recognizes = false
     @State private var result = ""
-    @State private var message: LocalizedStringKey?
+    @State private var message: LocalizedStringResource?
     @State private var remotePreview: OCRUploadPreview?
     @State private var recognition: Task<Void, Never>?
 
-    private var selectedImage: UIImage? {
-        guard let crop else { return item.image }
-        guard let image = item.image.cgImage else { return nil }
-        let width = Double(image.width), height = Double(image.height)
-        let rect = CGRect(x: crop.minX * width, y: crop.minY * height,
-                          width: crop.width * width, height: crop.height * height)
-        return image.cropping(to: rect.integral).map { UIImage(cgImage: $0) }
+    private var selectedImage: UIImage? { item.rendered(crop: crop, masks: masks) }
+
+    private func resetRecognition() {
+        remotePreview = nil
+        result = ""
+        message = nil
+        copied = false
+        showsRecognition = false
+    }
+
+    private var title: String {
+        if item.recognizesText { return AegisLocalization.additional("识别图片文字") }
+        return item.visibleOnly ? interfaceText("截取可见区域") : AegisLocalization.additional("整页截图")
     }
 
     var body: some View {
@@ -44,15 +92,26 @@ struct WebpageCaptureView: View {
                         imagePreview(width: width)
                             .padding(12)
                     }
-                    .scrollDisabled(editingCrop)
+                    .scrollDisabled(editing)
                     .background(.quaternary)
                 }
-                if item.recognizesText { ocrResult }
+                if showsRecognition { ocrResult }
                 controls
             }
-            .navigationTitle(item.recognizesText ? "识别图片文字" : "整页截图")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { recognizeLocally() } label: {
+                        Label(AegisLocalization.additional("识别图片文字"), systemImage: "text.viewfinder")
+                    }
+                    .disabled(editing || recognizes)
+                    .accessibilityIdentifier("capture-recognize-selection")
+                }
+            }
+            .onChange(of: crop) { _, _ in resetRecognition() }
+            .onChange(of: masks) { _, _ in resetRecognition() }
             .task {
                 if item.recognizesText { recognizeLocally() }
             }
@@ -65,7 +124,7 @@ struct WebpageCaptureView: View {
             }
             .fileExporter(isPresented: $saves, document: output, contentType: .png, defaultFilename: "Aegis") { response in
                 output = nil
-                if case .failure = response { message = "保存图片失败" }
+                if case .failure = response { message = LocalizedStringResource("保存图片失败", table: "UIExtras") }
             }
         }
     }
@@ -76,6 +135,18 @@ struct WebpageCaptureView: View {
             .resizable()
             .frame(width: width, height: height)
             .overlay(alignment: .topLeading) {
+                ForEach(Array(masks.enumerated()), id: \.offset) { _, mask in
+                    Rectangle().fill(.black)
+                        .frame(width: width * mask.width, height: height * mask.height)
+                        .position(x: width * mask.midX, y: height * mask.midY)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                }
+                if let pendingMask {
+                    Rectangle().fill(.black)
+                        .frame(width: width * pendingMask.width, height: height * pendingMask.height)
+                        .position(x: width * pendingMask.midX, y: height * pendingMask.midY)
+                        .allowsHitTesting(false)
+                }
                 if let crop {
                     Rectangle().strokeBorder(.white, lineWidth: 2)
                         .overlay { Rectangle().strokeBorder(.blue, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
@@ -83,7 +154,7 @@ struct WebpageCaptureView: View {
                         .position(x: width * crop.midX, y: height * crop.midY)
                         .allowsHitTesting(false)
                 }
-                if editingCrop {
+                if editing {
                     Rectangle().fill(.clear).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 4)
                             .onChanged { gesture in
@@ -92,8 +163,14 @@ struct WebpageCaptureView: View {
                                 let right = max(0, min(1, max(gesture.startLocation.x, gesture.location.x) / width))
                                 let bottom = max(0, min(1, max(gesture.startLocation.y, gesture.location.y) / height))
                                 if (right - left) * width >= 4, (bottom - top) * height >= 4 {
-                                    crop = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+                                    let area = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+                                    if editingMask { pendingMask = area }
+                                    else { crop = area }
                                 }
+                            }
+                            .onEnded { _ in
+                                if editingMask, let pendingMask { masks.append(pendingMask) }
+                                pendingMask = nil
                             })
                 }
             }
@@ -102,19 +179,19 @@ struct WebpageCaptureView: View {
 
     private var ocrResult: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if recognizes { ProgressView("正在识别文字…") }
+            if recognizes { ProgressView(AegisLocalization.additional("正在识别文字…")) }
             if !result.isEmpty {
                 ScrollView {
                     Text(result).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                         .accessibilityIdentifier("webpage-ocr-result")
                 }.frame(minHeight: 32, maxHeight: 120)
-                Button("复制全部文字") { UIPasteboard.general.string = result; copied = true }
+                Button(AegisLocalization.additional("复制全部文字")) { UIPasteboard.general.string = result; copied = true }
             }
             if let service = OCRService.configured(for: settings.imageOCR) {
                 Button("用服务器识别") {
-                    guard let image = selectedImage else { message = "无法读取图片"; return }
+                    guard let image = selectedImage else { message = LocalizedStringResource("无法读取图片", table: "UIExtras"); return }
                     remotePreview = OCRUploadPreview(image: image, service: service)
-                }.disabled(recognizes)
+                }.disabled(recognizes || editing)
                     .accessibilityIdentifier("webpage-ocr-remote")
             }
         }.padding(.horizontal)
@@ -123,41 +200,59 @@ struct WebpageCaptureView: View {
     private var controls: some View {
         VStack(spacing: 8) {
             if let message {
-                Text(message).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: AegisLocalization.string(message)).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("webpage-capture-status")
             }
-            if copied { Text("已复制").font(.footnote).foregroundStyle(.secondary) }
-            if editingCrop {
-                Text("拖动选取要保留的区域").font(.footnote)
+            if copied { Text(AegisLocalization.additional("已复制")).font(.footnote).foregroundStyle(.secondary) }
+            if editingMask {
+                Text(interfaceText("拖动遮盖隐私信息。识别和导出都会使用遮盖后的图片。")).font(.footnote)
+            } else if editingCrop {
+                Text(AegisLocalization.additional("拖动选取要保留的区域")).font(.footnote)
             } else {
                 Slider(value: $zoom, in: 0.55...2.3)
-                    .accessibilityLabel("缩放预览")
+                    .accessibilityLabel(AegisLocalization.additional("缩放预览"))
             }
-            HStack {
-                Button(editingCrop ? "完成裁剪" : "裁剪") { editingCrop.toggle() }
-                    .accessibilityIdentifier("webpage-crop")
-                if crop != nil { Button("恢复整张") { crop = nil } }
-                Spacer()
-                if !item.recognizesText {
-                    Menu("导出图片") {
-                        Button("复制图片") {
-                            guard let image = selectedImage else { message = "无法读取图片"; return }
-                            UIPasteboard.general.image = image
-                            copied = true
-                        }
-                        Button("保存 PNG") {
-                            guard let data = selectedImage?.pngData() else { message = "保存图片失败"; return }
-                            output = PNGDocument(data: data)
-                            saves = true
-                        }
-                        Button("分享图片") {
-                            guard let image = selectedImage else { message = "无法读取图片"; return }
-                            sharedImage = WebpageCaptureItem(image: image, recognizesText: false)
-                        }
-                    }
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack { imageActions }.fixedSize(horizontal: true, vertical: false)
+                VStack { imageActions }
             }.buttonStyle(.bordered)
         }.padding([.horizontal, .bottom])
+    }
+
+    @ViewBuilder private var imageActions: some View {
+        if !editingMask {
+            Button(editingCrop ? AegisLocalization.additional("完成裁剪") : AegisLocalization.additional("裁剪")) { editingCrop.toggle() }
+                .disabled(recognizes).accessibilityIdentifier("webpage-crop")
+            if crop != nil { Button(AegisLocalization.additional("恢复整张")) { crop = nil }.disabled(recognizes) }
+        }
+        if !editingCrop {
+            Button(editingMask ? AegisLocalization.string("完成") : interfaceText("遮盖")) {
+                if let pendingMask { masks.append(pendingMask) }
+                pendingMask = nil
+                editingMask.toggle()
+            }.disabled(recognizes).accessibilityIdentifier("webpage-mask")
+            if editingMask && !masks.isEmpty {
+                Button("撤销") { masks.removeLast() }.accessibilityIdentifier("webpage-mask-undo")
+            }
+        }
+        if !item.recognizesText && !editing {
+            Menu(AegisLocalization.additional("导出图片")) {
+                Button(AegisLocalization.additional("复制图片")) {
+                    guard let image = selectedImage else { message = LocalizedStringResource("无法读取图片", table: "UIExtras"); return }
+                    UIPasteboard.general.image = image
+                    copied = true
+                }
+                Button(AegisLocalization.additional("保存 PNG")) {
+                    guard let data = selectedImage?.pngData() else { message = LocalizedStringResource("保存图片失败", table: "UIExtras"); return }
+                    output = PNGDocument(data: data)
+                    saves = true
+                }
+                Button(AegisLocalization.additional("分享图片")) {
+                    guard let image = selectedImage else { message = LocalizedStringResource("无法读取图片", table: "UIExtras"); return }
+                    sharedImage = WebpageCaptureItem(image: image, recognizesText: false)
+                }
+            }
+        }
     }
 
     private func sendPreview(_ preview: OCRUploadPreview) -> some View {
@@ -166,7 +261,7 @@ struct WebpageCaptureView: View {
                 Image(uiImage: preview.image).resizable().scaledToFit()
                 Text("仅将预览中的图片发送给下列服务器。")
                 Text(preview.service.destination).font(.footnote).foregroundStyle(.secondary)
-                Button("发送并识别") {
+                Button(AegisLocalization.additional("发送并识别")) {
                     remotePreview = nil
                     guard OCRService.configured(for: settings.imageOCR) == preview.service else {
                         message = "服务器设置已变更，请重新打开上传预览。"
@@ -176,7 +271,7 @@ struct WebpageCaptureView: View {
                 }.buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("webpage-ocr-send")
             }.padding()
-                .navigationTitle("确认发送图片")
+                .navigationTitle(AegisLocalization.additional("确认发送图片"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { remotePreview = nil }
@@ -185,7 +280,11 @@ struct WebpageCaptureView: View {
     }
 
     private func recognizeLocally() {
-        guard let data = selectedImage?.pngData() else { message = "无法读取图片"; return }
+        guard !recognizes, !editing else { return }
+        showsRecognition = true
+        copied = false
+        message = nil
+        guard let data = selectedImage?.pngData() else { message = LocalizedStringResource("无法读取图片", table: "UIExtras"); return }
         recognizes = true
         recognition = Task {
             defer { recognizes = false }
@@ -193,15 +292,15 @@ struct WebpageCaptureView: View {
                 let text = try await Task.detached(priority: .userInitiated) { try OCRService.localText(data) }.value
                 guard !Task.isCancelled else { return }
                 result = text
-                message = text.isEmpty ? "本机未识别到文字" : nil
+                message = text.isEmpty ? LocalizedStringResource("本机未识别到文字", table: "UIExtras") : nil
             } catch {
-                if !Task.isCancelled { message = "本机识别不可用" }
+                if !Task.isCancelled { message = LocalizedStringResource("本机识别不可用", table: "UIExtras") }
             }
         }
     }
 
     private func recognizeRemotely(_ image: UIImage, service: OCRService) {
-        guard let data = image.pngData() else { message = "无法读取图片"; return }
+        guard let data = image.pngData() else { message = LocalizedStringResource("无法读取图片", table: "UIExtras"); return }
         recognizes = true
         message = nil
         recognition = Task {
@@ -210,9 +309,9 @@ struct WebpageCaptureView: View {
                 let text = try await service.recognize(data)
                 guard !Task.isCancelled else { return }
                 if !text.isEmpty { result = text }
-                message = text.isEmpty ? "服务器未识别到文字" : "已用服务器识别"
+                message = text.isEmpty ? LocalizedStringResource("服务器未识别到文字", table: "UIExtras") : "已用服务器识别"
             } catch {
-                if !Task.isCancelled { message = "服务器识别失败，可重试" }
+                if !Task.isCancelled { message = LocalizedStringResource("服务器识别失败，可重试", table: "UIExtras") }
             }
         }
     }

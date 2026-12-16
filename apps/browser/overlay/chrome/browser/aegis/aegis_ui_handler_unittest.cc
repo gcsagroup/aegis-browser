@@ -51,6 +51,7 @@
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/navigation_simulator.h"
+#include "content/public/test/scoped_web_ui_controller_factory_registration.h"
 #include "content/public/test/test_renderer_host.h"
 #include "content/public/test/test_web_ui.h"
 #include "content/public/test/web_contents_tester.h"
@@ -133,6 +134,8 @@ TEST_F(AegisUIHandlerTest, SettingsKeepLocalPacksWithoutExemptingWebOrigins) {
 
 // 既有账号存储只提供给正确路由下的直接账号文档，其他框架仍使用默认分区。
 TEST_F(AegisUIHandlerTest, LinkStorageBelongsToTheNativeAccountView) {
+  // 保留真实设置路由，避免构造依赖搜索服务的完整 SettingsUI。
+  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
   ChromeContentBrowserClient client;
   auto contents = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
   const auto account = url::Origin::Create(GURL("chrome://aegis"));
@@ -160,6 +163,8 @@ class TestLinkAccountHandler : public LinkAccountHandler {
 
 // 详情是可回访的历史条目。只有显式登录消息启动门户，其他设置路由无权发起。
 TEST_F(AegisUIHandlerTest, SettingsSignInRequiresAnActionAndKeepsTheDetailPage) {
+  // 保留真实设置路由，避免构造依赖搜索服务的完整 SettingsUI。
+  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
   for (const char* page : {"chrome://settings/aegis", link::kSettingsPage,
                            link::kProxyPage}) {
     auto tab = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
@@ -759,7 +764,7 @@ TEST_F(AegisUIHandlerTest, AdvancedDownloadsRejectUnsupportedProfiles) {
     start_metalink.Append("start-metalink");
     start_metalink.Append("request-id");
     messages.emplace_back("startMetalinkDownload", std::move(start_metalink));
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
     base::ListValue parse_torrent;
     parse_torrent.Append("parse-torrent");
     parse_torrent.Append("AA==");

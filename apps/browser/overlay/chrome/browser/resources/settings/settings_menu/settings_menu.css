@@ -36,6 +36,11 @@
 
 /* 选中背景与点击区域共用圆角，两侧留白在左右书写方向下保持对称。 */
 #menu .cr-nav-menu-item {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 44px;
+  padding-block: 10px;
+  margin-block: 1px;
   border-radius: 12px;
   margin-inline: 8px;
   padding-inline-start: 16px;
@@ -124,4 +129,31 @@
 :host-context([settings-refresh-2026]):host([collapsed]) .menu-label {
   transition-delay: 0ms;
   opacity: 0;
+}
+
+#menu .menu-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#menu .child {
+  min-height: 36px;
+  margin-inline-start: 26px;
+  padding-inline-start: 26px;
+  padding-block: 6px;
+  font-size: .94em;
+}
+
+#menu .category[active-group] {
+  font-weight: 600;
+}
+
+:host([collapsed]) #menu .category[active-group] {
+  background-color: var(--cr-nav-menu-item-background-color-selected);
+}
+
+#menu .cr-nav-menu-item:focus-visible {
+  outline: 2px solid var(--cr-focus-outline-color);
+  outline-offset: -2px;
 }

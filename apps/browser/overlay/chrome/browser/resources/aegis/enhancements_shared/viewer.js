@@ -7,6 +7,7 @@
   const maximumBytes = globalThis.AegisEnhancementsCore.limits.markdown;
   const $ = (id) => document.getElementById(id);
   let current = { text: "", title: uiText("Markdown 阅读"), baseURL: "", resources: {} },
+    loaded = false,
     remote = false,
     font = 17,
     found = -1,
@@ -113,6 +114,8 @@
       a.dataset.level = header.tagName.slice(1);
       a.addEventListener("click", (event) => {
         event.preventDefault();
+        if (!$("source").hidden) $("source-toggle").click();
+        if (narrow.matches && !$("outline").hidden) $("outline-toggle").click();
         header.scrollIntoView({ block: "start" });
       });
       $("outline").append(a);
@@ -121,7 +124,7 @@
     for (const code of $("document").querySelectorAll("pre > code")) {
       const button = document.createElement("button");
       button.className = "code-copy";
-      button.textContent = "复制";
+      button.textContent = uiText("复制");
       button.addEventListener("click", () => send("copy", code.textContent, iosToken));
       code.parentElement.prepend(button);
     }
@@ -162,7 +165,7 @@
     $("local-images").hidden = /^https?:/.test(current.baseURL);
     $("image-notice").textContent = blockedImages
       ? globalThis.AegisI18n.t("{count} 张图片尚未加载。外部图片可按需加载，本地相对图片需要授权资源目录。", {count: blockedImages})
-      : remote ? "外部图片已获准加载，仅对此次打开的文档生效。" : "";
+      : remote ? uiText("外部图片已获准加载，仅对此次打开的文档生效。") : "";
     marks = [];
     found = -1;
     lastQuery = "";
@@ -183,13 +186,14 @@
     if (typeof payload.iosToken === "string") iosRevision = payload.iosRevision;
     current = {
       text: payload.text,
-      title: String(payload.title || "Markdown 阅读").slice(0, 300),
+      title: String(payload.title || uiText("Markdown 阅读")).slice(0, 300),
       baseURL: String(payload.baseURL || ""),
       resources: payload.resources || {},
       iosToken: payload.iosToken,
     };
+    loaded = true;
     remote = false;
-    $("remote-images").textContent = "加载外部图片";
+    $("remote-images").textContent = uiText("加载外部图片");
     $("source").hidden = true;
     $("source").textContent = "";
     $("document").hidden = false;
@@ -197,7 +201,7 @@
     $("findbar").hidden = true;
     $("query").value = "";
     $("title").textContent = current.title;
-    $("origin").textContent = current.baseURL || "本地导入 · 只读";
+    $("origin").textContent = current.baseURL || uiText("本地导入 · 只读");
     document.title = current.title;
     $("notice").textContent = "";
     render();
@@ -248,9 +252,10 @@
     if (found >= 0) marks[found].scrollIntoView({ block: "center" });
     $("notice").textContent = marks.length
       ? globalThis.AegisI18n.t("第 {current} / {total} 处匹配", {current: found + 1, total: marks.length})
-      : "没有找到匹配内容。";
+      : uiText("没有找到匹配内容。");
   }
   function viewState() { send("view-state", {outline: !$("outline").hidden, source: !$("source").hidden}); }
+  const narrow = matchMedia("(max-width: 760px)");
   $("outline-toggle").onclick = () => {
     $("outline").hidden = !$("outline").hidden;
     $("outline-toggle").setAttribute("aria-expanded", String(!$("outline").hidden));
@@ -258,10 +263,13 @@
   };
   $("source-toggle").onclick = () => {
     const source = $("source");
+    const scroll = document.scrollingElement;
+    const ratio = scroll ? scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight) : 0;
     source.hidden = !source.hidden;
     if (!source.hidden && !source.hasChildNodes()) source.textContent = current.text;
     $("document").hidden = !$("source").hidden;
     $("source-toggle").setAttribute("aria-pressed", String(!$("source").hidden));
+    if (scroll) scroll.scrollTop = ratio * Math.max(0, scroll.scrollHeight - scroll.clientHeight);
     viewState();
   };
   $("copy-source").onclick = () => send("copy", current.text);
@@ -291,7 +299,7 @@
   $("remote-images").onclick = () => {
     remote = !remote;
     render();
-    $("remote-images").textContent = remote ? "停用外部图片" : "加载外部图片";
+    $("remote-images").textContent = uiText(remote ? "停用外部图片" : "加载外部图片");
   };
   $("local-images").onclick = () => send("resources", true);
   function configure(value) {
@@ -299,6 +307,13 @@
     document.body.classList.toggle("embedded", value.embedded === true);
     if (value.locale) globalThis.AegisI18n?.setLocale(value.locale);
     globalThis.AegisI18n?.translate(document);
+    if (loaded) {
+      // 元数据和正文保持原文，切换语言时只刷新阅读器提示。
+      $("title").textContent = current.title;
+      $("origin").textContent = current.baseURL || uiText("本地导入 · 只读");
+      $("remote-images").textContent = uiText(remote ? "停用外部图片" : "加载外部图片");
+      for (const button of document.querySelectorAll(".code-copy")) button.textContent = uiText("复制");
+    }
     const preferences = value.preferences || {};
     const style = document.documentElement.style;
     if (["light", "dark", "system"].includes(preferences.theme))
@@ -317,7 +332,7 @@
       if (!$("findbar").hidden) $("query").focus();
     } else if (["outline-toggle", "source-toggle", "copy-source", "remote-images"].includes(value)) $(value).click();
   }
-  if (matchMedia("(max-width: 760px)").matches) $("outline-toggle").click();
+  if (narrow.matches) $("outline-toggle").click();
   window.addEventListener("message", (event) => {
     if (event.source !== parent || event.origin !== "chrome://aegis") return;
     if (event.data?.type === "load") load(event.data.value);

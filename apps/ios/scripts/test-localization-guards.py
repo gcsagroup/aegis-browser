@@ -54,6 +54,18 @@ class LocalizationGuardTests(unittest.TestCase):
             with self.assertRaises((ValueError, KeyError)):
                 self.checks.validate_catalog(self.coverage, changed, self.probes)
 
+    def test_feature_catalog_requires_nonempty_translations_and_preserves_arguments(self):
+        catalog = json.loads((self.checks.ROOT / "AegisApp/UIExtras.xcstrings").read_text())
+        locales = set(self.coverage["resourceLocales"])
+        self.checks.validate_feature_catalog(catalog, locales)
+        for mutation in (lambda row: row.pop("de"),
+                         lambda row: row["en"]["stringUnit"].update(value=" "),
+                         lambda row: row["zh-Hant"]["stringUnit"].update(value="額外參數 %lld")):
+            changed = copy.deepcopy(catalog)
+            mutation(changed["strings"]["无法截取整页"]["localizations"])
+            with self.assertRaises(ValueError):
+                self.checks.validate_feature_catalog(changed, locales)
+
     def test_agent_table_rejections(self):
         original = json.loads((self.checks.ROOT / "AgentKit/AgentErrors.xcstrings").read_text())
         key = next(iter(original["strings"]))

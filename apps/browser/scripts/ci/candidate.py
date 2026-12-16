@@ -132,8 +132,10 @@ def verify_tree(src, base, patches):
         env = dict(offline_env, GIT_INDEX_FILE=str(temporary / 'index'),
                    GIT_OBJECT_DIRECTORY=str(objects))
         git(src, 'read-tree', base, env=env)
-        for name in series(patches):
-            git(src, 'apply', '--cached', '--whitespace=nowarn', str(patches / name), env=env)
+        # 按顺序分批重放，避免为每个补丁重写整个 Chromium 索引，也限制 Windows 命令行长度。
+        files = [str(patches / name) for name in series(patches)]
+        for start in range(0, len(files), 32):
+            git(src, 'apply', '--cached', '--whitespace=nowarn', *files[start:start + 32], env=env)
         expected = git(src, 'write-tree', env=env)
         actual = git(src, 'rev-parse', 'HEAD^{tree}', env=offline_env)
         if expected != actual:
@@ -228,25 +230,39 @@ def build_targets(name, features):
                ['chrome', 'aegis_agent_core_unittests', 'aegis_github_update_unittests'])
     if name == 'windows':
         targets.append('mini_installer')
+    if name in ('mac', 'windows'):
+        targets.append('aegis_torrent_unittests')
     for feature in features:
         if RELEASE_PLATFORM[name] in feature['platforms']:
             targets.extend(feature.get('nativeTargets', []))
     return list(dict.fromkeys(targets))
 
 
-def gesture_cases(summary, filters):
+def checked_cases(summary, filters, suite):
     """按测试程序列出的用例核对实际执行，任何遗漏、跳过或重试都保留为失败。"""
     def selected(name):
         return any(fnmatch.fnmatchcase(name, pattern) for pattern in filters)
     expected = {name for name in summary['all_tests'] if selected(name)}
     iterations = summary['per_iteration_data']
     if not expected or len(iterations) != 1 or {n for n in iterations[0] if selected(n)} != expected:
-        raise ValueError('手势测试清单为空或实际执行不完整')
+        raise ValueError(suite + '测试清单为空或实际执行不完整')
     for name in expected:
         attempts = iterations[0][name]
         if len(attempts) != 1 or attempts[0].get('status') != 'SUCCESS':
-            raise ValueError('手势用例失败、跳过或发生重试：' + name)
+            raise ValueError(suite + '用例失败、跳过或发生重试：' + name)
     return expected
+
+
+def gesture_cases(summary, filters):
+    return checked_cases(summary, filters, '手势')
+
+
+def torrent_cases(summary):
+    cases = checked_cases(summary, ['*'], 'BT')
+    if ('AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds' not in cases or
+            not any(case.startswith('AegisTorrentSafetyTest.') for case in cases)):
+        raise ValueError('BT 缺少安全测试或本机双节点传输测试')
+    return sorted(cases)
 
 
 def run_gesture_tests(feature, name, src, out, evidence, minimum):
@@ -427,16 +443,33 @@ def build(name, evidence, *, mac_upstream=False):
                 gn = src / 'buildtools' / {'mac': 'mac', 'windows': 'win', 'android': 'linux64'}[name] / ('gn.exe' if name == 'windows' else 'gn')
                 ninja = src / 'third_party/ninja' / ('ninja.exe' if name == 'windows' else 'ninja')
                 targets = baseline['nativeTargets']
+                if name == 'windows':
+                    run([sys.executable, '-B', BROWSER / 'scripts/bootstrap-torrent-deps.py',
+                         '--root', src / 'third_party/aegis_libtorrent'],
+                        src, evidence / 'torrent-dependencies.log', src, minimum)
                 if name == 'android':
+                    run(['/bin/bash', BROWSER / 'scripts/build-android-torrent.sh', out],
+                        src, evidence / 'android-torrent.log', src, minimum)
                     run(['/bin/bash', BROWSER / 'scripts/build-android-access-core.sh', src, out],
                         src, evidence / 'android-access-core.log', src, minimum)
                 run([gn, 'gen', out, '--check'], src, evidence / 'gn.log', src, minimum)
                 run([ninja, '-C', out, '-j', str(max(1, int(config.get('jobs', 6)))), *targets], src, evidence / 'build.log', src, minimum)
                 result['build'] = 'passed'
+                product = out / {'windows': 'resources.pak', 'mac': 'Aegis Browser.app',
+                                 'android': 'apks/ChromePublic.apk'}[name]
+                run([sys.executable, '-B', BROWSER / 'scripts/verify-file-viewer-resources.py',
+                     '--product', '--src', src, '--out', out, product],
+                    src, evidence / 'product-resources.log', src, minimum)
                 if name != 'android':
-                    for target in targets[1:3]:
+                    for target in (*targets[1:3], 'aegis_torrent_unittests'):
                         binary = out / (target + ('.exe' if name == 'windows' else ''))
-                        run([binary, '--test-launcher-jobs=2', '--test-launcher-print-test-stdio=always'], src, evidence / (target + '.log'), src, minimum)
+                        args = [binary, '--test-launcher-jobs=2', '--test-launcher-print-test-stdio=always']
+                        if target == 'aegis_torrent_unittests':
+                            report = Path(tempfile.mkdtemp(prefix='torrent-', dir=evidence)) / 'summary.json'
+                            args += ['--test-launcher-retry-limit=0', '--test-launcher-summary-output=' + str(report)]
+                        run(args, src, evidence / (target + '.log'), src, minimum)
+                        if target == 'aegis_torrent_unittests':
+                            result['torrentCases'] = torrent_cases(json.loads(report.read_text(encoding='utf-8')))
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'

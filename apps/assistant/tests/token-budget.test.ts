@@ -18,7 +18,7 @@ import { projectTranscript } from '../src/client/transcript.ts';
 test('counter follows the standard API mount through a reverse-proxy prefix without probing other paths', async t => {
   const paths: string[] = [], counts: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
-    paths.push(request.url!); let body = ''; for await (const chunk of request) body += chunk;
+    paths.push(request.url!); let body = ''; for await (const chunk of request.setEncoding('utf8')) body += chunk;
     counts.push(JSON.parse(body)); response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ count: 12345, max_model_len: 65536 }));
   });
@@ -59,7 +59,8 @@ test('official adapter budgets the final system, history, tools and thinking tem
   const counted: Record<string, any>[] = [], sent: Record<string, any>[] = [];
   let input = 36887, upstreamWindow = 65536;
   const server = createServer(async (request, response) => {
-    let body = ''; for await (const chunk of request) body += chunk;
+    // 汉字的 UTF-8 字节可能分散在多个请求块中，按流连续解码。
+    let body = ''; for await (const chunk of request.setEncoding('utf8')) body += chunk;
     const value = JSON.parse(body);
     if (request.url === '/tokenize') { counted.push(value); response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ count: input, max_model_len: upstreamWindow })); return; }
     assert.equal(request.url, '/v1/chat/completions'); sent.push(value); response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -149,7 +150,7 @@ test('official Client stop aborts token counting; count failure sends no generat
   let mode = 'hold', generated = 0;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>();
   const server = createServer(async (request, response) => {
-    let body = ''; for await (const chunk of request) body += chunk;
+    let body = ''; for await (const chunk of request.setEncoding('utf8')) body += chunk;
     if (request.url === '/tokenize') {
       if (mode === 'hold') { response.once('close', () => disconnected.resolve()); entered.resolve(); await release.promise; }
       if (mode === 'fail') { response.writeHead(500); response.end('PRIVATE ERROR'); return; }

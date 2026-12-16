@@ -162,3 +162,56 @@ public final class ReadingLibrary: ObservableObject {
         return key
     }
 }
+
+/// 阅读清单仅保存网页标题、网址和已读状态。正文、PDF、翻译与私人批注始终留在原资料库。
+public struct BrowserReadingLink: Codable, Equatable, Sendable {
+    public let title: String
+    public var read: Bool
+
+    public init(title: String, read: Bool = false) {
+        self.title = title
+        self.read = read
+    }
+}
+
+extension ReadingLibrary {
+    public var readingListURL: URL { fileURL.appendingPathExtension("links") }
+    private var listBinding: Data { Data("aegis-reading-list-v1".utf8) }
+
+    private func validateLinks(_ rows: [String: BrowserReadingLink]) throws {
+        guard rows.allSatisfy({ key, row in
+            guard let url = URL(string: key, encodingInvalidCharacters: false),
+                  url.host?.isEmpty == false, row.title.utf8.count <= 65_536 else { return false }
+            return WorkspaceStore.persistableURLs([url]).first?.absoluteString == key
+        }) else { throw ReadingLibraryError.invalidRecord }
+    }
+
+    public func readingList() throws -> [String: BrowserReadingLink] {
+        let bytes: Data
+        do { bytes = try Data(contentsOf: readingListURL) }
+        catch CocoaError.fileReadNoSuchFile { return [:] }
+        guard bytes.count <= 8_100_000 else { throw ReadingLibraryError.capacity }
+        let clear = try AES.GCM.open(AES.GCM.SealedBox(combined: bytes),
+                                     using: encryptionKey(create: false), authenticating: listBinding)
+        let rows = try JSONDecoder().decode([String: BrowserReadingLink].self, from: clear)
+        try validateLinks(rows)
+        return rows
+    }
+
+    public func replaceReadingList(_ next: [String: BrowserReadingLink],
+                                   expected: [String: BrowserReadingLink]) throws {
+        guard readable else { throw ReadingLibraryError.unreadable }
+        guard try readingList() == expected else { throw ReadingLibraryError.changed }
+        guard next != expected else { return }
+        try validateLinks(next)
+        let clear = try JSONEncoder().encode(next)
+        guard clear.count <= 8_000_000 else { throw ReadingLibraryError.capacity }
+        guard let bytes = try AES.GCM.seal(clear, using: encryptionKey(create: true),
+                                          authenticating: listBinding).combined else {
+            throw ReadingLibraryError.unreadable
+        }
+        try FileManager.default.createDirectory(at: readingListURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try bytes.write(to: readingListURL, options: [.atomic, .completeFileProtection])
+    }
+}

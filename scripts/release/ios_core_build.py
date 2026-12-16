@@ -2,6 +2,7 @@
 """Build the pinned iOS binding with a private, reproducible gomobile layout."""
 
 import argparse
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -340,6 +341,13 @@ def publish(root, output, digest):
     (output / "compiled-bridge.sha256").write_text(digest + "\n")
 
 
+def preparation_stage(name):
+    # gomobile 工作目录退出时即销毁。只在归档作业的专用临时区留下固定阶段标记。
+    if scratch := os.environ.get("IOS_CI_SCRATCH"):
+        with suppress(OSError):
+            (Path(scratch) / ("ios-stage-" + name)).mkdir(mode=0o700, exist_ok=True)
+
+
 def build(repo, lock, output, record_for):
     source = json.loads(lock.read_bytes())
     xray = source["xrayCore"]
@@ -379,13 +387,16 @@ def build(repo, lock, output, record_for):
         module = module_file(go, bridge, env)
         require(module["Module"]["Path"] == BRIDGE_MODULE and not module.get("Replace"),
                 "unexpected EmbeddedCore source module or replacement")
+        preparation_stage("modules")
         run([go, "mod", "tidy"], cwd=bridge, env=env)
         plain_tree(bridge)
         digest = directory_digest(bridge)
         require(digest == directory_digest(source_bridge) and any(
             xray["commit"][:12] in (bridge / file).read_text() for file in ("go.mod", "go.sum")),
             "bridge differs from the measured source or Xray pin")
+        preparation_stage("notices")
         verify_ios_runtime_notices(repo, go, bridge, env)
+        preparation_stage("tools")
         gomobile, gobind = mobile_tools(go, toolchain, root, env, bridge)
         wrappers = root / "bin"
         wrappers.mkdir()
@@ -401,9 +412,11 @@ def build(repo, lock, output, record_for):
                          CLANG_MODULE_CACHE_PATH=str(root / "clang-module-cache"),
                          AEGIS_BIND_ROOT=str(root), AEGIS_BIND_GO=str(go), AEGIS_BIND_GOFLAGS=env["GOFLAGS"],
                          AEGIS_BIND_XCODEBUILD=str(Path(packager).absolute()))
+        preparation_stage("bind")
         print("building AegisEmbeddedCore.xcframework (ios + iossimulator)...", flush=True)
         run([tool_aliases / "gomobile", "bind", "-target", "ios,iossimulator", "-iosversion", "15.0",
              "-trimpath", "-ldflags", "-buildid=", "-o", root / XCFRAMEWORK, "."], cwd=bridge, env=bound_env)
+        preparation_stage("slices")
         plain_tree(bridge)
         require(directory_digest(bridge) == digest, "EmbeddedCore build copy changed during gomobile bind")
         normalize_xcframework(root / XCFRAMEWORK)
@@ -413,6 +426,7 @@ def build(repo, lock, output, record_for):
         (output / "slice-digests.txt").write_text(result)
         print(result, end="")
         if record_for:
+            preparation_stage("record")
             manifest = record(repo, lock, output, mode, *record_for, apple=apple, go=go, tools=(gomobile, gobind), env=env)
             print(json.dumps(manifest, sort_keys=True))
 
@@ -444,6 +458,7 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode if error.returncode >= 0 else 128 - error.returncode)
     except subprocess.TimeoutExpired:
+        preparation_stage("timeout")
         sys.exit("EmbeddedCore private binding tool operation timed out")
     except (KeyError, OSError, TypeError, ValueError) as error:
         sys.exit(str(error))

@@ -54432,7 +54432,7 @@ index 2d43ea9647c8547b173fa9847dc736315ab0c2a0..57318f82c6e19d6356671bf8998f5fc7
    // support SourceDefinedId callers probably expect the ids to match indicating
    // a task-level equality but for clients without id equality is used only to
 diff --git a/components/actor/public/mojom/actor_types.mojom b/components/actor/public/mojom/actor_types.mojom
-index 72572fe691d0f10666d35e7945cb945893becd5a..ae427dd5d5c5720153f25bfe653dd3b2b82ca265 100644
+index cb02f18b9c6dc4f6b2404436c8fcc73cc14ca3c2..253486a87629f0d113ee32238f43806e62d17e94 100644
 --- a/components/actor/public/mojom/actor_types.mojom
 +++ b/components/actor/public/mojom/actor_types.mojom
 @@ -294,6 +294,10 @@ enum ActionResultCode {
@@ -54844,7 +54844,7 @@ index eeeb82bb42d7e4b83ad05a1b416c262d6f777193..ca07612bc025279f1cea4fe76e11e92c
  
    // Delegate interface for feature-specific hooks.
 diff --git a/content/browser/renderer_host/navigation_controller_impl.cc b/content/browser/renderer_host/navigation_controller_impl.cc
-index 6a32810289d3e68d8332c06ac5d64fd39847f71a..df8c9339b68750cc387eb587c6960cf2ea31b40c 100644
+index c5dd18784f0f614bd050e0d8612a3501d1c16af8..888328e9f5d502cd41da3a68fb9dfa8378515de1 100644
 --- a/content/browser/renderer_host/navigation_controller_impl.cc
 +++ b/content/browser/renderer_host/navigation_controller_impl.cc
 @@ -133,6 +133,13 @@
@@ -55058,7 +55058,7 @@ index 6a32810289d3e68d8332c06ac5d64fd39847f71a..df8c9339b68750cc387eb587c6960cf2
    // navigation affects any frame outside the frame's subtree.
    if (initiator_rfh && initiator_rfh->IsSandboxed(
 diff --git a/content/browser/renderer_host/navigation_controller_impl.h b/content/browser/renderer_host/navigation_controller_impl.h
-index 6d11f52f3dc4d33e5dce7c87ee6a85fb2b7edea3..feb0e2b58b7fb2cd59c5bd45dc28a5a623f06d16 100644
+index 991212a08802cbfb44a5b8daf5bdbf419e0b5361..13f5477dddbe3e1f7fd5a4f718ac2c24dbdd55e6 100644
 --- a/content/browser/renderer_host/navigation_controller_impl.h
 +++ b/content/browser/renderer_host/navigation_controller_impl.h
 @@ -30,6 +30,7 @@
@@ -55110,7 +55110,7 @@ index 6d11f52f3dc4d33e5dce7c87ee6a85fb2b7edea3..feb0e2b58b7fb2cd59c5bd45dc28a5a6
    // Helper function used by FindFramesToNavigate to determine the appropriate
    // action to take for a particular frame while navigating to
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index 589942878e50712a094199f25a1b0a7bab3078c5..8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e 100644
+index 32edbd350c8d68198f6dd7943fb1274430124edf..63efc989963914d309817d2f7b43084b379094cd 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -136,6 +136,7 @@
@@ -55201,7 +55201,7 @@ index 589942878e50712a094199f25a1b0a7bab3078c5..8c70e6b6bbedd53cba289e51643e6fe3
  ReloadType NavigationRequest::NavigationTypeToReloadType(
      blink::mojom::NavigationType type) {
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index 861b89ba9b5a3f991bf72064fdc244551550998b..9545ab701f504d85c9bef10cf6a00cf11f476583 100644
+index cc09f29d95d07215189fcd7f3cc9d7d4ca41f5ff..c6882e3c740ead8e5dc2ca83f41b70774b7c2bf0 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -5787,8 +5787,24 @@ FrameTree* WebContentsImpl::CreateNewWindow(
@@ -60237,7 +60237,7 @@ index eb18fbafe0284eed0e15c0623ba4dde4bbbb3e24..c3703d0220d6a0b2ee0f6b89b93447bd
  
    // The document the mouse was last dragged over.
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 6a224685eb8c57db7c135179c952afca67d7cbb8..d0655aaea4aaf2304677d973e21b98028ce9615e 100644
+index 86d7c39f7e8b83af0eb39ef56a8d2a259cca72b7..14af111c0fd03910ff24b4042e850b44009e6965 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -5,6 +5,7 @@
@@ -60935,7 +60935,7 @@ index d613bf96a3d9e29333ab7a258eb64045193ac5df..5298ed48ba84cfee217f11406042f9d7
    frame_test_helpers::LoadHTMLString(
        helper_.LocalMainFrame(),
 diff --git a/tools/metrics/histograms/metadata/actor/enums.xml b/tools/metrics/histograms/metadata/actor/enums.xml
-index 9a9f3c816f37062522e685196015fd4652667bb8..2db1bb5d84cd01a0604b472db8600e179a52d92b 100644
+index 2bffdccda376335ef56582e1552b85a2a7e6e7b0..f2b4e8bda1029c350627111fe72b1244d788ed20 100644
 --- a/tools/metrics/histograms/metadata/actor/enums.xml
 +++ b/tools/metrics/histograms/metadata/actor/enums.xml
 @@ -100,6 +100,7 @@ chromium-metrics-reviews@google.com.

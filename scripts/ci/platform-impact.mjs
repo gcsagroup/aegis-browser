@@ -143,7 +143,12 @@ const iosReleaseInputs = new Set([
   'scripts/release/verify-signed-ios.py',
 ]);
 const sharedIosTestInput = 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json';
+// 两端共享下载引擎源码、依赖清单和许可文件。JNI 入口只由 Android 链接。
+const mobileTorrentInput = path => path.startsWith('apps/browser/mobile-torrent/')
+  || path === 'apps/browser/scripts/bootstrap-torrent-deps.py'
+  || path.startsWith('apps/browser/overlay/third_party/aegis_libtorrent/');
 const sharedIosProductInput = path => path === 'packages/core/src/tracker/builtin-rules.ts'
+  || (mobileTorrentInput(path) && path !== 'apps/browser/mobile-torrent/android_jni.cc')
   || path.startsWith('apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/')
   || path.startsWith('apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/');
 const chromiumVersion = 'apps/browser/CHROMIUM_VERSION';
@@ -242,6 +247,7 @@ const selectsIos = path => path.startsWith('apps/ios/')
   || iosFastlaneTest.test(path)
   || iosReleaseInputs.has(path);
 const needsIosCompile = path => sharedIosProductInput(path)
+  || path.startsWith('assets/site-panel/')
   || accessNoticeInput(path)
   || iosArchiveRuntime.has(path)
   || (path.startsWith('apps/ios/') && !path.startsWith('apps/ios/Tests/')
@@ -249,6 +255,8 @@ const needsIosCompile = path => sharedIosProductInput(path)
   || (iosArchiveInputs.has(path) && !path.startsWith('scripts/release/test_'))
   || path === '.github/workflows/ios-release-validation.yml';
 const selectsAndroid = path => path.startsWith('apps/browser/patches-android/')
+  || mobileTorrentInput(path)
+  || path === 'apps/browser/scripts/build-android-torrent.sh'
   || path === 'apps/browser/ci-pins/android.json'
   || path === 'apps/browser/args/aegis-android.gn'
   || path === 'apps/browser/args/android-delivery-version.json'
@@ -319,6 +327,8 @@ const classifyPath = path => {
     selected.macos = true;
     if (!path.startsWith('docs/') && !path.endsWith('.md')) selected.android = true;
   }
+  // 额外的 Xcode 资源也需要 iOS 验证，保留其他平台原有的共享资源检查。
+  if (path.startsWith('assets/site-panel/') || path.startsWith('fixtures/access/share-links/')) selected.ios = true;
   return selected;
 };
 const isUnsafe = change => change.status === 'D' || change.status === 'T'

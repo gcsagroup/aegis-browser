@@ -8,6 +8,11 @@ const copy = new Map(Object.entries({
   unavailable: ['The page could not be captured.', '无法截取这个网页。', '無法截取這個網頁。'],
   large: ['The page exceeds the capture size limit.', '网页超出整页截图的大小上限。', '網頁超出整頁截圖的大小上限。'],
   crop: ['Crop', '裁剪', '裁剪'],
+  mask: ['Redact', '遮盖', '遮蓋'],
+  maskDone: ['Finish redacting', '完成遮盖', '完成遮蓋'],
+  undoMask: ['Undo redaction', '撤销遮盖', '復原遮蓋'],
+  maskHelp: ['Drag to cover sensitive content before sharing.', '拖动遮盖敏感内容，确认后再分享。', '拖曳遮蓋敏感內容，確認後再分享。'],
+  localRetry: ['Recognize on device', '在本机重新识别', '在本機重新辨識'],
   cropDone: ['Done cropping', '完成裁剪', '完成裁剪'],
   select: ['Drag to select what to keep.', '拖动选取要保留的区域。', '拖曳選取要保留的區域。'],
   reset: ['Reset crop', '恢复整张', '還原整張'],
@@ -42,6 +47,34 @@ const source = $('source');
 const paper = $('paper');
 const dialog = $('confirmation');
 let selection;
+let masking = false;
+let imageRevision = 0;
+let localRequest = 0;
+const masks = [];
+function invalidateResults() {
+  ++imageRevision;
+  requestImage = undefined;
+  setText('');
+}
+function renderMasks() {
+  const layer = $('masks');
+  layer.replaceChildren();
+  for (const area of masks) {
+    const mark = document.createElement('div');
+    mark.style.inset = `${area.top * 100}% ${(1 - area.right) * 100}% ${(1 - area.bottom) * 100}% ${area.left * 100}%`;
+    layer.append(mark);
+  }
+  updateEditButtons();
+}
+
+// 工具栏可能换行。开始拖动前就给撤销和重置留出位置，避免首次拖动时画布跳动。
+function updateEditButtons() {
+  $('undo-mask').hidden = !masking && !masks.length;
+  $('undo-mask').disabled = !masks.length;
+  $('reset').hidden = !cropped && !selection;
+  $('reset').disabled = !selection;
+}
+
 let start;
 let cropped = false;
 let requestImage;
@@ -81,6 +114,14 @@ function capturePNG(ocr = false) {
   const context = canvas.getContext('2d');
   if (!context) return Promise.resolve(null);
   context.drawImage(source, x, y, width, height, 0, 0, width, height);
+  // 在原图像素上向外取整并实心覆盖。存储、剪贴板、本机识别和外发使用同一份像素。
+  for (const area of masks) {
+    const left = Math.floor(area.left * source.naturalWidth);
+    const top = Math.floor(area.top * source.naturalHeight);
+    context.fillStyle = '#000';
+    context.fillRect(left - x, top - y, Math.ceil(area.right * source.naturalWidth) - left,
+        Math.ceil(area.bottom * source.naturalHeight) - top);
+  }
   return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }
 
@@ -90,17 +131,21 @@ function setText(text) {
 }
 
 async function localRecognition() {
+  const revision = imageRevision;
+  const attempt = ++localRequest;
+  if (remoteBusy) return;
+  remoteStarted = false;
   status('local');
   try {
     const image = await capturePNG(true);
     if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
     const native = await sendWithPromise('aegisCaptureLocalOCR', await base64Image(image));
     const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
-    if (remoteStarted) return;
+    if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
     if (result.text) setText(result.text);
     status(result.text ? '' : result.available ? 'empty' : 'noLocal');
   } catch (_) {
-    if (!remoteStarted) status('noLocal');
+    if (!remoteStarted && attempt === localRequest && revision === imageRevision) status('noLocal');
   }
 }
 
@@ -150,23 +195,37 @@ async function refreshRemoteAvailability() {
 }
 
 function addEvents() {
-  $('crop').onclick = () => {
-    cropped = !cropped;
-    paper.classList.toggle('cropping', cropped);
+  function setMode(crop, mask) {
+    cropped = crop;
+    masking = mask;
+    paper.classList.toggle('cropping', cropped || masking);
     $('crop').textContent = t(cropped ? 'cropDone' : 'crop');
-    if (cropped) status('select');
-    else status('');
+    $('mask').textContent = t(masking ? 'maskDone' : 'mask');
+    $('crop').setAttribute('aria-pressed', String(cropped));
+    $('mask').setAttribute('aria-pressed', String(masking));
+    updateEditButtons();
+    status(masking ? 'maskHelp' : cropped ? 'select' : '');
+  }
+  $('crop').onclick = () => setMode(!cropped, false);
+  $('mask').onclick = () => setMode(false, !masking);
+  $('undo-mask').onclick = () => {
+    masks.pop();
+    renderMasks();
+    invalidateResults();
   };
+  $('local-retry').onclick = localRecognition;
   $('reset').onclick = () => {
     selection = undefined;
-    $('reset').hidden = true;
+    invalidateResults();
+    updateEditButtons();
     renderSelection();
   };
   $('zoom').oninput = resize;
   new ResizeObserver(resize).observe($('preview'));
   source.onpointerdown = event => {
-    if (!cropped || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if ((!cropped && !masking) || start || (event.pointerType === 'mouse' && event.button !== 0)) return;
     start = position(event);
+    if (masking) masks.push({left: start[0], top: start[1], right: start[0], bottom: start[1]});
     source.setPointerCapture(event.pointerId);
   };
   function updateSelection(event) {
@@ -174,15 +233,27 @@ function addEvents() {
     const [x, y] = position(event);
     if (Math.abs(x - start[0]) * source.naturalWidth < 2 ||
         Math.abs(y - start[1]) * source.naturalHeight < 2) return;
-    selection = {left: Math.min(x, start[0]), right: Math.max(x, start[0]),
-                 top: Math.min(y, start[1]), bottom: Math.max(y, start[1])};
-    renderSelection();
+    const area = {left: Math.min(x, start[0]), right: Math.max(x, start[0]),
+                  top: Math.min(y, start[1]), bottom: Math.max(y, start[1])};
+    invalidateResults();
+    if (masking) {
+      masks[masks.length - 1] = area;
+      renderMasks();
+    } else {
+      selection = area;
+      renderSelection();
+    }
   }
   source.onpointermove = updateSelection;
   source.onpointerup = updateSelection;
   source.onlostpointercapture = () => {
+    const last = masks.at(-1);
+    if (masking && last && last.left === last.right) {
+      masks.pop();
+      renderMasks();
+    }
     start = undefined;
-    $('reset').hidden = !selection;
+    updateEditButtons();
   };
   $('copy').onclick = async () => {
     try {
@@ -212,13 +283,19 @@ function addEvents() {
     catch (_) { $('text').select(); status('copyFailed'); }
   };
   $('server').onclick = async () => {
-    if (dialog.open || $('server').disabled) return;
+    if (dialog.open || $('server').disabled || start) return;
+    const revision = imageRevision;
     $('server').disabled = true;
     try {
       const blob = await capturePNG(true);
       if (!blob || blob.size > 8 * 1024 * 1024) { status('limited'); return; }
       requestImage = await base64Image(blob);
       const destination = await sendWithPromise('aegisCapturePrepareRemoteRequest');
+      if (revision !== imageRevision) {
+        requestImage = undefined;
+        status('retry');
+        return;
+      }
       if (!destination) {
         requestImage = undefined;
         $('server').hidden = true;
@@ -243,6 +320,7 @@ function addEvents() {
     event.preventDefault();
     if (!event.isTrusted || !requestImage || remoteBusy) return;
     const captured = requestImage;
+    const revision = imageRevision;
     dialog.close();
     remoteBusy = true;
     remoteStarted = true;
@@ -250,6 +328,7 @@ function addEvents() {
     status('sending');
     try {
       const result = await sendWithPromise('aegisCaptureRemoteOCRRequiringGesture', captured);
+      if (revision !== imageRevision) return;
       if (result.text) setText(result.text);
       status(result.settingsChanged ? 'settingsChanged' :
           result.ok ? result.text ? 'remoteDone' : 'noText' : 'retry');
@@ -265,6 +344,7 @@ function addEvents() {
 
 async function startPreview() {
   for (const [id, key] of Object.entries({
+    mask: 'mask', 'undo-mask': 'undoMask', 'local-retry': 'localRetry',
     crop: 'crop', reset: 'reset', 'zoom-text': 'zoom', copy: 'copy', save: 'save', share: 'share',
     'copy-text': 'copyText', server: 'server', 'confirmation-title': 'confirm', send: 'send', cancel: 'cancel',
   })) $(id).textContent = t(key);

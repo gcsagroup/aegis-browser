@@ -4,6 +4,7 @@ import Foundation
 
 @MainActor
 final class AgentCenterModel: ObservableObject {
+    static let grantLifetime: TimeInterval = 300
     enum Screen: Equatable {
         case catalog
         case consent
@@ -202,15 +203,12 @@ final class AgentCenterModel: ObservableObject {
 
     /// 第一次真实用户手势只授予任务，并生成最终计划 target 与待确认快照。
     func approve() {
-        guard let selectedKind, let consent else { return }
+        guard selectedKind == .browserManager, let consent else { return }
         let undoContext = pendingUndoContext
         let activeBroker = broker
         let generation = operationGeneration
         let planID = UUID()
         let transactionID = UUID()
-        let bookmarkRootIDs: Set<UUID> = selectedKind == .browserManager
-            ? [dataStore.bookmarkRootID]
-            : []
         let grant = TaskGrant(
             taskID: UUID(),
             grantID: UUID(),
@@ -226,11 +224,11 @@ final class AgentCenterModel: ObservableObject {
             costBudget: 0,
             tabScope: TabScope(approvedExistingTabIDs: [], mayCreateTabs: false),
             bookmarkScope: BookmarkScope(
-                rootIDs: bookmarkRootIDs,
-                mayWrite: selectedKind == .browserManager
+                rootIDs: [dataStore.bookmarkRootID],
+                mayWrite: true
             ),
             downloadScope: DownloadScope(approvedExistingIDs: [], mayStartDownloads: false),
-            expiresAt: Date().addingTimeInterval(300),
+            expiresAt: Date().addingTimeInterval(Self.grantLifetime),
             policyVersion: "ios-policy-v1",
             modelVersion: "deterministic-local-v1",
             modelDestination: nil
@@ -257,40 +255,13 @@ final class AgentCenterModel: ObservableObject {
                     return
                 }
 
-                if selectedKind == .browserManager {
-                    try await prepareBookmarkActionApproval(
-                        grant: grant,
-                        planID: planID,
-                        transactionID: transactionID,
-                        broker: activeBroker,
-                        generation: generation
-                    )
-                    operationTask = nil
-                    return
-                }
-
-                try await Task.sleep(for: .milliseconds(180))
-                try requireCurrent(generation, broker: activeBroker)
-                try await authorizeReadWorkflow(
-                    selectedKind,
-                    origin: consent.origins[0],
-                    broker: activeBroker
+                try await prepareBookmarkActionApproval(
+                    grant: grant,
+                    planID: planID,
+                    transactionID: transactionID,
+                    broker: activeBroker,
+                    generation: generation
                 )
-                try requireCurrent(generation, broker: activeBroker)
-                let workflowResult = engine.run(selectedKind)
-                if workflowResult.requiresUserHandoff {
-                    await activeBroker.enterUserTakeover()
-                } else {
-                    try await activeBroker.beginVerification()
-                    try await activeBroker.completeVerified()
-                }
-                try requireCurrent(generation, broker: activeBroker)
-                let completedState = await activeBroker.state
-                try requireCurrent(generation, broker: activeBroker)
-                wireState = completedState
-                result = workflowResult
-                UserDefaults.standard.set(false, forKey: "aegis.incompleteTask")
-                screen = .result
                 operationTask = nil
             } catch {
                 await handleFailure(
@@ -683,22 +654,6 @@ final class AgentCenterModel: ObservableObject {
             removedDuplicateCount: receipt.removedDuplicateIDs.count,
             undoAvailable: true
         )
-    }
-
-    private func authorizeReadWorkflow(
-        _ kind: AgentWorkflowKind,
-        origin: String,
-        broker activeBroker: AgentBroker
-    ) async throws {
-        switch kind {
-        case .research, .shopping:
-            try await activeBroker.authorizeRead(tool: "page.observe", topOrigin: origin)
-            try await activeBroker.authorizeRead(tool: "page.extract", topOrigin: origin)
-        case .safeDownload:
-            try await activeBroker.authorizeRead(tool: "downloads.verify", topOrigin: origin)
-        case .browserManager:
-            throw AgentContractError.invalidState
-        }
     }
 
     private func replaceBroker() {

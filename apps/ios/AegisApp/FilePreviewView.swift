@@ -1,3 +1,4 @@
+import BrowserKit
 import QuickLook
 import SwiftUI
 import WebKit
@@ -7,6 +8,10 @@ struct FilePreviewView: View {
     var fromDownloads = false
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
+    @State private var saveCopy = false
+    @State private var saved = false
+    @State private var pdfSource: FilePreviewItem?
+    @State private var draft: ReadingRecord?
 
     var usesSystemPreview: Bool {
         (fromDownloads || FilePreviewItem.systemExtensions.contains(item.url.pathExtension.lowercased()))
@@ -30,17 +35,40 @@ struct FilePreviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
-                ToolbarItem(placement: .bottomBar) {
-                    ShareLink(item: item.url) {
-                        HStack {
-                            Image(systemName: "square.and.arrow.up")
-                            Text("用其他应用打开")
-                        }
+                if item.url.pathExtension.lowercased() == "pdf" {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("阅读与批注", systemImage: "highlighter") { pdfSource = item }
+                            .accessibilityIdentifier("preview-pdf-reading")
                     }
-                    .accessibilityLabel("用其他应用打开")
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 4) {
+                    HStack {
+                        Label(interfaceText("只读"), systemImage: "lock")
+                        Text(verbatim: item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        if saved { Text("文件已保存。") }
+                    }.font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button("保存到文件", systemImage: "folder") { saveCopy = true }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .accessibilityIdentifier("preview-save-copy")
+                        ShareLink(item: item.url) {
+                            Label("用其他应用打开", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("用其他应用打开")
+                    }
+                }
+                .padding(.horizontal, 12).padding(.top, 8).background(.bar)
+            }
         }
+        .sheet(isPresented: $saveCopy) {
+            FileExportPicker(url: item.url) { success in saved = success; saveCopy = false }
+        }
+        .fullScreenCover(item: $draft) { ReadingEditor(record: $0) }
+        .pdfReading(source: $pdfSource, draft: $draft)
     }
 }
 
@@ -62,6 +90,7 @@ private struct SystemFilePreview: UIViewControllerRepresentable {
 }
 
 struct FileReaderWebView: UIViewRepresentable {
+    @Environment(\.locale) private var localizationLocale
     let item: FilePreviewItem
     let failed: (String) -> Void
 
@@ -78,7 +107,16 @@ struct FileReaderWebView: UIViewRepresentable {
         }
         return web
     }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        let _ = localizationLocale
+        let dialect = AegisLocalization.current.dialect
+        guard context.coordinator.dialect != dialect else { return }
+        context.coordinator.dialect = dialect
+        // 只更新随应用提供的工具栏。保留当前文件、搜索结果与工作表位置。
+        guard !view.isLoading, view.url == context.coordinator.page else { return }
+        view.callAsyncJavaScript("globalThis.AegisFiles.setLocale(locale);", arguments: ["locale": dialect],
+                                 in: nil, in: .page, completionHandler: nil)
+    }
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
         coordinator.task?.cancel()
         web.stopLoading()
@@ -90,6 +128,7 @@ struct FileReaderWebView: UIViewRepresentable {
         let item: FilePreviewItem
         let failed: (String) -> Void
         var task: Task<Void, Never>?
+        var dialect = AegisLocalization.current.dialect
         init(item: FilePreviewItem, failed: @escaping (String) -> Void) {
             self.item = item
             self.failed = failed
@@ -111,11 +150,13 @@ struct FileReaderWebView: UIViewRepresentable {
                     _ = try await web.callAsyncJavaScript(
                         """
                         document.getElementById('filename')?.setAttribute('hidden', '');
+                        globalThis.AegisFiles.setLocale(locale);
                         globalThis.AegisFiles.installWorkerSource(worker);
                         await globalThis.AegisFiles.openBase64(name, encoded);
                         return true;
                         """,
-                        arguments: ["name": item.url.lastPathComponent, "encoded": encoded, "worker": worker], in: nil, contentWorld: .page)
+                        arguments: ["name": item.url.lastPathComponent, "encoded": encoded, "worker": worker,
+                                    "locale": AegisLocalization.current.dialect], in: nil, contentWorld: .page)
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
                 }

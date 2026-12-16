@@ -305,6 +305,8 @@ def reusable_archive(run_id, version, build, team, profile='beta'):
     if not re.fullmatch(r'[0-9a-f]{40}', old_sha):
         raise ValueError('Invalid archive source SHA')
     if run('git', 'diff', old_sha, 'HEAD', '--', 'apps/ios', 'scripts/release/*ios*core*',
+           'apps/browser/mobile-torrent', 'apps/browser/scripts/bootstrap-torrent-deps.py',
+           'apps/browser/overlay/third_party/aegis_libtorrent', 'assets/site-panel', 'fixtures/access/share-links',
            'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
            'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
            'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json').strip():
@@ -315,6 +317,7 @@ def reusable_archive(run_id, version, build, team, profile='beta'):
 def stage(directory, environment, profile='beta', *, build_core=True, diagnostics=None):
     work = directory / 'work'
     files = run('git', 'ls-files', '-z', 'apps/ios', 'scripts/release/ios_embedded_core.py',
+                'assets/site-panel', 'fixtures/access/share-links',
                 'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
                 'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json').decode().split('\0')
@@ -377,7 +380,9 @@ def build_inline_archive(work, directory, options, archive_signing, environment,
         '-disableAutomaticPackageResolution', 'archive', *signing_args,
         'DEVELOPMENT_TEAM=' + options.team, 'MARKETING_VERSION=' + options.version,
         'CURRENT_PROJECT_VERSION=' + options.build, 'AEGIS_FIREBASE_CHANNEL=' + options.profile,
-        'AEGIS_ACCESS_RELEASE_CHANNEL=' + options.profile, env=environment, log=directory / 'archive.log', timeout=2400)
+        'AEGIS_ACCESS_RELEASE_CHANNEL=' + options.profile,
+        'AEGIS_LINK_PRODUCTION_PORTAL=' + environment['AEGIS_LINK_PRODUCTION_PORTAL'],
+        env=environment, log=directory / 'archive.log', timeout=2400)
     if signing:
         archive_transfer.verify_development(archive, options.team, run)
         signing.verify_archive(archive, proof, run)
@@ -396,6 +401,8 @@ def experiment(options, environment):
                 or type(manifest_sha256) is not str or re.fullmatch(r'[0-9a-f]{64}', manifest_sha256) is None))):
         raise ValueError('Archive input requires its independent producer manifest digest and cannot reuse another archive')
     validate_runtime(options.runtime, environment, options.archive_from)
+    import ios_link_portal
+    portal = ios_link_portal.production_portal(environment)
     identity = source()
     directory = ROOT / '.artifacts/cloud-signing-poc' / options.run_id
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', options.run_id):
@@ -466,6 +473,7 @@ def experiment(options, environment):
                                      archive_transfer, inline_selection)
                 snapshot_archive(directory, identity)
                 evidence['archiveManifestSha256'] = hashlib.sha256((directory / 'archive-provenance.json').read_bytes()).hexdigest()
+            ios_link_portal.verify_archive(archive, portal)
             no_distribution_identity()
             evidence['distributionIdentityAbsentBeforeExport'] = True
             environment, temporary_key = prepare_credentials(directory, options, environment)

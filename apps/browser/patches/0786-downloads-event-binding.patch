@@ -1,0 +1,45 @@
+From 5bfc9b9cc037157b021abb8a33a47d90758808fc Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:26:33 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=E4=B8=8B=E8=BD=BD=E7=9B=AE=E5=BD=95?=
+ =?UTF-8?q?=E5=85=A5=E5=8F=A3=E4=BD=BF=E7=94=A8=E7=A8=B3=E5=AE=9A=E7=BB=91?=
+ =?UTF-8?q?=E5=AE=9A=E7=9A=84=E4=BA=8B=E4=BB=B6=E5=A4=84=E7=90=86=E5=87=BD?=
+ =?UTF-8?q?=E6=95=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis_downloads/aegis_download_panel.html.ts              | 3 +--
+ .../cr_components/aegis_downloads/aegis_download_panel.ts     | 4 ++++
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+index 99801ac8e4cd05ef93a6aa1d2783f5cdfca44331..4fb8eaabeb4f9ce3b366e474c96e538a03a3866b 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.html.ts
+@@ -129,8 +129,7 @@ export function getHtml(this: AegisDownloadPanelElement) {
+         </details>` : nothing}
+       <div class="actions">
+         ${this.taskStatus_?.finished && this.inDownloads_() ? html`
+-          <button class="primary"
+-              @click="${() => this.dispatchEvent(new CustomEvent('transfer-folder'))}">
++          <button class="primary" @click="${this.onOpenDownloadsFolderClick_}">
+             ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
+                 '開啟下載資料夾' : '打开下载文件夹') : 'Open downloads folder'}
+           </button>` : nothing}
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 51dfdadcc4b463dc9fb5607fee7aa8fb3738968b..036da63d7d44ced289aa4eb40913eaa956206e0a 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -227,6 +227,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     }
+   }
+ 
++  protected readonly onOpenDownloadsFolderClick_ = () => {
++    this.dispatchEvent(new CustomEvent('transfer-folder'));
++  };
++
+   protected inDownloads_(): boolean {
+     return location.hostname === 'downloads';
+   }

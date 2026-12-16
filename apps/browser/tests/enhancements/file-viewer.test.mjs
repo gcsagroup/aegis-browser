@@ -104,3 +104,67 @@ test('带图片的 Word 提供本地图片数据和正文', async () => {
   assert.match(markup, /data:image\/png;base64,/);
   assert.match(markup, /引用文献/);
 });
+
+test('按补丁队列重放桌面与 Android 离线查看器，逐文件对比 iOS 打包的共享目录', async () => {
+  const {patchedResources} = await import('./patch-resources.mjs');
+  const {readdirSync} = await import('node:fs');
+  const dir = 'chrome/browser/resources/aegis/file_viewer/';
+  const paths = readdirSync(root, {recursive: true, withFileTypes: true}).filter(e => e.isFile())
+      .map(e => dir + (e.parentPath.endsWith('vendor') ? 'vendor/' : '') + e.name);
+  assert.ok(paths.includes(dir + 'parser.js') && paths.includes(dir + 'vendor/mammoth.min.js'));
+  for (const queue of ['patches', 'patches-android']) {
+    const files = patchedResources(queue, paths, '-offline-file-viewer-assets.patch');
+    for (const [path, actual] of files) {
+      assert.equal(actual, readFileSync(new URL(path.slice(dir.length), root), 'utf8'), queue + '/' + path);
+    }
+  }
+  const project = readFileSync(new URL('../../../ios/project.yml', import.meta.url), 'utf8');
+  assert.ok(project.includes('../browser/overlay/' + dir.slice(0, -1)));
+});
+
+test('离线查看器只翻译控件和提示，保留原始文件名和正文', async t => {
+  const {JSDOM} = await import('jsdom');
+  const dom = new JSDOM(readFileSync(new URL('viewer.html', root), 'utf8'), {runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const el = id => w.document.getElementById(id);
+  w.eval(readFileSync(new URL('vendor/purify.min.js', root), 'utf8'));
+  w.eval(readFileSync(new URL('viewer.js', root), 'utf8'));
+  for (const [locale, find, next, sheet] of [
+    ['en-US', 'Find next', 'Next', 'Sheet'],
+    ['zh-Hant-HK', '尋找下一個', '下一頁', '工作表'],
+    ['zh-Hans-CN', '查找下一个', '下一页', '工作表'],
+  ]) {
+    w.AegisFiles.setLocale(locale);
+    w.AegisFiles.openBytes('查找内容.xlsx', new w.ArrayBuffer(0));
+    assert.equal(el('filename').textContent, '查找内容.xlsx');
+    assert.equal(el('find').querySelector('button').textContent, find);
+    assert.equal(el('next').textContent, next);
+    assert.equal(el('sheet-tools').getAttribute('aria-label'), sheet);
+    assert.equal(el('encoding').options[1].value, 'utf-8');
+    el('page').textContent = '文件预览';
+    w.AegisFiles.setLocale('en-GB');
+    assert.equal(el('page').textContent, '文件预览');
+  }
+});
+
+test('文件选择前就显示正确语言，只接收浏览器父页面的消息', async t => {
+  const {JSDOM} = await import('jsdom');
+  const dom = new JSDOM('<iframe></iframe>', {runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window.document.querySelector('iframe').contentWindow;
+  w.document.write(readFileSync(new URL('viewer.html', root), 'utf8'));
+  w.document.close();
+  w.eval(readFileSync(new URL('vendor/purify.min.js', root), 'utf8'));
+  w.eval(readFileSync(new URL('viewer.js', root), 'utf8'));
+  const change = (origin, source, locale) => w.dispatchEvent(new w.MessageEvent('message', {
+    data: {type: 'aegis-file-locale', locale}, origin, source}));
+  change('chrome://aegis', dom.window, 'en-US');
+  const status = w.document.getElementById('status');
+  assert.equal(status.textContent, 'Choose a file to preview.');
+  change('https://example.org', dom.window, 'zh-CN');
+  change('chrome://aegis', w, 'zh-CN');
+  assert.equal(status.textContent, 'Choose a file to preview.');
+  change('chrome://aegis', dom.window, 'zh-Hant-HK');
+  assert.equal(status.textContent, '請選擇要檢視的檔案。');
+});

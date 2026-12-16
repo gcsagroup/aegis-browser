@@ -5,16 +5,17 @@
 #include "chrome/browser/actor/ui/handoff_button_controller.h"
 
 #include "base/feature_list.h"
+#include "base/i18n/rtl.h"
 #include "cc/paint/paint_filter.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/paint_shader.h"
 #include "chrome/app/vector_icons/vector_icons.h"
 #include "chrome/browser/actor/actor_keyed_service.h"
 #include "chrome/browser/actor/actor_task.h"
-#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/actor/ui/actor_ui_metrics.h"
 #include "chrome/browser/actor/ui/actor_ui_tab_controller.h"
 #include "chrome/browser/actor/ui/actor_ui_window_controller.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/common/chrome_features.h"
@@ -47,8 +48,20 @@
 #include "ui/views/view_class_properties.h"
 #include "ui/views/widget/widget_delegate.h"
 
-
 namespace {
+
+const char16_t* HandoffText(const char16_t* simplified,
+                            const char16_t* english,
+                            const char16_t* traditional) {
+  const auto locale = base::i18n::GetConfiguredLocale();
+  if (!locale.starts_with("zh")) {
+    return english;
+  }
+  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
+             ? traditional
+             : simplified;
+}
 
 bool IsAegisTask(tabs::TabInterface* tab) {
   auto* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
@@ -267,12 +280,25 @@ void HandoffButtonController::UpdateState(HandoffButtonState state,
   // for kClient state is finalized.
   switch (state.controller) {
     case kActor:
-      text = IsAegisTask(tab_interface_) ? u"按 Esc 取消网页操作"
-                                       : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_LABEL);
+      text = IsAegisTask(tab_interface_)
+                 ? HandoffText(u"按 Esc 取消网页操作", u"Press Esc to cancel",
+                               u"按 Esc 取消網頁操作")
+                 : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_LABEL);
       a11y_text =
-          IsAegisTask(tab_interface_) ? u"取消助手的网页操作，也可按 Escape"
-                                     : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_A11Y_LABEL);
-      if (workspace) {text = u"左键点击接管"; a11y_text = u"左键点击接管工作标签页";}
+          IsAegisTask(tab_interface_)
+              ? HandoffText(
+                    u"取消助手的网页操作，也可按 Escape",
+                    u"Cancel the assistant’s web action or press Escape",
+                    u"取消助手的網頁操作，也可按 Escape")
+              : l10n_util::GetStringUTF16(
+                    IDS_HANDOFF_TAKE_OVER_TASK_A11Y_LABEL);
+      if (workspace) {
+        text =
+            HandoffText(u"左键点击接管", u"Click to take over", u"按一下接管");
+        a11y_text = HandoffText(u"左键点击接管工作标签页",
+                                u"Click to take over the task tab",
+                                u"按一下接管工作分頁");
+      }
       icon = ImageModel::FromVectorIcon(
           features::IsRoundedIconsEnabled() ? vector_icons::kPauseFilledIcon
                                             : vector_icons::kPauseOldIcon,
@@ -282,7 +308,14 @@ void HandoffButtonController::UpdateState(HandoffButtonState state,
       text = l10n_util::GetStringUTF16(IDS_HANDOFF_GIVE_TASK_BACK_LABEL);
       a11y_text =
           l10n_util::GetStringUTF16(IDS_HANDOFF_GIVE_TASK_BACK_A11Y_LABEL);
-      if (workspace) {text = u"完成，交还助手"; a11y_text = u"结束手动操作，交还控制并继续原任务";}
+      if (workspace) {
+        text = HandoffText(u"完成，交还助手", u"Done, return to assistant",
+                           u"完成，交還助手");
+        a11y_text = HandoffText(
+            u"结束手动操作，交还控制并继续原任务",
+            u"Finish manual control and let the assistant resume this task",
+            u"結束手動操作，交還控制並繼續原任務");
+      }
       icon = ImageModel::FromVectorIcon(
           features::IsRoundedIconsEnabled()
               ? vector_icons::kPlayArrowFilledFlippableIcon
