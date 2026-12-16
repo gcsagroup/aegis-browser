@@ -1,8 +1,8 @@
-From 8f5ea39687d02fb3deeb2819760ba93167646e1a Mon Sep 17 00:00:00 2001
+From 9e6fcdc3d6326d320445425b007ac0b6d0bf21ae Mon Sep 17 00:00:00 2001
 From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 23:14:28 +0800
-Subject: [PATCH] =?UTF-8?q?=E5=B0=86=20Android=20=E4=BA=A7=E5=93=81?=
- =?UTF-8?q?=E7=89=88=E6=9C=AC=E6=8E=A8=E8=BF=9B=E8=87=B3=2012.0.0.453?=
+Date: Wed, 16 Dec 2026 23:32:18 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=20Chromium=20159=20=E9=A2=84=E7=95=99?=
+ =?UTF-8?q?=20Android=2012.0.0.454?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
-index dc3e47973d09f341922c0a962af4d0dc8d26647d..1f1281121988548eaa7b95db3f0194cc8c9d0364 100644
+index dc3e47973d09f341922c0a962af4d0dc8d26647d..3adc45ccdd9293642ddf1845600dd831c6b2dbb8 100644
 --- a/chrome/browser/ui/webui/help/aegis_github_update.h
 +++ b/chrome/browser/ui/webui/help/aegis_github_update.h
 @@ -21,8 +21,8 @@ class SimpleURLLoader;
@@ -21,8 +21,8 @@ index dc3e47973d09f341922c0a962af4d0dc8d26647d..1f1281121988548eaa7b95db3f0194cc
  // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
 -inline constexpr char kProductVersion[] = "12.0.0.452";
 -inline constexpr char kProductVersionLabel[] = "Ver 12.0 (452)";
-+inline constexpr char kProductVersion[] = "12.0.0.453";
-+inline constexpr char kProductVersionLabel[] = "Ver 12.0 (453)";
++inline constexpr char kProductVersion[] = "12.0.0.454";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (454)";
  inline constexpr char kReleaseAPI[] =
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
