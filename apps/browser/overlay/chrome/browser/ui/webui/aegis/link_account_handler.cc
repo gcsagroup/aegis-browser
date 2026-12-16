@@ -12,6 +12,7 @@
 #include "chrome/browser/ui/webui/aegis/link_collections.h"
 #include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
 #include "chrome/browser/ui/webui/aegis/link_history.h"
+#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
 #include "chrome/browser/ui/webui/aegis/link_session.h"
@@ -351,8 +352,9 @@ void LinkAccountHandler::Fetch(std::string callback,
 }
 
 void LinkAccountHandler::StartLogin(const base::Value& callback) {
+  // 切换标签或离开 WebUI 前先应答，所有入口都直接进入同一原生登录流程。
   ResolveJavascriptCallback(callback, base::Value(true));
-  aegis::link::BeginBrowserLogin(web_ui()->GetWebContents());
+  aegis::link::OpenBrowserLoginFrom(web_ui()->GetWebContents());
 }
 
 void LinkAccountHandler::Received(std::string action,

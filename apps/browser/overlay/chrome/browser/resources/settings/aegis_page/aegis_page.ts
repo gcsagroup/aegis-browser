@@ -396,7 +396,7 @@ export class SettingsAegisPageElement extends PolymerElement {
   }
   protected reloadPage_() { location.reload(); }
 
-  /** 两个访客页面都在当前标签启动原生登录，后退可回到发起操作的详情。 */
+  /** 账号和代理共用窗口内的登录标签。首次从详情页登录时，后退仍能回到该详情。 */
   protected async onSigninClick_(event: Event) {
     const button = event.currentTarget as HTMLButtonElement;
     if (!this.needsSignin_ || button.disabled) return;

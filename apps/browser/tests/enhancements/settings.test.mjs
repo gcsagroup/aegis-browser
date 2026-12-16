@@ -723,7 +723,8 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
   const tree = ts.createSourceFile('account.js', read('aegis/account.js'), ts.ScriptTarget.Latest, true);
   const program = tree.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(tree)).join('\n');
   const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-  async function open({hash = '', search = '', welcome = false, embedded = false, error = 'signin'} = {}) {
+  async function open({hash = '', search = '', welcome = false, embedded = false,
+      error = 'signin', retry = false} = {}) {
     const dom = new JSDOM(read('aegis/account.html'));
     const calls = [], redirects = [];
     let unbound = 0;
@@ -761,6 +762,16 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     };
     await new AsyncFunction(...Object.keys(globals), program)(...Object.values(globals));
     await new Promise(setImmediate);
+    if (retry) {
+      // 入口不可用时切回标签不请求会话，只有用户点击重试才重新进入登录。
+      dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+      await new Promise(setImmediate);
+      assert.deepEqual(calls, ['isWelcomeWindow']);
+      const button = dom.window.document.getElementById('login');
+      assert.equal(button.textContent, '重试');
+      assert.equal(dom.window.document.getElementById('status').textContent, '无法连接账号服务，请重试。');
+      button.click();
+    }
     const welcomeHidden = dom.window.document.getElementById('welcome').hidden;
     const retryHidden = dom.window.document.getElementById('retry').hidden;
     dom.window.close();
@@ -785,7 +796,16 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     assert.deepEqual(result.calls, actions);
     assert.equal(result.unbound, Number(actions.includes('session')));
     if (options.embedded) assert.equal(result.welcomeHidden, true);
-    if (options.hash === '#login-recovery') assert.equal(result.welcomeHidden, false);
+    // 旧登录书签复用其他标签后，原页保留登录操作，不跳转设置或再次发起登录。
+    if (['#login-recovery', '#signin'].includes(options.hash)) {
+      assert.equal(result.welcomeHidden, false);
+    }
+  }
+  for (const welcome of [false, true]) {
+    const unavailable = await open({hash: '#login-unavailable', welcome, retry: true});
+    assert.deepEqual(unavailable.calls, ['isWelcomeWindow', 'login']);
+    assert.equal(unavailable.welcomeHidden, false);
+    assert.deepEqual(unavailable.redirects, []);
   }
   const offline = await open({embedded: true, hash: '#settings', error: 'network'});
   assert.deepEqual(offline.calls, ['session']);
@@ -1173,6 +1193,30 @@ test('分组与打开链接按需提供单一参数，只填写草稿，切换�
   value.value = '待读';
   insert.click();
   assert.deepEqual(calls, [['预览在新标签页打开链接 https://example.org/', 3], ['预览标签分组，组名为 待读', 3]]);
+});
+
+test('同步冲突对话框读出标题和本次资料类别，初始焦点停在取消', () => {
+  const dialog = JSDOM.fragment(read('aegis/account.html')).querySelector('#decision');
+  const title = dialog.querySelector('[data-copy="conflictTitle"]');
+  assert.ok(title.id);
+  assert.equal(dialog.getAttribute('aria-labelledby'), title.id);
+  assert.equal(dialog.getAttribute('aria-describedby'), dialog.querySelector('#subject').id);
+  assert.deepEqual([...dialog.querySelectorAll('[autofocus]')].map(button => button.value), ['cancel']);
+});
+
+test('同步冲突仅在用户明确选择后返回副本，Esc 空值与取消均中止', async () => {
+  const account = read('aegis/account.js');
+  const source = account.slice(account.indexOf('async function decision('), account.indexOf('async function choose('));
+  const decide = vm.runInNewContext(source + '\n decision', {background: false});
+  for (const answer of ['', 'cancel', 'upload', 'restore']) {
+    const dialog = new EventTarget();
+    dialog.showModal = () => {
+      dialog.returnValue = answer;
+      dialog.dispatchEvent(new Event('close'));
+    };
+    if (answer === 'upload' || answer === 'restore') assert.equal(await decide(dialog), answer);
+    else await assert.rejects(decide(dialog), /cancelled/);
+  }
 });
 
 test('账号和同步类别使用浏览器界面语言，覆盖网站自定义语言', () => {

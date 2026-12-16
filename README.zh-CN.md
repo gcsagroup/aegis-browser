@@ -30,7 +30,7 @@ Windows x64 普通窗口的盾牌菜单会在未登录时显示「当前直连�
 
 在两台设备登录同一账号并开启「书签」。个人资料首次登录时，会自动合并本机和账号的书签栏、其他书签、移动设备书签及子文件夹，随后同步新增、移动、改名和删除。其他已开启的类别也会在首次关联时自动同步。换号或升级前已标记为本机专用的条目保留在设备上。升级后，旧版自动创建的账号目录中的收藏会移回书签栏。两端修改同一条目发生冲突，或旧资料需要解锁时，在浏览器账号页点「处理同步问题」。
 
-开发包内置 `http://localhost:5176`。打包时用 GN 参数 `aegis_link_environment` 选择 `development`、`testing` 或 `production`，用 `aegis_link_portal` 指定来源。测试和正式包必须提供 HTTPS 域名。Windows 和 macOS 的正式预设在 GN 生成阶段读取 `AEGIS_LINK_PRODUCTION_PORTAL`。
+开发包内置 `http://localhost:5276`。打包时用 GN 参数 `aegis_link_environment` 选择 `development`、`testing` 或 `production`，用 `aegis_link_portal` 指定来源。测试和正式包必须提供 HTTPS 域名。Windows 和 macOS 的正式预设在 GN 生成阶段读取 `AEGIS_LINK_PRODUCTION_PORTAL`。
 
 ## 核心能力
 
@@ -96,7 +96,7 @@ Windows Access 的本地核心只接收 Windows API 返回的 `SystemRoot`，用
 
 ### 为桌面构建配置 Aegis Link
 
-开发包内置 `http://localhost:5176`。打包时用 GN 参数 `aegis_link_environment` 选择 `development`、`testing` 或 `production`，用 `aegis_link_portal` 指定来源。测试和正式包必须提供 HTTPS 域名。Windows 和 macOS 的正式预设在 GN 生成阶段读取 `AEGIS_LINK_PRODUCTION_PORTAL`。
+开发包内置 `http://localhost:5276`。打包时用 GN 参数 `aegis_link_environment` 选择 `development`、`testing` 或 `production`，用 `aegis_link_portal` 指定来源。测试和正式包必须提供 HTTPS 域名。Windows 和 macOS 的正式预设在 GN 生成阶段读取 `AEGIS_LINK_PRODUCTION_PORTAL`。
 
 ### 打开 iOS 工程
 

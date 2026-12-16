@@ -780,3 +780,7 @@
 0780-expand-userscript-page-details-in-place.patch
 0781-align-userscript-import-button-focus.patch
 0782-hide-forward-button-by-default.patch
+0783-reuse-desktop-login-tabs.patch
+0784-update-development-portal-port.patch
+0785-link-conflict-dialog-accessibility.patch
+0786-cancel-empty-link-decision.patch
