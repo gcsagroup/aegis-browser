@@ -129,6 +129,10 @@ export async function inspectEmulatorRuntime({adb, serial}, expected, apkHash, r
   let identity;
   try {
     identity = await readVersion(port);
+  } catch (error) {
+    // JSON 解析异常可能包含端点原文，诊断只保留错误类型。
+    if (error instanceof SyntaxError) fail('模拟器版本端点返回了无效的 JSON');
+    throw error;
   } finally {
     device('forward', '--remove', 'tcp:' + port);
   }

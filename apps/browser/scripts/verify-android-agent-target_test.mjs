@@ -231,6 +231,14 @@ test('运行身份要求同一安装包、进程、版本名、版本代码和�
   }
 });
 
+test('模拟器版本响应损坏时不回显正文，并且只回收自身转发一次', async () => {
+  const stub = emulatorStub();
+  await assert.rejects(inspectEmulatorRuntime(emulatorOptions, emulatorPin, hash, stub.run,
+    async () => { throw new SyntaxError('不应回显的响应正文'); }),
+    {message: '模拟器版本端点返回了无效的 JSON'});
+  assert.equal(stub.calls.filter(v => v === 'forward --remove tcp:41001').length, 1);
+});
+
 test('模拟器版本端点失败时回收自身转发，物理设备不会收到命令', async () => {
   const stub = emulatorStub();
   await assert.rejects(inspectEmulatorRuntime(emulatorOptions, emulatorPin, hash, stub.run,
