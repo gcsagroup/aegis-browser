@@ -245,7 +245,12 @@ func TestQuotaTailFrameAndTicketCommit(t *testing.T) {
 	frame := []byte{2, 0, 5, 0, 2, 11, 12, 13, 14, 15, 0, 0}
 	out := make(chan []byte, 1)
 	go func() { b, _ := io.ReadAll(receiver); out <- b }()
+	var down panelCounter
+	f.BindUserCounters(nil, &down)
 	n, err := f.Write(sink, frame, 5, 10, "vision_padded")
+	if down != 3 {
+		t.Fatalf("面板应只累计获准且写入的 3 字节，实得 %d", down)
+	}
 	if !errors.Is(err, errCutoff) || n != 10 {
 		t.Fatal(n, err)
 	}

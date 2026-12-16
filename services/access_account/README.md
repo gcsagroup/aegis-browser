@@ -326,6 +326,16 @@ Freedom TCP outbound. Use a dedicated process for this profile. Its paid
 connections use the instrumented writers even on hosts that support kernel
 splice. Keep mux, fragmentation, outbound chaining and address overrides
 disabled for this profile.
+### 与 3X-UI 核对用户流量
+
+启用计量的 Vision 连接在实际写入时更新用户上下行统计。分发器提前读取的字节、
+限额截断的尾部和填充均不计入用户用量。未启用计量的连接沿用 Xray 原有统计。
+对账时按同一账户、周期比较用户计数，不能用整个入站或网卡的流量代替。
+
+3X-UI 3.11.0 首次采样只记录基线。启动后先用独立对照账户确认面板能观察到新增量，
+再开始计费验收。检查重启后生成的配置仍保留 Vision。若面板在移除用户时重启整个
+内核，还须检查另一账户原连接是否仍然可用。面板异步采样不能替代节点的实时额度检查。
+
 The build helper reads the pinned commit from an upstream Git checkout,
 applies the writer changes in a new directory, and runs adapter tests:
 

@@ -1,5 +1,5 @@
 diff --git a/app/dispatcher/default.go b/app/dispatcher/default.go
-index cae9735..6fd3718 100644
+index cae9735..2ebce2c 100644
 --- a/app/dispatcher/default.go
 +++ b/app/dispatcher/default.go
 @@ -7,6 +7,7 @@ import (
@@ -10,6 +10,36 @@ index cae9735..6fd3718 100644
  	"github.com/xtls/xray-core/common/buf"
  	"github.com/xtls/xray-core/common/errors"
  	"github.com/xtls/xray-core/common/log"
+@@ -198,19 +199,19 @@ func WrapLink(ctx context.Context, policyManager policy.Manager, statsManager st
+ 
+ 	if user != nil && len(user.Email) > 0 {
+ 		p := policyManager.ForLevel(user.Level)
++		var up, down stats.Counter
+ 		if p.Stats.UserUplink {
+-			name := "user>>>" + user.Email + ">>>traffic>>>uplink"
+-			if c, _ := statsManager.GetOrRegisterCounter(name); c != nil {
+-				link.Reader.(*buf.TimeoutWrapperReader).Counter = c
+-			}
++			up, _ = statsManager.GetOrRegisterCounter("user>>>" + user.Email + ">>>traffic>>>uplink")
+ 		}
+ 		if p.Stats.UserDownlink {
+-			name := "user>>>" + user.Email + ">>>traffic>>>downlink"
+-			if c, _ := statsManager.GetOrRegisterCounter(name); c != nil {
+-				link.Writer = &SizeStatWriter{
+-					Counter: c,
+-					Writer:  link.Writer,
+-				}
++			down, _ = statsManager.GetOrRegisterCounter("user>>>" + user.Email + ">>>traffic>>>downlink")
++		}
++		if meter := aegismeter.From(ctx); meter != nil {
++			meter.BindUserCounters(up, down)
++		} else {
++			link.Reader.(*buf.TimeoutWrapperReader).Counter = up
++			if down != nil {
++				link.Writer = &SizeStatWriter{Counter: down, Writer: link.Writer}
+ 			}
+ 		}
+ 		if p.Stats.UserOnline {
 @@ -488,6 +489,11 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *transport.
  		return
  	}

@@ -13,6 +13,14 @@ import (
 	"time"
 )
 
+type panelCounter int64
+
+func (c *panelCounter) Add(n int64) int64 {
+	before := *c
+	*c += panelCounter(n)
+	return int64(before)
+}
+
 type observed map[string]any
 type writeFunc func([]byte) (int, error)
 
@@ -64,6 +72,8 @@ func TestConfirmedPrefixes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f, done := collector(t, false)
+			var up, down panelCounter
+			f.BindUserCounters(&up, &down)
 			w := writeFunc(func([]byte) (int, error) { return test.n, io.ErrUnexpectedEOF })
 			if n, err := f.Write(w, make([]byte, 8), test.start, test.end, test.path); n != test.n || !errors.Is(err, io.ErrUnexpectedEOF) {
 				t.Fatal(n, err)
@@ -72,6 +82,13 @@ func TestConfirmedPrefixes(t *testing.T) {
 				t.Fatal(err)
 			}
 			events := <-done
+			wantUp, wantDown := 0, test.delta
+			if test.path == "target_tcp" {
+				wantUp, wantDown = test.delta, 0
+			}
+			if int(up) != wantUp || int(down) != wantDown {
+				t.Fatalf("面板上行 %d 下行 %d，预期 %d 和 %d", up, down, wantUp, wantDown)
+			}
 			if test.delta > 0 {
 				s := events[0]
 				if s["path"] != test.path || s["bytes"] != float64(test.delta) || s["pathBytes"] != float64(test.delta) {
