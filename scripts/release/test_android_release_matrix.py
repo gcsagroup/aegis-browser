@@ -549,18 +549,21 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 path = depot / name
                 path.write_text(contents)
                 path.chmod(0o755)
+            policy = receipt.android_version
+            current = policy.coordinates(policy.read_product(delivery.ROOT / 'apps/browser'))
             for run_id, arch, experimental, allowed, expected, profile, channel, product in (
                     ('41', 'aarch64', 'true', '', True, 'alpha', 'canary', 'alpha'),
                     ('42', 'arm64', 'true', '', True, 'beta', 'beta', 'beta'),
                     ('43', 'x86_64', 'true', '', False, 'release', 'stable', 'stable'),
                     ('44', 'aarch64', '', '1', False, 'alpha', 'canary', 'alpha')):
                 with self.subTest(arch=arch, experimental=experimental, profile=profile):
+                    version, code = ('0.8.0', 1) if run_id == '44' else current
                     captured = root / f'gn-{run_id}.txt'
                     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'DEPOT_TOOLS_DIR': str(depot),
                            'PATH': str(depot) + os.pathsep + os.environ['PATH'], 'TEST_HOST_ARCH': arch,
                            'TEST_GN_ARGS': str(captured), 'AEGIS_ANDROID_EXPERIMENTAL_ARM64': experimental,
                            'AEGIS_ANDROID_ALLOW_ARM64_HOST': allowed, 'AEGIS_ANDROID_MIN_FREE_GB': '0',
-                           'AEGIS_ANDROID_VERSION_NAME': '0.8.0', 'AEGIS_ANDROID_VERSION_CODE': '1',
+                           'AEGIS_ANDROID_VERSION_NAME': version, 'AEGIS_ANDROID_VERSION_CODE': str(code),
                            'GITHUB_RUN_ID': run_id, 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': SHA,
                            'OUT_DIR': str(chromium / 'src/out' / f'AegisAndroidDelivery-{run_id}-1')}
                     subprocess.run(['bash', str(delivery.ROOT / 'apps/browser/scripts/build-android.sh'),
@@ -571,8 +574,8 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertIn(f'aegis_android_access_product_channel = "{product}"', args)
                     self.assertNotIn('aegis_android_access_product_channel = "debug"', args)
                     self.assertEqual('host_cpu = "x64"' in args, expected)
-                    self.assertIn('android_override_version_name = "0.8.0"', args)
-                    self.assertIn('android_override_version_code = "1"', args)
+                    self.assertIn(f'android_override_version_name = "{version}"', args)
+                    self.assertIn(f'android_override_version_code = "{code}"', args)
 
     def test_compile_handoff_only_signs_verified_bytes_from_this_run(self):
         with tempfile.TemporaryDirectory() as temp:
