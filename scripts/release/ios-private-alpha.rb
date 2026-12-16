@@ -24,6 +24,7 @@ module AegisPrivateAlpha
     end
 
     def package_private
+      request.require_native_identity!
       source = AegisRelease.source(request.root)
       AegisRelease.require!(source['sha'] == ENV.fetch('GITHUB_SHA'), 'Source differs from workflow SHA')
       admit_source!

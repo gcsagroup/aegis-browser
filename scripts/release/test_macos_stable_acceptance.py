@@ -14,7 +14,10 @@ RUNNER = runpy.run_path(str(Path(__file__).with_name("macos-stable-runner.py")))
 
 class StableAcceptanceTests(unittest.TestCase):
     def test_smoke_verifies_pinned_dmg_before_mount_and_pinned_app_before_launch(self):
-        version = ACCEPT["product_version"]()
+        version, serial = ACCEPT["product_identity"]()
+        sparkle = ACCEPT["sparkle"]
+        bundle = sparkle.bundle_version(version, serial)
+        chromium = (ACCEPT["BROWSER"] / "CHROMIUM_VERSION").read_text().strip()
         requirement = runpy.run_path(str(Path(__file__).with_name("macos-developer-id.py")))["DEVELOPER_ID_REQUIREMENT"]
         checks = []
 
@@ -29,7 +32,10 @@ class StableAcceptanceTests(unittest.TestCase):
                 contents = args[args.index("-mountpoint") + 1] / ACCEPT["APP"] / "Contents"
                 contents.mkdir(parents=True)
                 (contents / "Info.plist").write_bytes(plistlib.dumps(
-                    {"AegisProductVersion": version, "CFBundleExecutable": "Aegis Browser"}))
+                    {"AegisProductVersion": version, "CFBundleExecutable": "Aegis Browser",
+                     "CFBundleVersion": bundle, "CFBundleShortVersionString": sparkle.short_version(version),
+                     sparkle.CHROMIUM_KEY: chromium,
+                     **({sparkle.SERIAL_KEY: serial} if serial is not None else {})}))
 
         def launch(*args):
             self.assertEqual(checks, [".dmg", ".app"])
@@ -41,6 +47,7 @@ class StableAcceptanceTests(unittest.TestCase):
             dmg = root / f"GCSA-aegis-{version}-mac-arm64.dmg"
             dmg.write_bytes(b"unit-test-dmg")
             ACCEPT["smoke"](dmg, root / "smoke.json")
+            self.assertEqual(json.loads((root / "smoke.json").read_text())["bundleVersion"], bundle)
             self.assertEqual(checks, [".dmg", ".app"])
 
     def test_receipts_must_bind_exact_source_native_code_and_final_dmg(self):

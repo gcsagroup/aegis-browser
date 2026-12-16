@@ -133,16 +133,23 @@ hold_for_cancellation() {
 case "$tool:$1" in
   curl:--disable)
     [[ "$2 $3 $4 $5 $6" == '--proto =https --fail --silent --show-error' ]]
+    curl_args=" $* "
+    [[ "$curl_args" == *' --http1.1 '* ]] || fail 16
+    [[ "$curl_args" == *' --connect-timeout 20 '* && "$curl_args" == *' --retry 2 '* ]]
+    [[ "$curl_args" == *' --retry-max-time 360 '* ]]
     diagnostic
     printf '%s\n' "$HTTPS_PROXY" > "$TMPDIR/download-diagnostics"
     while [[ "$1" != --output ]]; do shift; done
     case "$3" in
       'https://go.dev/dl/?mode=json&include=all')
+        [[ "$curl_args" == *' --max-time 180 '* ]]
         printf 'catalog\n' >> "$PREP_CALLS"
         [[ "$PREP_SCENARIO" == catalog-error ]] && fail 22
         cp "$PREP_CATALOG" "$2"
         ;;
       "https://dl.google.com/go/$PREP_ARCHIVE_NAME")
+        [[ "$curl_args" == *' --max-time 900 '* ]]
+        [[ "$curl_args" == *' --speed-time 180 '* && "$curl_args" == *' --speed-limit 1024 '* ]]
         printf 'archive\n' >> "$PREP_CALLS"
         if [[ "$PREP_SCENARIO" == download-cancel ]]; then
           hold_for_cancellation

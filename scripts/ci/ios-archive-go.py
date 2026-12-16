@@ -15,12 +15,15 @@ RELEASES = "https://go.dev/dl/?mode=json&include=all"
 DOWNLOADS = "https://dl.google.com/go/"
 
 
-def download(url, path, limit):
+def download(url, path, limit, *, timeout=180):
     # Use the runner's HTTPS proxy and trust store, with a fixed HTTPS origin
-    # and curl's configuration-file overrides disabled.
+    # and curl's configuration-file overrides disabled. HTTP/2 transfers from
+    # the Go hosts have stalled or failed on the CI network.
     subprocess.run(  # nosec B603, B607 - curl on runner PATH, fixed options and HTTPS origins.
         ["curl", "--disable", "--proto", "=https", "--fail", "--silent", "--show-error",
-         "--max-time", "180", "--max-filesize", str(limit), "--output", str(path), url], check=True)
+         "--http1.1", "--connect-timeout", "20", "--max-time", str(timeout),
+         "--retry", "2", "--retry-max-time", "360", "--speed-time", "180", "--speed-limit", "1024",
+         "--max-filesize", str(limit), "--output", str(path), url], check=True)
 
 
 def release_file(catalog, version, arch):
@@ -49,7 +52,7 @@ def install(lock, scratch):
         raise ValueError("Go release catalog exceeds its byte bound")
     filename, size, sha256 = release_file(json.loads(catalog.read_bytes()), version, arch)
     archive = scratch / filename
-    download(DOWNLOADS + filename, archive, size)
+    download(DOWNLOADS + filename, archive, size, timeout=900)
     if archive.stat().st_size != size:
         raise ValueError("Go archive differs from the published size")
     with archive.open("rb") as stream:
