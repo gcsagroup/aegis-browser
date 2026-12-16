@@ -10,7 +10,8 @@ def portal_origin(environment, address):
     if environment not in ("development", "testing", "production"):
         raise ValueError("unsupported Aegis Link environment")
     if not address and environment == "development":
-        address = "http://localhost:5176"
+        # 与 Aegis Link 门户的本地开发端口保持一致，显式配置仍优先。
+        address = "http://localhost:5276"
     site = urlsplit(address)
     if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]+)?", address):
         raise ValueError("set aegis_link_portal to an HTTP(S) origin without a path or credentials")

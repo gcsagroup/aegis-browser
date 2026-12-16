@@ -723,7 +723,8 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
   const tree = ts.createSourceFile('account.js', read('aegis/account.js'), ts.ScriptTarget.Latest, true);
   const program = tree.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(tree)).join('\n');
   const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-  async function open({hash = '', search = '', welcome = false, embedded = false, error = 'signin'} = {}) {
+  async function open({hash = '', search = '', welcome = false, embedded = false,
+      error = 'signin', retry = false} = {}) {
     const dom = new JSDOM(read('aegis/account.html'));
     const calls = [], redirects = [];
     let unbound = 0;
@@ -761,6 +762,16 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     };
     await new AsyncFunction(...Object.keys(globals), program)(...Object.values(globals));
     await new Promise(setImmediate);
+    if (retry) {
+      // 入口不可用时切回标签不请求会话，只有用户点击重试才重新进入登录。
+      dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
+      await new Promise(setImmediate);
+      assert.deepEqual(calls, ['isWelcomeWindow']);
+      const button = dom.window.document.getElementById('login');
+      assert.equal(button.textContent, '重试');
+      assert.equal(dom.window.document.getElementById('status').textContent, '无法连接账号服务，请重试。');
+      button.click();
+    }
     const welcomeHidden = dom.window.document.getElementById('welcome').hidden;
     const retryHidden = dom.window.document.getElementById('retry').hidden;
     dom.window.close();
@@ -785,7 +796,16 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     assert.deepEqual(result.calls, actions);
     assert.equal(result.unbound, Number(actions.includes('session')));
     if (options.embedded) assert.equal(result.welcomeHidden, true);
-    if (options.hash === '#login-recovery') assert.equal(result.welcomeHidden, false);
+    // 旧登录书签复用其他标签后，原页保留登录操作，不跳转设置或再次发起登录。
+    if (['#login-recovery', '#signin'].includes(options.hash)) {
+      assert.equal(result.welcomeHidden, false);
+    }
+  }
+  for (const welcome of [false, true]) {
+    const unavailable = await open({hash: '#login-unavailable', welcome, retry: true});
+    assert.deepEqual(unavailable.calls, ['isWelcomeWindow', 'login']);
+    assert.equal(unavailable.welcomeHidden, false);
+    assert.deepEqual(unavailable.redirects, []);
   }
   const offline = await open({embedded: true, hash: '#settings', error: 'network'});
   assert.deepEqual(offline.calls, ['session']);

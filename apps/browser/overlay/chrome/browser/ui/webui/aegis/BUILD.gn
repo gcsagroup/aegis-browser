@@ -53,7 +53,7 @@ if (!is_android) {
     }
   }
 
-  # 菜单负责打开标签，登录回执和密码管理继续由独立的登录流程处理。
+  # 菜单和设置共用窗口内的标签查找，回执与凭据判断不依赖标签栏。
   source_set("link_login_tab") {
     sources = [
       "link_login_tab.cc",
@@ -61,9 +61,9 @@ if (!is_android) {
     ]
     deps = [
       ":link_browser_login",
-      "//chrome/browser/profiles:profile",
       "//chrome/browser/ui/browser_window",
       "//chrome/browser/ui/tabs:tab_strip",
+      "//components/tabs:public",
       "//content/public/browser",
     ]
   }
@@ -212,6 +212,7 @@ source_set("aegis") {
       ":link_browser_login",
       ":link_configuration",
       ":link_first_run_choice",
+      ":link_login_tab",
       ":link_signout_dialog",
       "//chrome/browser/autofill",
       "//chrome/browser/bookmarks",

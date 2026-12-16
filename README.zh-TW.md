@@ -66,7 +66,7 @@ mise exec -- pnpm run quality:fast
 
 ### 為桌面建置設定 Aegis Link
 
-開發版會連線至 `http://localhost:5176`。打包時，使用 GN 參數 `aegis_link_environment` 選擇環境，並用 `aegis_link_portal` 指定入口網站。測試版和正式版必須明確指定 HTTPS 網域。Windows 和 macOS 的正式版預設組態會在 GN 產生建置檔案時讀取 `AEGIS_LINK_PRODUCTION_PORTAL`。
+開發版會連線至 `http://localhost:5276`。打包時，使用 GN 參數 `aegis_link_environment` 選擇環境，並用 `aegis_link_portal` 指定入口網站。測試版和正式版必須明確指定 HTTPS 網域。Windows 和 macOS 的正式版預設組態會在 GN 產生建置檔案時讀取 `AEGIS_LINK_PRODUCTION_PORTAL`。
 
 ### 開啟 iOS 專案
 

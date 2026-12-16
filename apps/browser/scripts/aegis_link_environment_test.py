@@ -11,7 +11,10 @@ spec.loader.exec_module(module)
 
 class PortalBuildTest(unittest.TestCase):
     def test_development(self):
-        self.assertEqual(module.portal_origin("development", ""), "http://localhost:5176")
+        # 默认使用门户开发服务，指定其他回环端口的独立测试仍须生效。
+        self.assertEqual(module.portal_origin("development", ""), "http://localhost:5276")
+        self.assertEqual(module.portal_origin("development", "http://127.0.0.1:8081"),
+                         "http://127.0.0.1:8081")
         with self.assertRaises(ValueError):
             module.portal_origin("development", "https://portal.example.test")
 
