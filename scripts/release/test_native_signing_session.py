@@ -22,8 +22,8 @@ archive = load('cloud-archive.py', 'session_archive')
 
 
 class NativeSessionTests(unittest.TestCase):
-    def invoke(self, name, output, action):
-        argv = ['command', '--version', '1.0.2', '--build', '16', '--team', 'ABCDEFGHIJ', '--profile', 'beta']
+    def invoke(self, name, output, action, *, version='1.0.2', build='16'):
+        argv = ['command', '--version', version, '--build', build, '--team', 'ABCDEFGHIJ', '--profile', 'beta']
         if name == 'cloud':
             argv += ['--signing-mode', 'cloud', '--run-id', 'session-test']
             with patch.object(cloud, 'experiment', side_effect=action), patch.object(sys, 'argv', argv):
@@ -34,6 +34,19 @@ class NativeSessionTests(unittest.TestCase):
                     patch.object(archive, 'create', side_effect=action), patch.object(sys, 'argv', argv):
                 archive.main()
 
+    def test_both_cli_entries_reject_a_different_project_identity_before_locking(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / 'apps/ios/project.yml'
+            project.parent.mkdir(parents=True)
+            project.write_text('MARKETING_VERSION: "1.1.0"\nCURRENT_PROJECT_VERSION: 48\n')
+            for entry in ['cloud', 'archive']:
+                with self.subTest(entry=entry), patch.object(cloud, 'ROOT', root), \
+                        patch.object(cloud, 'native_session') as native_session, \
+                        self.assertRaisesRegex(ValueError, r'Packaging requires 1\.1\.0 \(48\)'):
+                    self.invoke(entry, root / 'output', Mock(), version='1.1.0', build='49')
+                native_session.assert_not_called()
+
     def test_both_cli_entries_stop_before_payload_when_the_host_lock_is_owned(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -43,7 +56,7 @@ class NativeSessionTests(unittest.TestCase):
                 fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 for name in ['cloud', 'archive']:
                     action = Mock()
-                    with patch.object(Path, 'home', return_value=root), \
+                    with patch.object(cloud, 'require_project_identity'), patch.object(Path, 'home', return_value=root), \
                             patch.object(cloud, 'run', return_value=b''), self.assertRaises(BlockingIOError):
                         self.invoke(name, root / 'output', action)
                     action.assert_not_called()
@@ -59,7 +72,7 @@ class NativeSessionTests(unittest.TestCase):
             for name in ['cloud', 'archive']:
                 for listing, detail in cases:
                     action = Mock()
-                    with patch.object(Path, 'home', return_value=root), \
+                    with patch.object(cloud, 'require_project_identity'), patch.object(Path, 'home', return_value=root), \
                             patch.object(cloud.os, 'getuid', return_value=501), \
                             patch.object(cloud, 'NATIVE_IDLE_TIMEOUT', 0), \
                             patch.object(cloud, 'run', return_value=listing), \
@@ -73,7 +86,7 @@ class NativeSessionTests(unittest.TestCase):
             (root / 'Library/Caches').mkdir(parents=True)
             for name in ['cloud', 'archive']:
                 action = Mock()
-                with patch.object(Path, 'home', return_value=root), \
+                with patch.object(cloud, 'require_project_identity'), patch.object(Path, 'home', return_value=root), \
                         patch.object(cloud.os, 'getuid', return_value=501), \
                         patch.object(cloud, 'NATIVE_IDLE_TIMEOUT', 0), \
                         patch.object(cloud, 'run', return_value=b'10 0 root /usr/bin/xcodebuild\n'):
@@ -88,7 +101,7 @@ class NativeSessionTests(unittest.TestCase):
                 listing = iter([b'10 501 quinn /usr/bin/xcodebuild\n', b''])
                 sleeps = []
                 action = Mock()
-                with patch.object(Path, 'home', return_value=root), \
+                with patch.object(cloud, 'require_project_identity'), patch.object(Path, 'home', return_value=root), \
                         patch.object(cloud.os, 'getuid', return_value=501), \
                         patch.object(cloud, 'NATIVE_IDLE_TIMEOUT', 100), \
                         patch.object(cloud, 'NATIVE_IDLE_POLL', 15), \
@@ -127,7 +140,7 @@ def payload(*args):
     evidence = {}
     with cloud.isolated_keychain(root, evidence):
         os.kill(os.getpid(), signum)
-with patch.object(Path, 'home', return_value=root), patch.object(cloud, 'run', side_effect=native), patch.object(cloud, 'keychains', side_effect=lambda: state['search']):
+with patch.object(cloud, 'require_project_identity'), patch.object(Path, 'home', return_value=root), patch.object(cloud, 'run', side_effect=native), patch.object(cloud, 'keychains', side_effect=lambda: state['search']):
     try:
         NativeSessionTests().invoke(entry, root / 'output', payload)
     except SystemExit as error:

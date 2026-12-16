@@ -170,9 +170,13 @@ def _normalize_stage(event, ref, inputs):
     if event == 'push':
         require(not inputs, 'Tag delivery cannot accept manual overrides')
         require(isinstance(ref, str) and len(ref) < 130, 'Invalid candidate tag')
-        match = re.fullmatch(r'refs/tags/(candidate/ios/([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)-(alpha|beta|release)\.([1-9][0-9]{0,9}))', ref)
-        require(match is not None, 'Invalid exact iOS candidate tag')
-        tag, version, profile, build = match.groups()
+        current = re.fullmatch(r'refs/tags/(candidate/ios/v([0-9]{1,10}(?:\.[0-9]{1,10}){2})\.([1-9][0-9]{0,9})-(alpha|beta|release))', ref)
+        if current:
+            tag, version, build, profile = current.groups()
+        else:
+            legacy = re.fullmatch(r'refs/tags/(candidate/ios/([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)-(alpha|beta|release)\.([1-9][0-9]{0,9}))', ref)
+            require(legacy is not None, 'Invalid exact iOS candidate tag')
+            tag, version, profile, build = legacy.groups()
         values.update(operation='package', profile=profile, version=version, build=build, destination='github-draft', tag=tag)
         values['signing_mode'] = 'cloud'
         values['archive_signing'] = 'development'
@@ -195,7 +199,11 @@ def _normalize_stage(event, ref, inputs):
             values.update(operation='package', profile='alpha' if profile == 'auto' else profile,
                           destination='github-draft' if operation == 'draft' else 'artifacts')
             if operation == 'draft':
-                values['tag'] = f'candidate/ios/{values["version"]}-{values["profile"]}.{values["build"]}'
+                version, build, profile = values['version'], values['build'], values['profile']
+                if version.count('.') == 2:
+                    values['tag'] = f'candidate/ios/v{version}.{build}-{profile}'
+                else:
+                    values['tag'] = f'candidate/ios/{version}-{profile}.{build}'
         else:
             pinned = receipt.decode(source)
             require(profile == 'auto' or profile == pinned['profile'], 'Profile differs from delivery receipt')
