@@ -325,17 +325,34 @@ test('设置目录采用九个一级分类，搜索结果保留所属分类与�
 
 test('原生侧栏按目录显示设置入口，保留 Link、脚本和全部功能子页', t => {
   const {entries} = catalogEntries();
-  const menu = read('settings/settings_menu/settings_menu.html.ts')
-    .split('<!--_html_template_start_-->')[1].split('<!--_html_template_end_-->')[0];
   const visible = entries.filter(item => !item.searchOnly);
-  const html = (strings, ...values) => strings.reduce((value, part, i) =>
-    value + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), '');
-  const render = new Function('html', 'return html`' + menu + '`');
-  const dom = new JSDOM(render.call({
+  // 执行完整模板函数，同时核对事件传递和侧栏中的原生入口。
+  const menu = {};
+  const bindings = new Map();
+  function html(strings, ...values) {
+    return strings.reduce((value, part, i) => {
+      const event = part.match(/@(iron-activate|click)="$/);
+      if (event) bindings.set(event[1], values[i]);
+      const text = Array.isArray(values[i]) ? values[i].join('') : values[i] ?? '';
+      return value + part + (event ? '' : text);
+    }, '');
+  }
+  vm.compileFunction(ts.transpileModule(read('settings/settings_menu/settings_menu.html.ts'), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+  }).outputText, ['exports', 'require'])(menu, path => {
+    assert.equal(path, 'chrome://resources/lit/v3_0/lit.rollup.js');
+    return {html};
+  });
+  const onIronActivate_ = () => {};
+  const onLinkClick_ = () => {};
+  const dom = new JSDOM(menu.getHtml.call({
+    onIronActivate_, onLinkClick_,
     categories_: visible.filter(item => !['link', 'people', 'autofill'].includes(item.id)),
     account_: visible.find(item => item.id === 'link'), profile_: visible.find(item => item.id === 'people'),
     autofill_: visible.find(item => item.id === 'autofill'), activeGroup_: visible[0].group,
-  }, html));
+  }));
+  assert.equal(bindings.get('iron-activate'), onIronActivate_);
+  assert.equal(bindings.get('click'), onLinkClick_);
   t.after(() => dom.window.close());
   const route = read('settings/route.ts');
   for (const page of ['Link','Proxy','Privacy','Enhancements','Scripts','Reading','Ocr','Gestures','Ai','Downloads','Tools','Experiments']) {

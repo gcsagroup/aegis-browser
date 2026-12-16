@@ -787,3 +787,4 @@
 0787-bump-desktop-build-451.patch
 0788-bump-desktop-build-452.patch
 0789-bind-settings-event-handlers.patch
+0790-use-bound-settings-events-in-templates.patch

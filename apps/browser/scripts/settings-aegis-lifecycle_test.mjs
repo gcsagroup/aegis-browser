@@ -332,8 +332,18 @@ test('159 下拉搜索独立更新查询，不写入页面搜索历史', () => {
     '../search_metrics_recorder.js': {SearchMetricsRecorder: class {}},
   }, {customElements: {define() {}}});
   const view = new SettingsUiElement();
-  // 模板单独传递回调，脱离属性调用时也要更新原组件。
-  const changeSearch = view.onSearchChanged_;
+  // 从真实模板取出搜索事件，独立调用时应更新原组件，重新渲染仍复用同一函数。
+  const {getHtml} = moduleFrom('settings_ui/settings_ui.html.ts', {
+    'chrome://resources/lit/v3_0/lit.rollup.js': {
+      html(strings, ...values) {
+        const index = strings.findIndex(part => part.endsWith('@search-changed="'));
+        return values[index];
+      },
+    },
+  });
+  const changeSearch = getHtml.call(view);
+  assert.equal(changeSearch, view.onSearchChanged_);
+  assert.equal(getHtml.call(view), changeSearch);
   for (const detail of ['隐私', '隐私设置', '']) {
     changeSearch({detail});
     assert.equal(view.lastSearchQuery_, detail);
