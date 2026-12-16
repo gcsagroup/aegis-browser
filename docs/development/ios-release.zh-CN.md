@@ -4,6 +4,8 @@
 
 Alpha 固定仅内测，原生导出开启 `testFlightInternalTestingOnly`，上传后必须读回 `INTERNAL_ONLY`。Beta 可内外测，禁止生产目的地和正式送审。Release 可用于各目的地，每个阶段显式执行。上传不会自动分发、送审或公开发布。
 
+`apps/ios/project.yml` 定义打包版本，当前为 `12.0.0 (450)`。打包命令的 `--version`、`--build` 若显式提供，必须与工程一致。主 App 的 `AegisProductVersion` 为 `12.0.0.450`。历史工程值 `1.2 / 172` 不代表发版。上游 #376 合入时的工程配置为 `1.3 / 180`，实际分发记录以 App Store Connect 为准。模拟器单次运行读工程副本并在副本的 build 上加 1，此版本的模拟器 build 为 451。
+
 ## cloud 默认与显式 manual 回退
 
 签发新的 Alpha、Beta 和 Release 包前，在 Actions 仓库变量或本地打包环境中设置 `AEGIS_LINK_PRODUCTION_PORTAL`。填写正式 HTTPS 来源，使用小写域名，可指定端口，不带末尾斜杠、路径、凭据、查询参数或片段。缺少有效配置或主应用归档中的 `AegisLinkPortal` 与配置不一致时，打包会停止。恢复交付时须保留原门户地址。
