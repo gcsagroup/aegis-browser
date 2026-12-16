@@ -95,7 +95,10 @@ async function check([dpr, width, height], index) {
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     await until(() => evaluate("!!document.querySelector('#messages')?.dataset.sessionId&&!document.querySelector('textarea').disabled&&!document.querySelector('#model-toggle').disabled"), 'official Client ready');
     const compact = await evaluate("(()=>{const r=s=>document.querySelector(s).getBoundingClientRect().toJSON();return{input:r('#input'),composer:r('#composer'),toolbar:r('.composer-row'),footer:r('#chat-footer')};})()");
-    assert.equal(Math.round(compact.input.height), 36, 'Empty input keeps one readable line: ' + JSON.stringify(compact.input));
+    // The accepted compact composer uses a 24px line and 4px padding on
+    // each side. Keep an exact geometry oracle rather than widening it.
+    assert.equal(Math.round(compact.input.height), 32, 'Empty input keeps one readable line: ' + JSON.stringify(compact.input));
+    assert.equal(await evaluate("(()=>{const n=document.querySelector('#new'),r=n.getBoundingClientRect(),h=document.querySelector('header').getBoundingClientRect();return document.querySelectorAll('#new').length===1&&!!n.closest('header')&&!n.closest('[hidden]')&&r.height===32&&r.top>=h.top&&r.bottom<=h.bottom;})()"),true,'New conversation remains visible in the header outside the attachment menu');
     assert.ok(compact.composer.height <= 135, 'Empty composer is compact while retaining shared row and toolbar');
     assert.ok(compact.input.bottom <= compact.toolbar.top + 1, 'Empty input stays above toolbar');
     assert.equal(await evaluate("document.querySelectorAll('#browser-mode').length===1&&!document.querySelector('.composer-row #browser-mode')"), true);
@@ -182,7 +185,7 @@ async function check([dpr, width, height], index) {
         await submit(question.repeat(20));
         await until(() => entered, `turn ${n} Native snapshot waiting`);
         await until(() => evaluate(`document.querySelectorAll('.user-message').length===${n}`), 'long question mounted');
-        const state = `(()=>{const v=document.querySelector('#messages'),r=v.getBoundingClientRect(),q=[...v.querySelectorAll('.user-message')].at(-1).getBoundingClientRect(),a=v.querySelector('.assistant-turn[data-turn="${n}"] .turn-answers');return{inset:q.top-r.top,questionHeight:q.height,viewportHeight:r.height,top:v.scrollTop,answerPresent:!!a,body:a?.textContent.length??0};})()`;
+        const state = `(()=>{const v=document.querySelector('#messages'),r=v.getBoundingClientRect(),q=[...v.querySelectorAll('.user-message')].at(-1).getBoundingClientRect(),a=v.querySelector('.assistant-turn[data-turn="${n}"] .turn-answers');return{inset:q.top-r.top,questionHeight:q.height,viewportHeight:r.height,top:v.scrollTop,answerPresent:!!a,body:a?[...a.querySelectorAll('.md-block')].map(node=>node.textContent).join('').length:0};})()`;
         await delay(60); const beforeContext = await evaluate(state);
         assert.ok(beforeContext.questionHeight > beforeContext.viewportHeight && Math.abs(beforeContext.inset - 24) < 1, 'Long question must pin before the snapshot');
         pendingRead.resume(); pendingRead = undefined;
@@ -227,13 +230,14 @@ async function check([dpr, width, height], index) {
     assert.ok(draftLayout.input.bottom <= draftLayout.toolbar.top + 1, 'Typing area must be above toolbar');
     assert.ok(draftLayout.input.width >= draftLayout.toolbar.width - 2, 'Typing area must use the whole composer width');
     assert.ok(draftLayout.body <= width + 1, 'Long draft must not widen the page');
-    await evaluate("document.querySelector('#conversation-settings-open').click()");
-    await until(() => evaluate("document.querySelector('#conversation-settings')?.open"), 'settings modal');
-    await evaluate("document.querySelector('#conversation-settings .menu-row').click()");
-    await until(() => evaluate("!document.querySelector('#model-picker').hidden"), 'settings opens model picker and keeps it open');
-    await evaluate("document.querySelector('#model-toggle').click();document.querySelector('#conversation-settings-open').click()");
-    await evaluate("document.querySelectorAll('#conversation-settings .menu-row')[1].click()");
-    await until(() => evaluate("!document.querySelector('#page-picker').hidden"), 'settings opens sharing picker');
+    // Native settings now open a browser WebUI, outside this controlled page.
+    // Exercise the real in-page model/sharing entries here; Native settings
+    // execution belongs to the separate actual-browser acceptance.
+    assert.equal(await evaluate("document.querySelector('#conversation-settings-open').textContent.includes('打开 Aegis 设置')"),true);
+    await evaluate("document.querySelector('#model-toggle').click()");
+    await until(() => evaluate("!document.querySelector('#model-picker').hidden"), 'model picker stays open');
+    await evaluate("document.querySelector('#model-toggle').click();document.querySelector('#add-pages').click()");
+    await until(() => evaluate("!document.querySelector('#page-picker').hidden"), 'sharing picker opens');
     await evaluate("document.querySelector('#add-pages').click();document.querySelector('#more').click();(()=>{const row=document.querySelector('#history-search-results button');row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:80}));})()");
     assert.deepEqual(await evaluate("[...document.querySelectorAll('#history-context button')].map(b=>b.textContent)"), ['复制','导出会话文件','归档']);
     await evaluate("document.querySelector('#input').focus()");

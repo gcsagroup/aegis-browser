@@ -12,6 +12,9 @@
 #ifndef InstallerBaseName
   #error InstallerBaseName must be supplied
 #endif
+#if !FileExists(PayloadDir + '\tools\node\msvcp140.dll') || !FileExists(PayloadDir + '\tools\node\vcruntime140.dll') || !FileExists(PayloadDir + '\tools\node\vcruntime140_1.dll')
+  #error Payload must include the verified private VC runtime; run prepare-vision-crt.ps1 before freezing it
+#endif
 
 [Setup]
 AppId={{6DCB08D3-7FF5-4EB6-952D-A813627B24B1}
@@ -43,6 +46,12 @@ SetupLogging=yes
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[LangOptions]
+; Avoid relying on Segoe UI's GDI font linking in clean Windows environments.
+; https://jrsoftware.org/inno-setup/documentation/topic_langoptionssection.htm
+chinesesimplified.DialogFontName=Microsoft YaHei UI
+chinesesimplified.WelcomeFontName=Microsoft YaHei UI
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："

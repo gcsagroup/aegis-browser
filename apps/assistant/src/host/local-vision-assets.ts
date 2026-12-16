@@ -6,8 +6,8 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {LOCAL_VISION_LICENSES} from './local-vision-licenses.ts';
 
-export type VisionErrorCode='INVALID_REQUEST'|'CONFLICT'|'NOT_INSTALLED'|'BUSY'|'CANCELLED'|'DOWNLOAD_FAILED'|'INTEGRITY'|'UNSUPPORTED'|'RUNTIME_FAILED'|'TIMEOUT'|'STORAGE'|'EMPTY_RESPONSE';
-const messages:Record<VisionErrorCode,string>={INVALID_REQUEST:'本地视觉请求无效。',CONFLICT:'设置或下载已变化，请刷新后重试。',NOT_INSTALLED:'请先下载并校验本地视觉模型。',BUSY:'本地视觉正在处理另一项观察。',CANCELLED:'本地视觉已取消。',DOWNLOAD_FAILED:'本地视觉下载失败，可以重试。',INTEGRITY:'本地视觉文件校验失败，请重新下载。',UNSUPPORTED:'此系统暂不支持本地视觉运行器。',RUNTIME_FAILED:'本地视觉未能运行，主模型仍可使用其他工具。',TIMEOUT:'本地视觉观察超时，未取得本次结果。',STORAGE:'本地视觉文件或设置无法保存。',EMPTY_RESPONSE:'本地视觉未返回有效观察。'};
+export type VisionErrorCode='INVALID_REQUEST'|'CONFLICT'|'NOT_INSTALLED'|'BUSY'|'CANCELLED'|'DOWNLOAD_FAILED'|'INTEGRITY'|'UNSUPPORTED'|'RUNTIME_FAILED'|'DEPENDENCY_MISSING'|'TIMEOUT'|'STORAGE'|'EMPTY_RESPONSE';
+const messages:Record<VisionErrorCode,string>={INVALID_REQUEST:'本地视觉请求无效。',CONFLICT:'设置或下载已变化，请刷新后重试。',NOT_INSTALLED:'请先下载并校验本地视觉模型。',BUSY:'本地视觉正在处理另一项观察。',CANCELLED:'本地视觉已取消。',DOWNLOAD_FAILED:'本地视觉下载失败，可以重试。',INTEGRITY:'本地视觉文件校验失败，请重新下载。',UNSUPPORTED:'此系统暂不支持本地视觉运行器。',DEPENDENCY_MISSING:'本地视觉运行组件不完整，请更新 Aegis；已下载的模型可保留。',RUNTIME_FAILED:'本地视觉未能运行，主模型仍可使用其他工具。',TIMEOUT:'本地视觉观察超时，未取得本次结果。',STORAGE:'本地视觉文件或设置无法保存。',EMPTY_RESPONSE:'本地视觉未返回有效观察。'};
 export class LocalVisionError extends Error{constructor(readonly code:VisionErrorCode){super(messages[code]);this.name='LocalVisionError';}}
 export interface VisionAsset {name:string;url:string;bytes:number;sha256:string}
 export interface VisionPackage {id:string;name:string;runtime:VisionAsset;model:VisionAsset;projector:VisionAsset}

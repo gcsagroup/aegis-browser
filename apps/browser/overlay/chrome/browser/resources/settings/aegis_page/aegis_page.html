@@ -444,7 +444,8 @@
     <div id="assistant-editor-home" class="assistant-connection" hidden>
     <form id="assistant-editor" hidden autocomplete="off">
       <h3 id="assistant-editor-title">添加连接</h3>
-      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="Example" /></label>
+      <label>连接名称<input id="assistant-name" aria-describedby="assistant-name-error" required maxlength="80" placeholder="Example" /></label>
+      <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
       <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
@@ -454,13 +455,14 @@
       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
       <div id="assistant-model-list" aria-label="已添加的模型"></div>
       <button id="assistant-add-model" type="button">＋ 添加模型</button>
+      <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
       <div class="row editor-actions"><button id="assistant-stop" type="button" hidden>停止验证</button><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
     </form>
     </div>
     <dialog id="assistant-discovery-dialog" aria-labelledby="assistant-discovery-title" aria-describedby="assistant-discovery-description">
       <button id="assistant-discovery-close" type="button" aria-label="关闭选择模型">×</button>
       <h3 id="assistant-discovery-title">选择模型</h3>
-      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。</p>
+      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。获取列表不代表 Key 已验证。</p>
       <div class="assistant-discovery-toolbar"><input id="assistant-discovery-search" type="search" aria-label="搜索可用模型" placeholder="搜索模型 ID 或名称" /><button id="assistant-discovery-toggle" type="button">取消全选</button></div>
       <div id="assistant-discovery-list"></div>
       <p id="assistant-discovery-dialog-error" role="alert" hidden></p>

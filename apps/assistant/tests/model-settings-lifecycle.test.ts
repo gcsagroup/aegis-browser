@@ -52,7 +52,11 @@ test('the actual settings element retires a pending initialization on detach and
     return {ok: true, state: {revision: 0, writable: true, protocols: ['openai-completions'], providers: [], deployment: [], default: {provider: '', model: ''}}};
   }});
   dom.window.eval(compiled.outputFiles[0]!.text);
-  const page = dom.window.document.createElement('settings-aegis-page') as HTMLElement & {mode: string}; page.mode = 'ai';
+  const page = dom.window.document.createElement('settings-aegis-page') as HTMLElement & {mode: string; assistantRuntime_: boolean};
+  // This shell does not apply Polymer property defaults; select the Native AI
+  // presentation explicitly, just as it selects the AI route below.
+  page.assistantRuntime_ = true;
+  page.mode = 'ai';
   const listeners = new Set<EventListenerOrEventListenerObject>();
   const add = page.addEventListener.bind(page), remove = page.removeEventListener.bind(page);
   page.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean|AddEventListenerOptions) => {

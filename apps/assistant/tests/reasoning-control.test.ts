@@ -23,6 +23,7 @@ function fixture() {
     const event = new dom.window.KeyboardEvent(type, {key: value, bubbles: true, cancelable: true}); range.dispatchEvent(event); return event;
   };
   return {dom, document, root, changes, control, update, open, input, pointer, key,
+    move(range: HTMLInputElement) {const event=new dom.window.MouseEvent('pointermove',{clientX:10,bubbles:true});Object.defineProperty(event,'pointerId',{value:1});range.dispatchEvent(event);},
     change(range: HTMLInputElement) {range.dispatchEvent(new dom.window.Event('change', {bubbles: true}));},
     dispose() {control.dispose(); dom.window.close();}};
 }
@@ -30,7 +31,7 @@ function fixture() {
 test('fractional drag follows the pointer, stages only on release and leaves the same focused control open', () => {
   const f = fixture(); try {
     f.update(selection); const range = f.open(); range.focus(); assert.equal(range.step, 'any');
-    f.pointer(range, 'pointerdown'); f.input(range, 1.65);
+    f.pointer(range, 'pointerdown'); f.move(range); f.input(range, 1.65);
     assert.equal(range.valueAsNumber, 1.65); assert.equal(f.root.querySelector('.reasoning-track')!.getAttribute('style'), '--reasoning-progress: 82.5%;');
     assert.equal(range.getAttribute('aria-valuetext'), '高'); assert.equal(f.changes.length, 0);
     f.update({...selection}, info()); assert.equal(f.root.querySelector('input'), range, 'same-value renders preserve the drag node');
@@ -55,6 +56,16 @@ test('a binary reasoning model uses Off and On without changing its actual effor
     f.pointer(range, 'pointerdown'); f.input(range, .2); f.pointer(range, 'pointerup');
     assert.equal(f.changes[1]?.reasoningEffort, 'off'); assert.equal(range.getAttribute('aria-valuetext'), 'Off');
   } finally {f.dispose();}
+});
+
+test('a cross-tier tap does not pause at a fractional value; a same-tier miss still returns on release',()=>{
+ const f=fixture();try{
+  f.update(selection);const range=f.open();
+  f.pointer(range,'pointerdown');f.input(range,.2);assert.equal(range.valueAsNumber,0);assert.equal(f.changes.length,0);
+  f.pointer(range,'pointerup');assert.equal(f.changes.at(-1)?.reasoningEffort,'low');
+  f.pointer(range,'pointerdown');f.input(range,.3);assert.equal(range.valueAsNumber,.3,'preserve the existing same-tier movement');
+  f.pointer(range,'pointerup');assert.equal(range.valueAsNumber,0);assert.equal(f.changes.length,1);
+ }finally{f.dispose();}
 });
 
 test('native change before or after pointerup cannot stage a gesture twice', () => {
