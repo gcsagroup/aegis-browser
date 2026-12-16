@@ -39,6 +39,20 @@ final class BrowserKitTests: XCTestCase {
         )
     }
 
+    func testDomainWithPortUsesHTTPSWithoutRewritingExplicitSchemes() throws {
+        for address in ["example.com:8443/status", "Example.com:443?q=1#top", "example.com:65535"] {
+            let url = try XCTUnwrap(BrowserSession.normalizedURL(from: address))
+            XCTAssertEqual(url, BrowserSession.normalizedURL(from: "https://" + address))
+            XCTAssertEqual(BrowserNavigationPolicy.evaluate(url).kind, .allow)
+        }
+        for input in ["ftp://example.com:8443/status", "custom.app://example.com:8443",
+                      "example.com:0", "example.com:65536", "example.com:8443@example.com:443"] {
+            let url = try XCTUnwrap(BrowserSession.normalizedURL(from: input))
+            XCTAssertEqual(url, URL(string: input))
+            XCTAssertEqual(BrowserNavigationPolicy.evaluate(url).kind, .blocked)
+        }
+    }
+
     func testPrivateProfileUsesNonPersistentStoreAndAllowsExplicitAssistant() {
         let store = BrowserDataStore(persistenceURL: nil)
         let session = BrowserSession(dataStore: store)

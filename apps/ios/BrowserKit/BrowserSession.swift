@@ -3455,7 +3455,15 @@ public final class BrowserSession: ObservableObject {
     public static func normalizedURL(from input: String, preferences: BrowserPreferenceValues = BrowserPreferenceValues()) -> URL? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return URL(string: "aegis://start") }
-        if let url = URL(string: trimmed), url.scheme != nil { return url }
+        if let url = URL(string: trimmed), let scheme = url.scheme {
+            // Foundation 会把 example.com:8443 中的域名当成协议名。
+            if scheme.contains("."), let web = URL(string: "https://\(trimmed)"),
+               web.host?.lowercased() == scheme.lowercased(), web.user == nil, web.password == nil,
+               let port = web.port, (1...65535).contains(port) {
+                return web
+            }
+            return url
+        }
         if trimmed.contains(".") && !trimmed.contains(" ") {
             return URL(string: "https://\(trimmed)")
         }
