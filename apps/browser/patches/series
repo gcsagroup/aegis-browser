@@ -800,3 +800,4 @@
 0800-generate-desktop-version-train-metadata.patch
 0801-allow-seven-digit-mac-product-builds.patch
 0802-version-comparison-test.patch
+0803-integrate-assistant-setup-and-navigation.patch

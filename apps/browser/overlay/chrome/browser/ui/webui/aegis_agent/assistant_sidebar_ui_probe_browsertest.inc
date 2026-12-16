@@ -30,6 +30,7 @@ std::string ProbeAssistantUi(content::WebContents* page, const std::string& raw)
       providerSave:'#assistant-save',providerCancel:'#assistant-close-editor',discover:'#assistant-discover',modelFilter:'#assistant-model-search',
       addModel:'#assistant-add-model',removeModel:'.assistant-model-remove',discoverySearch:'#assistant-discovery-search',discoveryToggle:'#assistant-discovery-toggle',
       discoveryApply:'#assistant-discovery-apply',discoveryCancel:'#assistant-discovery-cancel',discoveryClose:'#assistant-discovery-close',
+      settingsStatus:'#assistant-status',discoveryError:'#assistant-discovery-error',
       providerEdit:'.assistant-connection [data-assistant-op=edit]',providerDefault:'.assistant-connection [data-assistant-op=default]',
       providerRemove:'.assistant-connection [data-assistant-op=remove]',vision:'#assistant-vision-enabled',visionDownload:'#assistant-vision-download',visionDismiss:'#assistant-vision-dismiss'
     };

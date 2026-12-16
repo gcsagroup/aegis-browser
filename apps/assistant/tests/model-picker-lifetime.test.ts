@@ -61,3 +61,31 @@ test('空模型名显示明确配置入口，不朗读空的推理档位', async
     dom.window.close();
   }
 });
+
+test('a failed refresh of an empty catalog keeps model reload available', async t => {
+  const dom = new JSDOM('<button><span></span></button><div hidden></div>', {pretendToBeVisual:true});
+  const button = dom.window.document.querySelector('button')!;
+  const panel = dom.window.document.querySelector('div')!;
+  let reads = 0;
+  const binding = {
+    sessionId: 'A',
+    session: {getSnapshot: () => ({running:false, pendingSubmissions:[]}),
+      projections: {faceOf: () => ({getSnapshot: () => ({}), subscribe: () => () => {}})}},
+    ctx: {remote: {session: {modelCatalog: async () => ++reads === 1
+      ? {ok:true, value:{default:{provider:'', model:''}, groups:[], routableProviders:[], failures:[]}}
+      : {ok:false, error:{message:'Fixture unavailable'}}}}},
+  } as unknown as SessionBinding;
+  const picker = createModelPicker({button, panel, sessions:{} as ISessions,
+    busy: () => false, available: () => true, changed() {}, opened() {}});
+  t.after(() => {picker.dispose(); dom.window.close();});
+  picker.bind(binding);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(picker.needsConfiguration(), true);
+
+  button.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(picker.needsConfiguration(), false);
+  assert.match(panel.textContent ?? '', /重新加载模型/);
+});

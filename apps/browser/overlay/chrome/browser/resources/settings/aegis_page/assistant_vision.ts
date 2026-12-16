@@ -43,6 +43,7 @@ function errorText(t: Translate, code?: string): string {
     TIMEOUT: t('本地视觉辅助上次响应超时，可再次尝试。', '上次本機視覺輔助回應逾時，請重試。', 'Local vision timed out. Try again.'),
     STORAGE: t('无法保存本地模型，请检查磁盘空间和权限。', '無法儲存本機模型，請檢查磁碟空間與權限。', 'Cannot save the local model. Check disk space and permissions.'),
     EMPTY_RESPONSE: t('本地视觉辅助上次未返回内容，可再次尝试。', '上次本機視覺輔助未傳回內容，請重試。', 'Local vision returned no results. Try again.'),
+    DEPENDENCY_MISSING: t('本地视觉运行组件不完整，请更新 Aegis；已下载的模型可保留。', '本機視覺元件不完整，請更新 Aegis。已下載的模型可保留。', 'Update Aegis to restore local vision components. Your downloaded models are kept.'),
   };
   return messages[code || ''] || t('本地视觉辅助暂不可用，请重新读取设置后再试。', '本機視覺輔助暫時無法使用，請重新載入設定後再試。', 'Local vision unavailable. Reload settings and try again.');
 }
@@ -84,15 +85,21 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
   confirm.textContent = t('下载并开启', '下載並啟用', 'Download and enable');
   const listeners = new win.AbortController();
   let state: VisionState|undefined, disposed = false, generation = 0, timer: number|undefined, failure = '';
+  let completionTitle: {before: string; notice: string}|undefined;
   let pending: {id: string; generation: number; op: VisionRequest['op']; write: boolean; enabled?: boolean}|undefined;
   const text = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
   const installing = () => !!state && ['checking','downloading','verifying','cancelling'].includes(state.phase);
+  const watchingDownload = () => installing() && !!state?.jobId;
+  function clearCompletionTitle() {
+    if (completionTitle && doc.title === completionTitle.notice) doc.title = completionTitle.before;
+    completionTitle = undefined;
+  }
   const retryDownloadAvailable = () => !!state && !state.installed && !installing()
       && (state.enabled || state.phase === 'error' && state.error?.code !== 'CANCELLED');
   function clearPoll() { if (timer !== undefined) win.clearTimeout(timer); timer = undefined; }
   function schedule() {
     clearPoll();
-    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden') return;
+    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden' && !watchingDownload()) return;
     timer = win.setTimeout(() => {timer = undefined; void run({op: 'vision-state'});},
         installing() || state?.phase === 'loading' || state?.phase === 'busy' ? 1000 : 3000);
   }
@@ -107,7 +114,7 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
       'not-installed': state?.enabled ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : t('尚未下载，开启时下载。', '尚未下載，啟用時下載。', 'The model will download when enabled.'), checking: t('正在检查本地文件…', '正在檢查本機檔案…', 'Checking local files…'), downloading: t('正在下载…', '正在下載…', 'Downloading…'),
       verifying: t('正在校验本地文件…', '正在驗證本機檔案…', 'Verifying local files…'), cancelling: t('正在取消下载…', '正在取消下載…', 'Cancelling download…'), installed: state?.enabled ? t('已开启，使用时在本机加载模型。', '已啟用，使用時在本機載入模型。', 'Enabled. The model loads locally when needed.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
       loading: t('正在加载本地模型…', '正在載入本機模型…', 'Loading local model…'), ready: state?.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已关闭。', '已關閉。', 'Disabled.'), busy: t('正在分析网页截图…', '正在分析網頁截圖…', 'Analyzing screenshot…'),
-      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
+      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('暂不可用。', '暫時無法使用。', 'Temporarily unavailable.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
     };
     text(status, pending?.op === 'vision-enable' ? pending.enabled ? t('正在开启…', '正在啟用…', 'Enabling…') : t('正在关闭…', '正在關閉…', 'Disabling…')
         : pending?.op === 'vision-cancel' ? t('正在取消下载…', '正在取消下載…', 'Cancelling download…') : state ? messages[state.phase] : failure ? t('无法读取当前状态。', '無法讀取目前狀態。', 'Cannot read the current status.') : t('正在读取设置…', '正在讀取設定…', 'Loading settings…'));
@@ -160,6 +167,11 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
       }
       const next = result.ok ? readState(result.vision) : undefined;
       if (!next) { failure = errorText(t, result.code); return; }
+      if (watchingDownload() && state?.phase !== 'cancelling' && next.installed && !next.jobId && !next.error &&
+          doc.visibilityState === 'hidden' && !completionTitle) {
+        const before = doc.title, notice = `${t('视觉模型已下载', '視覺模型已下載', 'Vision model downloaded')} · ${before}`;
+        completionTitle = {before, notice}; doc.title = notice;
+      }
       state = next;
     } catch {
       if (ownsRequest()) failure = errorText(t);
@@ -192,13 +204,15 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
   dialog.addEventListener('close', schedule, {signal: listeners.signal});
   doc.addEventListener('visibilitychange', () => {
     clearPoll();
-    if (doc.visibilityState === 'hidden') {if (pending && !pending.write) {retirePending(); render();}}
-    else void run({op: 'vision-state'});
+    if (doc.visibilityState === 'hidden') {
+      if (watchingDownload()) schedule();
+      else if (pending && !pending.write) {retirePending(); render();}
+    } else {clearCompletionTitle(); void run({op: 'vision-state'});}
   }, {signal: listeners.signal});
   render(); void run({op: 'vision-state'});
   return () => {
     if (disposed) return;
-    disposed = true; clearPoll(); listeners.abort(); retirePending();
+    disposed = true; clearPoll(); clearCompletionTitle(); listeners.abort(); retirePending();
     if (dialog.open) dialog.close();
   };
 }

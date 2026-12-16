@@ -1,0 +1,612 @@
+From d91e27a6492df7f5e4a9633559f916fa9b729b46 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 19:24:27 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=9C=A8=20Chromium=20159=20=E4=B8=8A=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5=20Windows=20=E5=8A=A9=E6=89=8B=E5=AE=89=E8=A3=85?=
+ =?UTF-8?q?=E4=B8=8E=E6=A8=A1=E5=9E=8B=E9=AA=8C=E8=AF=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/enhancements_shared/i18n.js         |  4 +
+ .../settings/aegis_page/aegis_page.html       |  6 +-
+ .../settings/aegis_page/assistant_models.ts   | 46 +++++++++--
+ .../settings/aegis_page/assistant_vision.ts   | 24 ++++--
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  | 25 +++++-
+ .../aegis_agent/assistant_page_actions.cc     | 24 +++++-
+ .../aegis_agent/assistant_page_actions.h      |  2 +
+ .../assistant_page_actions_browsertest.cc     | 81 +++++++++++++++----
+ ...assistant_sidebar_ui_probe_browsertest.inc |  1 +
+ .../assistant_workspace_browsertest.cc        | 80 ++++++++++++++++++
+ 10 files changed, 262 insertions(+), 31 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 8d8f0adbca8fe7c25279633c5675bebec643be25..0ce71a0ff8dbb3f9856216c067c250217dd8320d 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -86,6 +86,10 @@
+   "无法读取原文件。": ["Cannot read the original file.", "無法讀取原始檔案。"],
+   "无法读取文件，请重新打开。": ["Unable to read this file. Reopen it.", "無法讀取檔案，請重新開啟。"],
+   "系统无法打开此文件。": ["No app could open this file.", "系統無法開啟此檔案。"],
++  "请输入连接名称。": ["Enter a connection name.", "請輸入連線名稱。"],
++  "选择要加入目录的模型；已添加的模型会保留。获取列表不代表 Key 已验证。": ["Choose models to add. Existing models are kept. Fetching the list does not verify your API key.", "選擇要加入目錄的模型。已新增的模型會保留。取得清單不代表已驗證金鑰。"],
++  "验证模型": ["Validation model", "驗證模型"],
++  "验证并设为默认的模型": ["Model to validate and set as default", "驗證並設為預設的模型"],
+   "登录 Aegis Link": ["Sign in to Aegis Link", "登入 Aegis Link"],
+   "登录后可在设备间同步书签、浏览记录和设置。": ["Sign in to sync bookmarks, browsing history and settings across devices.", "登入後可在裝置間同步書籤、瀏覽記錄和設定。"],
+   "当前使用直连。登录后可查看订阅节点并选择代理模式。": ["You’re connected directly. Sign in to view subscription nodes and choose a proxy mode.", "目前使用直接連線。登入後可查看訂閱節點並選擇代理模式。"],
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 32ceb3f997c35b5453a21e75007ac43483469152..d3eedffee6a8c0987560180736021ebf1bc1125d 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -444,7 +444,8 @@
+     <div id="assistant-editor-home" class="assistant-connection" hidden>
+     <form id="assistant-editor" hidden autocomplete="off">
+       <h3 id="assistant-editor-title">添加连接</h3>
+-      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="Example" /></label>
++      <label>连接名称<input id="assistant-name" aria-describedby="assistant-name-error" required maxlength="80" placeholder="Example" /></label>
++      <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
+       <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
+       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+@@ -454,13 +455,14 @@
+       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
+       <div id="assistant-model-list" aria-label="已添加的模型"></div>
+       <button id="assistant-add-model" type="button">＋ 添加模型</button>
++      <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
+       <div class="row editor-actions"><button id="assistant-stop" type="button" hidden>停止验证</button><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
+     </form>
+     </div>
+     <dialog id="assistant-discovery-dialog" aria-labelledby="assistant-discovery-title" aria-describedby="assistant-discovery-description">
+       <button id="assistant-discovery-close" type="button" aria-label="关闭选择模型">×</button>
+       <h3 id="assistant-discovery-title">选择模型</h3>
+-      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。</p>
++      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。获取列表不代表 Key 已验证。</p>
+       <div class="assistant-discovery-toolbar"><input id="assistant-discovery-search" type="search" aria-label="搜索可用模型" placeholder="搜索模型 ID 或名称" /><button id="assistant-discovery-toggle" type="button">取消全选</button></div>
+       <div id="assistant-discovery-list"></div>
+       <p id="assistant-discovery-dialog-error" role="alert" hidden></p>
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index a290a1f69f64c210d40218770e2c7d241abf16f5..64ba8384d71043886312f13c39d8c61ecfa37c23 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -23,6 +23,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   const list = element('connections'), form = element<HTMLFormElement>('editor'), editorHome = element('editor-home'), status = element('status');
+   const field = (id: string) => element<HTMLInputElement>(id);
+   const protocol = element<HTMLSelectElement>('protocol'), addModel = element<HTMLButtonElement>('add-model'), search = element<HTMLInputElement>('model-search');
++  const validationModel = element<HTMLSelectElement>('validation-model');
++  let validationCatalog = '', validationChanged = false;
+   const save = element<HTMLButtonElement>('save');
+   const stop = element<HTMLButtonElement>('stop'), summary = element('summary');
+   const destination = () => JSON.stringify([field('url').value.trim(), protocol.value]);
+@@ -79,6 +81,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     return new Set(ids).size !== ids.length ? text('模型 ID 不能重复，请修改或删除重复行。', '模型 ID 不可重複，請修改或刪除重複列。', 'Change or remove duplicate model IDs.') : '';
+   }
+   function controls() {
++    renderValidationModels();
++    const missingName = !field('name').value.trim();
++    field('name').setCustomValidity(missingName ? '请输入连接名称。' : '');
++    element('name-error').hidden = form.hidden || !missingName;
+     const writing = !!pending && ['save', 'default', 'remove'].includes(pending.op);
+     let valid = true;
+     for (const node of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')) {node.disabled = writing; valid = valid && node.validity.valid;}
+@@ -96,6 +102,24 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     newButton.disabled = !!pending || !state?.writable; close.disabled = writing;
+     retryState.hidden = recovery !== 'retry'; reloadState.hidden = recovery !== 'reload'; retryState.disabled = reloadState.disabled = !!pending;
+   }
++  function renderValidationModels() {
++    const models = draftModels.filter(model => model.id.trim());
++    const signature = JSON.stringify(models.map(model => [model.id.trim(), model.name]));
++    element('validation-label').hidden = models.length === 0;
++    element('validation-purpose').textContent = state?.default.provider ? text('验证模型', '驗證模型', 'Validation model') : text('验证并设为默认的模型', '驗證並設為預設的模型', 'Model to validate and set as default');
++    validationModel.required = models.length > 0;
++    if (signature === validationCatalog) return;
++    const selected = validationModel.value;
++    const preferred = source?.id === state?.default.provider ? state?.default.model : undefined;
++    validationModel.replaceChildren(...models.map(model => {
++      const option = doc.createElement('option'); option.value = model.id.trim();
++      option.textContent = model.name?.trim() ? `${model.name.trim()} (${option.value})` : option.value;
++      return option;
++    }));
++    validationModel.value = models.some(model => model.id.trim() === selected) ? selected
++      : preferred !== undefined && models.some(model => model.id.trim() === preferred) ? preferred : models[0]?.id.trim() ?? '';
++    validationCatalog = signature;
++  }
+   function closeChooser(restoreFocus = false) {
+     const ownedFocus = !!root.activeElement && dialog.contains(root.activeElement);
+     chooser = undefined; candidateSearch.value = ''; element('discovery-dialog-error').textContent = ''; element('discovery-dialog-error').hidden = true;
+@@ -113,6 +137,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     if (op === 'state') return text('本机助手服务设置读取失败，请重试。', '無法連線至本機助手服務，請重試。',
+         'Could not reach the local assistant service. Retry the connection.');
+     const code = result.code || '';
++    if (op === 'test' && code === 'AUTH') {
++      return text('服务拒绝了访问，请核对 API Key，或改选有权限的验证模型。', '服務拒絕存取，請檢查 API Key 或選取有權限的驗證模型。', 'Access denied. Check your API key or choose a model you can access.');
++    }
+     if (code === 'AUTH' || code === 'KEY_REQUIRED') {
+       return text(reason || '请核对 API Key 和模型权限。', '請核對 API Key 和模型權限。',
+           'Check your API key and permission to use this model.');
+@@ -274,7 +301,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   function populateEditor(provider?: Provider) {
+     if (!state) return;
+     source = provider; revision = state.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
+-    field('name').value = provider?.name ?? ''; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
++    const prefix = text('连接', '連線', 'Connection ');
++    const names = new Set([...(state?.providers ?? []), ...(state?.deployment ?? [])].map(row => row.name.trim()));
++    let suffix = 1; while (names.has(`${prefix}${suffix}`)) suffix++;
++    field('name').value = provider?.name ?? `${prefix}${suffix}`; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
++    validationModel.value = ''; validationCatalog = ''; validationChanged = false;
+     lastDestination = destination();
+     explainCredentials();
+     search.value = '';
+@@ -389,7 +420,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       field('key').value = '';
+       explainCredentials();
+     }
+-    invalidate(); if (!recovery) say(''); setDirty(true);
++    if (event.target === validationModel) validationChanged = true;
++    invalidate(); if (!recovery) say(''); if (event.target !== validationModel) setDirty(true);
+   };
+   on(form, 'input', changed); on(form, 'change', changed); on(search, 'input', renderModels);
+   on(form, 'submit', async event => {
+@@ -397,15 +429,17 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     const error = catalogError(); if (error) {say(error, true); return;}
+     const value = draft();
+     const before = state, savedRevision = revision, sourceId = source?.id;
+-    if (!fitsRequest({op: 'save', draft: value, revision: savedRevision})) {
++    const saveBody = {draft: value, revision: savedRevision, ...!before?.default.provider ? {initialModel: validationModel.value} : {}};
++    if (!fitsRequest({op: 'save', ...saveBody})) {
+       say(text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'), true); return;
+     }
+-    if (!source || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
+-      const model = value.models.find(model => sourceId === before?.default.provider && model.id === before?.default.model) ?? value.models[0];
++    if (!source || !before?.default.provider || validationChanged || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
++      const model = value.models.find(model => model.id === validationModel.value);
++      if (!model) {say(text('请选择一个验证模型。', '請選擇一個驗證模型。', 'Choose a model for validation.'), true); return;}
+       const checked = await run('test', {draft: {...value, models: [model]}, model: model.id}, () => {}, model.id);
+       if (checked === undefined || generation !== checked || disposed || form.hidden) return;
+     }
+-    void run('save', {draft: value, revision: savedRevision}, result => {
++    void run('save', saveBody, result => {
+       const saved = result.state?.providers.filter(row => sourceId ? row.id === sourceId : !before?.providers.some(old => old.id === row.id));
+       if (!result.state || saved?.length !== 1) {
+         recovery = 'reload'; say(text('保存结果未确认，请重新载入设置核对；草稿仍保留。', '儲存結果未確認，請重新載入設定核對。草稿仍保留。', 'Save not confirmed. Reload settings to check. Your draft is kept.'), true); return;
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+index 6f0478976a82752834e65187cb759a69bdd2a188..8cbeca5bed9fb34b6a240816bb156190c894f683 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+@@ -43,6 +43,7 @@ function errorText(t: Translate, code?: string): string {
+     TIMEOUT: t('本地视觉辅助上次响应超时，可再次尝试。', '上次本機視覺輔助回應逾時，請重試。', 'Local vision timed out. Try again.'),
+     STORAGE: t('无法保存本地模型，请检查磁盘空间和权限。', '無法儲存本機模型，請檢查磁碟空間與權限。', 'Cannot save the local model. Check disk space and permissions.'),
+     EMPTY_RESPONSE: t('本地视觉辅助上次未返回内容，可再次尝试。', '上次本機視覺輔助未傳回內容，請重試。', 'Local vision returned no results. Try again.'),
++    DEPENDENCY_MISSING: t('本地视觉运行组件不完整，请更新 Aegis；已下载的模型可保留。', '本機視覺元件不完整，請更新 Aegis。已下載的模型可保留。', 'Update Aegis to restore local vision components. Your downloaded models are kept.'),
+   };
+   return messages[code || ''] || t('本地视觉辅助暂不可用，请重新读取设置后再试。', '本機視覺輔助暫時無法使用，請重新載入設定後再試。', 'Local vision unavailable. Reload settings and try again.');
+ }
+@@ -84,15 +85,21 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+   confirm.textContent = t('下载并开启', '下載並啟用', 'Download and enable');
+   const listeners = new win.AbortController();
+   let state: VisionState|undefined, disposed = false, generation = 0, timer: number|undefined, failure = '';
++  let completionTitle: {before: string; notice: string}|undefined;
+   let pending: {id: string; generation: number; op: VisionRequest['op']; write: boolean; enabled?: boolean}|undefined;
+   const text = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
+   const installing = () => !!state && ['checking','downloading','verifying','cancelling'].includes(state.phase);
++  const watchingDownload = () => installing() && !!state?.jobId;
++  function clearCompletionTitle() {
++    if (completionTitle && doc.title === completionTitle.notice) doc.title = completionTitle.before;
++    completionTitle = undefined;
++  }
+   const retryDownloadAvailable = () => !!state && !state.installed && !installing()
+       && (state.enabled || state.phase === 'error' && state.error?.code !== 'CANCELLED');
+   function clearPoll() { if (timer !== undefined) win.clearTimeout(timer); timer = undefined; }
+   function schedule() {
+     clearPoll();
+-    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden') return;
++    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden' && !watchingDownload()) return;
+     timer = win.setTimeout(() => {timer = undefined; void run({op: 'vision-state'});},
+         installing() || state?.phase === 'loading' || state?.phase === 'busy' ? 1000 : 3000);
+   }
+@@ -107,7 +114,7 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+       'not-installed': state?.enabled ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : t('尚未下载，开启时下载。', '尚未下載，啟用時下載。', 'The model will download when enabled.'), checking: t('正在检查本地文件…', '正在檢查本機檔案…', 'Checking local files…'), downloading: t('正在下载…', '正在下載…', 'Downloading…'),
+       verifying: t('正在校验本地文件…', '正在驗證本機檔案…', 'Verifying local files…'), cancelling: t('正在取消下载…', '正在取消下載…', 'Cancelling download…'), installed: state?.enabled ? t('已开启，使用时在本机加载模型。', '已啟用，使用時在本機載入模型。', 'Enabled. The model loads locally when needed.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
+       loading: t('正在加载本地模型…', '正在載入本機模型…', 'Loading local model…'), ready: state?.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已关闭。', '已關閉。', 'Disabled.'), busy: t('正在分析网页截图…', '正在分析網頁截圖…', 'Analyzing screenshot…'),
+-      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
++      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('暂不可用。', '暫時無法使用。', 'Temporarily unavailable.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
+     };
+     text(status, pending?.op === 'vision-enable' ? pending.enabled ? t('正在开启…', '正在啟用…', 'Enabling…') : t('正在关闭…', '正在關閉…', 'Disabling…')
+         : pending?.op === 'vision-cancel' ? t('正在取消下载…', '正在取消下載…', 'Cancelling download…') : state ? messages[state.phase] : failure ? t('无法读取当前状态。', '無法讀取目前狀態。', 'Cannot read the current status.') : t('正在读取设置…', '正在讀取設定…', 'Loading settings…'));
+@@ -160,6 +167,11 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+       }
+       const next = result.ok ? readState(result.vision) : undefined;
+       if (!next) { failure = errorText(t, result.code); return; }
++      if (watchingDownload() && state?.phase !== 'cancelling' && next.installed && !next.jobId && !next.error &&
++          doc.visibilityState === 'hidden' && !completionTitle) {
++        const before = doc.title, notice = `${t('视觉模型已下载', '視覺模型已下載', 'Vision model downloaded')} · ${before}`;
++        completionTitle = {before, notice}; doc.title = notice;
++      }
+       state = next;
+     } catch {
+       if (ownsRequest()) failure = errorText(t);
+@@ -192,13 +204,15 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+   dialog.addEventListener('close', schedule, {signal: listeners.signal});
+   doc.addEventListener('visibilitychange', () => {
+     clearPoll();
+-    if (doc.visibilityState === 'hidden') {if (pending && !pending.write) {retirePending(); render();}}
+-    else void run({op: 'vision-state'});
++    if (doc.visibilityState === 'hidden') {
++      if (watchingDownload()) schedule();
++      else if (pending && !pending.write) {retirePending(); render();}
++    } else {clearCompletionTitle(); void run({op: 'vision-state'});}
+   }, {signal: listeners.signal});
+   render(); void run({op: 'vision-state'});
+   return () => {
+     if (disposed) return;
+-    disposed = true; clearPoll(); listeners.abort(); retirePending();
++    disposed = true; clearPoll(); clearCompletionTitle(); listeners.abort(); retirePending();
+     if (dialog.open) dialog.close();
+   };
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index cebf672cee01644cd1333a5eb8189da25c4a243e..053814e13f9e01e0f55ce8d32785dd735266f11b 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -11,7 +11,6 @@ if (is_win) {
+     sources = [ "assistant_page_actions_browsertest.cc", "assistant_viewport_capture_browsertest.cc", "assistant_workspace_browsertest.cc",
+       "//chrome/test/base/browser_tests_main.cc",
+       "//chrome/browser/aegis/agent/agent_observation_unittest.cc",
+-      "//components/optimization_guide/content/browser/page_content_proto_util_unittest.cc",
+       "//chrome/browser/actor/ui/actor_input_border_browsertest.cc" ]
+     defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
+     deps = [
+@@ -50,6 +49,30 @@ if (is_win) {
+   }
+ }
+ 
++# These tests use Content's unit fixtures, including TestWebContents. They
++# require UnitTestTestSuite's Mojo/Blink/client initialization, not the browser
++# launcher entry used by the real-renderer suite above.
++if (is_win) {
++  test("assistant_content_tests") {
++    sources = [
++      "//components/optimization_guide/content/browser/page_content_proto_util_unittest.cc",
++    ]
++    deps = [
++      "//base",
++      "//base/test:test_support",
++      "//components/optimization_guide/content/browser",
++      "//components/optimization_guide/content/browser:test_support",
++      "//components/optimization_guide/proto:optimization_guide_proto",
++      "//content/test:run_all_unittests",
++      "//content/test:test_support",
++      "//testing/gtest",
++      "//third_party/blink/public/mojom:mojom_platform",
++      "//ui/gfx",
++    ]
++    data_deps = [ "//content/shell:pak" ]
++  }
++}
++
+ test("assistant_page_text_tests") {
+   sources = [ "assistant_page_text_unittest.cc" ]
+   deps = [
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 39256dfa7eb95550dc3fdb354f82849f1453edf9..79d5f558c5091192da21bff3057588dc42833264 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -2289,6 +2289,26 @@ bool AssistantPageActions::NavigationStarted(
+         : Navigation::Kind::kNewDocument;
+     return true;
+   }
++  // A click handler can commit history state before starting its GET load.
++  // Keep the still-in-flight Actor scope through that exact physical document;
++  // do not carry a stopped, acknowledged, foreign-origin or POST handoff.
++  if (navigation_ && navigation_->kind == Navigation::Kind::kSameDocument &&
++      navigation_->same_document_committed && !navigation_->awaiting_ack &&
++      !navigation_->explicitly_requested && !navigation_->browser_owned &&
++      !browser_input_stopped_ && reply_ && !rpc_.empty() &&
++      !navigation.IsSameDocument() && !navigation.IsHistory() &&
++      !navigation.IsPost() && navigation.IsRendererInitiated() &&
++      navigation.HasUserGesture() && navigation.GetInitiatorFrameToken() &&
++      navigation.GetInitiatorProcessId() == frame->GetProcess()->GetID() &&
++      *navigation.GetInitiatorFrameToken() == frame->GetFrameToken() &&
++      target_tab_ && target_tab_->GetContents() == navigation.GetWebContents() &&
++      target_tab_->GetContents()->GetPrimaryMainFrame() == frame &&
++      frame->GetLastCommittedURL() == navigation_->url &&
++      !navigation.GetURL().has_username() &&
++      !navigation.GetURL().has_password() &&
++      frame->GetLastCommittedOrigin().IsSameOriginWith(navigation.GetURL())) {
++    navigation_.reset();
++  }
+   if (navigation_ || navigation.IsSameDocument() ||
+       !navigation.IsRendererInitiated() || !navigation.HasUserGesture() ||
+       !navigation.GetInitiatorFrameToken() ||
+@@ -2423,7 +2443,8 @@ void AssistantPageActions::NavigationFinished(
+           << " committed=" << navigation.HasCommitted()
+           << " error=" << navigation.IsErrorPage();
+   if (!navigation.HasCommitted() || navigation.IsErrorPage()) {
+-    Stop(false);
++    Stop(false, navigation.HasCommitted() ? "kNavigationErrorPage"
++                                         : "kNavigationNotCommitted");
+     return;
+   }
+   if (navigation.IsServedFromBackForwardCache()) {
+@@ -2553,6 +2574,7 @@ bool AssistantPageActions::SameDocumentNavigation(
+   }
+   pending_submission_.reset();
+   ClearObservedControls();
++  navigation_->same_document_committed = true;
+   return true;
+ }
+ std::optional<AssistantActionContextChange>
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+index 663831746f0ea6aa46e7843f9241e1f2ca20dc72..6a9e2520b5f6cc91c39489bc5ffc5109258ca2b8 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+@@ -299,6 +299,8 @@ class AssistantPageActions {
+     bool browser_dispatching = false;
+     // Navigate may return this handle before DidStartNavigation fills id.
+     int64_t browser_navigation_id = 0;
++    // Set only by the trusted commit callback for this physical document.
++    bool same_document_committed = false;
+ 
+     bool HasConfirmedStart() const {
+       return !ineligible_form_redirect &&
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+index e9ead30f5be25a58cb16e9906eaaec7697fb44fc..a0a50661c92a68248708a15dc8f570518f49f866 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+@@ -31,6 +31,11 @@
+ #include "ui/events/keycodes/dom/dom_code.h"
+ #include "ui/events/keycodes/dom/dom_key.h"
+ #include "components/viz/common/frame_sinks/copy_output_result.h"
++#include "base/files/file.h"
++#include "net/log/net_log_capture_mode.h"
++#include "net/log/file_net_log_observer.h"
++#include "services/network/public/mojom/net_log.mojom.h"
++#include "services/network/public/mojom/network_context.mojom.h"
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_util.h"
+ #include "base/files/important_file_writer.h"
+@@ -2309,6 +2314,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, NativeSettingsRoutesAndEdit
+   ASSERT_TRUE(base::test::RunUntil([&]{return SettingsReady(page);}))<<SettingsSnapshot(page);
+   RecordProperty("direct_settings",SettingsSnapshot(page));
+   EXPECT_FALSE(frames.failed_legacy())<<"AI settings embeds an unavailable legacy agent frame";
++  EXPECT_FALSE(frames.saw_legacy())<<"Native model settings must not create legacy assistant frames";
+   EXPECT_TRUE(content::ExecJs(page,SettingsScript("control('#assistant-new').click();")));
+   const auto editor=content::EvalJs(page,SettingsScript(R"JS(
+     return (async()=>{const samples=[];
+@@ -2895,7 +2901,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
+   )JS",static_cast<int>(model_ids.size())))));
+   ASSERT_EQ(true,content::EvalJs(page,SettingsScript(content::JsReplace(R"JS(
+     const expected=$1,ids=[...aiRoot().querySelectorAll('.assistant-model-id')].map(input=>input.value);
+-    return control('#assistant-name').value===''&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
++    return control('#assistant-name').value==='连接1'&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
+   )JS",model_ids.Clone()))))<<SettingsSnapshot(page);
+   const auto layout=content::EvalJs(page,SettingsScript(R"JS(
+     const list=control('#assistant-model-list');list.scrollIntoView({block:'center'});list.scrollTop=0;
+@@ -3206,7 +3212,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
+   ASSERT_TRUE(final_default);ASSERT_TRUE(final_model);ASSERT_EQ("",*final_default);ASSERT_EQ("",*final_model);
+   ASSERT_EQ(true,content::EvalJs(other_page.get(),SettingsScript(R"JS(
+     control('#assistant-new').click();
+-    const clean=control('#assistant-name').value===''&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
++    const clean=control('#assistant-name').value==='连接1'&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
+     control('#assistant-close-editor').click();return clean&&control('#assistant-editor').hidden;
+   )JS")));
+   SaveSettingsScreenshot(other_page,"settings-after-default-removal.png");
+@@ -4739,7 +4745,7 @@ IN_PROC_BROWSER_TEST_F(AssistantScenarioBrowserTest, MANUAL_ScenarioDriver) {
+       const auto* data = target ? AssistantTabData::FromWebContents(target) : nullptr;
+       const auto has_picker_layer = [](const auto& self, ui::Layer* layer) -> bool {
+         if (!layer || !layer->visible()) return false;
+-        if (layer->name() == "ScreenshotRegionSelectionLayer") return true;
++        if (layer->name() == "ScreenshotFlow:RegionSelection") return true;
+         for (const auto& child : layer->children())
+           if (self(self, child.get())) return true;
+         return false;
+@@ -8985,7 +8991,10 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
+   const auto refused = call(base::DictValue().Set("operation", "click")
+       .Set("ref", *observed.FindString("ref")).Set("nodeId", text_id));
+   ASSERT_TRUE(refused.FindString("status"));
+-  EXPECT_EQ("unknown", *refused.FindString("status"));
++  EXPECT_EQ("not-applied", *refused.FindString("status"));
++  ASSERT_TRUE(refused.FindString("failureCode"));
++  EXPECT_EQ("kInvalidDomNodeId", *refused.FindString("failureCode"));
++  EXPECT_EQ(true, refused.FindBool("inputStopped"));
+   EXPECT_EQ(0, content::EvalJs(page(), "window.mixedClicks"));
+   finish();
+ }
+@@ -13444,19 +13453,9 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
+         return response;
+       }));
+   ASSERT_TRUE(form_server.Start());
++  const GURL accepted_url = form_server.GetURL("/accepted");
+   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
+   RefreshDocumentGrant();
+-  const GURL accepted_url = form_server.GetURL("/accepted");
+-  std::atomic<bool> protected_post{false};
+-  content::URLLoaderInterceptor submission_policy(base::BindLambdaForTesting(
+-      [&](content::URLLoaderInterceptor::RequestParams* params) {
+-        const auto& request = params->url_request;
+-        if (request.url == accepted_url && request.method == "POST") {
+-          protected_post.store(request.load_flags &
+-                               net::LOAD_DISABLE_POST_RETRY_ON_IO_ERROR);
+-        }
+-        return false;
+-      }));
+   ASSERT_EQ(Permission("grant").FindInt("revision"), 1);
+   ASSERT_EQ(Begin("ordinary-real-post", 1).FindBool("accepted"), true);
+   const auto observed = ObserveSubmission("ordinary-real-post", 1);
+@@ -13477,6 +13476,24 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
+   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('mousedown')"));
+   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('submit')"));
+   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('formdata')"));
++  // Navigation factories may terminate through the Access proxy's fresh
++  // NetworkContext, outside URLLoaderInterceptor. Observe the actual network
++  // request instead, without replacing its factory or changing its policy.
++  base::ScopedAllowBlockingForTesting allow_file_io;
++  base::ScopedTempDir net_log_dir;
++  ASSERT_TRUE(net_log_dir.CreateUniqueTempDir());
++  const auto net_log_path = net_log_dir.GetPath().AppendASCII("approved-post.json");
++  base::File net_log_file(net_log_path,
++                          base::File::FLAG_CREATE | base::File::FLAG_WRITE);
++  ASSERT_TRUE(net_log_file.IsValid());
++  mojo::Remote<network::mojom::NetLogExporter> net_log;
++  page()->GetPrimaryMainFrame()->GetStoragePartition()->GetNetworkContext()
++      ->CreateNetLogExporter(net_log.BindNewPipeAndPassReceiver());
++  base::test::TestFuture<int32_t> log_started;
++  net_log->Start(std::move(net_log_file), base::DictValue(),
++                 net::NetLogCaptureMode::kDefault, net::NetLogFileFormat::kJson,
++                 4 * 1024 * 1024, log_started.GetCallback());
++  ASSERT_EQ(net::OK, log_started.Get());
+   auto envelope = Envelope("ordinary-real-post", 1, base::DictValue()
+       .Set("operation", "approved-submit").Set("challenge", *prepared.FindString("challenge"))
+       .Set("callId", "post-call"));
+@@ -13504,7 +13521,36 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
+   EXPECT_TRUE(*result.Get<0>().FindString("status") == "applied" ||
+               *result.Get<0>().FindString("status") == "document-changed");
+   EXPECT_EQ(net::test_server::METHOD_POST, method);
+-  EXPECT_TRUE(protected_post.load());
++  base::test::TestFuture<int32_t> log_stopped;
++  net_log->Stop(base::DictValue(), log_stopped.GetCallback());
++  ASSERT_EQ(net::OK, log_stopped.Get());
++  std::string net_log_bytes;
++  ASSERT_TRUE(base::ReadFileToStringWithMaxSize(net_log_path, &net_log_bytes,
++                                              4 * 1024 * 1024));
++  const auto log = base::JSONReader::ReadDict(net_log_bytes, base::JSON_PARSE_RFC);
++  ASSERT_TRUE(log);
++  const auto* event_types = log->FindDictByDottedPath("constants.logEventTypes");
++  ASSERT_TRUE(event_types);
++  const auto start_job = event_types->FindInt("URL_REQUEST_START_JOB");
++  ASSERT_TRUE(start_job);
++  const auto* events = log->FindList("events");
++  ASSERT_TRUE(events);
++  int actual_posts = 0;
++  for (const auto& value : *events) {
++    const auto* event = value.GetIfDict();
++    if (!event || event->FindInt("type") != start_job) continue;
++    const auto* params = event->FindDict("params");
++    if (!params || !params->FindString("url") ||
++        *params->FindString("url") != accepted_url.spec() ||
++        !params->FindString("method") || *params->FindString("method") != "POST")
++      continue;
++    ++actual_posts;
++    const auto flags = params->FindInt("load_flags");
++    ASSERT_TRUE(flags);
++    EXPECT_TRUE(*flags & net::LOAD_DISABLE_POST_RETRY_ON_IO_ERROR);
++    RecordProperty("approved_post_load_flags", *flags);
++  }
++  EXPECT_EQ(1, actual_posts);
+   EXPECT_NE(std::string::npos, body.find("display=Alice"));
+   EXPECT_NE(std::string::npos, body.find("mode=save"));
+   EXPECT_NE(std::string::npos, body.find("notify=yes"));
+@@ -15231,6 +15277,9 @@ IN_PROC_BROWSER_TEST_F(AssistantDurationBrowserTest,
+   EXPECT_EQ(true, ended.Get<0>().FindBool("inputStopped"));
+   ASSERT_TRUE(base::test::RunUntil([&] { return !interruptions_.empty(); }));
+   EXPECT_EQ((std::vector<std::string>{"session-test/" + request}), interruptions_);
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    return content::EvalJs(owned_page, "document.getElementById('name').value") == "m";
++  }));
+   EXPECT_EQ("m", content::EvalJs(owned_page, "document.getElementById('name').value"));
+ }
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_sidebar_ui_probe_browsertest.inc b/chrome/browser/ui/webui/aegis_agent/assistant_sidebar_ui_probe_browsertest.inc
+index 85522c435012761f661a534fac4fa47f817e98f8..37e700d7e6dbfdf25a5e35339eeb0ef43403246e 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_sidebar_ui_probe_browsertest.inc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_sidebar_ui_probe_browsertest.inc
+@@ -30,6 +30,7 @@ std::string ProbeAssistantUi(content::WebContents* page, const std::string& raw)
+       providerSave:'#assistant-save',providerCancel:'#assistant-close-editor',discover:'#assistant-discover',modelFilter:'#assistant-model-search',
+       addModel:'#assistant-add-model',removeModel:'.assistant-model-remove',discoverySearch:'#assistant-discovery-search',discoveryToggle:'#assistant-discovery-toggle',
+       discoveryApply:'#assistant-discovery-apply',discoveryCancel:'#assistant-discovery-cancel',discoveryClose:'#assistant-discovery-close',
++      settingsStatus:'#assistant-status',discoveryError:'#assistant-discovery-error',
+       providerEdit:'.assistant-connection [data-assistant-op=edit]',providerDefault:'.assistant-connection [data-assistant-op=default]',
+       providerRemove:'.assistant-connection [data-assistant-op=remove]',vision:'#assistant-vision-enabled',visionDownload:'#assistant-vision-download',visionDismiss:'#assistant-vision-dismiss'
+     };
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index f531875f9ba38781c740bb6ff957709496d3f873..39d8d75501eddcce126dadc3eb483dd46bcd6777 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -2227,6 +2227,86 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceSynchronousPauseBrowserTest, UserPauseS
+   VerifyPauseAttribution(false);
+ }
+ 
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenGetRetainsExactActor) {
++  const std::string rid = "history-then-get";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
++  ASSERT_TRUE(content::ExecJs(work, R"JS(
++    change.onclick = () => {
++      history.pushState({}, '', '?intermediate=one');
++      location.assign('/actor-next');
++    };
++  )JS", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  const auto* observed_status = observed.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(observed_status);
++  ASSERT_EQ("observed", *observed_status);
++  const auto* ref = observed.FindStringByDottedPath("action.ref");
++  ASSERT_TRUE(ref);
++  ASSERT_FALSE(ref->empty());
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *ref)
++      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
++  const auto* action = clicked.FindDict("action");
++  ASSERT_TRUE(action);
++  const auto* status = action->FindString("status");
++  ASSERT_TRUE(status);
++  ASSERT_EQ("document-changed", *status);
++  const auto* change_kind = action->FindString("changeKind");
++  ASSERT_TRUE(change_kind);
++  EXPECT_EQ("new-document", *change_kind);
++  EXPECT_EQ(true, action->FindBool("inputStopped"));
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  EXPECT_EQ(server_.GetURL("/actor-next"), work->GetLastCommittedURL());
++  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
++  EXPECT_TRUE(runner->Owns(kSession, rid));
++  const auto fresh = Act(rid, binding, Page(rid, binding), base::DictValue().Set("operation", "observe"));
++  const auto* fresh_status = fresh.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(fresh_status);
++  EXPECT_EQ("observed", *fresh_status);
++  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitCannotCarryActorAcrossOrigins) {
++  net::EmbeddedTestServer other;
++  other.RegisterRequestHandler(base::BindRepeating(
++      [](const net::test_server::HttpRequest&) -> std::unique_ptr<net::test_server::HttpResponse> {
++        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
++        response->set_content_type("text/html"); response->set_content("<title>Other origin</title>Foreign document");
++        return response;
++      }));
++  ASSERT_TRUE(other.Start());
++  const std::string rid = "history-then-foreign";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
++  ASSERT_TRUE(content::ExecJs(work, content::JsReplace(R"JS(
++    change.onclick = () => {history.pushState({}, '', '?intermediate=one'); location.assign($1);};
++  )JS", other.GetURL("/foreign").spec()), content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  const auto* observed_status = observed.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(observed_status);
++  ASSERT_EQ("observed", *observed_status);
++  const auto* ref = observed.FindStringByDottedPath("action.ref");
++  ASSERT_TRUE(ref);
++  ASSERT_FALSE(ref->empty());
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *ref)
++      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
++  const auto* click_status = clicked.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(click_status);
++  EXPECT_EQ("unknown", *click_status);
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
++  EXPECT_TRUE(base::test::RunUntil([&] {return !runner->Owns(kSession, rid);}));
++  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, StoppedSpaHandoffCanNavigateWithoutAnotherObservation) {
+   const std::string rid = "stopped-spa-then-navigation";
+   const auto binding = Bind(rid);
