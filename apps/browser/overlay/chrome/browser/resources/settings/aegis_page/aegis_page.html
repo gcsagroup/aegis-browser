@@ -215,14 +215,15 @@
 <template is="dom-if" if="[[isMode_(mode, 'scripts')]]">
   <div id="enhancement-root">
     <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
-    <section class="target-summary" id="target-panel" hidden>
-      <div class="row"><label for="tabs">当前操作的网页</label><select class="aegis-select" id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
-      <p id="scope"></p><p id="private" class="hint"></p>
-    </section>
     <div id="manager">
       <section class="settings-card">
         <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
-          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
+          <div class="settings-actions">
+            <button id="new" class="primary">手动编写</button>
+            <button id="new-ai">AI 编写</button>
+            <button id="import-script" type="button">导入 .user.js</button>
+            <input type="file" id="import" accept=".js,.user.js,text/javascript" hidden />
+          </div>
         </div>
         <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
         <div id="scripts"></div>
@@ -249,12 +250,42 @@
         </section>
       </details>
       <div class="settings-card settings-support">
-      <details id="runtime-panel"><summary>查看网页运行详情</summary><section><div id="runtime"></div><button id="reload">重新加载当前页</button></section></details>
-      <details><summary>恢复操作</summary><section><p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p><button id="recover" class="danger">停用全部脚本并恢复当前页</button></section></details>
+        <details id="runtime-panel">
+          <summary>查看网页运行详情</summary>
+          <section id="runtime-content">
+            <!-- 在展开处选择网页，编辑脚本时同一个选择器移入编辑器。 -->
+            <div class="target-summary" id="target-panel">
+              <div class="row">
+                <label for="tabs">目标网页</label>
+                <select class="aegis-select" id="tabs" aria-describedby="scope"></select>
+                <button id="refresh">刷新状态</button>
+              </div>
+              <p id="scope"></p>
+              <p id="private" class="hint"></p>
+              <p id="target-status" role="status"></p>
+            </div>
+            <div id="runtime-results" hidden>
+              <div id="runtime"></div>
+              <button id="reload">重新加载当前页</button>
+            </div>
+          </section>
+        </details>
+        <details>
+          <summary>恢复操作</summary>
+          <section>
+            <p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p>
+            <button id="choose-recovery-target">选择目标网页</button>
+            <div id="recovery-actions" hidden>
+              <p id="recovery-scope"></p>
+              <button id="recover" class="danger">停用全部脚本并恢复当前页</button>
+            </div>
+          </section>
+        </details>
       </div>
     </div>
     <section id="editor" class="editor settings-card" hidden>
       <div class="settings-page-heading"><button class="settings-back" id="back-list" type="button" aria-label="返回脚本列表" title="返回脚本列表"></button><h2 id="editor-title">脚本草稿</h2></div>
+      <div id="editor-target"></div>
       <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
       <details id="ai-editor"><summary>AI 编写与修复</summary>
         <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
@@ -264,7 +295,18 @@
       <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
       <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label class="settings-row">在匹配的子框架运行<input type="checkbox" role="switch" id="frames" /></label></details>
       <p id="permissions" role="status"></p>
-      <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
+      <div class="row" id="editor-actions">
+        <button id="check">检查权限与语法</button>
+        <button id="save">保存草稿</button>
+        <button id="trial">试运行</button>
+        <button id="enable-reviewed" class="primary">确认启用</button>
+        <button id="script-more" type="button" popovertarget="script-actions">更多操作</button>
+        <!-- 原生浮层处理外部点击和 Esc，打开时不改变编辑器的布局。 -->
+        <div id="script-actions" popover="auto" role="group" aria-labelledby="script-more">
+          <button id="export" type="button">导出源码</button>
+          <button id="rollback" type="button" disabled>回退上一版</button>
+        </div>
+      </div>
       <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
       <p class="hint">保存修改会撤销旧授权。试运行只使用临时存储；启用前再次确认网址和权限。</p>
     </section>

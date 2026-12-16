@@ -142,6 +142,13 @@
 #include "url/gurl.h"
 #include "url/origin.h"
 
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
+#include "ui/views/test/button_test_api.h"
+#endif
+
 namespace aegis::agent {
 namespace {
 
@@ -5947,6 +5954,25 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
   EXPECT_EQ(ShieldStatus::kWarning, GetShieldStatus(service, tab, summary));
   EXPECT_EQ(ShieldStatus::kNeutral, GetShieldStatus(service, nullptr, summary));
 }
+
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+// 从工具栏打开盾牌，即使窗口足够宽，快捷菜单也应维持 360 DIP。
+IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                       ShieldKeepsCompactWidthInWideWindow) {
+  ASSERT_TRUE(embedded_test_server()->Start());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), embedded_test_server()->GetURL("/title1.html")));
+  auto* view = BrowserView::GetBrowserViewForBrowser(browser());
+  view->GetWidget()->SetSize(gfx::Size(900, 640));
+  auto* button = view->toolbar()->aegis_button();
+  ASSERT_TRUE(button);
+  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
+  auto* bubble = views::BubbleDialogDelegate::GetAnchoredDialog(
+      views::BubbleAnchor(button));
+  ASSERT_TRUE(bubble);
+  EXPECT_EQ(360, bubble->fixed_width());
+}
+#endif
 
 IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
                        ToolbarSurvivesObservedPageDestroyedBeforeButton) {

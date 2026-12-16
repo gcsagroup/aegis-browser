@@ -1,0 +1,312 @@
+From c694035f9fd4ff7ba927440cfde2715cf25526ec Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 12:39:02 +0800
+Subject: [PATCH] Keep userscript page details and editor actions in place
+
+---
+ .../browser/resources/aegis/enhancements.css  | 41 ++++++++++++-
+ .../browser/resources/aegis/enhancements.js   | 61 +++++++++++++------
+ .../settings/aegis_page/aegis_page.html       | 51 +++++++++++++---
+ 3 files changed, 127 insertions(+), 26 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements.css b/chrome/browser/resources/aegis/enhancements.css
+index ce130323b3d0a36b84ab2f0f8664655ebd86e26a..785a0092b7fc3096b5106523595aa89cc41ea5e6 100644
+--- a/chrome/browser/resources/aegis/enhancements.css
++++ b/chrome/browser/resources/aegis/enhancements.css
+@@ -39,8 +39,45 @@ button.danger { color: light-dark(#b3261e, #f2b8b5); }
+ .file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+ #notice { white-space: pre-wrap; padding: 10px 0; margin: 0; min-height: 34px; color: var(--muted); }
+ #notice:empty { display: none; }
+-#scope { overflow-wrap: anywhere; margin: 6px 0; }
+-#private { margin-bottom: 0; }
++/* 网页选择器在详情和编辑器内共用，状态提示只占用本区域的高度。 */
++.target-summary label { margin: 0; }
++.target-summary p { margin: 8px 0 0; overflow-wrap: anywhere; }
++.target-summary p:empty { display: none; }
++#runtime-results { margin-top: 16px; border-top: 1px solid var(--settings-border); padding-top: 16px; }
++#runtime { margin-bottom: 12px; }
++/* 更多操作使用触发按钮作为隐式锚点，靠近窗口边缘时翻转到可见一侧。 */
++#script-more { display: inline-flex; align-items: center; gap: 10px; }
++#script-more::after {
++  content: "";
++  width: 7px;
++  height: 7px;
++  border: solid currentColor;
++  border-width: 0 1.5px 1.5px 0;
++  transform: translateY(-2px) rotate(45deg);
++}
++#editor-actions:has(:popover-open) #script-more::after { transform: translateY(2px) rotate(225deg); }
++#script-actions {
++  position: fixed;
++  inset: auto;
++  position-area: block-end span-inline-start;
++  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
++  margin: 6px 0;
++  padding: 4px;
++  min-width: min(160px, 90vw);
++  max-width: calc(100vw - 24px);
++  border: 1px solid var(--settings-border);
++  border-radius: 10px;
++  box-shadow: var(--settings-card-shadow);
++  background: var(--settings-paper);
++}
++#script-actions > button {
++  display: block;
++  width: 100%;
++  text-align: start;
++  border: 0;
++  color: var(--settings-text);
++  font-weight: 400;
++}
+ .item { border-bottom: 1px solid var(--line); padding: 14px 0; }
+ .item:first-child { padding-top: 0; }
+ .item:last-child { border: 0; padding-bottom: 0; }
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 2f2cd420af9df545a79364d8393132cdcaf2cb5f..c78610a1ec7133450f311209c02ae574a9fc4f1c 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -101,14 +101,14 @@ const pageRequest = (op) => {
+   if (!t) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
+   return { op, tab: t.id, url: t.url, document: t.document };
+ };
+-function action(id, fn) {
++function action(id, fn, errorTarget = "notice") {
+   $(id).onclick = async () => {
+     if ($(id).disabled) return;
+     $(id).disabled = true;
+     try {
+       await fn();
+     } catch (e) {
+-      notify(e.message);
++      $(errorTarget).textContent = e.message;
+     } finally { $(id).disabled = false; }
+   };
+ }
+@@ -155,6 +155,8 @@ function scriptSwitch(script) {
+ function edit(script) {
+   generation++;
+   record = script;
++  // 列表和编辑器共用选择器，保留盾牌深链接以及用户随后选中的标签。
++  $("editor-target").append($("target-panel"));
+   $("generate").disabled = false;
+   $("goal").value = "";
+   context = "";
+@@ -167,6 +169,8 @@ function edit(script) {
+   $("source").value = script?.source || core.template(target()?.url);
+   $("world").value = script?.world || "isolated";
+   $("frames").checked = script?.allFrames || false;
++  // 新建或首次保存的脚本没有历史版本，只有原生存储返回历史后才允许回退。
++  $("rollback").disabled = !script?.history?.length;
+   $("editor-title").textContent = script
+     ? script.metadata.name + uiText(" · 第 ") + script.revision + uiText(" 版")
+     : uiText("新脚本草稿");
+@@ -200,7 +204,9 @@ function check() {
+ }
+ function render(next) {
+   state = next;
+-  const selected = $("tabs").value || new URLSearchParams(location.hash.slice(1)).get("tab");
++  // 仅在首次加载时读取深链接。用户清空选择后，刷新不能重新绑定原标签。
++  const selected = $("tabs").options.length ? $("tabs").value :
++    new URLSearchParams(location.hash.slice(1)).get("tab");
+   $("tabs").replaceChildren();
+   const choose = document.createElement("option"); choose.value = ""; choose.textContent = uiText("选择目标网页"); $("tabs").append(choose);
+   for (const t of state.tabs || []) {
+@@ -293,21 +299,33 @@ function renderEditorRuntime() {
+ function selectTarget() {
+   const t = target();
+   showTarget();
+-  $("scope").textContent = t?.url || uiText("请在另一个标签打开目标网页，然后刷新列表。");
++  $("scope").textContent = t?.url ||
++    (state.tabs?.length ? "" : uiText("请在另一个标签打开目标网页，然后刷新列表。"));
++  $("target-status").textContent = errorText(t?.error || "");
++  $("choose-recovery-target").hidden = !!t;
++  $("recovery-actions").hidden = !t;
++  $("recovery-scope").textContent = t?.url || "";
+   if (t)
+     showRule(
+       core.siteRule(state.sites || [], t.url) || { origin: new URL(t.url).origin },
+     );
+   context = "";
+   $("context-preview").textContent = "";
++  renderEditorRuntime();
++  renderRuntime(t);
++}
++// 没选网页时只展示选择器。目标关闭后清除旧文档的运行回执和脚本命令。
++function renderRuntime(t) {
+   $("runtime").replaceChildren();
++  $("runtime-results").hidden = !t;
++  if (!t) return;
+   for (const script of state.scripts || []) {
+-    const status = t?.statuses?.[script.id];
+-    if (!status && (!t || !core.applies(script.metadata, t.url, true, script.allFrames))) continue;
++    const status = t.statuses?.[script.id];
++    if (!status && !core.applies(script.metadata, t.url, true, script.allFrames)) continue;
+     const row = document.createElement("div");
+     row.className = "item";
+     const label = document.createElement("strong");
+-    const paused = t && script.disabledOrigins?.includes(new URL(t.url).origin);
++    const paused = script.disabledOrigins?.includes(new URL(t.url).origin);
+     label.textContent = script.metadata.name + " · " +
+       (status?.trial ? uiText("试运行 · ") : "") +
+       ({completed: uiText("已执行"), running: uiText("执行中"), failed: uiText("执行失败")}[status?.status] ||
+@@ -315,7 +333,7 @@ function selectTarget() {
+       (status?.mainFrame === false ? uiText("（子框架）") : "");
+     row.append(label);
+     if (status?.error) { const error = document.createElement("p"); error.textContent = status.error; row.append(error); }
+-    for (const menu of (t?.menus || []).filter(menu => menu.script === script.id))
++    for (const menu of (t.menus || []).filter(menu => menu.script === script.id))
+       row.append(button(menu.label, async () => {
+         await request({ ...pageRequest("menu"), id: menu.id });
+         notify(uiText("已调用脚本命令，请检查页面。"));
+@@ -323,8 +341,6 @@ function selectTarget() {
+     $("runtime").append(row);
+   }
+   if (!$("runtime").childElementCount) $("runtime").textContent = uiText("此页面没有适用脚本。");
+-  renderEditorRuntime();
+-  if (t?.error) notify(errorText(t.error));
+ }
+ async function save() {
+   if (editBusy) throw Error(uiText("正在保存，请稍候。"));
+@@ -352,8 +368,9 @@ async function save() {
+ $("tabs").onchange = selectTarget;
+ action("refresh", async () => {
+   render(await request({ op: "state" }));
+-  notify(uiText("已刷新配置和运行状态。"));
+-});
++  if (!target()?.error)
++    $("target-status").textContent = uiText("已刷新配置和运行状态。");
++}, "target-status");
+ action("refresh-trial", async () => {
+   render(await request({ op: "state" }));
+ });
+@@ -375,13 +392,17 @@ if ($("new-ai")) action("new-ai", () => {
+ });
+ if ($("script-search")) $("script-search").oninput = () => render(state);
+ if ($("script-filter")) $("script-filter").onchange = () => render(state);
+-if ($("runtime-panel")) $("runtime-panel").ontoggle = () => { $("target-panel").hidden = !$("runtime-panel").open; };
++action("choose-recovery-target", () => {
++  $("runtime-panel").open = true;
++  $("tabs").focus();
++});
+ 
+ action("back-list", () => {
+   if (hasDraft()) {
+     if (!confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) return;
+   }
+   generation++;
++  $("runtime-content").prepend($("target-panel"));
+   $("editor").hidden = true;
+   $("manager").hidden = false;
+   $("new").focus();
+@@ -408,11 +429,13 @@ action("check", () => {
+ });
+ action("save", save);
+ action("trial", async () => {
+-  check();
+-  $("target-panel").hidden = false;
++  const metadata = check();
+   const t = target();
+-  if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
+-  if (!core.applies(parseMetadata($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
++  if (!t) {
++    $("tabs").focus();
++    throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。"));
++  }
++  if (!core.applies(metadata, t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
+   if (
+     !confirm(
+       uiText("在以下真实网页试运行？\n") +
+@@ -435,6 +458,10 @@ action("trial", async () => {
+     uiText("已安排试运行：") + (r.result?.result?.value || uiText("请检查网页效果，并刷新运行状态。")),
+   );
+ });
++// 命令点击后立即收起浮层，耗时操作的结果仍由编辑器显示。
++$("script-actions").onclick = event => {
++  if (event.target.closest("button")) $("script-actions").hidePopover();
++};
+ action("rollback", async () => {
+   if (!record) throw Error(uiText("先选择已有脚本。"));
+   if (!confirm(phrase("回退会替换编辑区内容，并将此脚本恢复为未启用草稿。继续？",
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 0b50b18974e947dabdb7b2ed6073edb624d3e466..fbe814c72c5beb8acebf7c0d99a155563136d198 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -215,10 +215,6 @@
+ <template is="dom-if" if="[[isMode_(mode, 'scripts')]]">
+   <div id="enhancement-root">
+     <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
+-    <section class="target-summary" id="target-panel" hidden>
+-      <div class="row"><label for="tabs">当前操作的网页</label><select class="aegis-select" id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
+-      <p id="scope"></p><p id="private" class="hint"></p>
+-    </section>
+     <div id="manager">
+       <section class="settings-card">
+         <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
+@@ -249,12 +245,42 @@
+         </section>
+       </details>
+       <div class="settings-card settings-support">
+-      <details id="runtime-panel"><summary>查看网页运行详情</summary><section><div id="runtime"></div><button id="reload">重新加载当前页</button></section></details>
+-      <details><summary>恢复操作</summary><section><p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p><button id="recover" class="danger">停用全部脚本并恢复当前页</button></section></details>
++        <details id="runtime-panel">
++          <summary>查看网页运行详情</summary>
++          <section id="runtime-content">
++            <!-- 在展开处选择网页，编辑脚本时同一个选择器移入编辑器。 -->
++            <div class="target-summary" id="target-panel">
++              <div class="row">
++                <label for="tabs">目标网页</label>
++                <select class="aegis-select" id="tabs" aria-describedby="scope"></select>
++                <button id="refresh">刷新状态</button>
++              </div>
++              <p id="scope"></p>
++              <p id="private" class="hint"></p>
++              <p id="target-status" role="status"></p>
++            </div>
++            <div id="runtime-results" hidden>
++              <div id="runtime"></div>
++              <button id="reload">重新加载当前页</button>
++            </div>
++          </section>
++        </details>
++        <details>
++          <summary>恢复操作</summary>
++          <section>
++            <p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p>
++            <button id="choose-recovery-target">选择目标网页</button>
++            <div id="recovery-actions" hidden>
++              <p id="recovery-scope"></p>
++              <button id="recover" class="danger">停用全部脚本并恢复当前页</button>
++            </div>
++          </section>
++        </details>
+       </div>
+     </div>
+     <section id="editor" class="editor settings-card" hidden>
+       <div class="settings-page-heading"><button class="settings-back" id="back-list" type="button" aria-label="返回脚本列表" title="返回脚本列表"></button><h2 id="editor-title">脚本草稿</h2></div>
++      <div id="editor-target"></div>
+       <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
+       <details id="ai-editor"><summary>AI 编写与修复</summary>
+         <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
+@@ -264,7 +290,18 @@
+       <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
+       <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label class="settings-row">在匹配的子框架运行<input type="checkbox" role="switch" id="frames" /></label></details>
+       <p id="permissions" role="status"></p>
+-      <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
++      <div class="row" id="editor-actions">
++        <button id="check">检查权限与语法</button>
++        <button id="save">保存草稿</button>
++        <button id="trial">试运行</button>
++        <button id="enable-reviewed" class="primary">确认启用</button>
++        <button id="script-more" type="button" popovertarget="script-actions">更多操作</button>
++        <!-- 原生浮层处理外部点击和 Esc，打开时不改变编辑器的布局。 -->
++        <div id="script-actions" popover="auto" role="group" aria-labelledby="script-more">
++          <button id="export" type="button">导出源码</button>
++          <button id="rollback" type="button" disabled>回退上一版</button>
++        </div>
++      </div>
+       <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
+       <p class="hint">保存修改会撤销旧授权。试运行只使用临时存储；启用前再次确认网址和权限。</p>
+     </section>
+-- 
+2.56.0.windows.4
+

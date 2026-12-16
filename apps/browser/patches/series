@@ -776,3 +776,7 @@
 0776-bump-desktop-build-450.patch
 0777-downloads-event-binding.patch
 0778-bump-desktop-build-451.patch
+0779-restore-compact-windows-shield-width.patch
+0780-expand-userscript-page-details-in-place.patch
+0781-align-userscript-import-button-focus.patch
+0782-hide-forward-button-by-default.patch
