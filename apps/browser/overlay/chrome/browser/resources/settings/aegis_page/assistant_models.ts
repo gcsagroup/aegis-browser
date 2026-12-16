@@ -302,7 +302,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     if (!state) return;
     source = provider; revision = state.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
     const prefix = text('连接', '連線', 'Connection ');
-    const names = new Set([...(state?.providers ?? []), ...(state?.deployment ?? [])].map(row => row.name.trim()));
+    const names = new Set([...state.providers, ...(state.deployment ?? [])].map(row => row.name.trim()));
     let suffix = 1; while (names.has(`${prefix}${suffix}`)) suffix++;
     field('name').value = provider?.name ?? `${prefix}${suffix}`; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
     validationModel.value = ''; validationCatalog = ''; validationChanged = false;

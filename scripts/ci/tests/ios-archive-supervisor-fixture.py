@@ -4,7 +4,6 @@ import errno
 import importlib.util
 import os
 import signal
-import subprocess
 import sys
 import time
 
@@ -29,7 +28,7 @@ def slow_startup_census(*args, **kwargs):
         startup_attempts += 1
         if startup_attempts % supervisor.CENSUS_START_ATTEMPTS:
             time.sleep(supervisor.CENSUS_TIMEOUT)
-            raise subprocess.TimeoutExpired("/bin/ps", supervisor.CENSUS_TIMEOUT)
+            raise supervisor.subprocess.TimeoutExpired("/bin/ps", supervisor.CENSUS_TIMEOUT)
     return process_states(*args, **kwargs)
 
 

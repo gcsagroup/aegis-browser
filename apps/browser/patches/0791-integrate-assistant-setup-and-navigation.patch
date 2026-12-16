@@ -1,6 +1,6 @@
-From 125a990666689c0c278cf1bf70298062ff76c783 Mon Sep 17 00:00:00 2001
+From 8f1baa4f356707bfc7b4df8366ade099d1818f86 Mon Sep 17 00:00:00 2001
 From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 19:18:53 +0800
+Date: Wed, 16 Dec 2026 19:34:45 +0800
 Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=E4=B8=BB=E7=BA=BF=E7=9A=84?=
  =?UTF-8?q?=E6=A8=A1=E5=9E=8B=E9=AA=8C=E8=AF=81=E3=80=81=E5=AF=BC=E8=88=AA?=
  =?UTF-8?q?=E5=8F=8D=E9=A6=88=E5=92=8C=20Windows=20=E6=B5=8B=E8=AF=95?=
@@ -68,7 +68,7 @@ index 32ceb3f997c35b5453a21e75007ac43483469152..d3eedffee6a8c0987560180736021ebf
        <div id="assistant-discovery-list"></div>
        <p id="assistant-discovery-dialog-error" role="alert" hidden></p>
 diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
-index a290a1f69f64c210d40218770e2c7d241abf16f5..64ba8384d71043886312f13c39d8c61ecfa37c23 100644
+index a290a1f69f64c210d40218770e2c7d241abf16f5..d78624c32fe9fa5c6634b68a3ec053bcc6d9fb54 100644
 --- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 +++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 @@ -23,6 +23,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
@@ -132,7 +132,7 @@ index a290a1f69f64c210d40218770e2c7d241abf16f5..64ba8384d71043886312f13c39d8c61e
      source = provider; revision = state.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
 -    field('name').value = provider?.name ?? ''; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
 +    const prefix = text('连接', '連線', 'Connection ');
-+    const names = new Set([...(state?.providers ?? []), ...(state?.deployment ?? [])].map(row => row.name.trim()));
++    const names = new Set([...state.providers, ...(state.deployment ?? [])].map(row => row.name.trim()));
 +    let suffix = 1; while (names.has(`${prefix}${suffix}`)) suffix++;
 +    field('name').value = provider?.name ?? `${prefix}${suffix}`; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
 +    validationModel.value = ''; validationCatalog = ''; validationChanged = false;
