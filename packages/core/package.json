@@ -43,11 +43,11 @@
     "lint": "eslint \"src/**/*.ts\" --max-warnings 0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
     "tsup": "^9.0.0",
     "typescript": "^5.8.2",
     "vite": "6.4.5",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   }
 }

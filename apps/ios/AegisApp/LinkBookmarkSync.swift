@@ -158,8 +158,9 @@ final class LinkBookmarkPortal: Sendable {
     private let session: URLSession
     private let path = "/api/v1/me/browser-sync/"
 
+    // 仅开发包未指定来源时使用本机 Aegis Link 门户，正式包仍须显式配置 HTTPS 域名。
     static func portal(_ raw: String, development: Bool) -> URL? {
-        let value = raw.isEmpty && development ? "http://localhost:5176" : raw
+        let value = raw.isEmpty && development ? "http://localhost:5276" : raw
         guard let url = URL(string: value, encodingInvalidCharacters: false),
               let host = url.host, host == host.lowercased(),
               url.user == nil, url.password == nil, url.path.isEmpty, url.query == nil, url.fragment == nil,

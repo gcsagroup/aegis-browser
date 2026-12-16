@@ -12,6 +12,9 @@ inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync"
 inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";
 // 回执校验失败后提供手动重试；恢复页不能自动重新发起登录。
 inline constexpr char kLoginRecoveryPage[] = "chrome://aegis/account.html#login-recovery";
+// 未到达登录表单时，仅展示本地重试入口，不访问错误站点的会话接口。
+inline constexpr char kLoginUnavailablePage[] =
+    "chrome://aegis/account.html#login-unavailable";
 // Chromium 的单例标签匹配会忽略片段，用查询区分各菜单入口。
 inline constexpr char kPortalProfilePage[] =
     "chrome://aegis/account.html?view=portal-profile";

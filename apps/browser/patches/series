@@ -792,3 +792,7 @@
 0792-expand-userscript-page-details-in-place.patch
 0793-align-userscript-import-button-focus.patch
 0794-hide-forward-button-by-default.patch
+0795-reuse-desktop-login-tabs.patch
+0796-update-development-portal-port.patch
+0797-link-conflict-dialog-accessibility.patch
+0798-cancel-empty-link-decision.patch

@@ -361,7 +361,8 @@ try {
   if (JSON.stringify(Object.keys(cppWorkflow?.jobs ?? {})) !== JSON.stringify(['cpp-unit-tests'])) {
     fail('C++ workflow job set must be exactly cpp-unit-tests');
   }
-  if (cppWorkflow?.jobs?.['cpp-unit-tests']?.['runs-on'] !== testRunner) {
+  const cppRunner = testRunner.replace('${{ ', "${{ github.run_attempt == '1' && ");
+  if (cppWorkflow?.jobs?.['cpp-unit-tests']?.['runs-on'] !== cppRunner) {
     fail('C++ tests must use the trusted macOS test route');
   }
   if (cppWorkflow.permissions?.contents !== 'read' || Object.values(cppWorkflow.permissions ?? {}).includes('write')) {

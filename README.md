@@ -30,7 +30,7 @@ Sign in to the same account on each device with **Bookmarks** enabled. On a prof
 
 All eight categories start on for a new account, including browsing history. History sync adds no date or visit-count limit and excludes open tabs. Browser retention policies and the 2 MiB encrypted collection limit still apply. Previously synced visits removed by a browser can also disappear from other devices. Switches take effect immediately and previously saved choices are preserved. After switching accounts or signing back in, older visits of uncertain ownership stay on this device. New visits follow the history switch.
 
-The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
+The development build connects to `http://localhost:5276`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
 
 ## Core capabilities
 
@@ -70,7 +70,7 @@ The [Browser guide](apps/browser/README.md) covers host dependencies, `depot_too
 
 ### Configure Aegis Link for desktop builds
 
-The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
+The development build connects to `http://localhost:5276`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
 
 ### Open the iOS project
 
