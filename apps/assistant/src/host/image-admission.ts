@@ -6,6 +6,7 @@ import {createUserMessage,type ContentBlock} from '@deepseek-ai/dsh-llm';
 import {RemoteError} from '@deepseek-ai/dsh-typert-protocol';
 import {waitForAbort} from '../abort.ts';
 import {refreshSelectedModelMetadata} from './model-settings.ts';
+import {LocalVisionError} from './local-vision-assets.ts';
 
 const schema='aegis-image-admission-v1';
 type Selection=Pick<ModelSelection,'provider'|'model'>;
@@ -15,11 +16,12 @@ interface Metadata extends Readonly<Record<string,unknown>> {schema:typeof schem
 interface ObservationSource {kind:'aegis-image-observation';imageAdmission:Metadata}
 declare module '@deepseek-ai/dsh-llm' {interface MessageSourceMap {'aegis-image-observation':ObservationSource}}
 
-type Reason='LOCAL_VISION_DISABLED'|'LOCAL_VISION_UNAVAILABLE'|'LOCAL_VISION_FAILED';
+type Reason='LOCAL_VISION_DISABLED'|'LOCAL_VISION_UNAVAILABLE'|'LOCAL_VISION_FAILED'|'LOCAL_VISION_RUNTIME_MISSING';
 const messages:Record<Reason,string>={
   LOCAL_VISION_DISABLED:'当前模型不支持图片；请在设置中开启本地视觉辅助，或选择支持图片的模型。',
   LOCAL_VISION_UNAVAILABLE:'本地视觉辅助尚不可用，请在设置中检查安装和启用状态，或选择支持图片的模型。',
   LOCAL_VISION_FAILED:'本次本地图片观察未完成，请重试或选择支持图片的模型。',
+  LOCAL_VISION_RUNTIME_MISSING:'本地视觉运行组件不完整，请更新 Aegis；草稿和已下载的模型可保留。',
 };
 const refused=(reason:Reason)=>new RemoteError('session/attachment-invalid',messages[reason],{reason});
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -108,7 +110,8 @@ export async function prepareImageAdmission(host:Context,input:{agent:Agent;mode
       if(!bounded(observed.text,6000)||!bounded(observed.packageId,256))throw refused('LOCAL_VISION_FAILED');
       observations.push({image:{...image},goal,text:observed.text,packageId:observed.packageId});checks.push(()=>observed.validate());
     }
-  }catch(error){input.signal?.throwIfAborted();if(error instanceof RemoteError)throw error;throw refused('LOCAL_VISION_FAILED');}
+  }catch(error){input.signal?.throwIfAborted();if(error instanceof RemoteError)throw error;
+    throw refused(error instanceof LocalVisionError&&error.code==='DEPENDENCY_MISSING'?'LOCAL_VISION_RUNTIME_MISSING':'LOCAL_VISION_FAILED');}
   const validate=()=>{
     try{validateRoute();for(const check of checks)check();}
     catch(error){input.signal?.throwIfAborted();if(error instanceof RemoteError)throw error;

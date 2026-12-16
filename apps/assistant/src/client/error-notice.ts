@@ -94,6 +94,8 @@ export function imageInputRefusal(error: unknown): {message: string; settings?: 
         return {message: uiText('image.localUnavailable'), settings: true};
       if (details.reason === 'LOCAL_VISION_FAILED')
         return {message: uiText('image.localReadFailed'), settings: true};
+      if (details.reason === 'LOCAL_VISION_RUNTIME_MISSING')
+        return {message: uiText('image.runtimeMissing'), settings: true};
     }
   } catch { /* Untrusted accessors cannot replace the caller's safe fallback. */ }
 }

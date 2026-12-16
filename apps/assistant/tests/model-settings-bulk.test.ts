@@ -65,7 +65,7 @@ test('actual settings bulk discovery saves more than 64 models and the official 
   const idle = async () => {const signal = AbortSignal.timeout(10000); while (element('editor').getAttribute('aria-busy') === 'true') await delay(5, undefined, {signal});};
   await idle(); button('new').click(); edit('url', `http://127.0.0.1:${(server.address() as {port: number}).port}/v1`); edit('key', 'TEST_ONLY_BULK_KEY');
   button('discover').click(); await idle();
-  assert.equal(element<HTMLInputElement>('name').value, ''); assert.equal(root.querySelectorAll('.assistant-model-row').length, 0);
+  assert.equal(element<HTMLInputElement>('name').value, '连接1'); assert.equal(root.querySelectorAll('.assistant-model-row').length, 0);
   assert.equal(element<HTMLDialogElement>('discovery-dialog').open, true); assert.equal(root.querySelectorAll('.assistant-discovery-choice input[type=checkbox]').length, 80);
   assert.equal(commands.filter(request => request.op === 'save').length, 0);
   const before = await manager.handle({op: 'state'}); assert.ok(before.ok && before.state); assert.deepEqual(before.state.providers, []);
