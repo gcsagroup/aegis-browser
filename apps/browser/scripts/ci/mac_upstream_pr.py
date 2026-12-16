@@ -183,6 +183,8 @@ def preview(report):
 
 def matching_desktop_pr(version, commit):
     """只读核对同仓库的跨平台候选，不检出或执行候选代码。"""
+    # Git 的提交内路径在 Windows 上也必须使用正斜杠。
+    browser = BROWSER.as_posix()
     prefix = f"refs/heads/codex/upstream-{version.split('.')[0]}-stable-"
     for line in git("ls-remote", "--heads", "origin", prefix + "*").splitlines():
         sha, ref = line.split()
@@ -198,14 +200,14 @@ def matching_desktop_pr(version, commit):
             git("fetch", "--quiet", "--no-tags", "origin", ref)
             if head["sha"] != sha or git("rev-parse", "FETCH_HEAD") != sha:
                 raise ValueError("跨平台候选在核对期间更新，请重新检查")
-            override = f"{BROWSER}/ci-pins/mac.json"
+            override = f"{browser}/ci-pins/mac.json"
             if git("ls-tree", sha, "--", override):
                 pin = json.loads(git("cat-file", "blob", f"{sha}:{override}"))
                 if (pin["version"], pin["commit"]) == (version, commit):
                     return int(pull["number"])
                 continue
-            if (git("cat-file", "blob", f"{sha}:{BROWSER}/CHROMIUM_VERSION") == version and
-                    git("cat-file", "blob", f"{sha}:{BROWSER}/CHROMIUM_COMMIT") == commit):
+            if (git("cat-file", "blob", f"{sha}:{browser}/CHROMIUM_VERSION") == version and
+                    git("cat-file", "blob", f"{sha}:{browser}/CHROMIUM_COMMIT") == commit):
                 return int(pull["number"])
     return None
 
