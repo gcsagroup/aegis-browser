@@ -43,6 +43,11 @@ def require_version_code(version, build):
     legacy_build = version_build_number(version)
     require(1 <= code <= MAX_CODE and (legacy_build is None or code % 10000 == legacy_build),
             'versionCode must stay in range and match any legacy product build number')
+    if legacy_build is not None and int(version.split('.')[0]) >= 12:
+        historical = (version.startswith('12.0.0.') and 1 <= legacy_build <= 452
+                      and code == 2_007_000_000 + legacy_build)
+        require(historical or android_version.product_from_coordinates(version, code) == version,
+                'Android versionCode does not match the product version')
     return code
 
 

@@ -1,20 +1,21 @@
+"""Android 12 系列起保留四段版本，供已安装的更新器直接校验。"""
 import json
 from pathlib import Path
 import re
 
 
-CODE_BASE = 2_007_000_000
-PRODUCT_PATTERN = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
+CODE_BASE = 2_008_000_000
+PRODUCT_PATTERN = r'(1[2-9]|[2-9][0-9])\.([0-9])\.([0-9])\.([1-9][0-9]{0,3})'
 
 
 def coordinates(product):
-    if not isinstance(product, str) or len(product) > 11 or not re.fullmatch(PRODUCT_PATTERN, product):
-        raise ValueError('Expected a four-part Android product version')
-    major, minor, patch, build = map(int, product.split('.'))
-    if not (major <= 8 and minor <= 99 and patch <= 99 and 1 <= build <= 999):
+    match = re.fullmatch(PRODUCT_PATTERN, product) if isinstance(product, str) else None
+    if not match:
         raise ValueError('Android product version exceeds the versionCode allocation')
-    code = CODE_BASE + major * 10_000_000 + minor * 100_000 + patch * 1000 + build
-    return f'{major}.{minor}.{patch}', code
+    major, minor, patch, build = map(int, match.groups())
+    # 末四位兼容既有回执，版本每前进一步都能将构建号重置为 1。
+    code = CODE_BASE + (major - 12) * 1_000_000 + minor * 100_000 + patch * 10_000 + build
+    return product, code
 
 
 def read_product(browser):
@@ -28,10 +29,7 @@ def read_product(browser):
 
 
 def product_from_coordinates(version, code):
-    if len(version.split('.')) != 3:
-        return None
-    product = f'{version}.{int(code) % 1000}'
     try:
-        return product if coordinates(product) == (version, int(code)) else None
-    except ValueError:
+        return version if str(coordinates(version)[1]) == str(code) else None
+    except (TypeError, ValueError):
         return None

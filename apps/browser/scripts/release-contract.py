@@ -172,13 +172,14 @@ def android_install_version(browser, header):
     metadata = browser / 'args/android-delivery-version.json'
     if metadata.exists() and 'productVersion' in json.loads(metadata.read_text()):
         version = android_version_policy.read_product(browser)
-        short, expected_code = android_version_policy.coordinates(version)
+        _, expected_code = android_version_policy.coordinates(version)
         build = int(version.rsplit('.', 1)[-1])
-        if (names != [short] or code != expected_code or
+        label = sparkle.product_label(version, legacy=version.split(".")[2] == "0")
+        if (names != [version] or codes != [str(expected_code)] or
                 f'kProductVersion[] = "{version}";' not in header or
-                f'kProductVersionLabel[] = "Ver {short} ({build})";' not in header):
+                f'kProductVersionLabel[] = "{label}";' not in header):
             raise ValueError('Android 补丁或 GN 字段与产品版本来源不一致')
-        return version, build, short, code
+        return version, build, version, code
     version, number, label = read_version(header, android=True)
     if code % 10000 != number or names != [label] or str(code) != codes[0]:
         raise ValueError('产品版本与对应平台的打包元数据不一致')
@@ -219,7 +220,8 @@ def validate_version(src, browser, previous=0, enforce_history=False, platform='
         validate_android_history(browser, code, android_label)
     version, number = (android_version, android_number) if platform == 'android' else desktop_product
     if platform == 'android' and android_version_policy.product_from_coordinates(android_label, code) is not None:
-        number = code - android_version_policy.CODE_BASE
+        # 沿用历史安装码基准，保证跨版本比较时构建序号递增。
+        number = code - 2_007_000_000
     require_forward(version, number, previous, macos=platform == 'mac')
     return version, number
 

@@ -10,7 +10,7 @@ const REPOSITORY_ID = '1348409663';
 const DESTINATIONS = new Set(['artifacts', 'play-draft', 'play-internal', 'play-beta', 'play-production', 'github-draft']);
 const SHA = /^[0-9a-f]{40}$/u;
 // The v-prefixed fields use the same bounds as android_version.py's Play versionCode allocation.
-const PRODUCT_TAG_VERSION = /^v[0-8]\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)\.[1-9][0-9]{0,2}$/u;
+const PRODUCT_TAG_VERSION = /^v(?:1[2-9]|[2-9][0-9])\.[0-9]\.[0-9]\.[1-9][0-9]{0,3}$/u;
 const SIMPLE_WORKFLOW = '.github/workflows/android-delivery.yml';
 const REVOCATIONS = 'scripts/ci/android-package-revocations.json';
 const CANDIDATE_MAX_AGE_MS = 96 * 60 * 60 * 1000;
@@ -53,7 +53,7 @@ async function checkPackageCandidate({sha, plan, authorization, authorizationCon
       environment.GITHUB_WORKFLOW_SHA !== sha || authorization?.authorized !== true ||
       authorization.workflowPath !== SIMPLE_WORKFLOW || (!recording && authorization.attempt !== 1) ||
       (principalCount !== 1 && !(recording && principalCount === 2)) || !['alpha', 'beta', 'release'].includes(plan.profile) ||
-      !validAndroidCoordinate(plan.version, plan.build) || plan.version.split('.').length !== 3) {
+      !validAndroidCoordinate(plan.version, plan.build) || (plan.version.split('.').length !== 3 && !PRODUCT_TAG_VERSION.test('v' + plan.version))) {
     throw new Error('Pinned Android source is only allowed for an authorized Simple Package dispatch');
   }
   const commit = await read('/git/commits/' + sha);

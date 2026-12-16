@@ -30,6 +30,12 @@ export function validAndroidCoordinate(version, build) {
   if (!/^[1-9][0-9]{0,9}$/u.test(build)) return false;
   const code = Number(build);
   if (!Number.isSafeInteger(code) || code > 2100000000) return false;
+  if (parts.length === 4 && Number(parts[0]) >= 12) {
+    const [major, minor, patch, serial] = parts.map(Number);
+    if (major === 12 && minor === 0 && patch === 0 && serial > 0 && serial <= 452 && code === 2_007_000_000 + serial) return true;
+    return major <= 99 && minor <= 9 && patch <= 9 && serial > 0 && serial <= 9999 &&
+      code === 2_008_000_000 + (major - 12) * 1_000_000 + minor * 100_000 + patch * 10_000 + serial;
+  }
   return parts.length === 3 || (Number(parts[3]) < 10000 && code % 10000 === Number(parts[3]));
 }
 async function readGithub(path, token) {

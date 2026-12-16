@@ -18,11 +18,16 @@ SHA = 'a' * 40
 class PlanTests(unittest.TestCase):
     def test_four_part_product_mapping_preserves_upgrade_order_and_legacy_tags(self):
         mapping = receipt.android_version.coordinates
-        self.assertEqual(mapping('0.8.0.1'), ('0.8.0', 2007800001))
-        self.assertLess(mapping('0.8.0.999')[1], mapping('0.8.1.1')[1])
-        self.assertLess(mapping('8.99.99.999')[1], receipt.MAX_CODE)
-        self.assertEqual(plan.candidate_tag('0.8.0', 'alpha', '2007800001'),
-                         'candidate/android/v0.8.0.1-alpha')
+        self.assertEqual(mapping('12.0.0.453'), ('12.0.0.453', 2008000453))
+        self.assertLess(mapping('12.0.0.9999')[1], mapping('12.0.1.1')[1])
+        self.assertLess(mapping('12.9.9.9999')[1], mapping('13.0.0.1')[1])
+        self.assertIsNone(receipt.android_version.product_from_coordinates('12.0.0.453', '2008010453'))
+        self.assertLess(mapping('99.9.9.9999')[1], receipt.MAX_CODE)
+        self.assertEqual(receipt.require_version_code('12.0.0.452', '2007000452'), 2007000452)
+        with self.assertRaises(ValueError):
+            receipt.require_version_code('12.0.0.453', '2007000453')
+        self.assertEqual(plan.candidate_tag('12.0.0.453', 'alpha', '2008000453'),
+                         'candidate/android/v12.0.0.453-alpha')
         self.assertEqual(plan.candidate_tag('7.2.0.339', 'release', '2007000339'),
                          'candidate/android/7.2.0.339-release.2007000339')
 

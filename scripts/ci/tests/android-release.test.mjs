@@ -178,16 +178,26 @@ test('preflight stays closed until Android release is enabled on current main', 
   const draft = (suffix, read = api) => androidReleasePreflight(sha, {...options, api: read,
     environment: {...environment, RELEASE_DESTINATION: 'github-draft', RELEASE_TAG: 'candidate/android/' + suffix}});
   for (const suffix of ['7.2.0.339-release.2007000339', '0.8.0-alpha.1',
-    'v0.8.0.1-alpha', 'v0.8.1.1-beta', 'v8.99.99.999-release']) {
+    'v12.0.0.453-alpha', 'v12.0.1.1-beta', 'v99.9.9.9999-release']) {
     assert.equal((await draft(suffix)).releaseReady, false, suffix);
   }
-  for (const suffix of ['7.2.0.339-release.1', '0.8.0.1-alpha', 'v0.8.0-alpha', 'v0.8.0.1-alpha.2007800001',
-    'v9.0.0.1-alpha', 'v0.100.0.1-beta', 'v0.8.100.1-beta', 'v0.08.0.1-alpha', 'v0.8.0.01-alpha',
-    'v0.8.0.0-release', 'v0.8.0.1000-release', 'v0.8.0.1-stable']) {
+  for (const suffix of ['7.2.0.339-release.1', '0.8.0.1-alpha', 'v0.8.0-alpha', 'v12.0.0.453-alpha.2007800001',
+    'v11.0.0.1-alpha', 'v12.10.0.1-beta', 'v12.0.10.1-beta', 'v12.08.0.1-alpha', 'v12.0.0.01-alpha',
+    'v12.0.0.0-release', 'v12.0.0.10000-release', 'v0.8.0.1-stable']) {
     await assert.rejects(draft(suffix), /Exact Android candidate tag/u, suffix);
   }
   const movedTag = (repo, path) => path.startsWith('/commits/') ? {sha: 'b'.repeat(40)} : api(repo, path);
-  await assert.rejects(draft('v0.8.0.1-alpha', movedTag), /points to another source/u);
+  await assert.rejects(draft('v12.0.0.453-alpha', movedTag), /points to another source/u);
+});
+
+test('Android 四段版本兼容已有安装码并拒绝错配', async () => {
+  const {validAndroidCoordinate} = await import('../android-operator.mjs');
+  assert.ok(validAndroidCoordinate('12.0.0.452', '2007000452'));
+  assert.ok(validAndroidCoordinate('12.0.0.453', '2008000453'));
+  assert.ok(validAndroidCoordinate('12.0.1.1', '2008010001'));
+  assert.ok(validAndroidCoordinate('13.0.0.1', '2009000001'));
+  assert.equal(validAndroidCoordinate('12.0.0.453', '2007000453'), false);
+  assert.equal(validAndroidCoordinate('12.0.0.453', '2008010453'), false);
 });
 
 test('a pinned Package continues after a protected main fast-forward', async () => {
@@ -198,7 +208,7 @@ test('a pinned Package continues after a protected main fast-forward', async () 
     GITHUB_SHA: sha, GITHUB_WORKFLOW_SHA: sha, GITHUB_REF: 'refs/heads/main',
     GITHUB_EVENT_NAME: 'workflow_dispatch', ANDROID_DELIVERY_MODE: 'simple',
     AEGIS_ANDROID_RELEASE_ENABLED: 'true', RELEASE_DESTINATION: 'artifacts',
-    ANDROID_DELIVERY_PLAN: JSON.stringify({operation: 'package', profile: 'alpha', version: '0.8.0', build: '1',
+    ANDROID_DELIVERY_PLAN: JSON.stringify({operation: 'package', profile: 'alpha', version: '12.0.0.453', build: '2008000453',
       destination: 'artifacts', package_source_sha: sha})};
   const authorized = {authorized: true, runId: 41, attempt: 1, workflowPath: '.github/workflows/android-delivery.yml',
     principals: [{id: 9001, login: 'admin'}]};
