@@ -186,6 +186,9 @@ def issue(database_path, token, context_id, mode, clock_ms, *, node, panel=None,
                     db.execute('UPDATE node_credentials SET revoked=1 WHERE credential_id=?', (renew_id,))
                     db.commit()
                 return {}
+            # 已预留的写入还可能退回未使用额度，临时拒绝签发或续期，不撤销原凭据。
+            if usage.get('availableBytes') == '0':
+                return {}
             expiry = min(now + node.ttl_ms, current['session_expiry'],
                          current['period_end'], usage['expiresAt'])
             if renew_id is not None:
@@ -264,6 +267,6 @@ def verify_node(database_path, username, password, clock_ms, *, panel=None, node
                 db.commit()
                 return None
             db.commit()
-            return current['panel_client']
+            return None if usage.get('availableBytes') == '0' else current['panel_client']
     except sqlite3.Error:
         raise Unavailable('credential store unavailable') from None

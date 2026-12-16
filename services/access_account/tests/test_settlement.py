@@ -6,7 +6,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-from services.access_account import metering, orders, settlement, store
+from services.access_account import credentials, metering, orders, quota, settlement, store
 from services.access_account.panel import Panel
 from services.access_account.tests.test_credentials import CredentialFixture
 
@@ -35,6 +35,51 @@ class SettlementTest(CredentialFixture, unittest.TestCase):
     def replay(self, up, down, when=None):
         settlement.replay(self.path, self.config, 'A', 'period-A', up, down,
                           self.now if when is None else when, self.now)
+
+    def reserve_balance(self):
+        self.bind()
+        self.meter = quota.EnforcedMeter(self.path, self.config, self.clock)
+        self.meter.accept(dict(v=1, op='open', flow=self.flow, client='client-A', mode='enforce'))
+        self.ticket = dict(v=1, flow=self.flow, direction='up', ticket=1, bytes=9995)
+        grant = self.meter.accept(dict(self.ticket, op='reserve', path='target_tcp'))
+        self.assertEqual(grant['granted'], 9995)
+
+    def test_hold_blocks_new_grants_without_revoking_a_recoverable_lease(self):
+        grant = self.issue()
+        self.reserve_balance()
+        self.assertEqual(self.read()['availableBytes'], '0')
+        self.assertIsNone(self.verify(grant))
+        self.assertEqual(credentials.issue(self.path, 'token-A', self.context, 'regular', self.clock,
+                                           node=self.node, renew_id=grant['credentialId']), {})
+        self.assertEqual(self.issue(), {})
+        self.assertTrue(self.issue('token-B'))
+        self.meter.accept(dict(self.ticket, op='cancel', path='target_tcp'))
+        self.assertEqual(self.verify(grant), 'client-A')
+        self.assertEqual(self.read()['availableBytes'], '9995')
+
+    def test_missing_reservation_table_does_not_reopen_credit(self):
+        self.reserve_balance()
+        self.db.execute('DROP TABLE quota_holds')
+        with self.assertRaises(store.Unavailable):
+            self.read()
+        with self.assertRaises(store.Unavailable):
+            self.issue()
+
+    def test_uncertain_tail_is_not_billed_or_reissued_after_restart(self):
+        self.reserve_balance()
+        ack = dict(self.ticket, op='commit', bytes=30, complete=False)
+        self.meter.accept(ack)
+        quota.EnforcedMeter(self.path, self.config, self.clock).accept(ack)
+        data = self.read()
+        self.assertEqual([data[k] for k in ('usedBytes', 'remainingBytes', 'heldBytes', 'availableBytes')],
+                         ['35', '9965', '9965', '0'])
+        self.assertEqual(self.issue(), {})
+        self.db.execute("UPDATE snapshots SET quota_bytes=10100 WHERE account_id='A'")
+        self.assertEqual(self.read()['availableBytes'], '100')
+        self.assertTrue(self.issue())
+        self.now = 80001
+        self.assertEqual(self.read()['status'], 'expired')
+        self.assertEqual(self.read()['availableBytes'], '0')
 
     def test_local_settlement_monotonic_concurrent_replay_and_restart(self):
         self.bind()

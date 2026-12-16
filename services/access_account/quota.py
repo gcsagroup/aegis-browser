@@ -90,9 +90,7 @@ class EnforcedMeter(metering.Meter):
         auth = settlement.authority(db, flow["account_id"], flow["period_id"], now)
         if now >= flow["expires_at"] or auth is None or auth["expires_at"] != flow["expires_at"]:
             return None
-        held = self._held(db, (flow["account_id"], flow["period_id"]))
-        room = auth["quota_bytes"] - auth["uploaded_bytes"] - auth["downloaded_bytes"] - held
-        if room <= 0 and not self._pending(db, key):
+        if not auth["available_bytes"] and not self._pending(db, key):
             return None
         return dict(ok=True, expiresAt=auth["expires_at"])
 
@@ -211,8 +209,7 @@ class EnforcedMeter(metering.Meter):
             (expiry, *key, expiry),
         )
         shared = (flow["account_id"], flow["period_id"])
-        held = self._held(db, shared)
-        room = auth["quota_bytes"] - auth["uploaded_bytes"] - auth["downloaded_bytes"] - held
+        room = auth["available_bytes"]
         if op == "reserve":
             return self._reserve(db, key, frame, shared, now, room, expiry)
         owns_pending = self._pending(db, key)
@@ -220,13 +217,6 @@ class EnforcedMeter(metering.Meter):
             self._cut(db, key, now, "quota")
             return {"ok": False}
         return dict(ok=True, expiresAt=expiry)
-
-    @staticmethod
-    def _held(db, shared):
-        row = db.execute(
-            "SELECT held FROM quota_holds WHERE account_id=? AND period_id=?", shared
-        ).fetchone()
-        return row[0] if row else 0
 
     @staticmethod
     def _cut(db, key, now, reason):
@@ -356,10 +346,7 @@ class EnforcedMeter(metering.Meter):
             )
         shared = (flow["account_id"], flow["period_id"])
         auth = settlement.authority(db, *shared, now)
-        if auth is None or (
-            auth["quota_bytes"] - auth["uploaded_bytes"] - auth["downloaded_bytes"]
-            <= self._held(db, shared)
-        ):
+        if auth is None or not auth["available_bytes"]:
             self._cut_empty(db, shared, now)
         if not complete:
             self._cut(db, key, now, "uncertain")

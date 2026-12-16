@@ -117,7 +117,8 @@ NSDictionary* Entitlement(NSData* data, NSString* account, int64_t* evaluatedAt)
   bool subscribed = ![status isEqual:@"not_subscribed"];
   const bool alpha = body[@"quotaSource"] || body[@"panelExpiryMode"] ||
                      body[@"panelExpiresAt"];
-  if (alpha && !subscribed) return nil;
+  const bool reserved = body[@"heldBytes"] || body[@"availableBytes"];
+  if ((reserved && alpha) || ((reserved || alpha) && !subscribed)) return nil;
   NSMutableDictionary* out = [@{@"entitlementAccountId": account} mutableCopy];
   for (NSString* field in fields) {
     id value = body[field];
@@ -135,6 +136,14 @@ NSDictionary* Entitlement(NSData* data, NSString* account, int64_t* evaluatedAt)
         *received < *start || !quota || !up || !down || !used || !remaining ||
         *up > INT64_MAX || *down > INT64_MAX || *quota > INT64_MAX ||
         *up + *down != *used || *remaining != (*used < *quota ? *quota - *used : 0)) return nil;
+    if (reserved) {
+      auto held = Bytes(body[@"heldBytes"]), available = Bytes(body[@"availableBytes"]);
+      if (!held || *held > INT64_MAX || !available) return nil;
+      uint64_t room = [status isEqual:@"active"] && *remaining > *held ? *remaining - *held : 0;
+      if (*available != room) return nil;
+      out[@"heldBytes"] = body[@"heldBytes"];
+      out[@"availableBytes"] = body[@"availableBytes"];
+    }
     if (alpha) {
       if (![body[@"quotaSource"] isEqual:@"3xui_alpha"] ||
           !body[@"panelExpiresAt"]) return nil;
@@ -201,6 +210,7 @@ AegisAccountReply PrepareReply(NSDictionary* result, AegisAccountBindingChange c
     if (now >= std::min([entitlement[@"periodEnd"] longLongValue],
                         [entitlement[@"expiresAt"] longLongValue])) {
       updated[@"status"] = @"expired";
+      if (updated[@"availableBytes"]) updated[@"availableBytes"] = @"0";
     }
     return @{@"state": @"available", @"entitlement": updated,
              @"queryElapsedMs": @(elapsed), @"evaluatedAt": @(now)};

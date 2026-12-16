@@ -14,12 +14,17 @@ struct AccessAccountUsageView: View {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(alignment: .leading, spacing: 8) {
                     if let snapshot = session.lastSnapshot {
-                        Text(verbatim: AegisLocalization.string(statusText(snapshot.status)))
+                        Text(verbatim: AegisLocalization.string(statusText(snapshot)))
                             .accessibilityIdentifier("access-usage-status")
                         if snapshot.status != .notSubscribed {
                             AccessUsageSummaryView(usedBytes: snapshot.usedBytes, quotaBytes: snapshot.quotaBytes)
                             amount("总额度", snapshot.quotaBytes, id: "quota")
-                            amount("剩余", snapshot.remainingBytes, id: "remaining")
+                            if let held = snapshot.heldBytes, let available = snapshot.availableBytes {
+                                amount("预留流量", held, id: "held")
+                                amount("当前可用", available, id: "remaining")
+                            } else {
+                                amount("剩余", snapshot.remainingBytes, id: "remaining")
+                            }
                             Divider()
                             AccessTransferBreakdown(uploaded: snapshot.uploadedBytes, downloaded: snapshot.downloadedBytes)
                             if snapshot.quotaSource == .threeXUIAlpha {
@@ -114,8 +119,11 @@ struct AccessAccountUsageView: View {
         snapshot.quotaSource == .threeXUIAlpha ? "查询授权截止" : "到期时间"
     }
 
-    private func statusText(_ status: AccessAccountEntitlement.Status) -> LocalizedStringResource {
-        switch status {
+    private func statusText(_ snapshot: AccessAccountEntitlement) -> LocalizedStringResource {
+        if snapshot.status == .active && snapshot.availableBytes == "0" {
+            return "剩余额度已预留，暂不可用"
+        }
+        switch snapshot.status {
         case .notSubscribed: return "尚无有效套餐"
         case .active: return "服务端报告：额度有效"
         case .exhausted: return "服务端报告：额度已耗尽"

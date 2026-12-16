@@ -525,8 +525,20 @@ python3 -m services.access_account.quota --database /private/access/accounts.sql
 `confirmedBytes` is confirmed traffic under quota execution. `heldBytes`
 includes allocations whose final progress is still unknown. `releasedBytes`
 is the known unused allocation. `grantedBytes` is the historical sum of all
-three. The existing entitlement response publishes confirmed used and remaining
-bytes. Use the existing confirmed controlled-order redemption to add quota.
+three.
+
+### 预留与授权余额
+
+托管结算的权益响应新增成对的十进制字符串 `heldBytes` 和 `availableBytes`。
+`usedBytes` 只计已确认流量，`remainingBytes` 保留旧版的账面余额含义。
+`status=active` 表示未过期且账面余额为正。当前可授权字节为账面余额减预留，
+最低为零，过期或耗尽同样为零。旧版客户端仍可读取账面余额，实际准入以服务端为准。
+面板及非托管快照不带新增字段。
+
+预留占满时暂停新发证、续期和新连接，不提前撤销已有凭据，也不丢弃在途写入的确认。
+完整确认只退回已知未使用的部分，明确未写入时可按原票取消。仅凭超时、断线或
+重启无法证明未写入，不自动释放未知字节。迟到的回执仍按原账户及原账期处理，
+新账期不继承旧预留。可用上面的只读命令检查未确认量，禁止手工清空预留表。
 
 Run the real two-direction TLS cutoff, idle-stream, restart, top-up and expiry
 regression with the normal wire arguments.

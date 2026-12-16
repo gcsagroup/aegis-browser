@@ -126,7 +126,16 @@ def reading(db, account, binding):
         if row['measured_at'] is not None:
             measured = max(measured or 0, row['measured_at'])
             received = max(received, row['received_at'])
-    return dict(quota_bytes=account['quota_bytes'], expires_at=account['expires_at'],
+    # 只有启用了强制计量的库才有预留表。与已确认计数在同一事务读取。
+    held = 0
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' "
+                  "AND name IN ('quota_writers','quota_holds')").fetchone():
+        row = db.execute('SELECT held FROM quota_holds WHERE account_id=? AND period_id=?',
+                         (binding['account_id'], binding['period_id'])).fetchone()
+        held = row[0] if row else 0
+    quota = account['quota_bytes']
+    return dict(quota_bytes=quota, expires_at=account['expires_at'],
+                held_bytes=held, available_bytes=max(0, quota - up - down - held),
                 uploaded_bytes=up, downloaded_bytes=down, measured_at=measured, received_at=received)
 
 

@@ -784,3 +784,4 @@
 0784-update-development-portal-port.patch
 0785-link-conflict-dialog-accessibility.patch
 0786-cancel-empty-link-decision.patch
+0787-show-authorizable-quota.patch
