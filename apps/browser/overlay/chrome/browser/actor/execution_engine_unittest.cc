@@ -185,6 +185,13 @@ class FakeChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
       CollectAegisPageSignalsCallback callback) override {
     std::move(callback).Run(0, 0, {}, "", "");
   }
+  void GetAegisSubmissionPreview(
+      int32_t node_id,
+      const std::string& expected_document_url,
+      bool enter,
+      GetAegisSubmissionPreviewCallback callback) override {
+    std::move(callback).Run(nullptr);
+  }
   void LoadBlockedPlugins(const std::string& identifier) override {}
   void SetShouldDeferMediaLoad(bool should_defer) override {}
 
@@ -2053,7 +2060,7 @@ TEST_F(AegisExecutionEngineUrlGatingTest,
       switches::kDisableActorSafetyChecks);
   const GURL url("https://outside-scope.test/");
   auto& engine = GetExecutionEngine();
-  engine.origin_gating_checker().AllowNavigationTo(url::Origin::Create(url),
+  engine.GetOriginGatingChecker().AllowNavigationTo(url::Origin::Create(url),
                                                    /*is_user_confirmed=*/true);
   SetPolicyReason(EnterprisePolicyChecker::UrlBlockReason::kExplicitlyBlocked);
   base::test::TestFuture<MayActOnUrlBlockReason> allowed;
@@ -2071,7 +2078,7 @@ TEST_F(AegisExecutionEngineUrlGatingTest,
   content::NavigationSimulator::NavigateAndCommitFromBrowser(
       web_contents(), GURL("https://approved.test/"));
   auto& engine = GetExecutionEngine();
-  engine.origin_gating_checker().AllowNavigationTo(
+  engine.GetOriginGatingChecker().AllowNavigationTo(
       url::Origin::Create(destination), /*is_user_confirmed=*/true);
   SetPolicyReason(EnterprisePolicyChecker::UrlBlockReason::kExplicitlyBlocked);
   content::MockNavigationHandle navigation(destination, main_rfh());
