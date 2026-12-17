@@ -2090,7 +2090,14 @@ TEST_F(AegisExecutionEngineUrlGatingTest,
 }
 
 TEST_F(AegisExecutionEngineUrlGatingTest, ApprovedScopeStillRejectsFileScheme) {
-  CheckUrl(GURL("file:///outside.txt"), false);
+  // 直接校验文本文件的导航策略，避免文件响应处理先中断模拟导航。
+  base::test::TestFuture<MayActOnUrlBlockReason> decision;
+  GetExecutionEngine().IsAcceptableNavigationDestination(
+      GURL("file:///outside.txt"), decision.GetCallback());
+  EXPECT_EQ(decision.Get(), MayActOnUrlBlockReason::kWrongScheme);
+
+  // 沿用上游无扩展名的已提交页面，独立验证工具操作也被拒绝。
+  CheckUrl(GURL("file:///outside"), false);
 }
 
 TEST_F(ExecutionEngineUrlGatingTest, EnterprisePolicyOrder) {
