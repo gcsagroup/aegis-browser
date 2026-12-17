@@ -807,3 +807,4 @@
 0807-desktop-159-settings-template.patch
 0808-desktop-159-toolbar-compat.patch
 0809-fix-omnibox-and-signin-159.patch
+0810-merge-popup-observers.patch
