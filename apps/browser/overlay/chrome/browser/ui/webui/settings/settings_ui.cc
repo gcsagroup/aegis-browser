@@ -238,6 +238,7 @@
 
 namespace settings {
 
+#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
 namespace {
 
 std::string_view GetAiSettingsSection(
@@ -252,6 +253,7 @@ std::string_view GetAiSettingsSection(
 }
 
 }  // namespace
+#endif
 
 using optimization_guide::UserVisibleFeatureKey;
 

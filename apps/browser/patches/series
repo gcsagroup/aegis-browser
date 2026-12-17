@@ -808,3 +808,4 @@
 0808-desktop-159-toolbar-compat.patch
 0809-fix-omnibox-and-signin-159.patch
 0810-merge-popup-observers.patch
+0811-fix-settings-and-actor.patch
