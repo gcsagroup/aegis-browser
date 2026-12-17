@@ -1,7 +1,7 @@
 """用临时仓库跑真实的分支、双 pin、补丁和 Git 冲突。"""
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 # 仅用于断言 Git 调用失败。
 import subprocess  # nosec B404
 import tempfile
@@ -159,6 +159,8 @@ class PullRequestTest(unittest.TestCase):
                     self.assertIn("#17", summary.read_text())
                     self.assertEqual(git(repo, "ls-remote", "--heads", "origin"), before)
                     self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+                    with patch.object(pr, "BROWSER", PureWindowsPath(pr.BROWSER)):
+                        self.assertEqual(pr.matching_desktop_pr(version, revision), 17)
                     self.assertIsNone(pr.matching_desktop_pr(version, "c" * 40))
                     self.assertIsNone(pr.matching_desktop_pr("1.0.0.3", revision))
                     with patch.dict(head, repo={"full_name": "fork/browser"}):
@@ -175,7 +177,8 @@ class PullRequestTest(unittest.TestCase):
                     git(repo, "push", "origin", branch)
                     git(repo, "checkout", "main")
                     self.assertIsNone(pr.matching_desktop_pr(version, revision))
-                    self.assertEqual(pr.matching_desktop_pr(version, "c" * 40), 17)
+                    with patch.object(pr, "BROWSER", PureWindowsPath(pr.BROWSER)):
+                        self.assertEqual(pr.matching_desktop_pr(version, "c" * 40), 17)
             finally:
                 os.chdir(original)
 
