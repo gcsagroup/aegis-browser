@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 # 本地开发工具仅通过参数数组调用，浏览器启动另行校验绝对可执行路径。
 import subprocess  # nosec B404
@@ -18,7 +19,29 @@ PROJECT = Path(__file__).resolve().parents[2]
 GN_ARGS = "apps/browser/args/aegis-windows.gn"
 
 
-def synchronize(project, src, cache, state_file, check_only):
+def vault_args(project, content):
+    """验收包固定走本机 HTTPS，不继承生产地址，也不修改仓库的发行参数。"""
+    root = (project / "prototypes/link-opaque").resolve(strict=True)
+    # GN 字符串允许变量展开和转义，拒绝引号、换行和插值，避免路径变成构建代码。
+    if not re.fullmatch(r"[A-Za-z]:/[A-Za-z0-9_./ -]+", root.as_posix()):
+        raise ValueError("密码库构建需要本机 Windows 绝对路径")
+    if not (root / "Cargo.lock").is_file() or not (root / "bridge/Cargo.toml").is_file():
+        raise ValueError("缺少锁定的原生密码库工程")
+    if content.count(b'aegis_link_portal = ""') != 1 or b'aegis_link_environment = "development"' not in content:
+        raise ValueError("无法确认开发门户配置")
+    content = content.replace(b'aegis_link_portal = ""', b'aegis_link_portal = "https://localhost:15276"')
+    content += f'\naegis_link_vault_root = "{root.as_posix()}"\n'.encode()
+    # 使用既有预览包缓存时，仍由 Chromium 的 prepare_link_installer.py 检查两个固定摘要。
+    # 只选择本仓库的固定路径，残缺的离线缓存直接报错，不自动下载替代文件。
+    offline = project / ".artifacts/browser-preview/AegisLink"
+    if offline.is_dir():
+        if offline.resolve() != offline or not all((offline / name).is_file() for name in ("LICENSE", "xray.exe")):
+            raise ValueError("本机安装资源路径异常或缓存不完整")
+        content += f'aegis_link_windows_core_dir = "{offline.as_posix()}"\n'.encode()
+    return content
+
+
+def synchronize(project, src, cache, state_file, check_only, vault_package=False):
     """两棵源码树和 GN 参数全部预检成功后才发布。先记录恢复信息，允许断电后重新运行。"""
     browser = project / "apps/browser"
     base = read_pin(browser / "CHROMIUM_COMMIT")
@@ -50,6 +73,8 @@ def synchronize(project, src, cache, state_file, check_only):
                               b'aegis_link_environment = "development"')
     content = content.replace(b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")',
                               b'aegis_link_portal = ""')
+    if vault_package:
+        content = vault_args(project, content)
     wanted_args = overlay_id(content)
     current = identities(args)
     args_changed = wanted_args not in current
@@ -71,7 +96,7 @@ def synchronize(project, src, cache, state_file, check_only):
     return args_changed
 
 
-def run(project, checkout, jobs, check_only, preview=False):
+def run(project, checkout, jobs, check_only, preview=False, vault_package=False):
     """共用 Windows 增量输出，成功后以所选资料目录启动；编译失败时将错误传回 PowerShell。"""
     src = checkout.resolve(strict=True) / "src"
     out = src / "out/AegisRelease"
@@ -94,15 +119,23 @@ def run(project, checkout, jobs, check_only, preview=False):
     if check_only:
         # 预检仅使用临时 Git 对象，允许在只读的实际编译目录上检查同一套输入。
         with tempfile.TemporaryDirectory(prefix="aegis-dev-check-") as directory:
-            synchronize(project, src, Path(directory), state, True)
+            synchronize(project, src, Path(directory), state, True, vault_package)
         return
     lock = acquire_lock(src)
     try:
-        args_changed = synchronize(project, src, cache, state, False)
-        if args_changed or not (out / "build.ninja").is_file():
+        args_changed = synchronize(project, src, cache, state, False, vault_package)
+        if args_changed or vault_package or not (out / "build.ninja").is_file():
             # 首次生成和参数变更也执行头文件依赖检查，使后续 Ninja 自动重生成沿用同一契约。
             run_process([str(gn), "gen", "out/AegisRelease", "--check"], cwd=src, output=None)
-        run_process([str(ninja), "-C", "out/AegisRelease", "-j", str(jobs), "chrome"], cwd=src, output=None)
+        targets = ["chrome", "mini_installer"] if vault_package else ["chrome"]
+        run_process([str(ninja), "-C", "out/AegisRelease", "-j", str(jobs), *targets], cwd=src, output=None)
+        if vault_package:
+            # 构建不启动、不安装，不将验收端点带进已有开发资料。
+            for filename in ("chrome.exe", "chrome.dll", "mini_installer.exe"):
+                if not (out / filename).is_file():
+                    raise ValueError(f"缺少验收产物 {filename}")
+            print(f"本机密码库验收包 {out / 'mini_installer.exe'}", flush=True)
+            return
         binary = out / "chrome.exe"
         # 预览沿用原预览包的登录和设置，开发入口继续使用自己的资料目录。
         profile = Path(os.environ["LOCALAPPDATA"]) / ("AegisBrowserTest/ShieldLinksPreview" if preview else "Aegis-Dev")
@@ -125,10 +158,12 @@ def main():
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--jobs", type=int, choices=range(1, 257), default=4, metavar="N")
     parser.add_argument("--check-only", action="store_true")
-    parser.add_argument("--preview", action="store_true", help="使用独立的中文预览资料目录")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true", help="使用独立的中文预览资料目录")
+    mode.add_argument("--vault-package", action="store_true", help="只构建本机 HTTPS 密码库验收包")
     args = parser.parse_args()
     try:
-        run(PROJECT, args.checkout, args.jobs, args.check_only, args.preview)
+        run(PROJECT, args.checkout, args.jobs, args.check_only, args.preview, args.vault_package)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Aegis 启动失败：{error}", file=sys.stderr)
         return 1

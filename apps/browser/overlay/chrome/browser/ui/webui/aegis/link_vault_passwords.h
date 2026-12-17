@@ -1,0 +1,98 @@
+// Link 原生密码管理器适配层。只在普通 Profile 的 UI 序列使用，不提供 WebUI
+// 或批量接口。
+#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_VAULT_PASSWORDS_H_
+#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_VAULT_PASSWORDS_H_
+
+#include <memory>
+#include <optional>
+#include <string_view>
+
+#include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
+#include "base/memory/weak_ptr.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_device.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_transport.h"
+#include "components/password_manager/core/browser/password_store/stored_credential.h"
+
+class Profile;
+namespace content {
+class WebContents;
+}
+namespace password_manager {
+class PasswordManagerClient;
+struct PasswordForm;
+}  // namespace password_manager
+
+namespace aegis::link {
+
+// 仅从已验证的 session
+// 更新绑定。重新登录同一账号但会话变化时也作废所有未完成的回调。
+void BindVaultProfile(Profile* profile,
+                      std::string_view account,
+                      std::string_view csrf);
+void ClearVaultProfile(Profile* profile);
+
+// 保存提示出现时捕获会话，只有同一会话内的原生保存确认才同步本次提交。
+// 不枚举既有本地密码，不订阅其他密码存储的增删。
+void BeginVaultSave(content::WebContents& tab, bool update);
+void ConfirmVaultSave(content::WebContents& tab,
+                      password_manager::PasswordManagerClient& client,
+                      const password_manager::PasswordForm& form);
+
+// 登录后只由绑定的 Profile 持有。销毁即取消所有网络、填充回调及 Rust 工作线程。
+class LiveVault {
+ public:
+  virtual ~LiveVault() = default;
+  virtual bool active() const = 0;
+  // 结果仅在回调期间有效。自动填充使用同一 HTTPS 来源的有限候选，绝不跨站。
+  using Delivery = base::OnceCallback<void(std::string_view)>;
+  virtual void Save(const password_manager::PasswordForm& form,
+                    bool update) = 0;
+  virtual void Fill(std::string_view realm,
+                    std::string_view user,
+                    Delivery result) = 0;
+  // 只返回同源、NUL 结尾的 UTF-8 用户名列表。口令须按选定账号另行申请。
+  virtual void Suggestions(std::string_view realm, Delivery result) = 0;
+
+ protected:
+  LiveVault() = default;
+};
+
+// 一次原生操作的权限范围。必须在启动密码库解锁前取得弱引用，完成时禁止重新查找当前账号。
+// 只把单条结果交给持有本次解锁能力的原生调用方。取消、切号或关闭页面不交付凭据。
+class VaultPasswords {
+ public:
+  using Credential = password_manager::StoredCredential;
+  using Result = base::OnceCallback<void(std::optional<Credential>)>;
+
+  // 当前 Profile 没有已验证会话、账号或 CSRF 指纹不匹配均返回空引用。
+  static base::WeakPtr<VaultPasswords> ForAccount(Profile* profile,
+                                                  std::string_view account,
+                                                  std::string_view csrf);
+  // 只借用当前 Profile 内已解锁的能力，切号或锁屏立即作废。
+  static base::WeakPtr<VaultPasswords> ForAutofill(Profile* profile);
+  // 一个 Profile 同时只允许一个原生密码库窗口工作。释放时撤回本次请求。
+  virtual base::ScopedClosureRunner Acquire() = 0;
+  // 已显式启用同步后才允许初始化本机设备。解封失败不能静默生成替代设备。
+  virtual bool WithDevice(os_crypt_async::Encryptor& encryptor,
+                          bool enroll,
+                          DeviceConsumer consume) = 0;
+  // 每次发包核对本次认证的会话指纹，退出、暂停或切换账号立即取消在途请求。
+  virtual void Post(std::string_view csrf,
+                    std::string_view path,
+                    std::string body,
+                    VaultTransport::Response callback) = 0;
+  // 登录成功后移交解锁能力。无会话时仅能使用独立的改密或恢复入口。
+  virtual void Adopt(std::unique_ptr<LiveVault> live) = 0;
+  virtual LiveVault* Current() = 0;
+  // 填充前检查本机冲突，绝不把云端密码持久化到本机密码存储。
+  virtual void Match(content::WebContents& tab,
+                     password_manager::PasswordManagerClient& client,
+                     Credential candidate,
+                     Result result) = 0;
+
+ protected:
+  virtual ~VaultPasswords() = default;
+};
+}  // namespace aegis::link
+#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_VAULT_PASSWORDS_H_

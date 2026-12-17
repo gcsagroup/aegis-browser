@@ -113,6 +113,10 @@
 #include "chrome/browser/web_applications/web_app_tab_helper.h"
 #include "chrome/common/channel_info.h"
 #include "chrome/common/aegis/features.h"
+#include "chrome/common/aegis/link_vault_buildflags.h"
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+#include "chrome/browser/ui/webui/aegis/link_vault_dialog.h"
+#endif
 #include "chrome/common/chrome_features.h"
 #include "chrome/common/chrome_paths.h"
 #include "chrome/common/chrome_switches.h"
@@ -247,6 +251,20 @@ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(ExtensionsMenuModel,
 DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(HelpMenuModel, kReportUnsafeSiteMenuItem);
 
 namespace {
+
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+// 仅在应用菜单内分发，不向快捷键或全局命令系统注册密码库操作。
+// Chromium 158 默认按 Action 查询状态，未注册的独立命令会始终显示为禁用。
+constexpr int kVaultCommand = 40315;
+
+bool CanOpenLinkVault(BrowserWindowInterface* browser) {
+  const Profile* profile = browser->GetProfile();
+  return profile->IsRegularProfile() && !profile->IsOffTheRecord() &&
+         !profile->IsGuestSession() &&
+         chrome::IsCommandEnabled(browser, IDC_SHOW_PASSWORD_MANAGER) &&
+         browser->GetTabStripModel()->GetActiveWebContents();
+}
+#endif
 
 bool IsAegisProfileSupported(const Profile* profile) {
 #if BUILDFLAG(IS_CHROMEOS)
@@ -763,6 +781,14 @@ PasswordsAndAutofillSubMenuModel::PasswordsAndAutofillSubMenuModel(
                                        : vector_icons::kPasswordManagerOldIcon);
   SetElementIdentifierAt(GetIndexOfCommandId(IDC_SHOW_PASSWORD_MANAGER).value(),
                          AppMenuModel::kPasswordManagerMenuItem);
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+  // 原生入口由浏览器菜单创建，网页及扩展不提供账号或目标来源。
+  const auto locale = g_browser_process->GetApplicationLocale();
+  AddItem(kVaultCommand,
+          locale == "zh-TW" || locale == "zh-HK" ? u"Link 密碼庫"
+          : locale.starts_with("zh")             ? u"Link 密码库"
+                                                 : u"Link password vault");
+#endif
 
   AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_PAYMENT_METHODS,
                                    IDS_YOUR_SAVED_INFO_PAYMENTS_SUBMENU_OPTION,
@@ -1300,6 +1326,16 @@ bool AppMenuModel::DoesCommandIdDismissMenu(int command_id) const {
 }
 
 void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+  if (command_id == kVaultCommand) {
+    // 展开菜单后活动标签和策略仍可能变化，在点击时重新判断并获取当前标签。
+    if (CanOpenLinkVault(browser_)) {
+      aegis::link::ShowVaultDialog(
+          browser_->GetTabStripModel()->GetActiveWebContents());
+    }
+    return;
+  }
+#endif
   GlobalError* error =
       GlobalErrorServiceFactory::GetForProfile(browser_->GetProfile())
           ->GetGlobalErrorByMenuItemCommandID(command_id);
@@ -2072,6 +2108,11 @@ bool AppMenuModel::IsCommandIdChecked(int command_id) const {
 }
 
 bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+  if (command_id == kVaultCommand) {
+    return CanOpenLinkVault(browser_);
+  }
+#endif
   GlobalError* error =
       GlobalErrorServiceFactory::GetForProfile(browser_->GetProfile())
           ->GetGlobalErrorByMenuItemCommandID(command_id);

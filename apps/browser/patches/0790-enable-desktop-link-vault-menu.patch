@@ -1,0 +1,196 @@
+From 4e2039e0a31432017938ad9a9be05d9742b77c29 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 22:05:33 +0800
+Subject: [PATCH] Dispatch the Link vault from the native password menu
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+密码库仅允许原生菜单调度，点击时重新检查资料与系统密码管理器入口状态。
+---
+ chrome/browser/ui/BUILD.gn                    |  4 --
+ .../browser/ui/browser_command_controller.cc  | 16 --------
+ chrome/browser/ui/toolbar/BUILD.gn            |  6 +++
+ chrome/browser/ui/toolbar/app_menu_model.cc   | 39 +++++++++++++++++--
+ chrome/common/aegis/link_account.h            |  2 -
+ 5 files changed, 42 insertions(+), 25 deletions(-)
+
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index f4ca1e02366983613e58070be5ceda9f582474c0..5aa7875f4716b9da35b1d99397f80b50242b8207 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -9,7 +9,6 @@ import("//build/config/features.gni")
+ import("//build/config/ozone.gni")
+ import("//build/config/ui.gni")
+ import("//chrome/browser/buildflags.gni")
+-import("//chrome/common/aegis/link_vault.gni")
+ import("//chrome/common/features.gni")
+ import("//components/captive_portal/core/features.gni")
+ import("//components/compose/features.gni")
+@@ -795,9 +794,6 @@ if (!is_android) {
+       "//ui/base",
+       "//ui/events",
+     ]
+-    if (aegis_build_vault) {
+-      deps += [ "//chrome/browser/ui/webui/aegis:link_vault_dialog" ]
+-    }
+     if (is_chromeos) {
+       deps += [
+         ":browser_commands_chromeos",
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index bf28843bf4bc6a718f93f99eac77f460344e80a0..2d2f4175e82f6cbbebbc301fd4253f56a3cf8b0c 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -4,11 +4,6 @@
+ 
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/aegis/webpage_capture.h"
+-#include "chrome/common/aegis/link_vault_buildflags.h"
+-#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+-#include "chrome/browser/ui/webui/aegis/link_vault_dialog.h"
+-#include "chrome/common/aegis/link_account.h"
+-#endif
+ 
+ #include <stddef.h>
+ 
+@@ -1115,11 +1110,6 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_AEGIS_CAPTURE_FULL_PAGE:
+       aegis::CaptureFullWebpage(browser_->GetTabStripModel()->GetActiveWebContents());
+       break;
+-#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+-    case aegis::link::kVaultCommand:
+-      aegis::link::ShowVaultDialog(browser_->GetTabStripModel()->GetActiveWebContents());
+-      break;
+-#endif
+     case IDC_SHARING_HUB_SCREENSHOT:
+       ScreenshotCapture(browser_);
+       break;
+@@ -2233,12 +2223,6 @@ void BrowserCommandController::UpdateSharedCommandsForIncognitoAvailability(
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_ENHANCEMENTS, IsAegisProfileSupported(profile));
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_MARKDOWN, IsAegisProfileSupported(profile));
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_CAPTURE_FULL_PAGE, true);
+-#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+-  // 隐身及访客资料没有账号密码库。
+-  command_updater->UpdateCommandEnabled(aegis::link::kVaultCommand,
+-      IsAegisProfileSupported(profile) && profile->IsRegularProfile() &&
+-      !profile->IsOffTheRecord() && !profile->IsGuestSession());
+-#endif
+   command_updater->UpdateCommandEnabled(IDC_SHOW_AEGIS,
+                                         IsAegisProfileSupported(profile));
+   command_updater->UpdateCommandEnabled(IDC_PERFORMANCE,
+diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
+index 82a5cedda3f1880827d3bb76ecff876c20711ce0..023ff4969294d09bcd58731d7c768fcbbd97f6ea 100644
+--- a/chrome/browser/ui/toolbar/BUILD.gn
++++ b/chrome/browser/ui/toolbar/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/features.gni")
++import("//chrome/common/aegis/link_vault.gni")
+ import("//chrome/common/features.gni")
+ import("//components/offline_pages/buildflags/features.gni")
+ import("//extensions/buildflags/buildflags.gni")
+@@ -113,6 +114,11 @@ source_set("impl") {
+   sources = []
+   deps = [ ":toolbar" ]
+ 
++  # 只有本机验收包可以由原生菜单打开密码库，常规包不引入密码库内核。
++  if (aegis_build_vault) {
++    deps += [ "//chrome/browser/ui/webui/aegis:link_vault_dialog" ]
++  }
++
+   if (!is_android) {
+     sources += [
+       "app_menu_icon_controller.cc",
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 42dccb66259270408c5ca232aceae3e91adfa24a..a9bb5af7b75049b2e3ad6633c3a67360ea3a410f 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -113,8 +113,10 @@
+ #include "chrome/browser/web_applications/web_app_tab_helper.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/aegis/features.h"
+-#include "chrome/common/aegis/link_account.h"
+ #include "chrome/common/aegis/link_vault_buildflags.h"
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++#include "chrome/browser/ui/webui/aegis/link_vault_dialog.h"
++#endif
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/chrome_paths.h"
+ #include "chrome/common/chrome_switches.h"
+@@ -250,6 +252,20 @@ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(HelpMenuModel, kReportUnsafeSiteMenuItem);
+ 
+ namespace {
+ 
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++// 仅在应用菜单内分发，不向快捷键或全局命令系统注册密码库操作。
++// Chromium 158 默认按 Action 查询状态，未注册的独立命令会始终显示为禁用。
++constexpr int kVaultCommand = 40315;
++
++bool CanOpenLinkVault(BrowserWindowInterface* browser) {
++  const Profile* profile = browser->GetProfile();
++  return profile->IsRegularProfile() && !profile->IsOffTheRecord() &&
++         !profile->IsGuestSession() &&
++         chrome::IsCommandEnabled(browser, IDC_SHOW_PASSWORD_MANAGER) &&
++         browser->GetTabStripModel()->GetActiveWebContents();
++}
++#endif
++
+ bool IsAegisProfileSupported(const Profile* profile) {
+ #if BUILDFLAG(IS_CHROMEOS)
+   if (profile && !ash::IsUserBrowserContext(profile)) {
+@@ -768,8 +784,10 @@ PasswordsAndAutofillSubMenuModel::PasswordsAndAutofillSubMenuModel(
+ #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+   // 原生入口由浏览器菜单创建，网页及扩展不提供账号或目标来源。
+   const auto locale = g_browser_process->GetApplicationLocale();
+-  AddItem(aegis::link::kVaultCommand, locale == "zh-TW" || locale == "zh-HK"
+-      ? u"Link 密碼庫" : locale.starts_with("zh") ? u"Link 密码库" : u"Link password vault");
++  AddItem(kVaultCommand,
++          locale == "zh-TW" || locale == "zh-HK" ? u"Link 密碼庫"
++          : locale.starts_with("zh")             ? u"Link 密码库"
++                                                 : u"Link password vault");
+ #endif
+ 
+   AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_PAYMENT_METHODS,
+@@ -1308,6 +1326,16 @@ bool AppMenuModel::DoesCommandIdDismissMenu(int command_id) const {
+ }
+ 
+ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++  if (command_id == kVaultCommand) {
++    // 展开菜单后活动标签和策略仍可能变化，在点击时重新判断并获取当前标签。
++    if (CanOpenLinkVault(browser_)) {
++      aegis::link::ShowVaultDialog(
++          browser_->GetTabStripModel()->GetActiveWebContents());
++    }
++    return;
++  }
++#endif
+   GlobalError* error =
+       GlobalErrorServiceFactory::GetForProfile(browser_->GetProfile())
+           ->GetGlobalErrorByMenuItemCommandID(command_id);
+@@ -2080,6 +2108,11 @@ bool AppMenuModel::IsCommandIdChecked(int command_id) const {
+ }
+ 
+ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++  if (command_id == kVaultCommand) {
++    return CanOpenLinkVault(browser_);
++  }
++#endif
+   GlobalError* error =
+       GlobalErrorServiceFactory::GetForProfile(browser_->GetProfile())
+           ->GetGlobalErrorByMenuItemCommandID(command_id);
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index febe21ee91924fef9910374aa4f801528cd5e7f3..06a139dfb3e31959a7e168da988e5c8222c88e7a 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -2,8 +2,6 @@
+ #ifndef CHROME_COMMON_AEGIS_LINK_ACCOUNT_H_
+ #define CHROME_COMMON_AEGIS_LINK_ACCOUNT_H_
+ namespace aegis::link {
+-// 位于桌面 Aegis 命令保留区，紧随网页捕获命令；只有编入原生内核才登记。
+-inline constexpr int kVaultCommand = 40315;
+ inline constexpr char kDeferredStartup[] = "aegis-deferred-first-run";
+ // 独立代理页面不载入同步脚本，原生消息按完整路径隔离。
+ inline constexpr char kProxyPage[] = "chrome://settings/aegisProxy";

@@ -1,0 +1,7 @@
+# 仅桌面开发与验收包显式提供原生仓库路径。未提供时不链接、不显示入口。
+declare_args() {
+  aegis_link_vault_root = ""
+}
+aegis_build_vault =
+    is_win && current_cpu == "x64" && current_toolchain == default_toolchain &&
+    aegis_link_vault_root != ""

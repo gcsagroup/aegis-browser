@@ -8,9 +8,9 @@ class WebContents;
 }
 
 namespace aegis::link {
-// 头像和盾牌从当前标签直接登录，后退可回到原页。
+// 头像和盾牌聚焦同窗的原生登录标签，没有时新建前台标签，保留当前页面。
 void OpenBrowserLoginTab(BrowserWindowInterface* browser);
-// 复用同窗已有的原生登录，否则在来源页直接打开门户。首启窗口独立处理。
+// 账号和代理设置沿用同一窗口规则。仅独立首启欢迎窗在自身内登录。
 void OpenBrowserLoginFrom(content::WebContents* source);
 }  // namespace aegis::link
 #endif

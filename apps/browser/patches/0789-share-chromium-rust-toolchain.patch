@@ -1,0 +1,100 @@
+From d04ba52bdca9f724bc0b6f4b4557255addedfea0 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 21:53:14 +0800
+Subject: [PATCH] Build the native Link vault against Chromium Rust std
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+使用构建树的 rustc、sysroot 和 Clang 内建库，避免浏览器内重复链接 Rust 运行时。
+---
+ chrome/browser/ui/webui/aegis/BUILD.gn       | 12 ++++++++++++
+ chrome/browser/ui/webui/aegis/build_vault.py | 20 +++++++++++++++-----
+ 2 files changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index ba34d5061a557bfc95bbc697ab817bc7d7e085c7..360757342f1ca83d9d3244ccad90a7f058ad8008 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -1,6 +1,9 @@
+ # Copyright 2026 GCSA
+ # Intended path: chrome/browser/ui/webui/aegis/BUILD.gn
+ 
++import("//build/config/clang/clang.gni")
++import("//build/config/rust.gni")
++import("//build/toolchain/toolchain.gni")
+ import("//chrome/common/aegis/link_vault.gni")
+ 
+ declare_args() {
+@@ -126,16 +129,22 @@ if (!is_android) {
+ 
+ # 原生密码库仅在提供锁定 Rust 工程的 Windows x64 包中启用。
+ if (aegis_build_vault) {
++  assert(enable_rust, "Link vault needs the Chromium Rust toolchain")
+   # link_environment.py
+   # 再校验完整来源，禁用回退地址和带路径的配置。
+   vault_portal = string_split(aegis_link_portal, "://")
+   assert(vault_portal[0] == "https",
+          "Link vault requires an explicitly configured HTTPS portal")
+   vault_library = "$target_gen_dir/aegis_vault_bridge.lib"
++  vault_builtins = "$clang_base_path/lib/clang/$clang_version/lib/windows/clang_rt.builtins-x86_64.lib"
+ 
+   action("link_vault_rust") {
+     script = "build_vault.py"
++    # 使用 Chromium 的 rustc 和本次构建的标准库，避免两套运行时各自提供异常处理符号。
++    deps = [ "//build/rust/std:std" ]
+     inputs = [
++      rustc_exe_path,
++      vault_builtins,
+       "$aegis_link_vault_root/Cargo.lock",
+       "$aegis_link_vault_root/Cargo.toml",
+       "$aegis_link_vault_root/bridge/Cargo.toml",
+@@ -153,6 +162,9 @@ if (aegis_build_vault) {
+     args = [
+       rebase_path(aegis_link_vault_root, root_build_dir),
+       rebase_path(vault_library, root_build_dir),
++      rebase_path(rustc_exe_path, root_build_dir),
++      rebase_path(local_rustc_sysroot, root_build_dir),
++      rebase_path(vault_builtins, root_build_dir),
+     ]
+     if (is_component_build) {
+       args += [ "dynamic" ]
+diff --git a/chrome/browser/ui/webui/aegis/build_vault.py b/chrome/browser/ui/webui/aegis/build_vault.py
+index 0b3f689035afb5badb859aaa9f87a7faefa05e99..fc6e3574a90e94c841b74527b0c8def6d23a9866 100644
+--- a/chrome/browser/ui/webui/aegis/build_vault.py
++++ b/chrome/browser/ui/webui/aegis/build_vault.py
+@@ -6,14 +6,24 @@ import subprocess
+ import sys
+ 
+ 
+-def build(source: Path, output: Path, runtime: str) -> None:
+-    """区分 Chromium 组件和静态构建的 Windows CRT，避免混用堆分配器。"""
++def build(source: Path, output: Path, compiler: Path, sysroot: Path,
++          builtins: Path, runtime: str) -> None:
++    """仅用 GN 指定的编译器和标准库。CRT、异常策略和间接调用保护与浏览器一致。"""
+     source = source.resolve(strict=True)
+     output = output.resolve()
++    if runtime not in ("static", "dynamic"):
++        raise ValueError("无效的 Windows CRT 类型")
+     target = output.parent / "vault-cargo"
+     env = os.environ.copy()
+-    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+-    env["RUSTFLAGS"] = "-Ctarget-feature=" + ("+crt-static" if runtime == "static" else "-crt-static")
++    env["RUSTC"] = str(compiler.resolve(strict=True))
++    env.pop("RUSTFLAGS", None)
++    # 路径可含空格。只为目标库指定 sysroot，宿主构建脚本继续使用工具链宿主标准库。
++    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([
++        "-Ctarget-feature=" + ("+crt-static" if runtime == "static" else "-crt-static"),
++        "-Cpanic=abort", "-Ccontrol-flow-guard", "--sysroot=" + str(sysroot.resolve(strict=True)),
++        # 账号内核同时生成 cdylib。自建标准库的浮点转换例程由配套 Clang 提供。
++        "-Clink-arg=" + str(builtins.resolve(strict=True)),
++    ])
+     subprocess.run(
+         ["cargo", "build", "--release", "--locked", "--offline",
+          "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
+@@ -28,4 +38,4 @@ def build(source: Path, output: Path, runtime: str) -> None:
+ 
+ 
+ if __name__ == "__main__":
+-    build(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
++    build(*(Path(value) for value in sys.argv[1:6]), sys.argv[6])

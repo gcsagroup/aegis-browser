@@ -19,6 +19,10 @@
 #include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
 #include "chrome/browser/ui/webui/aegis/link_signout_extensions.h"
 #include "chrome/common/aegis/link_account.h"
+#include "chrome/common/aegis/link_vault_buildflags.h"
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+#include "chrome/browser/ui/webui/aegis/link_vault_resume.h"
+#endif
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
@@ -436,6 +440,13 @@ void LinkAccountHandler::Received(std::string action,
     const auto* principal = data->FindDict("principal");
     user_id_ = Field(*principal, "id");
     csrf_ = Field(*data, "csrf_token");
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+    // 只使用后台同步刚刚向 Link 核验的身份。WebUI 无权指定账号、种子或解密操作。
+    if (web_ui()->GetWebContents()->GetLastCommittedURL() ==
+        GURL(aegis::link::kBackgroundPage)) {
+      aegis::link::ResumeVaultSession(*profile, user_id_, csrf_);
+    }
+#endif
     base::DictValue result;
     result.Set("id", user_id_);
     if (page == GURL(aegis::link::kPage) || page == GURL(aegis::link::kSettingsPage))

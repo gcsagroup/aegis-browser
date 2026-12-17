@@ -142,6 +142,52 @@ class WindowsBrowserTests(unittest.TestCase):
         self.assertEqual((self.src / "native").read_bytes(), b"newest\n")
         self.assertEqual((self.v8 / "engine").read_bytes(), b"patched\n")
 
+    @unittest.skipUnless(os.name == "nt", "密码库打包限定本机 Windows 路径")
+    def test_vault_package_is_opt_in_and_never_launches(self):
+        # 真实执行同步，复用已存在的开发输出时必须能往返切换，且不能误开用户的资料。
+        gn = self.project / launcher.GN_ARGS
+        gn.write_bytes(b'aegis_link_environment = "production"\n'
+                       b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")\n')
+        root = self.project / "prototypes/link-opaque"
+        (root / "bridge").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "锁定"):
+            launcher.vault_args(self.project, gn.read_bytes())
+        (root / "Cargo.lock").touch()
+        (root / "bridge/Cargo.toml").touch()
+        with self.assertRaisesRegex(ValueError, "开发门户"):
+            launcher.vault_args(self.project, gn.read_bytes())
+        for name in ("third_party/ninja/ninja.exe", "buildtools/win/gn.exe"):
+            path = self.src / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.sync()
+        out = self.src / "out/AegisRelease"
+        args = out / "args.gn"
+        development = args.read_bytes()
+        # 不接受残缺的离线输入，完整输入也只能走原生打包器的摘要检查。
+        cache = self.project / ".artifacts/browser-preview/AegisLink"
+        cache.mkdir(parents=True)
+        (cache / "LICENSE").touch()
+        with self.assertRaisesRegex(ValueError, "缓存不完整"):
+            launcher.vault_args(self.project, development)
+        (cache / "xray.exe").touch()
+        launcher.synchronize(self.project, self.src, self.cache, self.state, False, True)
+        self.assertIn(cache.as_posix().encode(), args.read_bytes())
+        self.assertIn(b"https://localhost:15276", args.read_bytes())
+        self.assertIn(root.as_posix().encode(), args.read_bytes())
+        self.assertNotIn(b"PRODUCTION", args.read_bytes())
+        with patch.object(launcher, "synchronize", return_value=False), \
+             patch.object(launcher, "run_process") as command, patch("windows_browser.subprocess.Popen") as start:
+            with self.assertRaisesRegex(ValueError, "缺少验收产物"):
+                launcher.run(self.project, self.checkout, 2, False, vault_package=True)
+            for name in ("chrome.exe", "chrome.dll", "mini_installer.exe"):
+                (out / name).touch()
+            launcher.run(self.project, self.checkout, 2, False, vault_package=True)
+            self.assertEqual(command.call_args.args[0][-2:], ["chrome", "mini_installer"])
+            start.assert_not_called()
+        self.sync()
+        self.assertEqual(args.read_bytes(), development)
+
     def test_build_before_launch_and_unlock_on_failure(self):
         # 固定输出执行 GN/Ninja，仅成功后启动独立 profile；编译失败释放共享锁。
         for name in ("third_party/ninja/ninja.exe", "buildtools/win/gn.exe"):

@@ -1,0 +1,34 @@
+diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
+--- a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
++++ b/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "chrome/common/aegis/link_vault_buildflags.h"
+ #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++#include "chrome/browser/ui/webui/aegis/link_vault_autofill.h"
+ #include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
+ #endif
+ 
+@@ -208,6 +209,11 @@
+       scoped_unowned_user_data_(tab.GetUnownedUserDataHost(), *this) {
+   passwords_data_.set_client(
+       ChromePasswordManagerClient::FromWebContents(web_contents));
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++  // 与原生密码管理器共用解析结果和驱动，不将远端凭据导入本机数据库。
++  aegis::link::AttachVaultAutofill(
++      *web_contents, ChromePasswordManagerClient::FromWebContents(web_contents));
++#endif
+   password_manager::PasswordStoreInterface* profile_password_store =
+       GetProfilePasswordStore(web_contents);
+   if (profile_password_store) {
+@@ -1514,6 +1520,10 @@
+   if (!web_contents()) {
+     return;
+   }
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
++  // 先注销表单观察者，防止异步回调访问已拆卸的标签页。
++  aegis::link::DetachVaultAutofill(*web_contents());
++#endif
+   password_manager::PasswordStoreInterface* profile_password_store =
+       GetProfilePasswordStore(web_contents());
+   if (profile_password_store) {

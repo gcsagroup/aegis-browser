@@ -9,7 +9,6 @@ inline constexpr char kProxyPage[] = "chrome://settings/aegisProxy";
 inline constexpr char kSettingsPage[] = "chrome://settings/aegisLink";
 inline constexpr char kPage[] = "chrome://aegis/account.html";
 inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
-inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";
 // 回执校验失败后提供手动重试；恢复页不能自动重新发起登录。
 inline constexpr char kLoginRecoveryPage[] = "chrome://aegis/account.html#login-recovery";
 // 未到达登录表单时，仅展示本地重试入口，不访问错误站点的会话接口。
@@ -23,6 +22,8 @@ inline constexpr char kWelcomePage[] = "chrome://aegis/account.html#welcome";
 inline constexpr char kWelcomePending[] = "aegis.link.welcome_pending";
 // 仅保存各门户账号的模式和入站 ID，绝不保存协议凭证。
 inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
+// 仅含当前 Profile 的系统加密设备种子和 OPAQUE 防降级标记，不同步到其他 Profile 或远端。
+inline constexpr char kVaultDevices[] = "aegis.link.vault_devices";
 // 当前门户的公共域名规则，独立于账号和同步集合。
 inline constexpr char kProxyRuleCache[] = "aegis.link.proxy_rules";
 inline constexpr char kEmail[] = "aegis.link.email";

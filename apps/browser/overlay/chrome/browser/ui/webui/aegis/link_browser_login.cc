@@ -13,6 +13,7 @@
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_session.h"
 #include "chrome/common/aegis/link_account.h"
+#include "chrome/common/aegis/link_vault_buildflags.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/storage_partition.h"
@@ -31,7 +32,12 @@ using aegis::link::BrowserLoginState;
 
 // 专用页面仅提供账号登录；是否来自原生操作仍由当前标签的 LoginReturn 状态判定。
 constexpr char kLoginPath[] = "/login/browser";
+// 专用片段不携带凭据，只告知门户本次提交必须使用浏览器提供的受限通道。
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+constexpr char kEntry[] = "/login/browser#aegis-sync";
+#else
 constexpr char kEntry[] = "/login/browser#aegis-native";
+#endif
 constexpr char kRegisterPath[] = "/login/browser/register";
 GURL Portal() {
   return GURL(AEGIS_LINK_PORTAL_ORIGIN);
@@ -92,11 +98,9 @@ class LoginReturn : public content::WebContentsObserver,
     at_social_landing_ = false;
     completed_ = false;
     submitted_here_ = false;
-    // 重试不堆叠错误页面，普通网页和设置详情仍保留在返回历史里。
+    // 重试只替换登录标签或首启窗口中的错误页。
     content::NavigationController::LoadURLParams login(Portal().Resolve(kEntry));
-    login.should_replace_current_entry =
-        state_ == BrowserLoginState::kRecovery ||
-        web_contents()->GetLastCommittedURL() == GURL(aegis::link::kSigninPage);
+    login.should_replace_current_entry = state_ == BrowserLoginState::kRecovery;
     state_ = BrowserLoginState::kInProgress;
     login.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
     auto navigation = web_contents()->GetController().LoadURLWithParams(login);
@@ -181,7 +185,7 @@ class LoginReturn : public content::WebContentsObserver,
   bool TakeCompletion() { return std::exchange(completed_, false); }
 
  private:
-  // 只替换本次失败的导航，保留原来的设置页和登录标签的归属。
+  // 只替换本次失败的导航，保留登录标签的归属供用户重试。
   void ShowRecovery(const char* page) {
     state_ = BrowserLoginState::kRecovery;
     content::NavigationController::LoadURLParams recovery{GURL(page)};

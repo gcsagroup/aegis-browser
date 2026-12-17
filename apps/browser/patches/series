@@ -784,3 +784,14 @@
 0784-restore-windows-shield-width.patch
 0785-reuse-desktop-login-tabs.patch
 0786-update-development-portal-port.patch
+0787-link-native-password-vault.patch
+0788-verify-windows-vault-package.patch
+0789-share-chromium-rust-toolchain.patch
+0790-enable-desktop-link-vault-menu.patch
+0791-auto-unlock-link-vault-on-password-login.patch
+0792-restore-link-portal-password-sign-in.patch
+0793-link-native-autofill.patch
+0794-link-deferred-password-selection.patch
+0795-link-verify-selected-password-fields.patch
+0796-link-compact-account-suggestions.patch
+0797-preserve-tabs-on-link-sign-in.patch

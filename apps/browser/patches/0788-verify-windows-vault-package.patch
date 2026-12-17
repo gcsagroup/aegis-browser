@@ -1,0 +1,452 @@
+From b17d6e33d956e4e1b99f0f62d21f43a14a5c4a10 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 21:43:00 +0800
+Subject: [PATCH] Guard vault callbacks on screen lock and build for baseline
+ Windows CPUs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+在系统认证、密码读取和设备操作处复核锁屏，覆盖隔离测试。将原生开关限定到使用它的编译单元，修正 Windows clang-cl 基线构建。
+---
+ chrome/browser/aegis/BUILD.gn                 |   7 +
+ .../aegis/link_vault_transfer_unittest.cc     | 195 ++++++++++++++++++
+ chrome/browser/aegis/link_vault_unittest.cc   |   5 +-
+ .../browser/ui/browser_command_controller.cc  |   7 +-
+ chrome/browser/ui/toolbar/app_menu_model.cc   |   3 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   1 +
+ .../ui/webui/aegis/link_vault_passwords.cc    |  17 +-
+ chrome/common/aegis/BUILD.gn                  |  11 +-
+ third_party/aegis_libtorrent/BUILD.gn         |   5 +
+ 9 files changed, 235 insertions(+), 16 deletions(-)
+ create mode 100644 chrome/browser/aegis/link_vault_transfer_unittest.cc
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index a943a97e2ce08c1b5256b8eea6279cc5448f38e5..f1576346153dae6feb37ae2780649f48828c6a76 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -648,10 +648,17 @@ test("aegis_browser_unittests") {
+       "summary_session_unittest.cc",
+     ]
+     if (aegis_build_vault) {
++      sources += [ "link_vault_transfer_unittest.cc" ]
+       deps += [
+         "//chrome/browser/ui/webui/aegis:link_vault_dialog",
+         "//components/autofill/core/common",
++        "//components/device_reauth:test_support",
+         "//components/password_manager/core/browser:password_form",
++        "//components/password_manager/core/browser:test_support",
++        "//components/password_manager/core/browser/password_store:test_support",
++        "//testing/gmock",
++        "//ui/base/idle",
++        "//ui/base/idle:test_support",
+       ]
+     }
+     deps += [
+diff --git a/chrome/browser/aegis/link_vault_transfer_unittest.cc b/chrome/browser/aegis/link_vault_transfer_unittest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..afe3f731f73db8b5cb382db87b651ae2d887d2ca
+--- /dev/null
++++ b/chrome/browser/aegis/link_vault_transfer_unittest.cc
+@@ -0,0 +1,195 @@
++// 只使用合成页面、临时 Profile、测试密码存储和可控的系统验证回调。
++// 不读取当前 Windows 用户的资料，不在产品中提供跳过验证的入口。
++#include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
++
++#include "base/test/bind.h"
++#include "chrome/test/base/chrome_render_view_host_test_harness.h"
++#include "components/device_reauth/mock_device_auth_availability_checker.h"
++#include "components/device_reauth/mock_device_authenticator.h"
++#include "components/password_manager/core/browser/password_store/mock_password_store_interface.h"
++#include "components/password_manager/core/browser/password_store/password_store_consumer.h"
++#include "components/password_manager/core/browser/stub_password_manager_client.h"
++#include "content/public/browser/web_contents.h"
++#include "testing/gmock/include/gmock/gmock.h"
++#include "ui/base/idle/scoped_set_idle_state.h"
++
++namespace aegis::link {
++namespace {
++namespace pm = password_manager;
++using testing::_;
++using testing::Return;
++using Credential = VaultPasswords::Credential;
++GURL Site() {
++  return GURL("https://shop.example.test/");
++}
++
++// 保存只允许同源 Profile 条目。填充候选尚未归属本地存储。
++Credential Synthetic(bool local) {
++  Credential item;
++  item.url = Site();
++  item.signon_realm = Site().spec();
++  item.username_value = u"fixture";
++  item.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
++  if (local)
++    item.in_store = pm::PasswordForm::Store::kProfileStore;
++  return item;
++}
++
++class TestClient final : public pm::StubPasswordManagerClient {
++ public:
++  explicit TestClient(PrefService* prefs) : prefs_(prefs) {
++    ON_CALL(*store, GetError())
++        .WillByDefault(Return(pm::ActionableError::kNoError));
++  }
++  PrefService* GetPrefs() const override { return prefs_; }
++  pm::PasswordStoreInterface* GetProfilePasswordStore() const override {
++    return store.get();
++  }
++  url::Origin GetLastCommittedOrigin() const override {
++    return url::Origin::Create(Site());
++  }
++  std::unique_ptr<device_reauth::DeviceAuthAvailabilityChecker>
++  GetDeviceAuthAvailabilityChecker() override {
++    auto checker =
++        std::make_unique<device_reauth::MockDeviceAuthAvailabilityChecker>();
++    EXPECT_CALL(*checker, CanAuthenticateWithBiometricOrScreenLock())
++        .WillOnce(Return(available));
++    return checker;
++  }
++  std::unique_ptr<device_reauth::DeviceAuthenticator> GetDeviceAuthenticator()
++      override {
++    auto auth = std::make_unique<
++        testing::NiceMock<device_reauth::MockDeviceAuthenticator>>();
++    ON_CALL(*auth, AuthenticateWithMessage(_, _))
++        .WillByDefault(
++            [this](const std::u16string&,
++                   device_reauth::DeviceAuthenticator::AuthenticateCallback
++                       callback) { pending = std::move(callback); });
++    return auth;
++  }
++  bool available = true;
++  device_reauth::DeviceAuthenticator::AuthenticateCallback pending;
++  scoped_refptr<testing::NiceMock<pm::MockPasswordStoreInterface>> store =
++      base::MakeRefCounted<testing::NiceMock<pm::MockPasswordStoreInterface>>();
++
++ private:
++  raw_ptr<PrefService> prefs_;
++};
++
++class LinkVaultTransferTest : public ChromeRenderViewHostTestHarness {
++ protected:
++  void SetUp() override {
++    ChromeRenderViewHostTestHarness::SetUp();
++    NavigateAndCommit(Site());
++    web_contents()->WasShown();
++    BindVaultProfile(profile(), "fixture", "session");
++    binding = VaultPasswords::ForAccount(profile(), "fixture", "session");
++    ASSERT_TRUE(binding);
++    lease = binding->Acquire();
++    ASSERT_TRUE(lease);
++  }
++  void TearDown() override {
++    lease.RunAndReset();
++    ClearVaultProfile(profile());
++    ChromeRenderViewHostTestHarness::TearDown();
++  }
++  // 即使测试所在机器刚刚锁屏，也使用每个测试明确给出的状态。
++  ui::ScopedSetIdleState idle{ui::IDLE_STATE_ACTIVE};
++  base::WeakPtr<VaultPasswords> binding;
++  base::ScopedClosureRunner lease;
++};
++
++// 系统认证不可用或被用户取消，连当前站点的存储请求都不得发起。
++TEST_F(LinkVaultTransferTest, DenyUnavailableAndCancelled) {
++  TestClient client(profile()->GetPrefs());
++  EXPECT_CALL(*client.store, GetLogins(_, _)).Times(0);
++  int denials = 0;
++  auto reject = [&](std::optional<Credential> item) {
++    EXPECT_FALSE(item);
++    ++denials;
++  };
++  client.available = false;
++  binding->Select(*web_contents(), client, u"fixture",
++                  base::BindLambdaForTesting(reject));
++  EXPECT_FALSE(client.pending);
++  client.available = true;
++  binding->Match(*web_contents(), client, Synthetic(false),
++                 base::BindLambdaForTesting(reject));
++  ASSERT_TRUE(client.pending);
++  std::move(client.pending).Run(false);
++  EXPECT_EQ(denials, 2);
++}
++
++// 用 Chromium 的测试锁屏状态覆盖系统确认与数据库回调之间的竞争窗口。
++TEST_F(LinkVaultTransferTest, LockDuringVerificationAndRead) {
++  TestClient client(profile()->GetPrefs());
++  base::WeakPtr<pm::PasswordStoreConsumer> reply;
++  EXPECT_CALL(*client.store, GetLogins(_, _))
++      .WillOnce(testing::SaveArg<1>(&reply));
++  int denials = 0;
++  auto reject = [&](std::optional<Credential> item) {
++    EXPECT_FALSE(item);
++    ++denials;
++  };
++  binding->Select(*web_contents(), client, u"fixture",
++                  base::BindLambdaForTesting(reject));
++  ASSERT_TRUE(client.pending);
++  {
++    ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
++    std::move(client.pending).Run(true);
++    EXPECT_FALSE(reply);
++  }
++  binding->Match(*web_contents(), client, Synthetic(false),
++                 base::BindLambdaForTesting(reject));
++  ASSERT_TRUE(client.pending);
++  std::move(client.pending).Run(true);
++  ASSERT_TRUE(reply);
++  ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
++  reply->OnGetPasswordStoreResultsOrErrorFrom(client.store.get(),
++                                              std::vector<Credential>());
++  EXPECT_EQ(denials, 2);
++  lease.RunAndReset();
++  EXPECT_FALSE(binding->Acquire());
++}
++
++// 系统确认后只交付唯一的同源记录。新设备可接收单条候选，本地已有同名账号则拒绝覆盖。
++TEST_F(LinkVaultTransferTest, SaveAndMatchWithConflict) {
++  TestClient client(profile()->GetPrefs());
++  base::WeakPtr<pm::PasswordStoreConsumer> reply;
++  EXPECT_CALL(*client.store, GetLogins(_, _))
++      .Times(3)
++      .WillRepeatedly(testing::SaveArg<1>(&reply));
++  int calls = 0;
++  auto verify = [&](std::optional<Credential> item) {
++    ++calls;
++    if (calls == 3) {
++      EXPECT_FALSE(item);
++      return;
++    }
++    ASSERT_TRUE(item);
++    EXPECT_EQ(item->url, Site());
++    EXPECT_EQ(item->username_value, u"fixture");
++    EXPECT_FALSE(item->password_value.empty());
++    EXPECT_TRUE(item->skip_zero_click);
++  };
++  for (int round = 0; round < 3; ++round) {
++    if (round == 0)
++      binding->Select(*web_contents(), client, u"fixture",
++                      base::BindLambdaForTesting(verify));
++    else
++      binding->Match(*web_contents(), client, Synthetic(false),
++                     base::BindLambdaForTesting(verify));
++    ASSERT_TRUE(client.pending);
++    ASSERT_FALSE(reply);
++    std::move(client.pending).Run(true);
++    ASSERT_TRUE(reply);
++    std::vector<Credential> rows;
++    if (round != 1)
++      rows.push_back(Synthetic(true));
++    reply->OnGetPasswordStoreResultsOrErrorFrom(client.store.get(),
++                                                std::move(rows));
++  }
++  EXPECT_EQ(calls, 3);
++}
++}  // namespace
++}  // namespace aegis::link
+diff --git a/chrome/browser/aegis/link_vault_unittest.cc b/chrome/browser/aegis/link_vault_unittest.cc
+index 3c73b0ef0c1ed15a13d8343b6db3280ecd34ccb8..8bd0f1f4a9561ff59c9801cd281a1c8a648f7a14 100644
+--- a/chrome/browser/aegis/link_vault_unittest.cc
++++ b/chrome/browser/aegis/link_vault_unittest.cc
+@@ -8,7 +8,8 @@
+ #include "content/public/test/browser_task_environment.h"
+ #include "crypto/hash.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#include "chrome/common/aegis/link_vault_buildflags.h"
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+ #include "chrome/browser/ui/webui/aegis/link_vault_fill.h"
+ #include "components/password_manager/core/browser/password_form.h"
+ #endif
+@@ -45,7 +46,7 @@ TEST_F(LinkVaultTest, SessionAndProfileIsolation) {
+   EXPECT_FALSE(switched);
+ }
+ 
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+ // 仅同源、可编辑的登录表单允许填充。验证期间字段被替换必须产生不同的目标。
+ TEST_F(LinkVaultTest, ExactLoginFormOnly) {
+   const GURL origin("https://shop.example.test/");
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index e37ecaccd9afa66f6fd679a6e40d27c50e34fbe6..bf28843bf4bc6a718f93f99eac77f460344e80a0 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -4,7 +4,8 @@
+ 
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/aegis/webpage_capture.h"
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#include "chrome/common/aegis/link_vault_buildflags.h"
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+ #include "chrome/browser/ui/webui/aegis/link_vault_dialog.h"
+ #include "chrome/common/aegis/link_account.h"
+ #endif
+@@ -1114,7 +1115,7 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_AEGIS_CAPTURE_FULL_PAGE:
+       aegis::CaptureFullWebpage(browser_->GetTabStripModel()->GetActiveWebContents());
+       break;
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+     case aegis::link::kVaultCommand:
+       aegis::link::ShowVaultDialog(browser_->GetTabStripModel()->GetActiveWebContents());
+       break;
+@@ -2232,7 +2233,7 @@ void BrowserCommandController::UpdateSharedCommandsForIncognitoAvailability(
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_ENHANCEMENTS, IsAegisProfileSupported(profile));
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_MARKDOWN, IsAegisProfileSupported(profile));
+   command_updater->UpdateCommandEnabled(IDC_AEGIS_CAPTURE_FULL_PAGE, true);
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+   // 隐身及访客资料没有账号密码库。
+   command_updater->UpdateCommandEnabled(aegis::link::kVaultCommand,
+       IsAegisProfileSupported(profile) && profile->IsRegularProfile() &&
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index f019e30ba7e01d45f86e893e59e2d7b1dc30d516..42dccb66259270408c5ca232aceae3e91adfa24a 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -114,6 +114,7 @@
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/aegis/features.h"
+ #include "chrome/common/aegis/link_account.h"
++#include "chrome/common/aegis/link_vault_buildflags.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/chrome_paths.h"
+ #include "chrome/common/chrome_switches.h"
+@@ -764,7 +765,7 @@ PasswordsAndAutofillSubMenuModel::PasswordsAndAutofillSubMenuModel(
+                                        : vector_icons::kPasswordManagerOldIcon);
+   SetElementIdentifierAt(GetIndexOfCommandId(IDC_SHOW_PASSWORD_MANAGER).value(),
+                          AppMenuModel::kPasswordManagerMenuItem);
+-#if defined(AEGIS_LINK_NATIVE_VAULT)
++#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+   // 原生入口由浏览器菜单创建，网页及扩展不提供账号或目标来源。
+   const auto locale = g_browser_process->GetApplicationLocale();
+   AddItem(aegis::link::kVaultCommand, locale == "zh-TW" || locale == "zh-HK"
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index abf5db3522650d1f1958c0974ed4bbab5bfe6b82..ba34d5061a557bfc95bbc697ab817bc7d7e085c7 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -61,6 +61,7 @@ if (!is_android) {
+       "//net",
+       "//services/network/public/cpp",
+       "//services/network/public/mojom",
++      "//ui/base/idle",
+       "//url",
+     ]
+ 
+diff --git a/chrome/browser/ui/webui/aegis/link_vault_passwords.cc b/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
+index 515046712289a189738c1a505b0dbff30270ce67..b7a7848d0ee3b8eb111eda9645272051fd621372 100644
+--- a/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
++++ b/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
+@@ -26,6 +26,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "crypto/hash.h"
++#include "ui/base/idle/idle.h"
+ #include "url/origin.h"
+ 
+ namespace aegis::link {
+@@ -43,6 +44,12 @@ bool Allowed(Profile* profile) {
+          profile->GetPrefs()->GetBoolean(pm::prefs::kCredentialsEnableService);
+ }
+ 
++// 锁屏通知和系统认证回调可能排在同一 UI 队列。交付凭据、解封设备种子和
++// 发包前再同步检查一次，避免通知尚未分发时依赖窗口关闭来撤销权限。
++bool CanUseUnlockedProfile(Profile* profile) {
++  return Allowed(profile) && !ui::CheckIdleStateIsLocked();
++}
++
+ // PSL、关联应用、联合凭据以及 Link 自身认证材料一律不交给密码库。
+ bool Eligible(const Credential& item, const GURL& origin, Form::Store store) {
+   return item.in_store == store && item.scheme == Form::Scheme::kHtml &&
+@@ -107,7 +114,7 @@ class Transfer final : public content::WebContentsObserver,
+ 
+  private:
+   bool Valid() const {
+-    return Allowed(profile_.get()) && web_contents() &&
++    return CanUseUnlockedProfile(profile_.get()) && web_contents() &&
+            web_contents()->GetVisibility() == content::Visibility::VISIBLE &&
+            web_contents()
+                    ->GetPrimaryMainFrame()
+@@ -236,7 +243,7 @@ class Binding final : public base::SupportsUserData::Data,
+     Release();
+   }
+   base::ScopedClosureRunner Acquire() override {
+-    if (busy_)
++    if (busy_ || !CanUseUnlockedProfile(profile_.get()))
+       return {};
+     busy_ = true;
+     return base::ScopedClosureRunner(
+@@ -251,7 +258,7 @@ class Binding final : public base::SupportsUserData::Data,
+             std::string_view path,
+             std::string body,
+             VaultTransport::Response callback) override {
+-    if (!busy_ || !Allowed(profile_.get()) ||
++    if (!busy_ || !CanUseUnlockedProfile(profile_.get()) ||
+         session_ != crypto::hash::Sha256(csrf)) {
+       std::move(callback).Run(0, {});
+       return;
+@@ -262,7 +269,7 @@ class Binding final : public base::SupportsUserData::Data,
+   bool WithDevice(os_crypt_async::Encryptor& encryptor,
+                   bool enroll,
+                   DeviceConsumer consume) override {
+-    return busy_ && Allowed(profile_.get()) &&
++    return busy_ && CanUseUnlockedProfile(profile_.get()) &&
+            GURL(AEGIS_LINK_PORTAL_ORIGIN).SchemeIs("https") &&
+            UseVaultDevice(*profile_, account_, encryptor, enroll,
+                           std::move(consume));
+@@ -299,7 +306,7 @@ class Binding final : public base::SupportsUserData::Data,
+              Result result) {
+     const auto origin = tab.GetPrimaryMainFrame()->GetLastCommittedOrigin();
+     const auto portal = GURL(AEGIS_LINK_PORTAL_ORIGIN);
+-    if (!busy_ || !Allowed(profile_.get()) ||
++    if (!busy_ || !CanUseUnlockedProfile(profile_.get()) ||
+         tab.GetBrowserContext() != profile_.get() ||
+         (transfer_ && transfer_->pending()) || origin.opaque() ||
+         origin.scheme() != "https" || !portal.SchemeIs("https") ||
+diff --git a/chrome/common/aegis/BUILD.gn b/chrome/common/aegis/BUILD.gn
+index 77c9a2d981ba9c624ddbc0081de536383e4fac7e..6451615c3b26bcad2e2582886c57b60f3e4bf382 100644
+--- a/chrome/common/aegis/BUILD.gn
++++ b/chrome/common/aegis/BUILD.gn
+@@ -1,13 +1,14 @@
+ # Copyright 2026 GCSA
+ # Intended path: chrome/common/aegis/BUILD.gn
+ 
++import("//build/buildflag_header.gni")
+ import("//chrome/common/aegis/link_vault.gni")
+ import("//testing/test.gni")
+ 
+-config("link_vault_enabled") {
+-  if (aegis_build_vault) {
+-    defines = [ "AEGIS_LINK_NATIVE_VAULT" ]
+-  }
++# 仅显式包含开关头的入口感知验收模式，避免宏扩散到其他组件。
++buildflag_header("link_vault_enabled") {
++  header = "link_vault_buildflags.h"
++  flags = [ "AEGIS_LINK_NATIVE_VAULT=$aegis_build_vault" ]
+ }
+ 
+ source_set("security_text") {
+@@ -19,7 +20,7 @@ source_set("security_text") {
+ }
+ 
+ source_set("aegis") {
+-  public_configs = [ ":link_vault_enabled" ]
++  public_deps = [ ":link_vault_enabled" ]
+   sources = [
+     "aegis_block_reporter.cc",
+     "aegis_block_reporter.h",
+diff --git a/third_party/aegis_libtorrent/BUILD.gn b/third_party/aegis_libtorrent/BUILD.gn
+index 46f098372aa6d20a1880207918f577adbddb9e6c..b0b41797921f70df9837a22f7b94c94ea3ee2f9e 100644
+--- a/third_party/aegis_libtorrent/BUILD.gn
++++ b/third_party/aegis_libtorrent/BUILD.gn
+@@ -216,6 +216,11 @@ config("public_config") {
+       "SystemConfiguration.framework",
+     ]
+   } else {
++    # clang-cl 按 Windows 基线编译时不能内联 POPCNT 和 SSE4.2 CRC 指令。
++    # 选用上游的通用实现，保持库与调用方配置一致，不提高整包 CPU 要求。
++    if (is_clang) {
++      defines += [ "TORRENT_HAS_SSE=0" ]
++    }
+     defines += [
+       "BOOST_ALL_NO_LIB",
+       "_CRT_SECURE_NO_DEPRECATE",

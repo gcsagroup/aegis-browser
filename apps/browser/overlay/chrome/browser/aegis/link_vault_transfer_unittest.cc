@@ -1,0 +1,230 @@
+// 只使用合成页面、临时 Profile、测试密码存储和受控会话。
+// 不读取当前 Windows 用户的资料，不在产品中提供跳过验证的入口。
+#include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
+
+#include "base/test/bind.h"
+#include "chrome/browser/ui/webui/aegis/link_browser_login.h"
+#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_portal.h"
+#include "chrome/test/base/chrome_render_view_host_test_harness.h"
+#include "components/password_manager/core/browser/password_store/mock_password_store_interface.h"
+#include "components/password_manager/core/browser/password_store/password_store_consumer.h"
+#include "components/password_manager/core/browser/stub_password_manager_client.h"
+#include "content/public/browser/web_contents.h"
+#include "testing/gmock/include/gmock/gmock.h"
+#include "ui/base/idle/scoped_set_idle_state.h"
+
+namespace aegis::link {
+namespace {
+namespace pm = password_manager;
+using testing::_;
+using testing::Return;
+using Credential = VaultPasswords::Credential;
+GURL Site() {
+  return GURL("https://shop.example.test/");
+}
+
+// 填充候选尚未归属本地存储。
+Credential Synthetic(bool local) {
+  Credential item;
+  item.url = Site();
+  item.signon_realm = Site().spec();
+  item.username_value = u"fixture";
+  item.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
+  if (local)
+    item.in_store = pm::PasswordForm::Store::kProfileStore;
+  return item;
+}
+
+class TestClient final : public pm::StubPasswordManagerClient {
+ public:
+  explicit TestClient(PrefService* prefs) : prefs_(prefs) {
+    ON_CALL(*store, GetError())
+        .WillByDefault(Return(pm::ActionableError::kNoError));
+  }
+  PrefService* GetPrefs() const override { return prefs_; }
+  pm::PasswordStoreInterface* GetProfilePasswordStore() const override {
+    return store.get();
+  }
+  url::Origin GetLastCommittedOrigin() const override {
+    return url::Origin::Create(Site());
+  }
+  scoped_refptr<testing::NiceMock<pm::MockPasswordStoreInterface>> store =
+      base::MakeRefCounted<testing::NiceMock<pm::MockPasswordStoreInterface>>();
+
+ private:
+  raw_ptr<PrefService> prefs_;
+};
+
+class LinkVaultTransferTest : public ChromeRenderViewHostTestHarness {
+ protected:
+  void SetUp() override {
+    ChromeRenderViewHostTestHarness::SetUp();
+    NavigateAndCommit(Site());
+    web_contents()->WasShown();
+    BindVaultProfile(profile(), "fixture", "session");
+    binding = VaultPasswords::ForAccount(profile(), "fixture", "session");
+    ASSERT_TRUE(binding);
+    lease = binding->Acquire();
+    ASSERT_TRUE(lease);
+  }
+  void TearDown() override {
+    lease.RunAndReset();
+    ClearVaultProfile(profile());
+    ChromeRenderViewHostTestHarness::TearDown();
+  }
+  // 即使测试所在机器刚刚锁屏，也使用每个测试明确给出的状态。
+  ui::ScopedSetIdleState idle{ui::IDLE_STATE_ACTIVE};
+  base::WeakPtr<VaultPasswords> binding;
+  base::ScopedClosureRunner lease;
+};
+
+// 账号菜单必须跳回原门户。普通网页伪造片段、子域、不同路径、查询参数都没有权限。
+TEST_F(LinkVaultTransferTest, BrowserSignInIsScopedToPortalEntry) {
+  const GURL portal(AEGIS_LINK_PORTAL_ORIGIN);
+  const GURL login = portal.Resolve("/login/browser#aegis-sync");
+  ASSERT_TRUE(IsVaultLoginURL(login));
+  EXPECT_FALSE(IsVaultLoginURL(portal.Resolve("/login/browser#aegis-native")));
+  EXPECT_FALSE(IsVaultLoginURL(
+      portal.Resolve("/login/browser?next=account#aegis-sync")));
+  EXPECT_FALSE(
+      IsVaultLoginURL(portal.Resolve("/login/browser/register#aegis-sync")));
+  EXPECT_FALSE(IsVaultLoginURL(portal.Resolve("/login#aegis-sync")));
+  EXPECT_FALSE(IsVaultLoginURL(Site().Resolve("/login/browser#aegis-sync")));
+  NavigateAndCommit(login);
+  EXPECT_EQ(GetBrowserLoginState(web_contents()), BrowserLoginState::kInactive);
+  EXPECT_FALSE(IsBrowserLoginCredential(web_contents(), login));
+  PrepareVaultPortal(web_contents());
+  EXPECT_FALSE(IsBrowserLoginCredential(web_contents(), login));
+}
+
+// 只有登录后的明确保存动作可以交给当前会话。测试替身只记录次数，不读口令。
+class TestLive final : public LiveVault {
+ public:
+  bool active() const override { return true; }
+  void Save(const pm::PasswordForm&, bool update) override {
+    ++calls;
+    updated = update;
+  }
+  void Fill(std::string_view, std::string_view, Delivery) override {
+    ADD_FAILURE();
+  }
+  void Suggestions(std::string_view, Delivery) override { ADD_FAILURE(); }
+  int calls = 0;
+  bool updated = false;
+};
+
+// 仅有账号会话、锁屏或退出登录时均不能取得自动填充能力。
+TEST_F(LinkVaultTransferTest, AutofillNeedsLiveVault) {
+  EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
+  binding->Adopt(std::make_unique<TestLive>());
+  auto active = VaultPasswords::ForAutofill(profile());
+  ASSERT_TRUE(active);
+  {
+    ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
+    EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
+    EXPECT_FALSE(active->Current());
+  }
+  ClearVaultProfile(profile());
+  EXPECT_FALSE(active);
+  EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
+}
+
+TEST_F(LinkVaultTransferTest, ExplicitSaveAndSessionIsolation) {
+  TestClient client(profile()->GetPrefs());
+  pm::PasswordForm form;
+  form.url = Site();
+  form.signon_realm = Site().spec();
+  form.username_value = u"fixture";
+  form.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
+  // 仅有会话绑定，没有原生口令证明时不能创建待同步任务。
+  BeginVaultSave(*web_contents(), false);
+  auto first = std::make_unique<TestLive>();
+  auto* current = first.get();
+  binding->Adopt(std::move(first));
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 0);
+  BeginVaultSave(*web_contents(), true);
+  ConfirmVaultSave(*web_contents(), client, form);
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 1);
+  EXPECT_TRUE(current->updated);
+  BeginVaultSave(*web_contents(), false);
+  form.action = GURL("https://other.example.test/");
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 1);
+  form.action = Site();
+  BeginVaultSave(*web_contents(), false);
+  lease.RunAndReset();
+  BindVaultProfile(profile(), "changed", "next");
+  EXPECT_FALSE(binding);
+  binding = VaultPasswords::ForAccount(profile(), "changed", "next");
+  lease = binding->Acquire();
+  auto second = std::make_unique<TestLive>();
+  current = second.get();
+  binding->Adopt(std::move(second));
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 0);
+}
+
+// 模拟锁屏，不触碰真实桌面。请求前拒绝访问，读取期间则拒绝交付。
+TEST_F(LinkVaultTransferTest, LockBeforeAndDuringRead) {
+  TestClient client(profile()->GetPrefs());
+  base::WeakPtr<pm::PasswordStoreConsumer> reply;
+  EXPECT_CALL(*client.store, GetLogins(_, _))
+      .WillOnce(testing::SaveArg<1>(&reply));
+  int denials = 0;
+  auto reject = [&](std::optional<Credential> item) {
+    EXPECT_FALSE(item);
+    ++denials;
+  };
+  {
+    ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
+    binding->Match(*web_contents(), client, Synthetic(false),
+                   base::BindLambdaForTesting(reject));
+    EXPECT_FALSE(reply);
+  }
+  binding->Match(*web_contents(), client, Synthetic(false),
+                 base::BindLambdaForTesting(reject));
+  ASSERT_TRUE(reply);
+  ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
+  reply->OnGetPasswordStoreResultsOrErrorFrom(client.store.get(),
+                                              std::vector<Credential>());
+  EXPECT_EQ(denials, 2);
+  lease.RunAndReset();
+  EXPECT_FALSE(binding->Acquire());
+}
+
+// 新设备可接收单条候选，本地已有同名账号则拒绝覆盖。
+TEST_F(LinkVaultTransferTest, MatchWithConflict) {
+  TestClient client(profile()->GetPrefs());
+  base::WeakPtr<pm::PasswordStoreConsumer> reply;
+  EXPECT_CALL(*client.store, GetLogins(_, _))
+      .Times(2)
+      .WillRepeatedly(testing::SaveArg<1>(&reply));
+  int calls = 0;
+  auto verify = [&](std::optional<Credential> item) {
+    if (++calls == 2) {
+      EXPECT_FALSE(item);
+      return;
+    }
+    ASSERT_TRUE(item);
+    EXPECT_EQ(item->url, Site());
+    EXPECT_EQ(item->username_value, u"fixture");
+    EXPECT_FALSE(item->password_value.empty());
+    EXPECT_TRUE(item->skip_zero_click);
+  };
+  for (int round = 0; round < 2; ++round) {
+    binding->Match(*web_contents(), client, Synthetic(false),
+                   base::BindLambdaForTesting(verify));
+    ASSERT_TRUE(reply);
+    std::vector<Credential> rows;
+    if (round == 1)
+      rows.push_back(Synthetic(true));
+    reply->OnGetPasswordStoreResultsOrErrorFrom(client.store.get(),
+                                                std::move(rows));
+  }
+  EXPECT_EQ(calls, 2);
+}
+}  // namespace
+}  // namespace aegis::link

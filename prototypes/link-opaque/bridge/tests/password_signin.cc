@@ -1,0 +1,139 @@
+// 隔离验收夹具。只使用合成输入，标准输入输出连接 Go
+// 测试进程，绝不读真实用户配置。
+// 两个实例独立登录，未经授权不能借用另一个实例的解锁会话。
+#include <array>
+#include <chrono>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+#include "chrome/browser/ui/webui/aegis/link_vault_bridge.h"
+namespace {
+using namespace aegis::link;
+constexpr auto kPassword = "correct horse battery staple";
+constexpr auto kEmail = "vault-sync@example.test";
+constexpr auto kSecret = "synthetic password only";
+
+std::string Command(int action) {
+  std::string cmd(1, static_cast<char>(action));
+  cmd.append("https://fixture.invalid/").push_back(0);
+  cmd.append("synthetic user").push_back(0);
+  if (action != 4)
+    cmd.append(kSecret);
+  if (action == 3)
+    cmd.append(" updated");
+  return cmd;
+}
+
+// 只传来源，不提供网站用户名，模拟 Chromium 刚解析出另一个设备的登录表单。
+std::string Suggestions(const char* site) {
+  return std::string(1, 6) + site;
+}
+
+// 链接生产
+// ABI，严格按授权、就绪、写入、刷新、填充顺序推进，验证明文只在投递事件出现。
+bool Run(int slot, std::string& owner, bool restart = false) {
+  VaultBytes fields[6] = {{}, {}, VaultBytes::From(kPassword),
+                          {}, {}, VaultBytes::From(kEmail)};
+  // 销毁原句柄后，仅使用同一资料的测试种子和独立验过的账号 ID。
+  const std::string seed(32, static_cast<char>(slot + 1));
+  if (restart) {
+    fields[0] = VaultBytes::From(owner);
+    fields[1] = VaultBytes::From(seed);
+    fields[2] = {};
+    fields[5] = {};
+  }
+  std::unique_ptr<VaultJob, decltype(&aegis_vault_drop)> job(
+      aegis_vault_start(restart ? VaultMode::kResume : VaultMode::kLogin,
+                        fields),
+      aegis_vault_drop);
+  if (!job)
+    return false;
+  bool bound = restart, ready = false, filled = false, dropped = false;
+  int step = 0;
+  for (;;) {
+    VaultBytes output;
+    auto event = aegis_vault_poll(job.get(), &output);
+    if (event == VaultEvent::kPending) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      continue;
+    }
+    if (event == VaultEvent::kFailure)
+      return false;
+    std::string data(reinterpret_cast<const char*>(output.data), output.len),
+        reply;
+    if (event == VaultEvent::kAuthenticated) {
+      if (bound || ready)
+        return false;
+      bound = true;
+      std::cout << "{\"slot\":" << slot << ",\"event\":16,\"body\":" << data
+                << "}" << std::endl;
+      if (!std::getline(std::cin, owner) || owner.empty() || owner.size() > 13)
+        return false;
+      reply.assign(32, static_cast<char>(slot + 1));
+    } else if (event == VaultEvent::kReady) {
+      if (!bound || ready || data.size() != (slot ? 0u : 80u))
+        return false;
+      ready = true;
+      reply = slot ? Suggestions("https://other.invalid/") : Command(2);
+    } else if (event == VaultEvent::kSynced) {
+      if (!ready || !data.empty())
+        return false;
+      if (slot) {
+        if (step == 3)
+          return filled;
+        if (!filled)
+          return false;
+        filled = false;
+        reply =
+            step == 1 ? Suggestions("https://fixture.invalid/") : Command(4);
+      } else {
+        if (step == 2)
+          return dropped;
+        reply = step++ == 0 ? Command(3) : std::string(1, 1);
+      }
+    } else if (event == VaultEvent::kDelivered) {
+      if (!slot || !ready || filled)
+        return false;
+      // 列表仅返回同源用户名，选择后才可取得最新的单条口令。
+      const auto password = std::string(kSecret) + " updated";
+      const auto name = std::string("synthetic user") + '\0';
+      if ((step == 0 && !data.empty()) || (step == 1 && data != name) ||
+          (step == 2 && data != password))
+        return false;
+      ++step;
+      filled = true;
+      reply.assign(1, 5);
+    } else {
+      if (data.find(kSecret) != std::string::npos ||
+          data.find("fixture.invalid") != std::string::npos ||
+          (event != VaultEvent::kLegacy &&
+           data.find(kPassword) != std::string::npos))
+        return false;
+      std::cout << "{\"slot\":" << slot
+                << ",\"event\":" << static_cast<unsigned>(event)
+                << ",\"body\":" << data << "}" << std::endl;
+      if (!std::getline(std::cin, reply))
+        return false;
+      // 模拟服务端已提交续期但响应丢失。只能重新申请挑战，重放旧 step
+      // 会被拒绝。
+      if (!slot && step == 2 && !dropped && event == VaultEvent::kStep) {
+        dropped = true;
+        reply.assign(1, 0);
+      }
+    }
+    if (!aegis_vault_reply(job.get(), VaultBytes::From(reply)))
+      return false;
+  }
+}
+}  // namespace
+int main() {
+  std::string owner;
+  if (!Run(0, owner))
+    return 1;
+  if (!Run(1, owner))
+    return 2;
+  if (!Run(1, owner, true))
+    return 3;
+  return 0;
+}

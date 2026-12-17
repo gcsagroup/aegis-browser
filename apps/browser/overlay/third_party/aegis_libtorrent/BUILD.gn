@@ -216,6 +216,11 @@ config("public_config") {
       "SystemConfiguration.framework",
     ]
   } else {
+    # clang-cl 按 Windows 基线编译时不能内联 POPCNT 和 SSE4.2 CRC 指令。
+    # 选用上游的通用实现，保持库与调用方配置一致，不提高整包 CPU 要求。
+    if (is_clang) {
+      defines += [ "TORRENT_HAS_SSE=0" ]
+    }
     defines += [
       "BOOST_ALL_NO_LIB",
       "_CRT_SECURE_NO_DEPRECATE",
