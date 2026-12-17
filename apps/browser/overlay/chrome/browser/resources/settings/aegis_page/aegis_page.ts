@@ -315,7 +315,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     };
     try {
       if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
-          Array.isArray(data.input) || !['session', 'openSignout', 'requestSync',
+          Array.isArray(data.input) || !['session', 'openSignout', 'requestSync', 'passwordSync',
             'key', 'profile', 'read', 'write'].includes(data.action)) {
         throw Error('unavailable');
       }

@@ -26,7 +26,9 @@ enum class VaultMode : uint32_t {
   kRecover,
   kLogin,
   // 只接收已验证账号和当前 Profile 现有的设备种子，不接收密码。
-  kResume
+  kResume,
+  // 已登录的原生用户明确同意后，仅对当前账号执行密码库验证，不再次登录账号。
+  kEnable
 };
 enum class VaultEvent : uint32_t {
   kPending,
@@ -43,6 +45,7 @@ enum class VaultEvent : uint32_t {
   kLegacy,
   kStage,
   kActivate,
+  // 浏览器回复 32 字节设备种子和 1 字节本账号是否已同意，不接受缺省授权。
   kAuthenticated,
   kReady,
   kDelivered,

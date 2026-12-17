@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 pub trait Host {
     /// 返回统一成功回执中的 data，不记录请求、响应或流程标识。
     fn post(&mut self, path: &'static str, body: Value) -> Result<Value, Error>;
-    /// 仅在宿主确认上次网络暂时不可达且退避完成后允许重新开始。默认拒绝。
+    /// 宿主确认临时故障或未授权预备冲突并完成退避后才能重新开始。默认拒绝。
     fn retry_transport(&mut self, _attempt: u32) -> bool {
         false
     }
@@ -65,11 +65,12 @@ impl<'a> Flow<'a> {
                 "device":B64.encode(device.public()),"operation":op,"ke1":B64.encode(ke1)
             }),
         )?;
-        // 只有显式 open 请求能由服务端选择首次建库，签名仍覆盖实际操作名。
+        // 只有明确的登录和同意流程允许选择库状态，签名仍覆盖实际操作名。
         let op = match (op, reply.get("opened").and_then(Value::as_str)) {
-            ("open", Some("create")) => "create",
-            ("open", Some("unlock")) => "unlock",
-            ("open", _) | (_, Some(_)) => return Err(Error),
+            ("open" | "prepare" | "enable", Some("create")) => "create",
+            ("open" | "prepare" | "enable", Some("unlock")) => "unlock",
+            ("enable", Some("resume")) => "resume",
+            ("open" | "prepare" | "enable", _) | (_, Some(_)) => return Err(Error),
             (op, None) => op,
         };
         let scope = Scope {
@@ -139,6 +140,16 @@ impl<'a> Flow<'a> {
         Ok(f)
     }
     fn handshake(&mut self, host: &mut impl Host, password: &[u8]) -> Result<Secret, Error> {
+        let export = self.prove(host, password)?;
+        self.expect(if self.operation == "change" {
+            "rotate"
+        } else {
+            "commit"
+        })?;
+        Ok(export)
+    }
+    // 两个认证域均成功后，调用方仍须核对下一步，预备流程不得接受直接授权。
+    fn prove(&mut self, host: &mut impl Host, password: &[u8]) -> Result<Secret, Error> {
         let vault_id = id(&self.reply["id"])?;
         let login = Login::new(password)?;
         let mut expected = None;
@@ -162,11 +173,6 @@ impl<'a> Flow<'a> {
             return Err(Error);
         }
         self.send(host, "finish", &ke3)?;
-        self.expect(if self.operation == "change" {
-            "rotate"
-        } else {
-            "commit"
-        })?;
         Ok(export)
     }
 }
@@ -204,6 +210,60 @@ impl<'a> Unlocked<'a> {
         };
         Ok((Self::complete(host, f, password, action)?, code))
     }
+    /// 登录时仅证明口令并封存设备专属的待确认材料。不请求库封装、条目或读写授权。
+    pub fn prepare_sync(
+        host: &mut impl Host,
+        device: &'a Device,
+        owner: [u8; 32],
+        password: &[u8],
+    ) -> Result<(), Error> {
+        let mut flow = Flow::authenticate(host, device, owner, "prepare", password)?;
+        let export = flow.prove(host, password)?;
+        flow.expect("stage")?;
+        if flow.reply.get("wrap").is_some() {
+            return Err(Error);
+        }
+        let pending = flow
+            .scope
+            .seal_pending(device, &id(&flow.reply["id"])?, &export)?;
+        flow.send(host, "stage", &pending)?;
+        flow.expect("done")
+    }
+
+    /// 仅用户确认开启时调用。若同一登录已有授权，走原双签恢复；否则须先签署一次
+    /// 全新挑战，解开本设备登录时封存的材料。缺失或失效都不允许降级建库。
+    pub fn enable_sync(
+        host: &mut impl Host,
+        device: &'a Device,
+        owner: [u8; 32],
+    ) -> Result<(Self, Option<Zeroizing<String>>), Error> {
+        let mut flow = Flow::begin(host, device, owner, "enable", &[])?;
+        if flow.operation == "resume" {
+            return Ok((Self::finish_resume(host, flow)?, None));
+        }
+        flow.send(host, "enable", &[])?;
+        flow.expect("commit")?;
+        let export = flow.scope.open_pending(
+            device,
+            &id(&flow.reply["id"])?,
+            &bytes(&flow.reply["response"])?,
+        )?;
+        let (created, code) = if flow.operation == "create" {
+            if flow.reply.get("wrap").is_some() {
+                return Err(Error);
+            }
+            let backup = Backup::generate()?;
+            let code = backup.display();
+            (
+                Some((flow.scope.create()?, backup.for_new_account())),
+                Some(code),
+            )
+        } else {
+            (None, None)
+        };
+        Ok((Self::commit(host, flow, export, created)?, code))
+    }
+
     /// 重启只复用同一登录会话。先签设备挑战取得会话封装，再签第二个新挑战。
     /// 只有服务端原子确认两份证明后才能使用条目，失败不能转向建库或账号登录。
     pub fn resume(
@@ -211,7 +271,12 @@ impl<'a> Unlocked<'a> {
         device: &'a Device,
         owner: [u8; 32],
     ) -> Result<Self, Error> {
-        let mut flow = Flow::begin(host, device, owner, "resume", &[])?;
+        let flow = Flow::begin(host, device, owner, "resume", &[])?;
+        Self::finish_resume(host, flow)
+    }
+
+    fn finish_resume(host: &mut impl Host, mut flow: Flow<'a>) -> Result<Self, Error> {
+        let device = flow.device;
         flow.send(host, "resume", &[])?;
         let keys = flow.scope.resume(
             device,
@@ -262,7 +327,6 @@ impl<'a> Unlocked<'a> {
         password: &[u8],
         action: Action,
     ) -> Result<Self, Error> {
-        let device = f.device;
         let recovered = if let Action::Recover(old, new) = action {
             Some((
                 f.scope.recover(
@@ -278,6 +342,16 @@ impl<'a> Unlocked<'a> {
             None
         };
         let export = f.handshake(host, password)?;
+        Self::commit(host, f, export, recovered)
+    }
+    // 开启、恢复、正常登录共享完整主密钥证明，不能由单个设备签名代替。
+    fn commit(
+        host: &mut impl Host,
+        mut f: Flow<'a>,
+        export: Secret,
+        recovered: Option<(Keys, Confirmed)>,
+    ) -> Result<Self, Error> {
+        let device = f.device;
         let (keys, mut body) = if let Some((keys, backup)) = recovered {
             let body = keys.wraps(&export, backup)?;
             (keys, body)

@@ -67,6 +67,8 @@ class LinkVaultTransferTest : public ChromeRenderViewHostTestHarness {
     ASSERT_TRUE(binding);
     lease = binding->Acquire();
     ASSERT_TRUE(lease);
+    ASSERT_FALSE(binding->SyncEnabled());
+    binding->SetSyncEnabled(true);
   }
   void TearDown() override {
     lease.RunAndReset();
@@ -114,6 +116,68 @@ class TestLive final : public LiveVault {
   bool updated = false;
 };
 
+// 新账号默认关闭。不合格表单不能消耗首次邀请，关闭邀请后不再询问，也不能自动开启。
+TEST_F(LinkVaultTransferTest, FirstSaveRequiresExplicitConsent) {
+  lease.RunAndReset();
+  BindVaultProfile(profile(), "new", "csrf");
+  binding = VaultPasswords::ForAccount(profile(), "new", "csrf");
+  ASSERT_TRUE(binding);
+  EXPECT_FALSE(binding->SyncEnabled());
+  lease = binding->Acquire();
+  binding->Adopt(std::make_unique<TestLive>());
+  EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
+  TestClient client(profile()->GetPrefs());
+  pm::PasswordForm form;
+  form.url = Site();
+  form.signon_realm = Site().spec();
+  form.username_value = u"fixture";
+  form.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
+  form.action = GURL("https://different.example.test/");
+  BeginVaultSave(*web_contents(), false);
+  EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
+  form.action = Site();
+  BeginVaultSave(*web_contents(), false);
+  auto offer = ConfirmVaultSave(*web_contents(), client, form);
+  ASSERT_TRUE(offer);
+  ASSERT_TRUE(offer->saved);
+  EXPECT_EQ(offer->saved->username_value, form.username_value);
+  EXPECT_FALSE(offer->signed_out);
+  EXPECT_FALSE(binding->SyncEnabled());
+  BeginVaultSave(*web_contents(), true);
+  EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
+  ClearVaultProfile(profile());
+  EXPECT_FALSE(offer->session);
+  BeginVaultSave(*web_contents(), false);
+  auto anonymous = ConfirmVaultSave(*web_contents(), client, form);
+  ASSERT_TRUE(anonymous);
+  EXPECT_TRUE(anonymous->signed_out);
+  EXPECT_FALSE(anonymous->saved);
+  BeginVaultSave(*web_contents(), false);
+  EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
+}
+
+// 同一账号重新登录保留开关，不把同意借给其他账号。关闭必须撤销旧会话及未决填充。
+TEST_F(LinkVaultTransferTest, ConsentIsAccountBoundAndRevocable) {
+  lease.RunAndReset();
+  BindVaultProfile(profile(), "other", "two");
+  EXPECT_FALSE(
+      VaultPasswords::ForAccount(profile(), "other", "two")->SyncEnabled());
+  BindVaultProfile(profile(), "fixture", "three");
+  binding = VaultPasswords::ForAccount(profile(), "fixture", "three");
+  ASSERT_TRUE(binding->SyncEnabled());
+  lease = binding->Acquire();
+  binding->Adopt(std::make_unique<TestLive>());
+  auto active = VaultPasswords::ForAutofill(profile());
+  ASSERT_TRUE(active);
+  binding->SetSyncEnabled(false);
+  EXPECT_FALSE(binding);
+  EXPECT_FALSE(active);
+  EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
+  BindVaultProfile(profile(), "fixture", "four");
+  EXPECT_FALSE(
+      VaultPasswords::ForAccount(profile(), "fixture", "four")->SyncEnabled());
+}
+
 // 仅有账号会话、锁屏或退出登录时均不能取得自动填充能力。
 TEST_F(LinkVaultTransferTest, AutofillNeedsLiveVault) {
   EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
@@ -160,6 +224,7 @@ TEST_F(LinkVaultTransferTest, ExplicitSaveAndSessionIsolation) {
   EXPECT_FALSE(binding);
   binding = VaultPasswords::ForAccount(profile(), "changed", "next");
   lease = binding->Acquire();
+  binding->SetSyncEnabled(true);
   auto second = std::make_unique<TestLive>();
   current = second.get();
   binding->Adopt(std::move(second));

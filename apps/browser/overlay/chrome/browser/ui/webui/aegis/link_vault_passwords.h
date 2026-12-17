@@ -35,9 +35,20 @@ void ClearVaultProfile(Profile* profile);
 // 保存提示出现时捕获会话，只有同一会话内的原生保存确认才同步本次提交。
 // 不枚举既有本地密码，不订阅其他密码存储的增删。
 void BeginVaultSave(content::WebContents& tab, bool update);
-void ConfirmVaultSave(content::WebContents& tab,
-                      password_manager::PasswordManagerClient& client,
-                      const password_manager::PasswordForm& form);
+
+class VaultPasswords;
+// 首次保存邀请仅在原生 UI 内移动。未登录时不传网站凭据，登录后也不回扫本机库。
+struct VaultSyncOffer {
+  base::WeakPtr<VaultPasswords> session;
+  std::optional<password_manager::StoredCredential> saved;
+  bool update = false;
+  bool signed_out = false;
+};
+// 校验保存确认。开启后只同步当前条目，未选择时仅返回原生邀请，拒绝后无操作。
+std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
+    content::WebContents& tab,
+    password_manager::PasswordManagerClient& client,
+    const password_manager::PasswordForm& form);
 
 // 登录后只由绑定的 Profile 持有。销毁即取消所有网络、填充回调及 Rust 工作线程。
 class LiveVault {
@@ -71,6 +82,10 @@ class VaultPasswords {
                                                   std::string_view csrf);
   // 只借用当前 Profile 内已解锁的能力，切号或锁屏立即作废。
   static base::WeakPtr<VaultPasswords> ForAutofill(Profile* profile);
+  // 同步同意仅属于当前门户、账号和
+  // Profile。原生验证成功后才开启，关闭立即作废旧能力。
+  virtual bool SyncEnabled() const = 0;
+  virtual void SetSyncEnabled(bool enabled) = 0;
   // 一个 Profile 同时只允许一个原生密码库窗口工作。释放时撤回本次请求。
   virtual base::ScopedClosureRunner Acquire() = 0;
   // 已显式启用同步后才允许初始化本机设备。解封失败不能静默生成替代设备。

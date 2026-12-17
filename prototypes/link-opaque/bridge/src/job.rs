@@ -78,7 +78,7 @@ impl Channel {
         backup.confirm(utf8(&typed)?)
     }
     fn run(&mut self, input: Input) -> Result<(Event, Bytes), Error> {
-        if matches!(input.mode, 6 | 7) {
+        if matches!(input.mode, 6..=8) {
             return self.login(input);
         }
         let owner = account_binding(utf8(&input.owner)?)?;

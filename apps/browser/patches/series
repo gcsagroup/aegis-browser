@@ -795,3 +795,4 @@
 0795-link-verify-selected-password-fields.patch
 0796-link-compact-account-suggestions.patch
 0797-preserve-tabs-on-link-sign-in.patch
+0798-opt-in-link-password-sync.patch

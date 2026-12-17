@@ -32,24 +32,24 @@ std::string Suggestions(const char* site) {
 
 // 链接生产
 // ABI，严格按授权、就绪、写入、刷新、填充顺序推进，验证明文只在投递事件出现。
-bool Run(int slot, std::string& owner, bool restart = false) {
+bool Run(int slot, std::string& owner, VaultMode mode) {
+  const bool login = mode == VaultMode::kLogin;
   VaultBytes fields[6] = {{}, {}, VaultBytes::From(kPassword),
                           {}, {}, VaultBytes::From(kEmail)};
   // 销毁原句柄后，仅使用同一资料的测试种子和独立验过的账号 ID。
   const std::string seed(32, static_cast<char>(slot + 1));
-  if (restart) {
+  if (!login) {
     fields[0] = VaultBytes::From(owner);
     fields[1] = VaultBytes::From(seed);
     fields[2] = {};
     fields[5] = {};
   }
   std::unique_ptr<VaultJob, decltype(&aegis_vault_drop)> job(
-      aegis_vault_start(restart ? VaultMode::kResume : VaultMode::kLogin,
-                        fields),
+      aegis_vault_start(mode, fields),
       aegis_vault_drop);
   if (!job)
     return false;
-  bool bound = restart, ready = false, filled = false, dropped = false;
+  bool bound = !login, ready = false, filled = false, dropped = false;
   int step = 0;
   for (;;) {
     VaultBytes output;
@@ -71,8 +71,12 @@ bool Run(int slot, std::string& owner, bool restart = false) {
       if (!std::getline(std::cin, owner) || owner.empty() || owner.size() > 13)
         return false;
       reply.assign(32, static_cast<char>(slot + 1));
+      // 在两台新设备上都先保持关闭，账号登录不得直接授权。
+      reply.push_back('\0');
+    } else if (event == VaultEvent::kDone) {
+      return login && bound && !ready && data.empty();
     } else if (event == VaultEvent::kReady) {
-      if (!bound || ready || data.size() != (slot ? 0u : 80u))
+      if (login || !bound || ready || data.size() != (slot ? 0u : 80u))
         return false;
       ready = true;
       reply = slot ? Suggestions("https://other.invalid/") : Command(2);
@@ -129,11 +133,12 @@ bool Run(int slot, std::string& owner, bool restart = false) {
 }  // namespace
 int main() {
   std::string owner;
-  if (!Run(0, owner))
+  // 两台设备先完成登录，再依次开启，确保 B 能使用 A 建库后的凭据。
+  if (!Run(0, owner, VaultMode::kLogin) || !Run(1, owner, VaultMode::kLogin))
     return 1;
-  if (!Run(1, owner))
+  if (!Run(0, owner, VaultMode::kEnable) || !Run(1, owner, VaultMode::kEnable))
     return 2;
-  if (!Run(1, owner, true))
+  if (!Run(1, owner, VaultMode::kResume))
     return 3;
   return 0;
 }

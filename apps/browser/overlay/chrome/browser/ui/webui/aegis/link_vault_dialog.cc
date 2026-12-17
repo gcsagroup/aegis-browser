@@ -210,7 +210,13 @@ class VaultDialog final : public views::DialogDelegate,
     Clear(password_);
     Clear(extra_);
     Clear(confirm_);
-    if (fill) {
+    if (fill && session_ && !session_->SyncEnabled()) {
+      user_->SetVisible(false);
+      password_->SetVisible(false);
+      status_->SetText(Text(u"密码同步已关闭。如需使用，请在「设置 › 账号与同步」中开启。",
+                            u"密碼同步已關閉。請在「設定 › 帳號與同步」中開啟。",
+                            u"Password sync is off. Turn it on in Settings › Account and sync."));
+    } else if (fill) {
       status_->SetText(Text(u"请先聚焦网站登录框。仅填入上方网站，不自动提交。",
                             u"請先聚焦網站登入欄。僅填入上方網站，不自動提交。",
                             u"Focus the login field first. Only the site above "
@@ -288,6 +294,8 @@ class VaultDialog final : public views::DialogDelegate,
     if (finished_)
       return true;
     if (!Valid())
+      return true;
+    if (mode_ == VaultMode::kFill && !session_->SyncEnabled())
       return true;
     if (confirming_) {
       auto value = base::UTF16ToUTF8(extra_->GetText());

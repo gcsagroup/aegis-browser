@@ -98,6 +98,22 @@ test("退出确认绑定账号，网络失败可重试，按用户选择提交�
   assert.deepEqual(syncKinds(second), []);
 });
 
+// 密码开关只反映浏览器进程的授权。默认全选、伪造本机列表或切换普通开关都不能把它纳入资料同步。
+test("密码选择独立于账号资料集合，不继承旧的全选状态", async (t) => {
+  mockStorage(t);
+  const owner = { id: "one", origin: "https://portal.example" };
+  const account = await bindAccount({ ...owner, passwordSync: false });
+  assert.equal(account.passwordSync, false);
+  assert.deepEqual(readSelection('["passwordSync","passwords","apps"]'), ["apps"]);
+  const defaults = syncKinds(account);
+  assert.ok(!defaults.includes("passwordSync") && !defaults.includes("passwords"));
+  toggleKind(account, "passwordSync", true);
+  const enabled = await bindAccount({ ...owner, passwordSync: true });
+  assert.equal(enabled.passwordSync, true);
+  assert.deepEqual(syncKinds(enabled), defaults);
+  assert.equal((await bindAccount(owner)).passwordSync, undefined);
+});
+
 test("首次默认同步八类，历史关闭后保留选择，损坏配置不能扩大同步范围", async (t) => {
   mockStorage(t);
   const owner = { id: "one", origin: "https://portal.example" };

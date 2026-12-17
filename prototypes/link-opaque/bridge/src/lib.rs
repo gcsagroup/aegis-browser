@@ -33,7 +33,7 @@ impl View {
 /// fields 指向六个连续有效视图，依次为账号、设备、旧密码、附加输入、来源和用户名。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aegis_vault_start(mode: u32, fields: *const View) -> *mut Job {
-    if !(1..=7).contains(&mode) || fields.is_null() {
+    if !(1..=8).contains(&mode) || fields.is_null() {
         return ptr::null_mut();
     }
     // SAFETY: 只在本次调用内按固定 ABI 复制，后台线程不持有 C++ 缓冲区。

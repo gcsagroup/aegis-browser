@@ -194,7 +194,12 @@ class PortalSignIn final : public content::WebContentsObserver,
       Finish(event == VaultEvent::kFailure ? u"denied" : u"failed");
       return;
     }
-    if (event != VaultEvent::kReady) {
+    // 同步关闭时预备失败也不能阻断账号登录，更不能将操作移交给自动填充。
+    if (preparing_) {
+      Finish(u"ok");
+      return;
+    }
+    if (event != VaultEvent::kReady || !session_->SyncEnabled()) {
       Notice({});
       return;
     }
@@ -249,8 +254,14 @@ class PortalSignIn final : public content::WebContentsObserver,
       return;
     }
     session_ = VaultPasswords::ForAccount(profile(), owner_, csrf_);
+    // 尚未同意时只做双域证明；不申请目录、读写授权或创建密码库。
+    if (!session_) {
+      Finish(u"ok");
+      return;
+    }
+    preparing_ = !session_->SyncEnabled();
     auto* service = g_browser_process->os_crypt_async();
-    if (!service || !session_ || !(lease_ = session_->Acquire())) {
+    if (!service || !(lease_ = session_->Acquire())) {
       Notice({});
       return;
     }
@@ -275,6 +286,10 @@ class PortalSignIn final : public content::WebContentsObserver,
   void Notice(std::u16string_view code) {
     operation_.reset();
     lease_.RunAndReset();
+    if (preparing_) {
+      Finish(u"ok");
+      return;
+    }
     ShowVaultResult(
         web_contents(), code,
         base::BindOnce(&PortalSignIn::Acknowledged, weak_.GetWeakPtr()));
@@ -297,6 +312,7 @@ class PortalSignIn final : public content::WebContentsObserver,
     crypto::SecureZeroBuffer(base::as_writable_byte_span(csrf_));
     csrf_.clear();
     busy_ = false;
+    preparing_ = false;
   }
   void Reset() {
     ClearAttempt();
@@ -308,6 +324,7 @@ class PortalSignIn final : public content::WebContentsObserver,
   content::WeakDocumentPtr document_;
   base::CallbackListSubscription lock_;
   bool busy_ = false;
+  bool preparing_ = false;
   std::string owner_, csrf_;
   std::unique_ptr<VaultOperation> operation_;
   std::unique_ptr<network::SimpleURLLoader> lookup_;

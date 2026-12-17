@@ -3,7 +3,7 @@
 use super::job::{Bytes, Channel, Event, Input, utf8};
 use aegis_link_opaque::{
     Error,
-    native::{Device, Unlocked, account_binding},
+    native::{Device, Host, Unlocked, account_binding},
 };
 use std::{
     collections::BTreeMap,
@@ -194,7 +194,8 @@ impl Channel {
         // 恢复入口只接收后台核验的稳定账号和受保护的现有种子，不接收
         // 密码、恢复码或网页参数，也不能借此创建新会话。
         let resume = input.mode == 7;
-        let (owner, seed) = if resume {
+        // 首次开启与恢复均不接受任何口令。只有普通登录能生成待确认材料。
+        let (owner, mut seed) = if resume || input.mode == 8 {
             if !input.user.is_empty()
                 || !input.password.is_empty()
                 || !input.extra.is_empty()
@@ -209,11 +210,34 @@ impl Channel {
         } else {
             self.authenticate(utf8(&input.user)?, &input.password)?
         };
+        // 浏览器核对会话后明确给出同步选择。缺少选择位绝不视作已同意。
+        let prepare = if input.mode == 6 {
+            match seed.pop() {
+                Some(0) => true,
+                Some(1) => false,
+                _ => return Err(Error),
+            }
+        } else {
+            false
+        };
         let device = Device::restore(Zeroizing::new(seed[..].try_into().map_err(|_| Error)?));
         drop(seed);
         let owner = account_binding(&owner)?;
+        if prepare {
+            // 两台设备同时预备空库时，只有一份候选记录能胜出。只在原始登录
+            // 还有效且宿主确认临时错误时重做一次完整证明，不复用已消费的挑战。
+            if let Err(error) = Unlocked::prepare_sync(self, &device, owner, &input.password) {
+                if !self.retry_transport(0) {
+                    return Err(error);
+                }
+                Unlocked::prepare_sync(self, &device, owner, &input.password)?;
+            }
+            return Ok((Event::Done, Bytes::default()));
+        }
         let (vault, code) = if resume {
             (Unlocked::resume(self, &device, owner)?, None)
+        } else if input.mode == 8 {
+            Unlocked::enable_sync(self, &device, owner)?
         } else {
             Unlocked::sign_in(self, &device, owner, &input.password)?
         };
@@ -248,6 +272,25 @@ impl Channel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // 在任何网络事件前拒绝混淆输入。恢复和主动开启均不能夹带口令或网站账号。
+    #[test]
+    fn consent_and_resume_reject_mixed_credentials() {
+        for (mode, password, user) in [(7, "secret", ""), (8, "secret", ""), (8, "", "site-user")] {
+            let input = Input {
+                mode,
+                owner: Bytes::new(b"fixture".to_vec()),
+                seed: Bytes::new(vec![42; 32]),
+                password: Bytes::new(password.as_bytes().to_vec()),
+                extra: Bytes::default(),
+                realm: Bytes::default(),
+                user: Bytes::new(user.as_bytes().to_vec()),
+            };
+            let job = crate::job::launch(input).unwrap();
+            let (event, bytes) = job.events.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(event == Event::Failure && bytes.is_empty());
+        }
+    }
+
     // 同源账号不因超过旧的 16 条限制而全部消失，其他来源不混入。
     #[test]
     fn origin_index_does_not_pick_a_winner() {

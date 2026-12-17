@@ -50,7 +50,7 @@ void ResumeVaultSession(Profile& profile,
                         std::string_view account,
                         std::string_view csrf) {
   auto session = VaultPasswords::ForAccount(&profile, account, csrf);
-  if (!session || session->Current())
+  if (!session || !session->SyncEnabled() || session->Current())
     return;
   auto lease = session->Acquire();
   auto* service = g_browser_process->os_crypt_async();

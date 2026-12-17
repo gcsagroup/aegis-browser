@@ -22,7 +22,8 @@ inline constexpr char kWelcomePage[] = "chrome://aegis/account.html#welcome";
 inline constexpr char kWelcomePending[] = "aegis.link.welcome_pending";
 // 仅保存各门户账号的模式和入站 ID，绝不保存协议凭证。
 inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
-// 仅含当前 Profile 的系统加密设备种子和 OPAQUE 防降级标记，不同步到其他 Profile 或远端。
+// 仅在当前 Profile 保存系统加密设备种子、OPAQUE 防降级标记和按账号隔离的同步选择。
+// 此字典不参与账号资料同步。已有种子不能代替用户同意。
 inline constexpr char kVaultDevices[] = "aegis.link.vault_devices";
 // 当前门户的公共域名规则，独立于账号和同步集合。
 inline constexpr char kProxyRuleCache[] = "aegis.link.proxy_rules";

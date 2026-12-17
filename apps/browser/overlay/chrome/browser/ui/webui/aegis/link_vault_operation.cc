@@ -1,5 +1,7 @@
 // UI 只负责绑定会话、调度 HTTPS 和交付同源候选。密钥与目录都在 Rust 工作线程。
 #include "chrome/browser/ui/webui/aegis/link_vault_operation.h"
+#include <array>
+
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/profiles/profile.h"
@@ -74,8 +76,14 @@ void VaultOperation::Bind(base::WeakPtr<VaultPasswords> session,
   session_ = session;
   csrf_ = std::move(csrf);
   login_.reset();
-  Reply(std::string_view(reinterpret_cast<const char*>(seed.data()),
-                         seed.size()));
+  // 原生侧根据已核验账号读取选择位；缺失或关闭只允许预备，不能开库。
+  std::array<uint8_t, 33> binding = {};
+  base::span(binding).first<32>().copy_from(seed);
+  preparing_ = !session || !session->SyncEnabled();
+  binding.back() = preparing_ ? 0 : 1;
+  Reply(std::string_view(reinterpret_cast<const char*>(binding.data()),
+                         binding.size()));
+  crypto::SecureZeroBuffer(binding);
 }
 void VaultOperation::Schedule() {
   timer_.Start(FROM_HERE, base::Milliseconds(20),
@@ -149,11 +157,14 @@ void VaultOperation::Poll() {
             [](base::WeakPtr<VaultOperation> self, int code, std::string body) {
               if (!self)
                 return;
-              // 只向已解锁协议提供本地断网标记。401/403、证书错误、伪造响应
-              // 及版本冲突均立即关闭，不借重试绕过授权。
-              if (self->active() &&
-                  (code == VaultTransport::kUnavailable || code == 502 ||
-                   code == 503 || code == 504)) {
+              // 两端同时首次登录时，较晚的候选注册可能冲突。只在尚无授权的
+              // 预备阶段允许重新证明。正式提交、写入冲突、401/403
+              // 和证书错误均不重放。
+              const bool unavailable = code == VaultTransport::kUnavailable ||
+                                       code == 502 || code == 503 ||
+                                       code == 504;
+              if ((self->preparing_ && (code == 409 || unavailable)) ||
+                  (self->active() && unavailable)) {
                 self->Reply(std::string_view("\0", 1));
                 return;
               }

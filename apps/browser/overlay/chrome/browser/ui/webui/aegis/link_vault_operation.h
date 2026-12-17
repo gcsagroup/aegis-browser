@@ -59,6 +59,8 @@ class VaultOperation final : public LiveVault {
   // 固定上限的串行队列，提交或注销后主动清除待加密的明文。
   struct Command;
   std::deque<std::unique_ptr<Command>> queue_;
+  // 只用于尚未授予任何同步权限的登录预备，不能放宽其他操作的失败处理。
+  bool preparing_ = false;
   bool pending_ = false;
   bool refresh_pending_ = false;
   base::WeakPtrFactory<VaultOperation> weak_{this};

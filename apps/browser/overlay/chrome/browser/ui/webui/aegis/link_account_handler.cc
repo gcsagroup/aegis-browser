@@ -21,6 +21,8 @@
 #include "chrome/common/aegis/link_account.h"
 #include "chrome/common/aegis/link_vault_buildflags.h"
 #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+#include "chrome/browser/ui/webui/aegis/link_vault_consent.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_resume.h"
 #endif
 #include "components/history/core/browser/history_service.h"
@@ -99,7 +101,8 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   // 原生设置路由仅承载前台账号表单。后台完成、专用退出窗和门户跳转各有自己的入口。
   if (settings_account && action != "session" && action != "login" &&
       action != "requestSync" && action != "openSignout" && action != "key" &&
-      action != "profile" && action != "read" && action != "write") {
+      action != "profile" && action != "read" && action != "write" &&
+      action != "passwordSync") {
     RejectJavascriptCallback(callback, base::Value("unavailable"));
     return;
   }
@@ -165,6 +168,44 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     RejectJavascriptCallback(callback, base::Value("busy"));
     return;
   }
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+  if (action == "passwordSync") {
+    // 只接受前台设置页的真实点击。WebUI
+    // 只能关闭或请求原生确认，不能授权、传入口令或条目。
+    auto session =
+        aegis::link::VaultPasswords::ForAccount(profile, user_id_, csrf_);
+    const auto enabled = input.FindBool("enabled");
+    if (!settings_account || !session || !enabled.has_value() ||
+        Field(input, "account") != user_id_ ||
+        contents->GetVisibility() != content::Visibility::VISIBLE ||
+        !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
+      RejectJavascriptCallback(callback, base::Value("unavailable"));
+      return;
+    }
+    if (!*enabled) {
+      session->SetSyncEnabled(false);
+      ResolveJavascriptCallback(callback, base::Value(true));
+      return;
+    }
+    if (session->SyncEnabled()) {
+      ResolveJavascriptCallback(callback, base::Value(true));
+      return;
+    }
+    auto offer = std::make_unique<aegis::link::VaultSyncOffer>();
+    offer->session = session;
+    aegis::link::ShowVaultConsent(
+        *contents, std::move(offer),
+        base::BindOnce(
+            [](base::WeakPtr<LinkAccountHandler> handler,
+               std::string callback) {
+              if (handler && handler->IsJavascriptAllowed())
+                handler->ResolveJavascriptCallback(base::Value(callback),
+                                                   base::Value(true));
+            },
+            weak_.GetWeakPtr(), callback.GetString()));
+    return;
+  }
+#endif
   if (action == "openSignout") {
     const auto& url = contents->GetLastCommittedURL();
     const auto epoch = Field(input, "epoch");
@@ -449,6 +490,14 @@ void LinkAccountHandler::Received(std::string action,
 #endif
     base::DictValue result;
     result.Set("id", user_id_);
+#if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+    if (page == GURL(aegis::link::kSettingsPage)) {
+      auto session =
+          aegis::link::VaultPasswords::ForAccount(profile, user_id_, csrf_);
+      if (session)
+        result.Set("passwordSync", session->SyncEnabled());
+    }
+#endif
     if (page == GURL(aegis::link::kPage) || page == GURL(aegis::link::kSettingsPage))
       result.Set("signoutLabel", base::UTF16ToUTF8(aegis::link::SignoutDialog::Label()));
     if (page == GURL(aegis::link::kSignoutPage))

@@ -12,16 +12,19 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/power_monitor/power_monitor.h"
 #include "base/power_monitor/power_observer.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/supports_user_data.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+#include "chrome/common/aegis/link_account.h"
 #include "components/password_manager/core/browser/password_form_digest.h"
 #include "components/password_manager/core/browser/password_manager_client.h"
 #include "components/password_manager/core/browser/password_store/password_store_consumer.h"
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/password_manager/core/common/password_manager_pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "crypto/hash.h"
@@ -188,6 +191,14 @@ class Transfer final : public content::WebContentsObserver,
   base::WeakPtrFactory<Transfer> weak_{this};
 };
 
+// 独立命名空间，不把选择写入普通资料同步集合。缺失表示尚未询问，
+// false 表示已经询问或手动关闭。旧设备种子和 OPAQUE 标记均不构成同意。
+std::string ChoiceKey(std::string_view account) {
+  return "sync:" + base::HexEncode(crypto::hash::Sha256(
+                       std::string(AEGIS_LINK_PORTAL_ORIGIN) + "\n" +
+                       std::string(account)));
+}
+
 // 生命周期由 Profile 持有，只有已校验的用户 ID 和会话指纹留在内存。
 class Binding final : public base::SupportsUserData::Data,
                       public VaultPasswords,
@@ -209,12 +220,30 @@ class Binding final : public base::SupportsUserData::Data,
     if (locked)
       OnSuspend();
   }
+  const std::string& choice() const { return choice_; }
+  bool SyncEnabled() const override {
+    return profile_ && profile_->GetPrefs()
+                           ->GetDict(kVaultDevices)
+                           .FindBool(choice_)
+                           .value_or(false);
+  }
+  void SetSyncEnabled(bool enabled) override {
+    if (!profile_ ||
+        (enabled && (!busy_ || !CanUseUnlockedProfile(profile_.get()))))
+      return;
+    ScopedDictPrefUpdate(profile_->GetPrefs(), kVaultDevices)
+        ->Set(choice_, enabled);
+    // 包括启动中、正在填充与等待用户点击的旧操作。保留设备种子及防降级标记。
+    if (!enabled)
+      OnSuspend();
+  }
   void Adopt(std::unique_ptr<LiveVault> live) override {
-    if (busy_ && CanUseUnlockedProfile(profile_.get()))
+    if (busy_ && SyncEnabled() && CanUseUnlockedProfile(profile_.get()))
       live_ = std::move(live);
   }
   LiveVault* Current() override {
-    return live_ && live_->active() && CanUseUnlockedProfile(profile_.get())
+    return SyncEnabled() && live_ && live_->active() &&
+                   CanUseUnlockedProfile(profile_.get())
                ? live_.get()
                : nullptr;
   }
@@ -272,7 +301,7 @@ class Binding final : public base::SupportsUserData::Data,
              Result result) override {
     const auto origin = tab.GetPrimaryMainFrame()->GetLastCommittedOrigin();
     const auto portal = GURL(AEGIS_LINK_PORTAL_ORIGIN);
-    if (!busy_ || !CanUseUnlockedProfile(profile_.get()) ||
+    if (!busy_ || !SyncEnabled() || !CanUseUnlockedProfile(profile_.get()) ||
         tab.GetBrowserContext() != profile_.get() ||
         (transfer_ && transfer_->pending()) || origin.opaque() ||
         origin.scheme() != "https" || !portal.SchemeIs("https") ||
@@ -300,6 +329,7 @@ class Binding final : public base::SupportsUserData::Data,
   base::CallbackListSubscription lock_;
   std::unique_ptr<LiveVault> live_;
   const std::string account_;
+  const std::string choice_ = ChoiceKey(account_);
   const SessionHash session_;
   bool busy_ = false;
   VaultTransport transport_;
@@ -310,6 +340,8 @@ class Binding final : public base::SupportsUserData::Data,
 constexpr char kPrompt[] = "aegis.link.vault.pending";
 struct Prompt final : base::SupportsUserData::Data {
   base::WeakPtr<Binding> binding;
+  bool signed_out = false;
+  bool offer = false;
   bool update = false;
 };
 }  // namespace
@@ -317,30 +349,39 @@ struct Prompt final : base::SupportsUserData::Data {
 void BeginVaultSave(content::WebContents& tab, bool update) {
   tab.RemoveUserData(kPrompt);
   auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
-  auto* binding =
-      CanUseUnlockedProfile(profile) ? Binding::Get(profile) : nullptr;
-  if (!binding || !binding->Current())
+  if (!CanUseUnlockedProfile(profile))
+    return;
+  auto* binding = Binding::Get(profile);
+  const auto key = binding ? binding->choice() : ChoiceKey({});
+  const bool offer = !profile->GetPrefs()->GetDict(kVaultDevices).contains(key);
+  if (!offer && (!binding || !binding->Current()))
     return;
   auto prompt = std::make_unique<Prompt>();
-  prompt->binding = binding->ForSave();
+  prompt->signed_out = !binding;
+  prompt->offer = offer;
+  if (binding)
+    prompt->binding = binding->ForSave();
   prompt->update = update;
   tab.SetUserData(kPrompt, std::move(prompt));
 }
 
-void ConfirmVaultSave(content::WebContents& tab,
-                      pm::PasswordManagerClient& client,
-                      const pm::PasswordForm& form) {
+std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
+    content::WebContents& tab,
+    pm::PasswordManagerClient& client,
+    const pm::PasswordForm& form) {
   auto* prompt = static_cast<Prompt*>(tab.GetUserData(kPrompt));
   if (!prompt)
-    return;
+    return nullptr;
   auto binding = prompt->binding;
   const bool update = prompt->update;
+  const bool offer = prompt->offer;
+  const bool signed_out = prompt->signed_out;
   tab.RemoveUserData(kPrompt);
-  auto* live = binding ? binding->Current() : nullptr;
   auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
   const auto origin = tab.GetPrimaryMainFrame()->GetLastCommittedOrigin();
   // 禁止 Link 自身、非安全来源、跨站提交、关联站点、共享或联合登录及后台标签。
-  if (!live || Binding::Get(profile) != binding.get() ||
+  if (!CanUseUnlockedProfile(profile) || (!signed_out && !binding) ||
+      Binding::Get(profile) != binding.get() ||
       tab.GetVisibility() != content::Visibility::VISIBLE || origin.opaque() ||
       origin.scheme() != "https" ||
       origin.GetURL().DomainIs(GURL(AEGIS_LINK_PORTAL_ORIGIN).host()) ||
@@ -355,12 +396,33 @@ void ConfirmVaultSave(content::WebContents& tab,
       !form.affiliated_web_realm.empty() ||
       form.type == Form::Type::kReceivedViaSharing ||
       form.username_value.empty() || form.password_value.empty())
-    return;
-  live->Save(form, update);
+    return nullptr;
+  if (!offer) {
+    if (auto* live = binding ? binding->Current() : nullptr)
+      live->Save(form, update);
+    return nullptr;
+  }
+  // 多个标签可能同时出现首次保存气泡。确认时重新检查，关闭邀请亦视为仅保存在本机。
+  const auto key = binding ? binding->choice() : ChoiceKey({});
+  if (profile->GetPrefs()->GetDict(kVaultDevices).contains(key))
+    return nullptr;
+  ScopedDictPrefUpdate(profile->GetPrefs(), kVaultDevices)->Set(key, false);
+  auto invitation = std::make_unique<VaultSyncOffer>();
+  invitation->signed_out = signed_out;
+  if (binding) {
+    invitation->session = binding;
+    invitation->update = update;
+    auto& item = invitation->saved.emplace();
+    item.signon_realm = form.signon_realm;
+    item.username_value = form.username_value;
+    item.password_value = form.password_value;
+  }
+  return invitation;
 }
 
 base::WeakPtr<VaultPasswords> VaultPasswords::ForAutofill(Profile* profile) {
-  auto* binding = CanUseUnlockedProfile(profile) ? Binding::Get(profile) : nullptr;
+  auto* binding =
+      CanUseUnlockedProfile(profile) ? Binding::Get(profile) : nullptr;
   return binding && binding->Current() ? binding->ForSave() : nullptr;
 }
 

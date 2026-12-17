@@ -138,6 +138,30 @@ impl Scope {
         ]
         .concat()
     }
+    // 未开启同步时只暂存密码库 OPAQUE 的导出值密文。与会话恢复主密钥
+    // 使用独立用途及认证数据，另一设备、账号、会话或版本均无法复用。
+    pub(super) fn seal_pending(
+        &self,
+        device: &Device,
+        session: &[u8; 32],
+        export: &Secret,
+    ) -> Result<Vec<u8>, Error> {
+        let aad = self.aad(b"pending-export", session, self.revision);
+        encrypt(&device.resume_key(session)?, &aad, &export[..])
+    }
+    pub(super) fn open_pending(
+        &self,
+        device: &Device,
+        session: &[u8; 32],
+        wrap: &[u8],
+    ) -> Result<Secret, Error> {
+        if wrap.len() != 76 {
+            return Err(Error);
+        }
+        let aad = self.aad(b"pending-export", session, self.revision);
+        let data = decrypt(&device.resume_key(session)?, &aad, wrap)?;
+        Ok(Secret::new(data[..].try_into().map_err(|_| Error)?))
+    }
     pub fn create(&self) -> Result<Keys, Error> {
         if self.revision != 1 {
             return Err(Error);
@@ -430,5 +454,42 @@ mod tests {
         item[30] ^= 1;
         assert!(recovered.open(&[7; 32], 1, &item).is_err());
         assert!(Device::create(|_| Err(Error)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use super::*;
+    // 未同意时的封装不能充当已授权的恢复封装，也不能跨设备、账号、版本或登录重放。
+    #[test]
+    fn pending_is_separate_from_master_and_session_bound() {
+        let device = Device::restore(Secret::new([3; 32]));
+        let mut scope = Scope {
+            owner: [4; 32],
+            vault: [5; 32],
+            revision: 1,
+        };
+        let tag = [6; 32];
+        let export = Secret::new([7; 32]);
+        let mut wrap = scope.seal_pending(&device, &tag, &export).unwrap();
+        assert_eq!(
+            scope.open_pending(&device, &tag, &wrap).unwrap()[..],
+            export[..]
+        );
+        assert!(scope.resume(&device, &tag, &wrap).is_err());
+        assert!(scope.open_pending(&device, &[9; 32], &wrap).is_err());
+        assert!(
+            scope
+                .open_pending(&Device::restore(Secret::new([9; 32])), &tag, &wrap)
+                .is_err()
+        );
+        scope.owner[0] ^= 1;
+        assert!(scope.open_pending(&device, &tag, &wrap).is_err());
+        scope.owner[0] ^= 1;
+        scope.revision += 1;
+        assert!(scope.open_pending(&device, &tag, &wrap).is_err());
+        scope.revision -= 1;
+        wrap[0] ^= 1;
+        assert!(scope.open_pending(&device, &tag, &wrap).is_err());
     }
 }
