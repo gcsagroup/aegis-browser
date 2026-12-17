@@ -68,6 +68,7 @@ def source_head():
 
 
 class Runtime:
+    embedded_host = None
     enforce_quota = False
 
     def __init__(self, root, stack, stock, metered, socket_path):
@@ -212,6 +213,10 @@ class Runtime:
                  {"action": "block"}]
         config = {"log": {"loglevel": "warning"}, "inbounds": [inbound],
                   "outbounds": [{"protocol": "freedom", "settings": {"finalRules": rules}}]}
+        if self.embedded_host:
+            # 内嵌客户端直接传递域名。只在隔离节点解析保留域名，仍按原端口和回环地址放行。
+            config["dns"] = {"hosts": {self.embedded_host: HOST}, "servers": []}
+            config["outbounds"][0]["streamSettings"] = {"sockopt": {"domainStrategy": "ForceIPv4"}}
         self.xray_process = self.launch("server-xray", [self.metered, "run", "-c", dump(self.root / "xserver.json", config)],
                     service_port=self.reality_port, meter=True)
         for name, number in socks.items():

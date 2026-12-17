@@ -23,25 +23,31 @@ BODY = b"Aegis controlled native route\n"
 
 
 class Handler(socketserver.BaseRequestHandler):
+    def from_node(self):
+        peer = f"n127.0.0.1:{self.client_address[1]}->127.0.0.1:{self.server.server_address[1]}"
+        # The process ID comes from this fixture’s child. The lsof binary and options are fixed.
+        owned = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-p", str(self.server.runtime.xray_process.pid),
+                                "-iTCP", "-sTCP:ESTABLISHED", "-Fn"], capture_output=True, timeout=4,
+                               text=True).stdout.splitlines()  # nosec B603
+        return peer in owned
+
     def handle(self):
         channel = WireTLS(self.request, self.server.ctx, server=True)
         entry = {"atMs": time.time_ns() // 1000000, "status": "handshake"}
         try:
+            # WebKit 可能只做 TLS 预连接。握手后没有 HTTP 请求也要留下来源记录。
+            entry["initialPeer"] = self.from_node()
             self.request.settimeout(5)
             channel.run(channel.tls.do_handshake)
             req = bytearray()
             while not req.endswith(b"\r\n\r\n") and len(req) < 8192:
                 req.extend(channel.read(1))
             line, *headers = req.lower().split(b"\r\n")
-            peer = f"n127.0.0.1:{self.client_address[1]}->127.0.0.1:{self.server.server_address[1]}"
-            # The process ID comes from this fixture’s child. The lsof binary and options are fixed.
-            owned = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-p", str(self.server.runtime.xray_process.pid),
-                                    "-iTCP", "-sTCP:ESTABLISHED", "-Fn"], capture_output=True, timeout=4,
-                                   text=True).stdout.splitlines()  # nosec B603
             clean = not any(h.startswith((b"proxy-authorization:", b"authorization:")) for h in headers)
             route = line.split(b" ")[1].split(b"?", 1)[0]
-            ok = route in (b"/page", b"/download", b"/download/slow") and clean and peer in owned
-            entry.update(status=200 if ok else 403, xrayPeer=peer in owned, clean=clean,
+            via_node = self.from_node()
+            ok = route in (b"/page", b"/download", b"/download/slow") and clean and via_node
+            entry.update(status=200 if ok else 403, xrayPeer=via_node, clean=clean,
                          resource=route.decode("ascii") if ok else None)
             page = route == b"/page"
             slow = route == b"/download/slow"
@@ -66,6 +72,7 @@ class Handler(socketserver.BaseRequestHandler):
 
 
 class NativeRuntime(Runtime):
+    embedded_host = "paid-wire.invalid"
     quota_bytes = 10**9
     period_ms = 600000
 
@@ -92,7 +99,7 @@ class NativeRuntime(Runtime):
         native.events = []
         self.native = native
         self.target = self.serve(native)
-        self.authority = f"paid-wire.invalid:{self.target}"
+        self.authority = f"{self.embedded_host}:{self.target}"
 
 
 def private_env(rt):
@@ -110,7 +117,7 @@ def private_env(rt):
            "AEGIS_S3_SLOW_URL": origin + "/download/slow", "AEGIS_S3_EXPECTED_SHA256": hashlib.sha256(BODY).hexdigest(),
            "AEGIS_S3_SLOW_SHA256": hashlib.sha256(bytes(409600)).hexdigest(),
            "AEGIS_ACCESS_LOCAL_V2RAY_CONFIG": str(config), "AEGIS_ACCESS_LOCAL_V2RAY_LIVE": "1",
-           "AEGIS_ACCESS_PAGE_URL": f"https://localhost:{rt.target}/page"}
+           "AEGIS_ACCESS_PAGE_URL": origin + "/page"}
     target = rt.root / "native.env"
     target.write_text("".join(f"export {k}={shlex.quote(v)}\n" for k, v in env.items()))
     return target

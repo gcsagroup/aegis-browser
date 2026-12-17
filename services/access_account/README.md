@@ -296,11 +296,19 @@ python3 -m services.access_account.tests.wire.native --client /path/to/xray-stoc
 
 仅向临时模拟器导入程序返回的测试根证书。将临时环境文件中的 `AEGIS_S3_*` 变量传给测试进程
 （用 xcodebuild 时加 `TEST_RUNNER_` 前缀），不要打印或保存令牌。
-单独运行 `AegisTests/AccessAccountSessionTests/testControlledWebKitUsesSeparateAccountLeases`。
-普通与私密使用不同账户和网站数据存储。撤销私密授权后，该凭据应被拒绝，普通账户仍能访问。
-等待旧流关闭后终止节点进程，检查回执中只有三次成功的 `/page` 请求，
-每次 `xrayPeer` 与 `clean` 均为真，两账户分别计量，无未关闭或不完整的流。
-此测试只覆盖 WebKit 传输。真机上原标签的失败页重试和账户切换需另行验收。
+在 AegisTests 的 AccessAccountSessionTests 中分别运行下列用例，每项使用新节点和新回执。
+
+- `testControlledWebKitUsesSeparateAccountLeases` 使用三个窗口。两个普通窗口共享本地存储标记，
+  私密窗口看不到该标记。依次撤销私密、普通凭据后分别重试。回执应有四次成功的
+  `/page` 请求，两账户分别计量。
+- `testIndependentCoreStopRejectsOldPageAndRecovers` 还需要已验证的内嵌内核和同一临时环境中的
+  `AEGIS_ACCESS_LOCAL_V2RAY_LIVE`、`AEGIS_ACCESS_LOCAL_V2RAY_CONFIG`、`AEGIS_ACCESS_PAGE_URL`。
+  由测试直接停止内核，旧入口必须拒绝请求，重新准备后才能加载。回执应有两次成功的
+  `/page` 请求。保留测试域名只在隔离节点内映射到回环地址，不修改系统解析配置。
+
+等待旧流关闭后终止节点进程，核对每条连接的 `initialPeer` 均为真，包括只有 TLS 握手的预连接。
+每次 HTTP 请求都应返回 200，且 `xrayPeer` 与 `clean` 均为真。检查无未关闭或不完整的流。
+这些测试未覆盖真机上原标签的失败页重试、内核意外崩溃或正式订阅签发。
 
 ## Metering a managed Xray node
 
