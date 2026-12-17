@@ -14,6 +14,55 @@ import XCTest
 /// Failed page reloads through the app HTTP CONNECT listener, not a test-only proxy socket.
 @MainActor
 final class AccessHostRecoveryWebKitTests: XCTestCase {
+    #if DEBUG && targetEnvironment(simulator)
+    func testIsolatedTabRetryThroughMeteredCore() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["AEGIS_ACCESS_LOCAL_V2RAY_LIVE"] == "1", env["AEGIS_ACCESS_PAGE_URL"] != nil else {
+            throw XCTSkip("需要隔离的内嵌内核计量测试节点")
+        }
+        let path = try XCTUnwrap(env["AEGIS_ACCESS_LOCAL_V2RAY_CONFIG"])
+        let url = try XCTUnwrap(env["AEGIS_ACCESS_PAGE_URL"].flatMap(URL.init(string:)))
+        guard url.host == "paid-wire.invalid", url.scheme == "https", url.path == "/page",
+              url.port != nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+            throw AccountQueryError.invalid
+        }
+        let core = try AccessGoEmbeddedCore(isolated: true)
+        let publisher = AccessEmbeddedProxyEntryFactory.makeProductPublisher(
+            configPath: path, verifiedCore: core, retireDocuments: { _, finish in finish() })
+        let coordinator = AccessHostStoreCoordinator(publisher: publisher)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        try await tab.prepareContentRulesForTests()
+        let window = show(tab.webView)
+        defer { window.isHidden = true }
+        try await waitUntil { tab.liveCommittedDocumentURL?.absoluteString == "aegis://start" && !tab.isLoading }
+        let original = tab.websiteDataStore
+        // 原网络入口停机，WebKit 应向产品报告连接失败。
+        let offline = OriginReceipt(port: 0)
+        try await offline.start()
+        let port = offline.port
+        offline.stop()
+        let restore = try observeOriginalStore(of: tab, port: port)
+        defer { restore() }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = "GET"
+        tab.load(request)
+        try await waitUntil(seconds: 15, { tab.loadingErrorAllowsProxyRetry && !tab.isLoading }, message: "未提供重试入口")
+        XCTAssertEqual(tab.lastMainFrameFailure?.url, url)
+        XCTAssertEqual(tab.lastMainFrameFailure?.method, "GET")
+        XCTAssertFalse(core.isRunning)
+        _ = try XCTUnwrap(coordinator.retryViaProxy(tab: tab))
+        try await waitUntil(seconds: 25, {
+            self.attach(tab.webView, to: window)
+            return tab.liveCommittedDocumentURL == url && tab.webView.title == "Metered webpage" && !tab.isLoading
+        }, message: "原标签未收到计量网页")
+        XCTAssertTrue(browser.activeTab === tab && core.isRunning)
+        XCTAssertFalse(tab.websiteDataStore === original)
+        XCTAssertFalse(try XCTUnwrap(tab.websiteDataStore.proxyConfigurations.first).allowFailover)
+    }
+    #endif
+
     func testInitialWindowDoesNotPublishUnchangedRecoveryState() throws {
         let coordinator = AccessHostStoreCoordinator()
         let original = coordinator.revision

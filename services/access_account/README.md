@@ -306,6 +306,12 @@ python3 -m services.access_account.tests.wire.native --client /path/to/xray-stoc
   由测试直接停止内核，旧入口必须拒绝请求，重新准备后才能加载。回执应有两次成功的
   `/page` 请求。保留测试域名只在隔离节点内映射到回环地址，不修改系统解析配置。
 
+另起一个隔离节点，用同样的内核变量单独运行
+`AegisTests/AccessHostRecoveryWebKitTests/testIsolatedTabRetryThroughMeteredCore`。
+测试先让原网络入口停止服务，确认产品在原标签上允许重试，再从该标签发起代理重试。
+成功时应切换到禁止直连回退的网站数据存储，目标端只收到一次成功的 `/page` 请求。
+这项测试调用浏览器的重试方法，未模拟真机点按。
+
 等待旧流关闭后终止节点进程，核对每条连接的 `initialPeer` 均为真，包括只有 TLS 握手的预连接。
 每次 HTTP 请求都应返回 200，且 `xrayPeer` 与 `clean` 均为真。检查无未关闭或不完整的流。
 这些测试未覆盖真机上原标签的失败页重试、内核意外崩溃或正式订阅签发。
