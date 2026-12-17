@@ -30,6 +30,7 @@ OPERATOR_METHODS = {
         "testSignedOutQuotaPollingPreservesIndependentPrivateDownload", "testQueuedProtectedDownloadsKeepOnlyTheirLiveAuthorization",
         "testSlowProtectedDownloadExtendsOnlyItsActiveLease", "testDeniedRenewalStopsSlowProtectedDownloadAtOriginalDeadline",
         "testClosingWindowRevokesLivePaidDownloadWhileDisposingWebKitTab", "testControlledWebKitUsesSeparateAccountLeases",
+        "testIndependentCoreStopRejectsOldPageAndRecovers",
     },
     "AccessSubscriptionUsageTests": {"testAuthorizedSharedAccountFetchesNodesAndDrivesRealCore"},
 }
