@@ -7,12 +7,11 @@ import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 import type {SettingsMenuElement} from './settings_menu.js';
 
 export function getHtml(this: SettingsMenuElement) {
-  const {onIronActivate_, onLinkClick_} = this;
   return html`<!--_html_template_start_-->
 <div role="navigation">
   <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
-      attr-for-selected="href" @iron-activate="${onIronActivate_}"
-      @click="${onLinkClick_}" selected-attribute="selected">
+      attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+      @click="${this.onLinkClick_}" selected-attribute="selected">
     <!-- 个人资料和自动填充保留原生控件 ID，即使因资料限制而隐藏也可查询。 -->
     <a role="menuitem" id="link" href="/aegisLink" class="cr-nav-menu-item category"
         ?hidden="${!this.account_}">

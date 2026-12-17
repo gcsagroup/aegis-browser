@@ -61,11 +61,8 @@ cr-toolbar {
 }
 
 cr-toolbar::part(search-field) {
-  box-sizing: border-box;
-}
-
-cr-toolbar::part(search-field) {
   anchor-name: --search-field;
+  box-sizing: border-box;
 }
 
 cr-toolbar:not([narrow]) {

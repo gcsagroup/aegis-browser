@@ -803,3 +803,6 @@
 0803-integrate-assistant-setup-and-navigation.patch
 0804-desktop-159-history-and-site-preferences.patch
 0805-desktop-159-header-dependencies.patch
+0806-desktop-159-settings-menu-test.patch
+0807-desktop-159-settings-template.patch
+0808-desktop-159-toolbar-compat.patch
