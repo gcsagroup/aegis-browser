@@ -32,6 +32,7 @@ OPERATOR_METHODS = {
         "testClosingWindowRevokesLivePaidDownloadWhileDisposingWebKitTab", "testControlledWebKitUsesSeparateAccountLeases",
         "testIndependentCoreStopRejectsOldPageAndRecovers",
     },
+    "AccessHostRecoveryWebKitTests": {"testIsolatedTabRetryThroughMeteredCore"},
     "AccessSubscriptionUsageTests": {"testAuthorizedSharedAccountFetchesNodesAndDrivesRealCore"},
 }
 
