@@ -265,9 +265,9 @@ def torrent_cases(summary):
     return sorted(cases)
 
 
-def run_gesture_tests(feature, name, src, out, evidence, minimum):
+def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, suite):
     filters = feature['testFilters']
-    directory = Path(tempfile.mkdtemp(prefix='gestures-', dir=evidence))
+    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=evidence))
     cases = set()
     summaries = {}
     for target in feature['nativeTargets']:
@@ -276,17 +276,23 @@ def run_gesture_tests(feature, name, src, out, evidence, minimum):
         run([binary, '--gtest_filter=' + ':'.join(filters), '--no-proxy-server',
              '--test-launcher-jobs=1', '--test-launcher-retry-limit=0',
              '--test-launcher-summary-output=' + str(path)], src, directory / (target + '.log'), src, minimum)
-        cases.update(gesture_cases(json.loads(path.read_text(encoding='utf-8')), filters))
+        cases.update(checked_cases(json.loads(path.read_text(encoding='utf-8')), filters, suite))
         summaries[target] = {'file': path.relative_to(evidence).as_posix(), 'sha256': sha256(path)}
     if any(not any(fnmatch.fnmatchcase(n, pattern) for n in cases) for pattern in filters):
-        raise ValueError('手势功能清单中的测试过滤器未命中')
+        raise ValueError(suite + '功能清单中的测试过滤器未命中')
+    return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+
+
+def run_gesture_tests(feature, name, src, out, evidence, minimum):
+    report = run_filtered_tests(feature, name, src, out, evidence, minimum, prefix='gestures-', suite='手势')
+    cases = set(report['cases'])
     pdf = {n for n in cases if fnmatch.fnmatchcase(n, '*AegisGesturePdfTest.*')}
     for prefix in {n.rpartition('/')[0] for n in pdf}:
         if not {prefix + '/0', prefix + '/1'} <= pdf:
             raise ValueError('PDF 手势缺少 GuestView 或 OOPIF 模式')
     if not pdf:
         raise ValueError('缺少 PDF 手势用例')
-    return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+    return report
 
 
 def command_argv(command, *, allow_path_lookup=True):
@@ -492,6 +498,9 @@ def build(name, evidence, *, mac_upstream=False):
                         run(args, src, evidence / (target + '.log'), src, minimum)
                         if target == 'aegis_torrent_unittests':
                             result['torrentCases'] = torrent_cases(json.loads(report.read_text(encoding='utf-8')))
+                    link = next(f for f in baseline['features'] if f['id'] == 'aegis-link-desktop-sync')
+                    result['linkTests'] = run_filtered_tests(
+                        link, name, src, out, evidence, minimum, prefix='link-', suite='账号同步')
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'

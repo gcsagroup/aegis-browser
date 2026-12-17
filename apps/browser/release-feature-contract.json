@@ -287,9 +287,11 @@
       ],
       "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。 在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。",
       "nativeTargets": [
-        "aegis_browser_unittests"
+        "aegis_browser_unittests",
+        "components_unittests"
       ],
       "testFilters": [
+        "HistoryQueryResult.RangeCompletionRequiresExplicitFinalPage",
         "AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView",
         "AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage"
       ]

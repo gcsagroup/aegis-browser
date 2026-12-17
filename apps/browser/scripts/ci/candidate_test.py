@@ -78,6 +78,36 @@ class CandidateTests(unittest.TestCase):
         future = [{'id': 'next', 'platforms': ['android-arm64'], 'nativeTargets': ['new_unittests']}]
         self.assertIn('new_unittests', ci.build_targets('android', future))
 
+    def test_link_requires_history_and_both_account_cases(self):
+        feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'aegis-link-desktop-sync')
+        cases = {
+            'components_unittests': ['HistoryQueryResult.RangeCompletionRequiresExplicitFinalPage'],
+            'aegis_browser_unittests': ['AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView',
+                                        'AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage'],
+        }
+        self.assertEqual(set(feature['nativeTargets']), set(cases))
+        for tests in cases.values():
+            self.assertTrue(set(tests) <= set(feature['testFilters']))
+
+        def emit(argv, cwd, log, source, minimum):
+            tests = cases[Path(argv[0]).stem]
+            path = Path(next(a.split('=', 1)[1] for a in argv if str(a).startswith('--test-launcher-summary-output=')))
+            path.write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in tests}]}), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(ci, 'run', side_effect=emit):
+            root = Path(directory)
+            def verify(platform):
+                return ci.run_filtered_tests(feature, platform, root, root, root, 0, prefix='link-', suite='账号同步')
+
+            self.assertEqual(verify('windows')['executed'], 3)
+            cases['aegis_browser_unittests'].pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                verify('mac')
+            cases['components_unittests'].clear()
+            with self.assertRaisesRegex(ValueError, '清单为空'):
+                verify('windows')
+
     def test_gesture_summary_requires_all_selected_cases_once(self):
         case = 'AegisGestureSettingsTest.Practice'
         for attempts in ([], [{'status': 'SKIPPED'}], [{'status': 'FAILURE'}, {'status': 'SUCCESS'}]):
