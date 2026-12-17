@@ -1,3 +1,5 @@
+import AccessKit
+import UIKit
 import WebKit
 import XCTest
 @testable import BrowserKit
@@ -581,11 +583,11 @@ final class AccessAccountSessionTests: XCTestCase {
             let lease = try await client.issue(identity, contextID: UUID(), mode: mode, periodID: XCTUnwrap(status.periodId))
             return (identity, lease)
         }
-        func open(_ lease: AccessNodeLease, observer: RejectedNavigation? = nil) throws -> WKWebView {
+        func open(_ lease: AccessNodeLease, store: WKWebsiteDataStore, observer: RejectedNavigation? = nil) throws -> WKWebView {
             let route = try lease.proxyConfiguration()
             XCTAssertFalse(route.allowFailover)
             let config = WKWebViewConfiguration()
-            config.websiteDataStore = .nonPersistent()
+            config.websiteDataStore = store
             config.websiteDataStore.proxyConfigurations = [route]
             let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: config)
             view.navigationDelegate = observer
@@ -595,20 +597,138 @@ final class AccessAccountSessionTests: XCTestCase {
         let (a, regular) = try await provision("AEGIS_S3_", mode: .regular)
         let (b, otr) = try await provision("AEGIS_S3_B_", mode: .private)
         XCTAssertTrue(regular.credentialId != otr.credentialId)
-        let first = try open(regular), second = try open(otr)
-        XCTAssertFalse(first.configuration.websiteDataStore === second.configuration.websiteDataStore)
-        try await waitUntil(timeout: .seconds(12)) {
-            first.title == "Metered webpage" && second.title == "Metered webpage"
+        let normal = WKWebsiteDataStore.default()
+        let previousRoutes = normal.proxyConfigurations
+        let privacy = WKWebsiteDataStore.nonPersistent()
+        let registry = AccessSiteProxyStoreRegistry()
+        let regularOwner = registry.store(for: normal, isPrivate: false)
+        let privateOwner = registry.store(for: privacy, isPrivate: true)
+        XCTAssertFalse(regularOwner === privateOwner)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let priorKeyWindow = scene.keyWindow
+        let windows = (0..<3).map { _ in UIWindow(windowScene: scene) }
+        defer {
+            for window in windows { window.isHidden = true; window.rootViewController = nil }
+            priorKeyWindow?.makeKey()
+            normal.proxyConfigurations = previousRoutes
+            privacy.proxyConfigurations = []
+        }
+        func attach(_ view: WKWebView, _ n: Int) {
+            let vc = UIViewController()
+            vc.view = view
+            windows[n].rootViewController = vc
+            windows[n].isHidden = false
+        }
+        let first = try open(regular, store: normal)
+        attach(first, 0)
+        let other = try open(regular, store: .default())
+        attach(other, 1)
+        let hidden = try open(otr, store: privacy)
+        attach(hidden, 2)
+        try await waitUntil { [first, other, hidden].allSatisfy { $0.title == "Metered webpage" } }
+        XCTAssertNotNil(first.window)
+        XCTAssertNotNil(other.window)
+        XCTAssertTrue(first.window !== other.window)
+        XCTAssertFalse(first.configuration.websiteDataStore === hidden.configuration.websiteDataStore)
+        XCTAssertTrue(first.configuration.websiteDataStore === other.configuration.websiteDataStore)
+        XCTAssertTrue(regularOwner === registry.store(for: other.configuration.websiteDataStore, isPrivate: false))
+        let label = "qa_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        _ = try await first.evaluateJavaScript("localStorage.setItem('\(label)','ordinary');true")
+        let own = try await first.evaluateJavaScript("localStorage.getItem('\(label)')") as? String
+        XCTAssertEqual(own, "ordinary")
+        var value: String?
+        for _ in 0..<100 {
+            value = try await other.evaluateJavaScript("localStorage.getItem('\(label)')") as? String
+            if value == "ordinary" { break }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let absent = try await hidden.evaluateJavaScript("localStorage.getItem('\(label)') === null") as? Bool
+        XCTAssertEqual(value, "ordinary")
+        XCTAssertEqual(absent, true)
+        let inspectPage = """
+        [document.documentElement.outerHTML, document.cookie, location.href,
+         JSON.stringify(localStorage), JSON.stringify(sessionStorage)].join('|')
+        """
+        for view in [first, other, hidden] {
+            let visible = try await view.evaluateJavaScript(inspectPage) as? String
+            let text = try XCTUnwrap(visible)
+            for secret in [regular.password, otr.password, a.token, b.token] {
+                XCTAssertFalse(secret.isEmpty || text.contains(secret))
+            }
         }
         try await client.revoke(b, lease: otr)
-        let observer = RejectedNavigation()
-        let denied = try open(otr, observer: observer)
-        let live = try open(regular)
-        try await waitUntil(timeout: .seconds(12)) {
-            live.title == "Metered webpage" && observer.rejected
-        }
+        windows[2].isHidden = true
+        windows[2].rootViewController = nil
+        registry.release([privacy])
+        XCTAssertFalse(privateOwner === registry.store(for: privacy, isPrivate: true))
+        XCTAssertTrue(regularOwner === registry.store(for: normal, isPrivate: false))
+        let blocked = RejectedNavigation()
+        let denied = try open(otr, store: .nonPersistent(), observer: blocked)
+        let live = try open(regular, store: normal)
+        try await waitUntil { live.title == "Metered webpage" && blocked.rejected }
         XCTAssertNotEqual(denied.title, "Metered webpage")
+        _ = try await live.evaluateJavaScript("localStorage.removeItem('\(label)');true")
         try await client.revoke(a, lease: regular)
+        let observer = RejectedNavigation()
+        let after = try open(regular, store: .nonPersistent(), observer: observer)
+        try await waitUntil { observer.rejected }
+        XCTAssertNotEqual(after.title, "Metered webpage")
+    }
+
+    func testIndependentCoreStopRejectsOldPageAndRecovers() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["AEGIS_ACCESS_LOCAL_V2RAY_LIVE"] == "1", env["AEGIS_ACCESS_PAGE_URL"] != nil else {
+            throw XCTSkip("需要隔离的内嵌内核计量测试节点")
+        }
+        let file = try XCTUnwrap(env["AEGIS_ACCESS_LOCAL_V2RAY_CONFIG"])
+        let url = try XCTUnwrap(env["AEGIS_ACCESS_PAGE_URL"].flatMap(URL.init(string:)))
+        guard url.host == "paid-wire.invalid", url.scheme == "https", url.path == "/page",
+              url.port != nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+            throw AccountQueryError.invalid
+        }
+        let core = try AccessGoEmbeddedCore(isolated: true)
+        let publisher = AccessEmbeddedProxyEntryFactory.makeProductPublisher(
+            configPath: file, verifiedCore: core, retireDocuments: { _, finish in finish() })
+        func page(_ ready: AccessProxyEntryPrepareResult, _ watcher: RejectedNavigation) throws -> WKWebView {
+            var proxy = try AccessProxyConfigurationBuilder.makeConfiguration(from: .init(
+                registrationId: ready.operationID.uuidString, host: ready.endpoint.loopbackHost,
+                port: ready.endpoint.port, usesTLSToProxy: false))
+            proxy.allowFailover = false
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.websiteDataStore.proxyConfigurations = [proxy]
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: config)
+            view.navigationDelegate = watcher
+            _ = try XCTUnwrap(view.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)))
+            return view
+        }
+        let initial = UUID()
+        defer { publisher.cancel(operationID: initial) }
+        let before = try await publisher.prepare(.init(operationID: initial, deadline: .seconds(20)))
+        XCTAssertTrue(core.isRunning && publisher.validateReady(before))
+        let firstWatch = RejectedNavigation()
+        let first = try page(before, firstWatch)
+        try await waitUntil { first.title == "Metered webpage" || firstWatch.rejected }
+        XCTAssertEqual(first.title, "Metered webpage")
+
+        // 从发布器之外停止内核，旧入口必须失效，恢复后也不能重新变为可用。
+        await core.stop()
+        XCTAssertFalse(core.isRunning)
+        try await waitUntil { !publisher.validateReady(before) }
+        let blockedWatch = RejectedNavigation()
+        let blocked = try page(before, blockedWatch)
+        try await waitUntil { blockedWatch.rejected }
+        XCTAssertNotEqual(blocked.title, "Metered webpage")
+
+        let next = UUID()
+        defer { publisher.cancel(operationID: next) }
+        let after = try await publisher.prepare(.init(operationID: next, deadline: .seconds(20)))
+        XCTAssertTrue(core.isRunning && publisher.validateReady(after))
+        XCTAssertFalse(publisher.validateReady(before))
+        let restoredWatch = RejectedNavigation()
+        let restored = try page(after, restoredWatch)
+        try await waitUntil { restored.title == "Metered webpage" || restoredWatch.rejected }
+        XCTAssertEqual(restored.title, "Metered webpage")
     }
 
     private func waitUntil(timeout: Duration = .seconds(24), _ predicate: () -> Bool) async throws {
