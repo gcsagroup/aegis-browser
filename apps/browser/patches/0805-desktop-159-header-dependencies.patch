@@ -1,0 +1,84 @@
+From dca4d1afe347dc8b59e2c967a4358434313708c5 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 16:15:54 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=20Chromium=20159=20=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E5=B7=A5=E5=85=B7=E6=A0=8F=E3=80=81=E4=BE=A7=E6=A0=8F?=
+ =?UTF-8?q?=E4=B8=8E=E6=B5=8F=E8=A7=88=E5=99=A8=E6=B5=8B=E8=AF=95=E7=9A=84?=
+ =?UTF-8?q?=E5=A4=B4=E6=96=87=E4=BB=B6=E4=BE=9D=E8=B5=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+显式声明桌面共享源码使用的头文件依赖。Mac 通过原生窗口宿主的公开接口使用监听器，避免直接包含私有头文件。Windows 专属代理菜单和测试保持原有平台条件。
+---
+ chrome/browser/aegis/BUILD.gn                        |  6 ++----
+ .../side_panel/aegis_agent/assistant_escape_mac.mm   |  1 -
+ chrome/browser/ui/views/toolbar/BUILD.gn             | 12 ++++++------
+ 3 files changed, 8 insertions(+), 11 deletions(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 017cab44b505f4f97314fc3379175485c63f9510..c3070ff4be2c4ac017d556433803733c54db6309 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -464,6 +464,7 @@ if (!is_android) {
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/toolbar",
+       "//chrome/browser/ui/toolbar/pinned_toolbar",
++      "//chrome/browser/ui/views/frame:browser_view_header",
+       "//chrome/browser/ui/views/side_panel",
+       "//chrome/browser/ui/views/toolbar",
+       "//chrome/browser/ui/webui/aegis_agent",
+@@ -503,10 +504,7 @@ if (!is_android) {
+     }
+     if (is_win && current_cpu == "x64") {
+       # 盾牌宽度回归从真实工具栏按钮打开原生弹窗。
+-      deps += [
+-        "//chrome/browser/ui/views/frame:browser_view_header",
+-        "//ui/views:test_support",
+-      ]
++      deps += [ "//ui/views:test_support" ]
+     }
+   }
+ 
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
+index fdeec5b3cbbe301864c06f3fca3a24d75296b6dc..d7232baceecd04f35572e096ca05f6c94fb79cac 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_escape_mac.mm
+@@ -5,7 +5,6 @@
+ #include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h"
+ 
+ #include "ui/events/event.h"
+-#include "ui/views/cocoa/native_widget_mac_event_monitor.h"
+ #include "ui/views/cocoa/native_widget_mac_ns_window_host.h"
+ #include "ui/views/widget/widget.h"
+ 
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index ca0b5fa9a76c46f0d863870f30ea420258744134..39075d879b69b161f368a05f2e794a8231608c49 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -399,7 +399,11 @@ source_set("impl") {
+     "//ui/views/controls/webview",
+   ]
+   if (is_mac || is_win) {
+-    deps += [ "//chrome/browser/aegis/access:access_build_channel" ]
++    deps += [
++      "//chrome/browser/aegis/access:access_build_channel",
++      "//chrome/browser/ui/webui/aegis:link_login_tab",
++      "//chrome/common/aegis",
++    ]
+   }
+ 
+   # 与代理页共享普通窗口的代理模式及授权列表。
+@@ -408,11 +412,7 @@ source_set("impl") {
+       "aegis_proxy_menu.cc",
+       "aegis_proxy_menu.h",
+     ]
+-    deps += [
+-      "//chrome/browser/ui/webui/aegis:link_login_tab",
+-      "//chrome/browser/ui/webui/aegis:link_subscription",
+-      "//chrome/common/aegis",
+-    ]
++    deps += [ "//chrome/browser/ui/webui/aegis:link_subscription" ]
+   }
+ 
+   if (use_aura) {
