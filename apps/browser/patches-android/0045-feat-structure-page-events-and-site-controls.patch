@@ -1151,7 +1151,7 @@ index 0000000000000000000000000000000000000000..cf5b441dcf2357f9f342c91a7873bd4b
 +}  // namespace
 +}  // namespace aegis
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 0dad48aae7af44ea9ad5b39b31ee33ec506680f4..d10720b928130f0660c59f853b3baa137facc66a 100644
+index a126f13fd982aab8ac8aec3cde227d9913e53cf0..15796556e3988d20be2e188c32f2886b013bffe1 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -3,9 +3,6 @@
@@ -2536,7 +2536,7 @@ index 1ee48af1d04c5466743ff192845dafcff9425ea5..d099ba0058dc402c52e1da47bdc6a2b6
        chrome::mojom::StaticParamsPtr params) override;
    void OnRendererConfigurationAssociatedRequest(
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index fbe6538e099ab24c31c759e00745d57ebed31416..352a7e84ff2378e9c6aab9d98fbe91f806b34dcb 100644
+index 2cc9bc0f8c4760a2004676082e68daffd9f70c70..77bb3c9d94c40f676e22cfb4c13e18b5570af058 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -5,6 +5,7 @@

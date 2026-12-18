@@ -72,6 +72,8 @@ class BLINK_EXPORT WebSelectElement final : public WebFormControlElement {
   // `WebFormControlElement::SetSuggestedValue()`. Does not dispatch any events.
   void SetSuggestedOption(WebOptionElement* option);
 
+  void SelectOption(WebOptionElement* option, bool send_events);
+
   std::vector<WebElement> GetListItems() const;
   // Live, conservative validation for callers explicitly requiring one enabled
   // visible option in a single-select. Does not change selection or send input.

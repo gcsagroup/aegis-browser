@@ -8,7 +8,7 @@ Subject: [PATCH] Fix the AIM test's speech constructor type
  1 file changed, 3 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/test/data/webui/omnibox_popup/aim_app_test.ts b/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
-index f4763cc14f955845661a1548f56558d6a7ed30c9..1a8cfd3ccf8b0f397dc696ff59d678d38b9afe35 100644
+index 6401e43272a8538fa8e62e309b5c52654de31c87..e931e143ccef0be67bcf01fb61a13096d3ae38d5 100644
 --- a/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
 +++ b/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
 @@ -571,8 +571,8 @@ suite('AimAppTest', function() {

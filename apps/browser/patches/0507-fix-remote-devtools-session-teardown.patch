@@ -10,7 +10,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index 4b3c266b83c33d05656f803a1b82e6eaf481f36a..f8a4f57692dc04ff16d957fde84403b501ad513d 100644
+index d92197f1e736fe76effb3e830ef6d592fbba1101..c0abcbd05641dc6c856e272609c9b00d319e5b3d 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -934,6 +934,45 @@ IN_PROC_BROWSER_TEST_F(
@@ -76,7 +76,7 @@ index edda3a66f4bd71c135740c546e43de55436464b5..3dee4eef57aed401efebd87c1189cb13
    bool IsForceDetachingRemoteDebuggingSessions(
        DevToolsAgentHostClient* root_client) const;
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index b7bceea64bde769d6a80c92b5f58a4ad9683066d..1f6f297a9de78a7734bf8b1ed029e4cad71a2f08 100644
+index 1644db7336edad0a1eca410af9e49114aecae743..84ddf937ee907ecacfd64e3a70d86ca97e594e92 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -1151,15 +1151,23 @@ void TargetHandler::TargetInfoChanged(DevToolsAgentHost* host) {

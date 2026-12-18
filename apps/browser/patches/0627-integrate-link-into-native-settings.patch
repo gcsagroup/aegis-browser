@@ -51,7 +51,7 @@ index 4f96324072c5c0a5f7368e2f598ce64c9268f5e4..08888d89ad68e1d70639947caa4aeccc
  class WorkspaceTestWindow : public TestBrowserWindow {
   public:
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 05f4e2e5724192297b09e111ff07fd3fea28ed62..b1fa1810272e541905f9ac1536eeb39d28ded7fa 100644
+index bd7500c23f778a7c5d985497be2bb548b3ac48c0..0cd6a56b1510e9eb014269e5cd10000c22c278ad 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -234,6 +234,7 @@
@@ -87,7 +87,7 @@ index 05f4e2e5724192297b09e111ff07fd3fea28ed62..b1fa1810272e541905f9ac1536eeb39d
      const url::Origin& origin) {
    // Aegis 助手在侧栏和设置中复用同一份本机语言包。只对这个
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index 735d9e5c34654c27acfd89a93d49b32e04116723..96d189145702f81fcf27be9d7f6321c25e404b69 100644
+index 4ba47ed2a0abbcab6fc110850ec7d62b6673a263..11081e0b7b8ccdd66b507a426989ab9ad98d9341 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -1110,6 +1110,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -311,12 +311,12 @@ index ab585c1e77436beee92fe5b5dd8f1f813c63d872..d88b32c3ab84d6ff7f124cb9c00105c6
      const {id, method, args} = data;
      if (typeof id !== 'string' || !/^settings-\d+$/.test(id) || typeof method !== 'string' || !Array.isArray(args)) return;
 diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
-index e2c80d66888e41455b1c59c6913f96f102c0672c..e294cf7127dbbd56ce196853afaa110439066742 100644
+index 63a6bd9dd12c87feaf3d60cb9c1f60214c96084b..6c2db3d03cd3606a8909e3c349923860d639866d 100644
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -143,6 +143,9 @@ function createRoutes(): SettingsRoutes {
-   // Root page.
-   r.BASIC = new Route('/');
+@@ -185,6 +185,9 @@ function createRoutes(): SettingsRoutes {
+     r.BASIC.section = 'home';
+   }
    r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
 +  if (loadTimeData.getBoolean('aegisLinkAvailable')) {
 +    r.AEGIS_LINK = r.AEGIS.createSection('/aegisLink', 'aegisLink', 'Aegis Link');
@@ -325,7 +325,7 @@ index e2c80d66888e41455b1c59c6913f96f102c0672c..e294cf7127dbbd56ce196853afaa1104
    r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
    if (loadTimeData.getBoolean('aegisProxyAvailable')) {
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index 78ea214cf5bff937a86f05c68ee8d05c1b630422..575c85e9fc7bd3c061c7703484fdcb0aeb33265a 100644
+index 08f3fe893ac218ffc250919142586677b6db8313..8336538fea1d3a6ad1bf0f1e6e357602fc27c9a8 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -15,6 +15,7 @@ import {loadTimeData} from './i18n_setup.js';
@@ -336,11 +336,11 @@ index 78ea214cf5bff937a86f05c68ee8d05c1b630422..575c85e9fc7bd3c061c7703484fdcb0a
    AEGIS_AI: Route;
    AEGIS_EXPERIMENTS: Route;
    AEGIS_DOWNLOADS: Route;
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 3171c0b4673cec55ed90b71edb792dea2efbcd31..e62df78c53d17d74c3b20d3cfa95788ba9b0408d 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -18,6 +18,11 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index d79f65d36de4376163c62f91df93ab0a49cf05bc..f2bbef123708706c9ccb1d07134794990acf6a9b 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -28,6 +28,11 @@ ${this.showResetProfileBanner_ ? html`
        <settings-aegis-page mode="home" class="cr-centered-card-container"></settings-aegis-page>
      ` : ''}
    </div>
@@ -353,7 +353,7 @@ index 3171c0b4673cec55ed90b71edb792dea2efbcd31..e62df78c53d17d74c3b20d3cfa95788b
      ${this.renderAegisPlugin_(this.routes_.AEGIS_AI) ? html`
        <settings-aegis-page mode="ai" class="cr-centered-card-container"></settings-aegis-page>
 diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index ab252bffbc04d95f3515c62fb47cba095ebcd1f2..eb4bfef50e4f763a2864bf15bcc5c2b4b019a0c6 100644
+index 3199ef5e943fe29c6193649e4af31c90b3345580..0ca686953f1c92e1ef3e46017bf6d841210c82ba 100644
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -296,8 +296,9 @@ export class SettingsMainElement extends SettingsMainElementBase {
@@ -369,7 +369,7 @@ index ab252bffbc04d95f3515c62fb47cba095ebcd1f2..eb4bfef50e4f763a2864bf15bcc5c2b4
        return !tool;
      }
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 6269d2e4b6fe7e926f5a82e00e26d3b355921246..92d61668f5047c8e15dc20cb7caef68e702b5d4c 100644
+index b7bfc6ff6e472d598c0ce8b54fcf4363e957056f..f477d8949e26ebab7cd2844747d726b418d767ee 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -1265,7 +1265,7 @@ void ProfileMenuView::BuildFeatureButtons() {
@@ -568,7 +568,7 @@ index 0d8dff554a2d409965523a672f03a34c71c46909..50e041a47ab0bf04dbe6a700573146fd
        completed_ = false;
      }
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 379dd6aa52e9f92b64a9c35fda54012f536821f0..f0d9e5cbae7e7e45019c6a613b01af32423917da 100644
+index 2934b6c49b783ecffbcde9e665f560f30dc8a9ee..87e0097a1a932d8a75a913e347ffd665bebc6fd1 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -22,7 +22,7 @@
@@ -617,7 +617,7 @@ index 3c6793c30d1959609afbbb8b788207bb8b9795cd..d923ccf23c24ae60b0903e8518d2df48
  inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
  inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index 776cfed3d20c73d19de431ec1675500918968e65..564118740b0c4deae23b85202d20ce5bfdd19039 100644
+index adee257fe17b20e8743ac54aae3f22b824b2411a..e7e9fe4cec3af8e0e402441ba8e14b25113ed6bd 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
 @@ -5994,8 +5994,8 @@ blink::StorageKey RenderFrameHostImpl::CalculateStorageKey(
@@ -632,7 +632,7 @@ index 776cfed3d20c73d19de431ec1675500918968e65..564118740b0c4deae23b85202d20ce5b
      // when determining storage access. Thus, we construct all extension frame
      // StorageKeys as first-party using the extension origin.
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 8c39e6df713acf0099255e4db986f6e710c7016b..71c75ba0fb1f4e4944037cde89be989abbaf1f5c 100644
+index d3888e568f8a3442e0cb6eac289789b9974c5771..9dd678eb52c4c7216bd1aad61a2fae1c8f0032d1 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -3068,6 +3068,12 @@ class CONTENT_EXPORT ContentBrowserClient {

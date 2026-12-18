@@ -8,7 +8,7 @@ Subject: [PATCH] aegis assistant selection test fake
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 27afc37ac2ce6f73c2009f1dc4c39d8da14aa1af..9b07dd8391ddc893a5324c44fa42af4b83dfe2df 100644
+index 03d8ba5022376d4437a74f2ea2d22ee761c360eb..d613bf96a3d9e29333ab7a258eb64045193ac5df 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 @@ -5306,8 +5306,8 @@ TEST_F(AIPageContentAgentTest, AssistantSelectionSkipsUnselectableMiddle) {

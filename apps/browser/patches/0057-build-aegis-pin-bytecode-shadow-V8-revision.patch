@@ -6,9 +6,9 @@ Subject: [PATCH] build(aegis): pin bytecode shadow V8 revision
 ---
 
 diff --git a/v8 b/v8
-index 87d7094b57ea42ac78cc43b88db46808eca9829f..e9936acabd811645d3f78a7dae26a82d6d1fabe4 160000
+index ac27cdef9f6b34eb0df0842974001cc4fcca4dbc..2528657885ce91de2b35d2cc637e6383b8ae3dcd 160000
 --- a/v8
 +++ b/v8
 @@ -1 +1 @@
--Subproject commit 87d7094b57ea42ac78cc43b88db46808eca9829f
-+Subproject commit e9936acabd811645d3f78a7dae26a82d6d1fabe4
+-Subproject commit ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
++Subproject commit 2528657885ce91de2b35d2cc637e6383b8ae3dcd

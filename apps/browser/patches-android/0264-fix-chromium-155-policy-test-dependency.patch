@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/policy/BUILD.gn b/chrome/browser/policy/BUILD.gn
-index 999a6db3324d125854af452e1290a304b0604cee..5ff20f872948b2c1e013ca34fe30226dceadf451 100644
+index 9a3020f3cf76bf73b6f911eedeed8b3585b6d006..5b0f260698a4d93e7e911a3bc0c9d070e11ba705 100644
 --- a/chrome/browser/policy/BUILD.gn
 +++ b/chrome/browser/policy/BUILD.gn
 @@ -862,7 +862,6 @@ source_set("unit_tests") {

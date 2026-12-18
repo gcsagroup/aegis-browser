@@ -325,16 +325,34 @@ test('设置目录采用九个一级分类，搜索结果保留所属分类与�
 
 test('原生侧栏按目录显示设置入口，保留 Link、脚本和全部功能子页', t => {
   const {entries} = catalogEntries();
-  const menu = read('settings/settings_menu/settings_menu.html');
   const visible = entries.filter(item => !item.searchOnly);
-  const html = (strings, ...values) => strings.reduce((value, part, i) =>
-    value + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), '');
-  const render = new Function('html', 'return html`' + menu + '`');
-  const dom = new JSDOM(render.call({
+  // 执行完整模板函数，同时核对事件传递和侧栏中的原生入口。
+  const menu = {};
+  const bindings = new Map();
+  function html(strings, ...values) {
+    return strings.reduce((value, part, i) => {
+      const event = part.match(/@(iron-activate|click)="$/);
+      if (event) bindings.set(event[1], values[i]);
+      const text = Array.isArray(values[i]) ? values[i].join('') : values[i] ?? '';
+      return value + part + (event ? '' : text);
+    }, '');
+  }
+  vm.compileFunction(ts.transpileModule(read('settings/settings_menu/settings_menu.html.ts'), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+  }).outputText, ['exports', 'require'])(menu, path => {
+    assert.equal(path, 'chrome://resources/lit/v3_0/lit.rollup.js');
+    return {html};
+  });
+  const onIronActivate_ = () => {};
+  const onLinkClick_ = () => {};
+  const dom = new JSDOM(menu.getHtml.call({
+    onIronActivate_, onLinkClick_,
     categories_: visible.filter(item => !['link', 'people', 'autofill'].includes(item.id)),
     account_: visible.find(item => item.id === 'link'), profile_: visible.find(item => item.id === 'people'),
     autofill_: visible.find(item => item.id === 'autofill'), activeGroup_: visible[0].group,
-  }, html));
+  }));
+  assert.equal(bindings.get('iron-activate'), onIronActivate_);
+  assert.equal(bindings.get('click'), onLinkClick_);
   t.after(() => dom.window.close());
   const route = read('settings/route.ts');
   for (const page of ['Link','Proxy','Privacy','Enhancements','Scripts','Reading','Ocr','Gestures','Ai','Downloads','Tools','Experiments']) {
@@ -345,7 +363,7 @@ test('原生侧栏按目录显示设置入口，保留 Link、脚本和全部功
   }
   assert.equal(dom.window.document.querySelector('#about-menu cr-icon').getAttribute('icon'), 'cr:info');
   assert.equal(dom.window.document.querySelector('#extensionsLink').getAttribute('target'), '_blank');
-  assert(!read('settings/privacy_page/privacy_page.html').includes('aegisLinkRow'));
+  assert(!read('settings/privacy_page/privacy_page.html.ts').includes('aegisLinkRow'));
   assert(!read('settings/privacy_page/privacy_page.ts').includes('onAegisSettingsClick_'));
   assert.ok(entries.every(item => !['settings:code', 'settings:appearance'].includes(item.icon)));
 });
@@ -422,7 +440,7 @@ test('盾牌的本站设置仅按当前资料的标签预填，区分精确规�
 
 // 两个旧书签均替换为原生设置路由。脚本标识只作为片段，不能改变跳转来源。
 test('代理与脚本使用设置侧栏，旧脚本深链接保留目标标签与草稿', () => {
-  const main = read('settings/settings_main/settings_main.html');
+  const main = read('settings/settings_main/settings_main.html.ts');
   const path = read('settings/route.ts');
   const {entries} = catalogEntries();
   for (const [file, route, mode] of [['enhancements', 'aegisScripts', 'scripts'], ['proxy', 'aegisProxy', 'proxy']]) {

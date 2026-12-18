@@ -10,10 +10,10 @@ Subject: [PATCH] fix(browser): preserve persisted Aegis context menu UMA
  2 files changed, 14 insertions(+), 14 deletions(-)
 
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index e3780e1d63c750bf890bd2bdb72d07309ac04f34..b351a84540b2d41bf1e8e3ce067cf3c93cf94e63 100644
+index 5c2a98cc4e4cd67ed681a99c326ddb678397df1a..920dd04d455e9a21237caabe69e3218ec4768220 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -722,11 +722,11 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -742,11 +742,11 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 167},
         {IDC_CONTENT_CONTEXT_SAVE_TO_MEMORY_BANKS, 168},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 169},
@@ -26,10 +26,10 @@ index e3780e1d63c750bf890bd2bdb72d07309ac04f34..b351a84540b2d41bf1e8e3ce067cf3c9
 +       {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 172},
 +       {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 173},
 +       {IDC_CONTENT_CONTEXT_INDIGO, 174},
+        {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 175},
         // To add new items:
         //   - Add one more line above this comment block, using the UMA value
-        //     from the line below this comment block.
-@@ -774,9 +774,9 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -795,9 +795,9 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_CONTENT_CONTEXT_GLICSHAREIMAGE, 32},
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 33},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 34},
@@ -43,7 +43,7 @@ index e3780e1d63c750bf890bd2bdb72d07309ac04f34..b351a84540b2d41bf1e8e3ce067cf3c9
         //   - Add one more line above this comment block, using the UMA value
         //     from the line below this comment block.
 diff --git a/tools/metrics/histograms/metadata/ui/enums.xml b/tools/metrics/histograms/metadata/ui/enums.xml
-index 90be50895611d3563471a31f2c2eab8c913cb861..2995971450a8619659c38e000d8a58d6b41898bf 100644
+index 52df9fd247f100dc213284e189084976f7b282e9..989113b4f9124c466db24582e74b3170d739f82f 100644
 --- a/tools/metrics/histograms/metadata/ui/enums.xml
 +++ b/tools/metrics/histograms/metadata/ui/enums.xml
 @@ -80,9 +80,9 @@ chromium-metrics-reviews@google.com.
@@ -72,6 +72,6 @@ index 90be50895611d3563471a31f2c2eab8c913cb861..2995971450a8619659c38e000d8a58d6
 +  <int value="172" label="IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE"/>
 +  <int value="173" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
 +  <int value="174" label="IDC_CONTENT_CONTEXT_INDIGO"/>
+   <int value="175" label="IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS"/>
  </enum>
  
- <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:RenderViewContextMenuItem) -->

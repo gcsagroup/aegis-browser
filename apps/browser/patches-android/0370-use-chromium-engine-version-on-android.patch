@@ -106,15 +106,15 @@ index 4b76dfc87b55e60f05b86dc6470d56831fda2db8..15a0ab2f2b3eaf6494e60d1c6d108974
  #endif
  
 diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
-index 447ebfd934f2f39674e8680ed3b9a560c06df6b3..809547866ec6836e7f614204a48e5bb80e458e21 100644
+index 5362cf1eb3e7bded77513d79b64ed8d05848c225..809547866ec6836e7f614204a48e5bb80e458e21 100644
 --- a/chrome/browser/ui/webui/help/aegis_github_update.h
 +++ b/chrome/browser/ui/webui/help/aegis_github_update.h
 @@ -21,8 +21,8 @@ class SimpleURLLoader;
  
  namespace aegis {
  // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
--inline constexpr char kProductVersion[] = "9.2.0.372";
--inline constexpr char kProductVersionLabel[] = "Ver 9.2 (372)";
+-inline constexpr char kProductVersion[] = "9.2.0.378";
+-inline constexpr char kProductVersionLabel[] = "Ver 9.2 (378)";
 +inline constexpr char kProductVersion[] = "9.2.0.381";
 +inline constexpr char kProductVersionLabel[] = "Ver 9.2 (381)";
  inline constexpr char kReleaseAPI[] =

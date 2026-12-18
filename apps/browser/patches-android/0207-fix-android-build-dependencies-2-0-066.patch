@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index fd41844d964e47dddbe82fe9cf8eebed2504c8d4..96c8fef78b6b4c8307ead888f0bdc7a4d769bd22 100644
+index 490382b7dd7b5d525a76a54ce5cb96560d880576..1200b36c8527279a52ef851ef4f270f928b7d4a7 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1511,6 +1511,7 @@ source_set("core") {
@@ -73,7 +73,7 @@ index 04e77a74a0b460d04fd3386f8cfa963fdb8b7710..fdc7986171fe78e49cb0cb730e03985e
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #endif
 diff --git a/chrome/browser/policy/BUILD.gn b/chrome/browser/policy/BUILD.gn
-index 5ff20f872948b2c1e013ca34fe30226dceadf451..999a6db3324d125854af452e1290a304b0604cee 100644
+index 5b0f260698a4d93e7e911a3bc0c9d070e11ba705..9a3020f3cf76bf73b6f911eedeed8b3585b6d006 100644
 --- a/chrome/browser/policy/BUILD.gn
 +++ b/chrome/browser/policy/BUILD.gn
 @@ -862,6 +862,7 @@ source_set("unit_tests") {

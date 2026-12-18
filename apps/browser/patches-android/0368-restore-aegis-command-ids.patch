@@ -13,11 +13,11 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 2 insertions(+)
 
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index ba6554fa87034efb2aa1b27760310385714a5107..cd452e0dae9278e9e4407b3be82b409415596ba6 100644
+index 6d11784cef3ab656cb005f2c5c61cc2a756e36b6..6840f83977519a247f37525241bf33fa0987ca1e 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -286,6 +286,8 @@
- #define IDC_SHOW_TTC_MENU 40306
+@@ -287,6 +287,8 @@
+ #define IDC_OPEN_OTHER_DEVICE_TAB 40307
  #define IDC_SHOW_AEGIS                  40310
  #define IDC_SHOW_AEGIS_AGENT            40311
 +#define IDC_AEGIS_ENHANCEMENTS          40312

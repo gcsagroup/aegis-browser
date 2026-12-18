@@ -9,7 +9,7 @@ import {patchedResources} from './patch-resources.mjs';
 const download = 'chrome/android/java/src/org/chromium/chrome/browser/download/';
 const activity = download + 'AegisTorrentActivity.java';
 const resource = 'chrome/browser/resources/aegis/mobile_settings.ts';
-const patch = '0434-android-torrent-downloads.patch';
+const patch = '0440-android-torrent-downloads.patch';
 const current = patchedResources('patches-android', [activity, resource],
     '-unify-mobile-settings-and-handle-unloaded-tabs-252.patch');
 const manager = current.get(activity);

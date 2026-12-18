@@ -17,6 +17,24 @@ spec.loader.exec_module(ci)
 
 
 class CandidateTests(unittest.TestCase):
+    def test_torrent_needs_safety_and_transfer_without_retries(self):
+        safety = 'AegisTorrentSafetyTest.RejectsSymlinkEntry'
+        transfer = 'AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds'
+
+        def summary(*cases):
+            return {'all_tests': list(cases), 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in cases}]}
+
+        self.assertEqual(ci.torrent_cases(summary(safety, transfer)), [safety, transfer])
+        for invalid in [summary(), summary(safety), summary(transfer)]:
+            with self.assertRaises(ValueError):
+                ci.torrent_cases(invalid)
+        for attempts in [[], [{'status': 'SKIPPED'}], [{'status': 'FAILURE'}, {'status': 'SUCCESS'}]]:
+            invalid = summary(safety, transfer)
+            invalid['per_iteration_data'][0][transfer] = attempts
+            with self.assertRaises(ValueError):
+                ci.torrent_cases(invalid)
+
     def test_windows_number_only_cache_still_rejects_reuse_with_mac_serial(self):
         header = ('inline constexpr char kProductVersion[] = "9.2.0.378";\n'
                   'inline constexpr char kProductVersionLabel[] = "Ver 9.2.0 (378)";\n'
@@ -49,14 +67,46 @@ class CandidateTests(unittest.TestCase):
         mac, win, android = (ci.build_targets(name, features) for name in ('mac', 'windows', 'android'))
         for desktop in (mac, win):
             self.assertIn('aegis_gesture_unittests', desktop)
+            self.assertEqual(desktop.count('aegis_torrent_unittests'), 1)
             self.assertEqual(desktop.count('interactive_ui_tests'), 1)
         self.assertNotIn('aegis_gesture_unittests', android)
+        self.assertNotIn('aegis_torrent_unittests', android)
         self.assertIn('aegis_uninstall_view_unittests', win)
         self.assertNotIn('aegis_uninstall_view_unittests', mac)
         self.assertIn('access_internal_test_core_mac_unittests', mac)
         self.assertNotIn('access_internal_test_core_mac_unittests', win)
         future = [{'id': 'next', 'platforms': ['android-arm64'], 'nativeTargets': ['new_unittests']}]
         self.assertIn('new_unittests', ci.build_targets('android', future))
+
+    def test_link_requires_history_and_both_account_cases(self):
+        feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'aegis-link-desktop-sync')
+        cases = {
+            'components_unittests': ['HistoryQueryResult.RangeCompletionRequiresExplicitFinalPage'],
+            'aegis_browser_unittests': ['AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView',
+                                        'AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage'],
+        }
+        self.assertEqual(set(feature['nativeTargets']), set(cases))
+        for tests in cases.values():
+            self.assertTrue(set(tests) <= set(feature['testFilters']))
+
+        def emit(argv, cwd, log, source, minimum):
+            tests = cases[Path(argv[0]).stem]
+            path = Path(next(a.split('=', 1)[1] for a in argv if str(a).startswith('--test-launcher-summary-output=')))
+            path.write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in tests}]}), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(ci, 'run', side_effect=emit):
+            root = Path(directory)
+            def verify(platform):
+                return ci.run_filtered_tests(feature, platform, root, root, root, 0, prefix='link-', suite='账号同步')
+
+            self.assertEqual(verify('windows')['executed'], 3)
+            cases['aegis_browser_unittests'].pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                verify('mac')
+            cases['components_unittests'].clear()
+            with self.assertRaisesRegex(ValueError, '清单为空'):
+                verify('windows')
 
     def test_gesture_summary_requires_all_selected_cases_once(self):
         case = 'AegisGestureSettingsTest.Practice'

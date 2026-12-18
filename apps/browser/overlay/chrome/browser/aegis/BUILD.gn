@@ -464,6 +464,7 @@ if (!is_android) {
       "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/browser/ui/toolbar",
       "//chrome/browser/ui/toolbar/pinned_toolbar",
+      "//chrome/browser/ui/views/frame:browser_view_header",
       "//chrome/browser/ui/views/side_panel",
       "//chrome/browser/ui/views/toolbar",
       "//chrome/browser/ui/webui/aegis_agent",
@@ -503,10 +504,7 @@ if (!is_android) {
     }
     if (is_win && current_cpu == "x64") {
       # 盾牌宽度回归从真实工具栏按钮打开原生弹窗。
-      deps += [
-        "//chrome/browser/ui/views/frame:browser_view_header",
-        "//ui/views:test_support",
-      ]
+      deps += [ "//ui/views:test_support" ]
     }
   }
 

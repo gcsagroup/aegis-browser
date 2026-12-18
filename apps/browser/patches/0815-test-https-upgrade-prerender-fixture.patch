@@ -1,0 +1,40 @@
+From 1ab17ffbf0af95326afd2381ebf3384c3ef081e0 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?test(browser):=20=E9=9A=94=E7=A6=BB=E9=A2=84?=
+ =?UTF-8?q?=E6=B8=B2=E6=9F=93=E4=BC=9A=E8=AF=9D=E4=BB=A5=E5=AE=9E=E9=99=85?=
+ =?UTF-8?q?=E9=AA=8C=E8=AF=81=20HTTPS=20=E7=9A=84=E6=A0=87=E7=AD=BE?=
+ =?UTF-8?q?=E7=8A=B6=E6=80=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ssl/https_upgrades_browsertest.cc | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/chrome/browser/ssl/https_upgrades_browsertest.cc b/chrome/browser/ssl/https_upgrades_browsertest.cc
+index 11b26e3395413ece5552cbc89ab83f76115e0764..f0686ddd8e2f3d2c1ec0ff139608db901e56c976 100644
+--- a/chrome/browser/ssl/https_upgrades_browsertest.cc
++++ b/chrome/browser/ssl/https_upgrades_browsertest.cc
+@@ -18,6 +18,7 @@
+ #include "base/test/simple_test_clock.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
+ #include "chrome/browser/captive_portal/captive_portal_service_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/extensions/api/settings_private/generated_prefs.h"
+@@ -5376,6 +5377,12 @@ IN_PROC_BROWSER_TEST_F(HttpsUpgradesPrerenderBrowserTest,
+   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), initial_url));
+   ASSERT_EQ(initial_url, web_contents()->GetLastCommittedURL());
+ 
++  // 默认增强会话阻止预渲染，由 AccessBrowserRequestAdapterBrowserTest
++  // 单独验证。仅分离本测试标签的会话，让下方断言实际经过 HTTPS 升级。
++  ASSERT_TRUE(aegis::EnhancementTabHelper::FromWebContents(web_contents()));
++  web_contents()->RemoveUserData(aegis::EnhancementTabHelper::UserDataKey());
++  ASSERT_FALSE(aegis::EnhancementTabHelper::FromWebContents(web_contents()));
++
+   state->ClearHttpsOnlyModeAllowlist();
+   ASSERT_FALSE(state->IsHttpAllowedForHost(
+       prerender_url.GetHost(),

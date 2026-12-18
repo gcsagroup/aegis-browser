@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 7870a07a1f0286fbd43bf9bcdd0a21f2e5ceb8a4..b8579a9589d8fd8269221148cd81e5e5a90ff718 100644
+index 9ece1c11e3ec8a2618b6099215884df30e47dd9b..2e88a152d1c533aaeeff69d05db93d2acb40311a 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
 @@ -212,12 +212,12 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {

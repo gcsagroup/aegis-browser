@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index cd452e0dae9278e9e4407b3be82b409415596ba6..1322e9ca6958eaa25885a0ebcc9d866dd9431197 100644
+index 6840f83977519a247f37525241bf33fa0987ca1e..71baf41d58ed85e9a964432fd9d08ebbf060f65f 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
 @@ -288,6 +288,7 @@
@@ -402,7 +402,7 @@ index 0000000000000000000000000000000000000000..47ec02145c689ddfc9c695c1bc9887e2
 +
 +#endif  // CHROME_BROWSER_AEGIS_WEBPAGE_CAPTURE_H_
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 479acac25f60924472901764a3771a30ff5b05fa..b351a84540b2d41bf1e8e3ce067cf3c93cf94e63 100644
+index 6d28c70d91ccc1044cbcf6cbac8c88a19387ec5b..920dd04d455e9a21237caabe69e3218ec4768220 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -51,6 +51,7 @@
@@ -413,7 +413,7 @@ index 479acac25f60924472901764a3771a30ff5b05fa..b351a84540b2d41bf1e8e3ce067cf3c9
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/context_hub/context_hub_service.h"
  #include "chrome/browser/context_hub/context_hub_service_factory.h"
-@@ -2398,6 +2399,14 @@ void RenderViewContextMenu::AppendImageItems() {
+@@ -2445,6 +2446,14 @@ void RenderViewContextMenu::AppendImageItems() {
    menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_COPYIMAGELOCATION,
                                    IDS_CONTENT_CONTEXT_COPYIMAGELOCATION);
  
@@ -428,7 +428,7 @@ index 479acac25f60924472901764a3771a30ff5b05fa..b351a84540b2d41bf1e8e3ce067cf3c9
    // Don't double-add for linked images, which also add the item.
    if (params_.link_url.is_empty()) {
      AppendQRCodeGeneratorItem(/*for_image=*/true, /*draw_icon=*/false,
-@@ -3782,6 +3791,8 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3869,6 +3878,8 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
        return navigation_allowed && params_.src_url.is_valid() &&
               (params_.src_url.GetScheme() != content::kChromeUIScheme);
  
@@ -437,7 +437,7 @@ index 479acac25f60924472901764a3771a30ff5b05fa..b351a84540b2d41bf1e8e3ce067cf3c9
      case IDC_CONTENT_CONTEXT_COPYIMAGE:
        return params_.has_image_contents;
  
-@@ -4203,6 +4214,9 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4294,6 +4305,9 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
        WriteURLToClipboard(params_.src_url, id);
        break;
  
@@ -905,7 +905,7 @@ index 0000000000000000000000000000000000000000..9dab32a708f6461b439269c7f72084e3
 +  parent.postMessage({type: 'ready'}, parentOrigin);
 +}
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index c2dec04fb2d6538488947442b97096950a28981c..edf797b4d5836f8b4529b57d217e120e39b85248 100644
+index 757e8cde2a6c51130e1853efa5f7704d909f6e2f..7d3d9a427eba3cbb4371846ea082b9c673153b05 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -3,6 +3,7 @@
@@ -935,7 +935,7 @@ index c2dec04fb2d6538488947442b97096950a28981c..edf797b4d5836f8b4529b57d217e120e
                                          IsAegisProfileSupported(profile));
    command_updater->UpdateCommandEnabled(IDC_PERFORMANCE,
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index a6a56b8c78c0bb8ac4473a9cc5fa51fc3c6e7715..383b98182b4e2a08fab2372b64d23977d6bab16e 100644
+index 2e4a1c3a603f2217d0d36ed76960410ab7924850..ffca18d687839c509aed30360d7ee7f1a78349b5 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -3,6 +3,7 @@
@@ -1468,7 +1468,7 @@ index 985530f170e99a99914bbf0d2046aa23b0754b94..033a9da15d33bda6082364335a78fc01
    map.AddUntrustedWebUIConfig(std::make_unique<AegisMarkdownUIConfig>());
  #endif
 diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-index ac0ce178f2471faeda3569f6dfdad5aa61206d8d..4e78e3a4e8f4d843c15a1529605157ddb8cff74c 100644
+index 60ce32100b40c505f0345bca91ed5300a70abbed..f014673edb98e487a4fa6028c1ff3bad9db4ae80 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 @@ -273,6 +273,7 @@ void RegisterChromeWebUIConfigs() {
@@ -1480,7 +1480,7 @@ index ac0ce178f2471faeda3569f6dfdad5aa61206d8d..4e78e3a4e8f4d843c15a1529605157dd
    map.AddWebUIConfig(std::make_unique<BluetoothInternalsUIConfig>());
    map.AddWebUIConfig(
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index 87a8b17b8fb9f341bbf6c9ad0809284fa4e19b41..ecf0b28d9897817ca7e62ba5c3a416a899e1801b 100644
+index 9a734636aa22a19dfd9a0d0fb5059100e4f8b63e..8f34e18a0e32fbfd89ef2647204e0fbd4ef367f1 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -888,7 +888,7 @@

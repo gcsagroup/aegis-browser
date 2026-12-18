@@ -215,7 +215,7 @@ index 1cb917885cbc483fae2d7c8b3c8b54bc28e95492..5d2e3d6bc1608e66041def4266079802
  
  }  // namespace aegis
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 263ae8524b8840043f5fd6105c0fe04457f28661..2deb39317b8dca9aec9e0aa5bb1285dead95a453 100644
+index de2027041307cadc9551c2adab9e3d0363332269..6baca32d4d440918b2905c410041f57f155c18bc 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -240,6 +240,7 @@
@@ -250,7 +250,7 @@ index 263ae8524b8840043f5fd6105c0fe04457f28661..2deb39317b8dca9aec9e0aa5bb1285de
      result.push_back(std::move(aegis_throttle));
    }
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index fdd05fad32252be538eef299e830625a6a3c96ba..fa7e9be8c37beac634608ec40e42e8d202749167 100644
+index 4d70dcc51931db85172aa7c2d0f196eec5c1cec1..3dcd667019d235b49a4b1c03dfd191adf7049b76 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
 @@ -19,6 +19,7 @@
@@ -270,7 +270,7 @@ index fdd05fad32252be538eef299e830625a6a3c96ba..fa7e9be8c37beac634608ec40e42e8d2
  #if !BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_DESKTOP_ANDROID)  // nocheck
    ttc::AiOverlayDialogController::RegisterProfilePrefs(registry);
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index a85eb865e50f1951ddc82e60c614d455de44bfc0..efe25d410e78aa94e6d81c30c2fba74e750eec7a 100644
+index b4ba2767a973db62482bdae5c46f6767d24df25b..a22834b48a5bad942739d5a0df45ddb8de0a4ac3 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
 @@ -126,6 +126,7 @@ source_set("misc") {
@@ -336,7 +336,7 @@ index 3f48f57c45ca671a3ed69550d0ebcbea46a2d7ca..b3c36514803df636190b9f6dc63822ef
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
    // The Platform Runtime header block is global rather than per-profile, so
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
-index 058f702e8bf94d1c14ea921c09712b31b5b410ca..431c23d4df74fc889c0000174b95b36f02961249 100644
+index 51c10fac386b8d54e8074f3e7221bf3824b7f619..4351e110271125449026678be7dfbac8a855fd54 100644
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
 @@ -497,6 +497,7 @@ group("dev_ui_resources") {
@@ -557,7 +557,7 @@ index 0000000000000000000000000000000000000000..b74beb6519a3dc8805082d34ed03145e
 +  void init();
 +});
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
-index 867d0cee383f40bd25250333374a6db70b72f625..0328c992d6da1c48c0083df5eee0a68f2eb47305 100644
+index c56b156d64f18081477e74b125b588b836665295..bb51e37a8be88ac86e1eb853099822f9e877fe36 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
 @@ -52,6 +52,7 @@ source_set("configs") {
@@ -808,7 +808,7 @@ index 0000000000000000000000000000000000000000..2a26d77cd2f0aaf51c7a4e224d595e72
 +
 +#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_UI_HANDLER_H_
 diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-index 105d9e9726a92518871a049ff44d8c8e0f488656..ac0ce178f2471faeda3569f6dfdad5aa61206d8d 100644
+index 4503ab6e3466f8ef43bbc21c151d2724cdb19ace..60ce32100b40c505f0345bca91ed5300a70abbed 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 @@ -3,6 +3,7 @@
@@ -955,7 +955,7 @@ index b5631d2a8d915c9209ee9499cedad28b0b43e79a..ea274a4dfb153198e7515603440de706
    // Request headers produced by the Platform Runtime library. Empty until the
    // browser has a value.
 diff --git a/chrome/common/webui_url_constants.cc b/chrome/common/webui_url_constants.cc
-index 6c6f8ffdf781850cb15b038d2e780147527392a9..3ddd7d70e6df6a43a4e45e5eb7c6b6efb78f4bb2 100644
+index 9a196abd0adea59380ea0ef52146a146410fc829..1536639e2d21058f6542241fa63628ce85cc6cf3 100644
 --- a/chrome/common/webui_url_constants.cc
 +++ b/chrome/common/webui_url_constants.cc
 @@ -120,6 +120,7 @@ bool IsSystemWebUIHost(std::string_view host) {
@@ -967,7 +967,7 @@ index 6c6f8ffdf781850cb15b038d2e780147527392a9..3ddd7d70e6df6a43a4e45e5eb7c6b6ef
        kChromeUIActorInternalsHost,
  #if !BUILDFLAG(IS_ANDROID)
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
-index 889032faeef0b4a8c6d92b4f4e085505dbffc127..7b75cb4bfbfbbe26251847b01ffe2ba4a79cf057 100644
+index 0ef7979f77d8c6ceaece4810aa3a3c4762a54836..46e6f6067e7ea90c27d578b1303b652e38c9319c 100644
 --- a/chrome/common/webui_url_constants.h
 +++ b/chrome/common/webui_url_constants.h
 @@ -364,6 +364,8 @@ inline constexpr char kChromeUIUserEducationInternalsHost[] =
@@ -980,7 +980,7 @@ index 889032faeef0b4a8c6d92b4f4e085505dbffc127..7b75cb4bfbfbbe26251847b01ffe2ba4
  inline constexpr char16_t kChromeUIVersionURL16[] = u"chrome://version/";
  inline constexpr char kChromeUIWebRtcLogsHost[] = "webrtc-logs";
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index b481c04cdac161c3f13ef5ff26dd9672ff715e44..19b6b64fb8ac0a453b8ba5b65ef222b290c1863c 100644
+index c9fd77741aa073566b3a936dfa44d6c37c36aecd..6e9346c8d680030f1a38d0800a27f66636373bd3 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -264,7 +264,14 @@ URLLoaderThrottleProviderImpl::CreateThrottles(
@@ -1000,7 +1000,7 @@ index b481c04cdac161c3f13ef5ff26dd9672ff715e44..19b6b64fb8ac0a453b8ba5b65ef222b2
      throttles.emplace_back(std::move(aegis_throttle));
    }
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index 3d8a3243322e2160ef29f062a6072ef0ce7094db..84d63297980ae0bd7f8fb4c9c68de4f6fe43b59e 100644
+index 0ec9775ff5ef527bd330ebadd0bb57a8e6daef0e..2dbf8dc9cc9da21a68f75786048b42a2ccaa73d9 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -887,6 +887,10 @@
@@ -1015,7 +1015,7 @@ index 3d8a3243322e2160ef29f062a6072ef0ce7094db..84d63297980ae0bd7f8fb4c9c68de4f6
      "META": {"sizes": {"includes": [10]}},
      "includes": [5200],
 diff --git a/ui/webui/resources/tools/build_webui.gni b/ui/webui/resources/tools/build_webui.gni
-index 8f2725b3a08510b66927cb7b0692b3e12023b637..ded848c355cb7b39efcaac5aee00449239e433bd 100644
+index aad117608f7d6ad1648f9ee9dca1714c8334888b..13d644b694fd307e966d5df8dfbb8ee840bdc102 100644
 --- a/ui/webui/resources/tools/build_webui.gni
 +++ b/ui/webui/resources/tools/build_webui.gni
 @@ -594,6 +594,7 @@ template("build_webui") {

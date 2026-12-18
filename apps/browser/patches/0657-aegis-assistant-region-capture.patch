@@ -20,7 +20,7 @@ Subject: [PATCH] aegis assistant region capture
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 2dd3cdae0893f34abe550fb3283d4b7a6d7b1d14..ef9b5cc96c291dc0cd98d12387e11ae398914e30 100644
+index d1106eca635fb1a5ab3bb0ee3bb50eb210a2df78..4406c149873f85fb8b7353e3b40f7baaffea81b2 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -2155,6 +2155,7 @@ source_set("unit_tests") {

@@ -39,7 +39,7 @@ index e43d63ce4f5a83d60dc9be545461946a29243180..3d281247297dda3db5897b3629be63cf
    color: var(--cr-secondary-text-color);
    padding: 12px 20px;
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index 1bb0d41c0eabe8f8fa9cfd8ffdb8a3d0630b6857..b6978b3e18601efe2373e50ad589d70eff2e363d 100644
+index 875e2621c8092d53705aab7664ae66d62ffe1da9..fa9b28abded88e0b0f396f0d91e552c4f9e8301c 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -67,7 +67,7 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -100,7 +100,7 @@ index 1bb0d41c0eabe8f8fa9cfd8ffdb8a3d0630b6857..b6978b3e18601efe2373e50ad589d70e
      </div>
      <div class="aegis-fixed">
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 14f919fefa29627abfb8e30567a74c345fb83336..a1b408051953044f78388f173fde03730135519e 100644
+index 04a970221414892804177c2fbc8a3acbc0d74430..3abafefc507b5fb8f0bd347bc0282c499fc6ebab 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -261,12 +261,12 @@ export class SettingsDownloadsPageElement extends

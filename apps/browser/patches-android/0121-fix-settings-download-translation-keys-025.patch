@@ -7,7 +7,7 @@ Subject: [PATCH] fix(settings): preserve concrete download translation keys on
 ---
 
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 32bfd343bbb4f601ebca3c7e58e9eb65eb41f84b..14f919fefa29627abfb8e30567a74c345fb83336 100644
+index 3b5b3f3e895cab5e6732dccd6df68e241bb0c89e..04a970221414892804177c2fbc8a3acbc0d74430 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -120,7 +120,7 @@ export class SettingsDownloadsPageElement extends

@@ -7,7 +7,7 @@ Subject: [PATCH] fix(build): declare Access panel and traffic test
 ---
 
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index a4ed795d42c5ee368012a52d7c0c38da3eb89e22..c1c0645922768ef77a711231c07dd8d8da6a4df6 100644
+index 0f3d7d5b680af830860186b237bca9c1e0866acd..5093f6d6c53641ac3c0af48e9762af02f39c155b 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -244,6 +244,7 @@ source_set("impl") {

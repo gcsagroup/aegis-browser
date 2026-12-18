@@ -8,7 +8,7 @@ Subject: [PATCH] fix(resources): reserve capacity for generated Aegis includes
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index ecf0b28d9897817ca7e62ba5c3a416a899e1801b..f939e24296f724a76b27d60bb97ca25823e259e9 100644
+index 8f34e18a0e32fbfd89ef2647204e0fbd4ef367f1..d5936d5a5605d9e13310893bad005b83a1c39c23 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -888,7 +888,7 @@

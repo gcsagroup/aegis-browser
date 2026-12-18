@@ -29,7 +29,7 @@ index 2cffbfc0e30d9d085f6a7dcff9c6ecafff0a4a86..d97a273991e7bc2f0c50a0030953d552
    </release>
  </grit>
 diff --git a/chrome/browser/ui/views/BUILD.gn b/chrome/browser/ui/views/BUILD.gn
-index ccf57b0555f916a0f330a9ab501ceb79f2b0fcf8..1376d8be7c791c0b4e97bd247b54e4359b9ae0d6 100644
+index 9310ab90af0366849a2a172fc45e0f96953570c8..e19bf6d428a1eb8a2720229388b41afe4c0cccc9 100644
 --- a/chrome/browser/ui/views/BUILD.gn
 +++ b/chrome/browser/ui/views/BUILD.gn
 @@ -8,6 +8,7 @@ import("//build/config/ui.gni")

@@ -1589,7 +1589,7 @@ index cebb45d41ce9211a93fd976c72a8f0e1a3ae17ce..9be4a12bd76a3f788905a85a763c6470
  #endif
  
 diff --git a/chrome/browser/resources/settings/BUILD.gn b/chrome/browser/resources/settings/BUILD.gn
-index 1c0c4ff2f4652cc65f2fccba029f1118d296d341..365c8225ca7bbf6a75d85154b1558ca2cf375c9f 100644
+index 4711b42145c6e7247e493d886038f64e1f8f4d12..4d740a196fb4f3ad6ba917642b653250450d9fe7 100644
 --- a/chrome/browser/resources/settings/BUILD.gn
 +++ b/chrome/browser/resources/settings/BUILD.gn
 @@ -156,6 +156,7 @@ build_webui("build") {
@@ -1970,7 +1970,7 @@ index 5b93452f99e75249c8114f5e97a01afeaee70992..153d5e1242ad597cd9a5d37929ddc080
    private onFrameMessage_ = (event: MessageEvent) => {
      for (const frame of this.shadowRoot?.querySelectorAll<HTMLIFrameElement>('iframe') || []) {
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index c1c0645922768ef77a711231c07dd8d8da6a4df6..795925adf97085afbb7adb6ab86cec5b672c3206 100644
+index 5093f6d6c53641ac3c0af48e9762af02f39c155b..0efd8356b625a2383c8733dcdf4397e1eb0ce031 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -244,6 +244,7 @@ source_set("impl") {

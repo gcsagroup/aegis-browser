@@ -9,7 +9,7 @@ Subject: [PATCH] Test passive omnibox permission dismissal outside input
  1 file changed, 3 insertions(+)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
-index 7f6c07901b6fc2528708c9b93ca27e269c81bb82..b5f6a325cbb4020857d9675ec749a2f820630da0 100644
+index 9e33b444681b842b0d8f72e1c7a6b0c895205320..2151747bd60b2cf8ae91f31ad98b96c8cffa71d8 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
 @@ -561,6 +561,9 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest,

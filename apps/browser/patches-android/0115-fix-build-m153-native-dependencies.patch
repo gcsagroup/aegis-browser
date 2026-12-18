@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/actor/BUILD.gn b/chrome/browser/actor/BUILD.gn
-index ad68e765e891bd1db2a16dfaf3a17c57147f414b..c4df7e019f02f99ac23439a1afddfe92773fdb3d 100644
+index 4e66898a12d7112aa06c688e5efc6f534aa7babe..5fdb1f2459ad70b60f20cc91cbaf6318588bf496 100644
 --- a/chrome/browser/actor/BUILD.gn
 +++ b/chrome/browser/actor/BUILD.gn
 @@ -527,6 +527,7 @@ source_set("unit_tests") {
@@ -77,7 +77,7 @@ index 0a6c89102a9ca5fb0f3cb1f5db43bdca848a1b00..f870d8c2233a2f64363e277a0432fef3
      "//url",
    ]
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 909d79882906d08c7f6069bd5cb88886acc80df1..18c3fb105b9af09cd1ad4e877c609db01159b388 100644
+index e8f295dccd61304faf369882f0de8192e1c01058..5b49b3818cc859c0ba37b71768a2f84eff3ab2c0 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
 @@ -703,6 +703,7 @@ if (enable_devtools_frontend) {
@@ -89,7 +89,7 @@ index 909d79882906d08c7f6069bd5cb88886acc80df1..18c3fb105b9af09cd1ad4e877c609db0
        "//chrome/test/base:browser_test_waiters",
        "//chrome/test/base:chrome_test_utils",
 diff --git a/chrome/browser/download/BUILD.gn b/chrome/browser/download/BUILD.gn
-index 6f9c54ba8b703bb3980db184c362004fcfd7ee49..8d381ee06d3ddc6423d20144e214483aba477fe8 100644
+index e53bae850645e3a7960eebbbf744badedb1154db..47c60f87c876cda0fa99e0ec68b2789a9e315fca 100644
 --- a/chrome/browser/download/BUILD.gn
 +++ b/chrome/browser/download/BUILD.gn
 @@ -187,6 +187,7 @@ source_set("impl") {
@@ -101,7 +101,7 @@ index 6f9c54ba8b703bb3980db184c362004fcfd7ee49..8d381ee06d3ddc6423d20144e214483a
      "//chrome/browser/content_settings:content_settings_factory",
      "//chrome/browser/content_settings:content_settings_util",
 diff --git a/chrome/browser/download/download_ui_model.cc b/chrome/browser/download/download_ui_model.cc
-index c751e061e68d2da00870bb3c96542a6056a8c9dc..be4d6fe5f31772872425b884a7fcc18a6dceb111 100644
+index 238c5b46253d6249894e31f00f10b1710e83df6a..237f1b7b03b0a111c46febc918d7b76a26683f35 100644
 --- a/chrome/browser/download/download_ui_model.cc
 +++ b/chrome/browser/download/download_ui_model.cc
 @@ -31,7 +31,7 @@
@@ -114,7 +114,7 @@ index c751e061e68d2da00870bb3c96542a6056a8c9dc..be4d6fe5f31772872425b884a7fcc18a
  #include "components/enterprise/common/proto/connectors.pb.h"
  #include "components/google/core/common/google_util.h"
 diff --git a/chrome/browser/policy/BUILD.gn b/chrome/browser/policy/BUILD.gn
-index 0cccae20d6c63a797a8aa7d6b2ccf267fea0eef2..5ff20f872948b2c1e013ca34fe30226dceadf451 100644
+index 0bfc18fe22d654f575a75394e738b85729399f1c..5b0f260698a4d93e7e911a3bc0c9d070e11ba705 100644
 --- a/chrome/browser/policy/BUILD.gn
 +++ b/chrome/browser/policy/BUILD.gn
 @@ -854,6 +854,7 @@ source_set("unit_tests") {
@@ -126,7 +126,7 @@ index 0cccae20d6c63a797a8aa7d6b2ccf267fea0eef2..5ff20f872948b2c1e013ca34fe30226d
      "//chrome/browser/prefs",
      "//chrome/browser/ui:enterprise_startup_dialog",
 diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
-index f73a22f47658fc998b277c3297e3163c34743884..33bb61b484f1d268052202934302c6fdcfb2a6b7 100644
+index fd4a1c2e2008ca3defc993befef944e6106f019c..44d0bf61c61c321094e490deac443c1f094ac3be 100644
 --- a/chrome/browser/prefs/BUILD.gn
 +++ b/chrome/browser/prefs/BUILD.gn
 @@ -67,6 +67,7 @@ source_set("impl") {
@@ -151,7 +151,7 @@ index 37190d277854082681196c59b7ed5b01d4a71d7b..30350b6e0beda5b7ac800bf7dd59f83b
  #include "net/base/load_flags.h"
  #include "net/http/http_response_headers.h"
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index e5ea009179efb17dcb7bc94f18ecc297d46486bc..bc04439340d2a32ce6b472e771d7e909da39f37f 100644
+index 31418c559dedb63b6a0cc13a4dc4c0b305806002..2d0ebe61985a77194dbb87304348a9a396101ae5 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
 @@ -390,6 +390,7 @@ source_set("renderer_updater") {
@@ -179,7 +179,7 @@ index e5ea009179efb17dcb7bc94f18ecc297d46486bc..bc04439340d2a32ce6b472e771d7e909
      "//base",
      "//base/test:test_support",
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index d49e0ebc96a66f01f04272d0a56365246475ef06..e2800acb61d9dafdb0bd581dc0dae9d5b491fa8c 100644
+index 82728fc920375fac39e3e853be19e3a2b786d104..07a8de7abc4fef44eef291061bfe4cd30680f8e7 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -24,6 +24,7 @@ source_set("toolbar") {
@@ -191,7 +191,7 @@ index d49e0ebc96a66f01f04272d0a56365246475ef06..e2800acb61d9dafdb0bd581dc0dae9d5
      "//components/google/core/common",
      "//components/offline_pages/buildflags",
 diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn b/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
-index 5e84c2fa588c9856be06569a8b35b9c51fae502e..7711eeb5856a38dc57e5eefaa55899de5f9db89d 100644
+index a7de8f84038a294ce92b0944515555bde6cf1cd1..0fccdd169ce0846a8f94400ca3990e6a2d50668c 100644
 --- a/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
 @@ -50,6 +50,7 @@ source_set("impl") {
@@ -298,7 +298,7 @@ index d28415e7be0b16c452da64a4a7d584a80f7687d4..1ae65720cd7b5b186b3945b8cba8d0e0
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
-index a669b28f1b5fd7fc6ad6fc34473d75c2d6a61ca1..cf8e5e70d8d137bf024a1d2ff47b3f744e684424 100644
+index 9b02231934cfaa23ec19db021c334e4ae6dbc89b..3ce03a7652d79849fe495df7bc73e7caaee40414 100644
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
 @@ -201,6 +201,7 @@ source_set("impl") {
@@ -340,7 +340,7 @@ index c7d10302b4503510bdb75239ea6d4cbb503545b3..bf755f7218fadf8dd201764f40a6bb85
  // request is handled.
  COMPONENTS_DOWNLOAD_EXPORT base::TimeDelta GetParallelRequestDelayConfig();
 diff --git a/components/download/public/common/download_features.h b/components/download/public/common/download_features.h
-index 01ee84be65fc124d5860dc0ccf2d548c9c74245a..acb1610f0adfc9b7290e5b9a689bb3edab051d80 100644
+index ae75ee22c14299f21be792d07325e8ef02955a79..6768622f84ae8d5f438f5322376254d54fccebff 100644
 --- a/components/download/public/common/download_features.h
 +++ b/components/download/public/common/download_features.h
 @@ -10,6 +10,10 @@

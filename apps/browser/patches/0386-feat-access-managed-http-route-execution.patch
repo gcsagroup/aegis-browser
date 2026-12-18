@@ -220,7 +220,7 @@ index 0000000000000000000000000000000000000000..bbb911db7c436f97bac0de13acdca206
 +}  // namespace
 +}  // namespace aegis_access
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index bf1acbf7f822b69522f28df5e82c7de99b542d8a..a5c29dc0518f15bd4323863df99981cf02b1c961 100644
+index f73f55ba586dbbf11ef967e8afc9a16b03300ad2..1b2064beb97c3d5c7f6eda14daf7208affe55a82 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -2702,6 +2702,11 @@ void HttpNetworkTransaction::RecordStreamRequestResult(int result) {
@@ -236,7 +236,7 @@ index bf1acbf7f822b69522f28df5e82c7de99b542d8a..a5c29dc0518f15bd4323863df99981cf
      stream_->GetSSLInfo(&response_.ssl_info);
      if (response_.ssl_info.is_valid() &&
 diff --git a/net/http/http_stream_factory_job.cc b/net/http/http_stream_factory_job.cc
-index 273f77976652ec34ee2018d170d4fef261b79223..ef3ed18364fe91bb262c089e19268a713a47fd94 100644
+index bb27e5bc397dfbfa587f25e33170d7901606c941..417643d255791de402c3a71e6af2bca20d0bd237 100644
 --- a/net/http/http_stream_factory_job.cc
 +++ b/net/http/http_stream_factory_job.cc
 @@ -143,10 +143,11 @@ HttpStreamFactory::Job::Job(
@@ -277,7 +277,7 @@ index 273f77976652ec34ee2018d170d4fef261b79223..ef3ed18364fe91bb262c089e19268a71
    return OK;
  }
 diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
-index 90159800b2d90681197d351f857a1b4a6f09ea4c..f74e25cffe6c2d100d34cabd5328f9a751ec21c3 100644
+index 2783d4d0b573e5767911e0b9314edee9565c3e16..1371c122de4cc3972fbd94c7d06d1f46cc4d3feb 100644
 --- a/net/http/http_stream_factory_job_controller.cc
 +++ b/net/http/http_stream_factory_job_controller.cc
 @@ -4,6 +4,8 @@
@@ -286,10 +286,10 @@ index 90159800b2d90681197d351f857a1b4a6f09ea4c..f74e25cffe6c2d100d34cabd5328f9a7
  
 +#include "net/http/access_proxy_route.h"
 +
+ #include <algorithm>
  #include <string>
  #include <utility>
- 
-@@ -158,7 +160,8 @@ HttpStreamFactory::JobController::JobController(
+@@ -159,7 +161,8 @@ HttpStreamFactory::JobController::JobController(
        is_preconnect_(is_preconnect),
        is_websocket_(is_websocket),
        enable_ip_based_pooling_for_h2_(enable_ip_based_pooling_for_h2),
@@ -299,7 +299,7 @@ index 90159800b2d90681197d351f857a1b4a6f09ea4c..f74e25cffe6c2d100d34cabd5328f9a7
        delay_main_job_with_available_spdy_session_(
            delay_main_job_with_available_spdy_session),
        management_config_(http_request_info.connection_management_config),
-@@ -840,6 +843,16 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
+@@ -880,6 +883,16 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
  
    next_state_ = STATE_RESOLVE_PROXY_COMPLETE;
  
@@ -316,7 +316,7 @@ index 90159800b2d90681197d351f857a1b4a6f09ea4c..f74e25cffe6c2d100d34cabd5328f9a7
    if (request_info_.load_flags & LOAD_BYPASS_PROXY) {
      proxy_info_.UseDirect();
      return OK;
-@@ -1573,6 +1586,12 @@ int HttpStreamFactory::JobController::ReconsiderProxyAfterError(Job* job,
+@@ -1619,6 +1632,12 @@ int HttpStreamFactory::JobController::ReconsiderProxyAfterError(Job* job,
    DCHECK_EQ(1, GetJobCount());
    DCHECK(!proxy_resolve_request_);
  

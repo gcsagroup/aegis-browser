@@ -1,0 +1,30 @@
+From a7067a5ac90810462da55bcef6bf0c3aab6afb30 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?build(browser)=EF=BC=9A=E5=8D=87=E7=BA=A7?=
+ =?UTF-8?q?=E5=88=B0=20Ver=2012.0.0=20(459)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 12c72d9f9a74cc66c0ebc570a84a345b4e4eff8b..2defccf3501952229e4eb6501c6039a5d1eafe6c 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.458";
+-inline constexpr unsigned kMacInstallSerial = 458;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (458)";
++inline constexpr char kProductVersion[] = "12.0.0.459";
++inline constexpr unsigned kMacInstallSerial = 459;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (459)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

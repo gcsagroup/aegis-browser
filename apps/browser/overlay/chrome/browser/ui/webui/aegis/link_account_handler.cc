@@ -281,8 +281,8 @@ void LinkAccountHandler::HistoryReady(std::string callback,
     RejectJavascriptCallback(id, base::Value("unavailable"));
     return;
   }
-  // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
-  if (account != user_id_ || !rows.reached_beginning()) {
+  // 账号必须仍然有效，后端也必须明确返回最后一页。查询失败或截断时禁止合并和写回。
+  if (account != user_id_ || !rows.is_range_complete()) {
     RejectJavascriptCallback(
         id, base::Value(account == user_id_ ? "unavailable" : "account"));
     return;

@@ -469,7 +469,7 @@ index 768cfa92c419ba35e18c4c63794b4068ab3390eb..08915bfdb86c83c83ad6bfcd39bd900f
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/version/version_ui.cc b/chrome/browser/ui/webui/version/version_ui.cc
-index 9e1d66038bc9c3417c80fdf04afa27202dc8e149..1289aa9fe9f177be5ac37b00af9198748dfa5df9 100644
+index 8099c5d39dddc6c6b06dc9d77461a1f8261ecc32..a39ca38ba8d6266186febf2636b2798ce5a71fe2 100644
 --- a/chrome/browser/ui/webui/version/version_ui.cc
 +++ b/chrome/browser/ui/webui/version/version_ui.cc
 @@ -220,6 +220,8 @@ int VersionUI::VersionProcessorVariation() {
@@ -491,7 +491,7 @@ index 9e1d66038bc9c3417c80fdf04afa27202dc8e149..1289aa9fe9f177be5ac37b00af919874
  #endif
  }
 diff --git a/chrome/install_static/product_install_details_unittest.cc b/chrome/install_static/product_install_details_unittest.cc
-index 524806957c3d4df57084660cd7029bfd6f02a727..71fa8895be3ff65fce4f55fc20b5223d3397fe25 100644
+index 007e2d295909fc5a2668a5f950c48f2f5956d230..1ff2bdfaf058fb9c3adc1bdd8f6d4e4290b38186 100644
 --- a/chrome/install_static/product_install_details_unittest.cc
 +++ b/chrome/install_static/product_install_details_unittest.cc
 @@ -124,7 +124,7 @@ TEST(ProductInstallDetailsTest, GetInstallSuffix) {
@@ -504,10 +504,10 @@ index 524806957c3d4df57084660cd7029bfd6f02a727..71fa8895be3ff65fce4f55fc20b5223d
    }
  }
 diff --git a/chrome/test/data/webui/history/history_routing_test.ts b/chrome/test/data/webui/history/history_routing_test.ts
-index c2dd021126dcd86f1beca71fabef1344df2c1415..2ec7a5655a28172a3bc0ac12e67d3ea17950d2a8 100644
+index 92c7d89925b3087a205d69242f19961557f25533..2e6ca759488daf6a5f4fba0a2928c668c087ecf7 100644
 --- a/chrome/test/data/webui/history/history_routing_test.ts
 +++ b/chrome/test/data/webui/history/history_routing_test.ts
-@@ -45,6 +45,8 @@ import {navigateTo} from './test_util.js';
+@@ -42,6 +42,8 @@ import {navigateTo} from './test_util.js';
  
      setup(function() {
        window.history.replaceState({}, '', '/');
@@ -516,7 +516,7 @@ index c2dd021126dcd86f1beca71fabef1344df2c1415..2ec7a5655a28172a3bc0ac12e67d3ea1
        document.body.innerHTML = window.trustedTypes!.emptyHTML;
        CrRouter.resetForTesting();
        const clustersHandler =
-@@ -297,6 +299,8 @@ suite('routing-test-with-history-clusters-pref-set', () => {
+@@ -294,6 +296,8 @@ suite('routing-test-with-history-clusters-pref-set', () => {
  
    setup(function() {
      window.history.replaceState({}, '', '/');
@@ -525,15 +525,6 @@ index c2dd021126dcd86f1beca71fabef1344df2c1415..2ec7a5655a28172a3bc0ac12e67d3ea1
      document.body.innerHTML = window.trustedTypes!.emptyHTML;
      CrRouter.resetForTesting();
      testProxy = new TestHistoryBrowserProxy();
-@@ -359,6 +363,8 @@ suite('routing-test-with-history-embeddings-enabled', () => {
- 
-   setup(() => {
-     window.history.replaceState({}, '', '/');
-+    // TrustedTypes.emptyHTML 是浏览器提供的空值，不接收网页或用户输入。
-+    // nosemgrep: javascript.browser.security.insecure-innerhtml.insecure-innerhtml, javascript.browser.security.insecure-document-method.insecure-document-method
-     document.body.innerHTML = window.trustedTypes!.emptyHTML;
-     CrRouter.resetForTesting();
- 
 diff --git a/chrome/test/data/webui/settings/about_page_test.ts b/chrome/test/data/webui/settings/about_page_test.ts
 index 3fe0f5bcf9c83d2e098089c4bc2328c913278d03..151c9573b1917441636a9ed8a9a40f0dcd916b9d 100644
 --- a/chrome/test/data/webui/settings/about_page_test.ts
@@ -881,7 +872,7 @@ index 7b2eb3707f6929c1adc6ce8ee488074bdc64693a..7b2639289dc808a47141d8ef5bf826fe
   private:
    raw_ptr<ContentBrowserClient> old_browser_client_;
 diff --git a/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc b/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
-index 0869545e07f96d3eaed00828f4b15dca377712e4..24de643a006c5bca6b77c0b41d58cf81ad5e9689 100644
+index 1dcf51e620e714542e6cdf9dce4d7b6e5f0e5246..8e38223944a5efc16230627a607d26f1124debfe 100644
 --- a/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
 +++ b/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
 @@ -386,7 +386,7 @@ class PrefetchURLLoaderInterceptorTestBase : public PrefetchingMetricsTestBase {

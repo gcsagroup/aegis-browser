@@ -53,7 +53,7 @@ index 1d4a929ca49e3b431abfa932b6dd19fcefcedab1..ba932cbb41eea8a4f515173375295260
    SidePanelUI* side_panel = browser()->GetFeatures().side_panel_ui();
    ASSERT_TRUE(side_panel);
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index 36fc355478e0242d65739a42ad10f1c7cb95a568..e066d80f2748f29475301935c7e6eb0154ba482e 100644
+index eedd310d15d5f8e3c8b7bb59f51a1182316191ba..b20bed18522611beb2dd3d988c40087c34ddb924 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -494,7 +494,7 @@ class AegisOtherRemoteDevToolsProtocolClient

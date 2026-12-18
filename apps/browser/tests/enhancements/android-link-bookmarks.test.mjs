@@ -10,7 +10,7 @@ import {synchronize} from '../../overlay/chrome/browser/resources/aegis/account_
 const base = 'chrome/browser/resources/aegis/';
 const moduleName = base + 'account_bookmark_sync.js';
 const version = base + 'account_version.js';
-const sources = patchedResources('patches-android', [moduleName, version], '0419-android-link-bookmarks.patch');
+const sources = patchedResources('patches-android', [moduleName, version], '0425-android-link-bookmarks.patch');
 const asModule = body => 'data:text/javascript;base64,' + Buffer.from(body).toString('base64');
 const sync = await import(asModule(sources.get(moduleName).replace('./account_version.js', asModule(sources.get(version)))));
 const user = {id: 'test-user', email: 'a@example.net', origin: 'https://portal.example'};

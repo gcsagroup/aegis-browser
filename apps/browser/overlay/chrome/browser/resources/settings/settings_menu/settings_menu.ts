@@ -20,6 +20,7 @@ import type {CrMenuSelectorElement} from 'chrome://resources/cr_elements/cr_menu
 import {assert} from 'chrome://resources/js/assert.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
+import {loadTimeData} from '../i18n_setup.js';
 import {getSettingsCatalog, getTopLevelRoute} from '../route.js';
 import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
 import {AutofillSettingsReferrer, MetricsBrowserProxyImpl} from '../metrics_browser_proxy.js';
@@ -33,27 +34,8 @@ export interface SettingsMenuElement {
   $: {
     autofill: HTMLLinkElement,
     menu: CrMenuSelectorElement,
-    people: HTMLLinkElement,
   };
 }
-
-const pathToActionMap: Map<string, string> = new Map([
-  ['/people', 'SettingsMenu_PeopleClicked'],
-  ['/autofill', 'SettingsMenu_AutofillClicked'],
-  ['/privacy', 'SettingsMenu_PrivacyClicked'],
-  ['/performance', 'SettingsMenu_PerformanceClicked'],
-  ['/ai', 'SettingsMenu_AiPageEntryPointClicked'],
-  ['/appearance', 'SettingsMenu_AppearanceClicked'],
-  ['/search', 'SettingsMenu_SearchClicked'],
-  ['/defaultBrowser', 'SettingsMenu_DefaultBrowserClicked'],
-  ['/onStartup', 'SettingsMenu_OnStartupClicked'],
-  ['/languages', 'SettingsMenu_LanguagesClicked'],
-  ['/downloads', 'SettingsMenu_DownloadsClicked'],
-  ['/accessibility', 'SettingsMenu_AccessibilityClicked'],
-  ['/system', 'SettingsMenu_SystemClicked'],
-  ['/reset', 'SettingsMenu_ResetClicked'],
-  ['/help', 'SettingsMenu_AboutClicked'],
-]);
 
 const SettingsMenuElementBase = RouteObserverMixinLit(CrLitElement);
 
@@ -89,8 +71,35 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
   protected readonly autofill_ = this.entries_.find(item => item.id === 'autofill');
   protected readonly categories_ = this.entries_.filter(item =>
       item !== this.account_ && item !== this.profile_ && item !== this.autofill_);
+  private pathToActionMap_: Map<string, string>;
   private metricsBrowserProxy_: MetricsBrowserProxy =
       MetricsBrowserProxyImpl.getInstance();
+
+  constructor() {
+    super();
+
+    this.pathToActionMap_ = new Map([
+      ['/people', 'SettingsMenu_PeopleClicked'],
+      ['/autofill', 'SettingsMenu_AutofillClicked'],
+      ['/privacy', 'SettingsMenu_PrivacyClicked'],
+      ['/performance', 'SettingsMenu_PerformanceClicked'],
+      ['/ai', 'SettingsMenu_AiPageEntryPointClicked'],
+      ['/appearance', 'SettingsMenu_AppearanceClicked'],
+      ['/search', 'SettingsMenu_SearchClicked'],
+      ['/defaultBrowser', 'SettingsMenu_DefaultBrowserClicked'],
+      ['/onStartup', 'SettingsMenu_OnStartupClicked'],
+      ['/languages', 'SettingsMenu_LanguagesClicked'],
+      ['/downloads', 'SettingsMenu_DownloadsClicked'],
+      ['/accessibility', 'SettingsMenu_AccessibilityClicked'],
+      ['/system', 'SettingsMenu_SystemClicked'],
+      ['/reset', 'SettingsMenu_ResetClicked'],
+      ['/help', 'SettingsMenu_AboutClicked'],
+    ]);
+    if (loadTimeData.getString('settingsRefresh2026') !== '') {
+      this.pathToActionMap_.set('/', 'SettingsMenu_HomeClicked');
+      this.pathToActionMap_.set('/general', 'SettingsMenu_GeneralClicked');
+    }
+  }
 
   override currentRouteChanged(newRoute: Route) {
     const router = Router.getInstance();
@@ -120,7 +129,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
    * Prevent clicks on sidebar items from navigating. These are only links for
    * accessibility purposes, taps are handled separately.
    */
-  protected onLinkClick_(event: Event) {
+  protected readonly onLinkClick_ = (event: Event) => {
     const link = (event.target as HTMLElement).closest('a');
     if (!link) return;
     if (link.id === 'extensionsLink') {
@@ -129,7 +138,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
     }
     if (link.id === 'autofill') this.onAutofillClick_();
     event.preventDefault();
-  }
+  };
 
   /**
    * Keeps both menus in sync. `path` needs to come from
@@ -140,11 +149,11 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
     this.$.menu.selected = path;
   }
 
-  protected onIronActivate_(event: CustomEvent<{selected: string}>) {
+  protected readonly onIronActivate_ = (event: CustomEvent<{selected: string}>) => {
     const path = event.detail.selected;
     this.metricsBrowserProxy_.recordSettingsNavCategoryClicked();
 
-    const action = pathToActionMap.get(path);
+    const action = this.pathToActionMap_.get(path);
     if (action) {
       this.metricsBrowserProxy_.recordAction(action);
     }
@@ -158,7 +167,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
       event.preventDefault();
       this.currentRouteChanged(Router.getInstance().currentRoute);
     }
-  }
+  };
 
   protected onExtensionsLinkClick_() {
     chrome.metricsPrivate.recordUserAction(

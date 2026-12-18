@@ -9,14 +9,14 @@ Subject: [PATCH] test(omnibox): declare Aegis feature dependency for the
  1 file changed, 1 insertion(+)
 
 diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
-index d70551a5067a739046f75c68c2ba31f2f924ec69..f871c5ba7a5ae221be0b8b96de46bb55110cb303 100644
+index 183037ab0847fb0c65bf448ba41b39891c18b1f4..fe507c79461352fb29adc4b6cc05f08b9c93fee0 100644
 --- a/chrome/browser/ui/views/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/views/omnibox/BUILD.gn
-@@ -408,6 +408,7 @@ if (!is_chromeos_device) {
+@@ -460,6 +460,7 @@ if (!is_chromeos_device) {
        "//chrome/browser/ui/webui/omnibox_popup",
        "//chrome/browser/ui/webui/searchbox",
        "//chrome/common:chrome_features",
 +      "//chrome/common/aegis",
        "//chrome/test:test_support",
-       "//chrome/test:test_support_ui",
        "//chrome/test/base:browser_test_waiters",
+       "//chrome/test/interaction",

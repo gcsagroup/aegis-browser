@@ -249,21 +249,21 @@ index 2c6f7518d955fff4308d001acf881d72c606a96e..7d709789718c2119df14539d3060c420
        target.dataset['searchMatch'] = 'true';
        let parent = target.parentElement;
 diff --git a/chrome/browser/resources/settings/settings_page/settings_section.html.ts b/chrome/browser/resources/settings/settings_page/settings_section.html.ts
-index a162857707319a412534bbeb0d2f1b90be2192d5..87b68bc405b3acf9b3ef244b242bc8de356c7e65 100644
+index 5bd48e069988fa2fa45358f4dcda3f561273731b..ef0704a572abdcf7f6ce9524c81ad316992ea7d7 100644
 --- a/chrome/browser/resources/settings/settings_page/settings_section.html.ts
 +++ b/chrome/browser/resources/settings/settings_page/settings_section.html.ts
-@@ -9,7 +9,9 @@ import type {SettingsSectionElement} from './settings_section.js';
+@@ -8,7 +8,9 @@ import type {SettingsSectionElement} from './settings_section.js';
+ 
  export function getHtml(this: SettingsSectionElement) {
-   // clang-format off
    return html`<!--_html_template_start_-->
--<div id="header">
-+<div id="header" part="header">
+-<div id="header" ?hidden="${!this.pageTitle && !this.showSendFeedbackButton}">
++<div id="header" part="header" ?hidden="${!this.pageTitle && !this.showSendFeedbackButton}">
 +  <!-- 子页可在标题前插入返回入口；普通设置分组使用默认布局。 -->
 +  <slot name="title-prefix"></slot>
    <h2 id="title" class="title" tabindex="-1"
        aria-hidden="${this.getTitleHiddenStatus_() || nothing}">
      ${this.pageTitle}
-@@ -22,7 +24,7 @@ export function getHtml(this: SettingsSectionElement) {
+@@ -21,7 +23,7 @@ export function getHtml(this: SettingsSectionElement) {
      </cr-icon-button>
    ` : ''}
  </div>
@@ -273,7 +273,7 @@ index a162857707319a412534bbeb0d2f1b90be2192d5..87b68bc405b3acf9b3ef244b242bc8de
  </div>
  <!--_html_template_end_-->`;
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index f0d9e5cbae7e7e45019c6a613b01af32423917da..38ff9d1d0ab625d250fe77195e5c70c6a9a45a49 100644
+index 87e0097a1a932d8a75a913e347ffd665bebc6fd1..5be88a8f64521b9ce2df213371ed53a581a4f0b9 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -282,7 +282,6 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

@@ -685,7 +685,7 @@ index 4a7eda0959342d6b79904faf3835ee3a0e04e818..971abdb14a3fbc789e0df25bd08b8398
 +    </group>
  </vector>
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index dab6ea5722fb8b92ecf46ecf06251e0823d4017f..f5f5bb487a53e3276d6e03edf3fc93395137eb11 100644
+index 9020c5a1d623936cb5202a7047f7ca2e09e7cc4d..b11754787d090f9273c00c9c4e7cbe834228718f 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -2213,7 +2213,7 @@ Your Google account may have other forms of browsing history like searches and a
@@ -734,7 +734,7 @@ index dab6ea5722fb8b92ecf46ecf06251e0823d4017f..f5f5bb487a53e3276d6e03edf3fc9339
        <message name="IDS_NOTIFICATION_PERMISSION_RATIONALE_DIALOG_MESSAGE" desc="The body text of a dialog explaining the benefits of enabling Chrome notifications.">
          You’ll be able to easily manage media controls, Incognito sessions, downloads and more
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
-index 6713bbc71f166126967831287bcb5847ff0bbf76..58b3a90a358a09d52170daf1a317539c5027b6c5 100644
+index a9c7c918f608935cfefdfbe6f5ac1aec39a0c313..8d1550b1d156b2cbbc0ed956c33a4a942304ba99 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 @@ -2189,4 +2189,8 @@
@@ -747,7 +747,7 @@ index 6713bbc71f166126967831287bcb5847ff0bbf76..58b3a90a358a09d52170daf1a317539c
 +<translation id="7491982752760169795">GCSA Aegis 通知</translation>
  </translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index af8d96d1cba122038cb50aca6edb243eb6c02f12..68dee9dd2969282db136b9b4e3996b86d3a1a025 100644
+index 276e993e9562af9b77ddd1fd5cb3dc392ef2e372..99be3a33c2d4a2cfa90ce8435967cd2097603f83 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2191,4 +2191,8 @@
@@ -798,11 +798,11 @@ index 7967608471384a0199d0faecf7409799d235ee20..77ace210fa26ede3dfee895ca9c6a5b6
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/version/version_ui.cc b/chrome/browser/ui/webui/version/version_ui.cc
-index 7a9234630b90fce67d4e9e51f03c786355141f9d..9e1d66038bc9c3417c80fdf04afa27202dc8e149 100644
+index d550d79b12f58df464d5918f35e3dc43f4a28888..8099c5d39dddc6c6b06dc9d77461a1f8261ecc32 100644
 --- a/chrome/browser/ui/webui/version/version_ui.cc
 +++ b/chrome/browser/ui/webui/version/version_ui.cc
 @@ -22,6 +22,7 @@
- #include "chrome/browser/browser_process_impl.h"
+ #include "chrome/browser/browser_process.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/webui/version/version_handler.h"
 +#include "chrome/browser/ui/webui/help/aegis_github_update.h"

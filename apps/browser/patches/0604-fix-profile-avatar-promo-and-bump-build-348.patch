@@ -14,7 +14,7 @@ Content-Transfer-Encoding: 8bit
  2 files changed, 2 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
-index 6e034847c8c5f2767a1c3131ba53e34499ee8522..8890412dad02f86a04393e780e90e3f5c6bab6c9 100644
+index a9414c9e3009764cbb860fee092c3085884fc378..5ff29dde0426546a026881073871ac540a5e4a0c 100644
 --- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 +++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 @@ -1316,7 +1316,6 @@ class PromoStateProvider : public StateProvider {

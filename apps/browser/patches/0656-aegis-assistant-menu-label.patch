@@ -8,7 +8,7 @@ Subject: [PATCH] aegis assistant menu label
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index dd2ecd2babf55df7cd4590b4a8a73ca8521be1f0..930bb35520e5d3257c79d065c38e5ff4d2ff26c4 100644
+index 5bcf7426e919b113d1d98f0e21843807c0291a4e..8272d98029b03f332d80670f4bb5f7e2368f9a7c 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -2958,7 +2958,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {

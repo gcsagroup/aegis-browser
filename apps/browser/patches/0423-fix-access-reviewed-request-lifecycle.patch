@@ -596,7 +596,7 @@ index 0dada53af47cb98fed6baa37bb55ff40dd1c8b80..9f6fc2dc465d5c9543eaea16f6f2b9f7
    base::OnceCallback<void(AccessPrivateURLLoaderFactory*)> on_destroy_;
    std::unique_ptr<cors::CorsURLLoaderFactory> cors_factory_;
 diff --git a/services/network/cors/cors_url_loader_factory.cc b/services/network/cors/cors_url_loader_factory.cc
-index 854e99b530fb2882cbc0ef1ce7678460a0944abe..aceed1cb3f01373e3fa5ed1e91c48c620501567b 100644
+index 1eeb5b9eaa095e946e5f91eff5af0fab045520e0..a83d06105c79fca5a030d7ad9a22806c285af7e6 100644
 --- a/services/network/cors/cors_url_loader_factory.cc
 +++ b/services/network/cors/cors_url_loader_factory.cc
 @@ -542,6 +542,11 @@ void CorsURLLoaderFactory::CreateLoaderAndStartWithAccessRoute(
@@ -612,7 +612,7 @@ index 854e99b530fb2882cbc0ef1ce7678460a0944abe..aceed1cb3f01373e3fa5ed1e91c48c62
            network_loader_factory_.get(), access_route_state);
      }
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 105a673839c19871f7301268591c34f2d2ca3000..d9b84f4627b3c590c7f601cb0feecf1360f77df7 100644
+index eeac499b50cc098bf135729c3611668cc5dd5396..ddbf38112d297c74f5e3d76995108a3e2757aeb0 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -567,6 +567,10 @@ URLLoader::URLLoader(

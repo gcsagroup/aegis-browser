@@ -36,7 +36,7 @@
 | Link `internal/browsersync/account_key.go`、`collections.go` | 现有站点密钥环能解封普通同步密钥。保留原接口和已有密文，禁止用现有账号密钥保护密码库 |
 | Browser [登录导航](../../apps/browser/overlay/chrome/browser/ui/webui/aegis/link_browser_login.cc) 和 [会话校验](../../apps/browser/overlay/chrome/browser/ui/webui/aegis/link_session.cc) | 现有专用门户页完成登录后，原生侧再查 `/auth/session`。登录回执和 Cookie 均不包含 OPAQUE 客户端秘密 |
 | Browser [同步类别](../../apps/browser/overlay/chrome/browser/resources/aegis/account_catalog.js)、[普通同步加密](../../apps/browser/overlay/chrome/browser/resources/aegis/account_crypto.js) 和 [后台调度](../../apps/browser/overlay/chrome/browser/ui/webui/aegis/link_background_sync.cc) | 当前没有选择记录时默认全选八项，隐藏 WebUI 驱动同步。密码独立授权、独立密钥、原生处理，禁止直接追加到 `catalog` |
-| Browser [桌面登录补丁](../../apps/browser/patches/0596-account-managed-browser-sync.patch)、[Android 同步补丁](../../apps/browser/patches-android/0419-android-link-bookmarks.patch)、[iOS 同步](../../apps/ios/AegisApp/LinkBookmarkSync.swift) | 桌面已有抑制专用登录凭据保存的逻辑。移动端有独立集成路径，普通集合互通不能证明密码库互通 |
+| Browser [桌面登录补丁](../../apps/browser/patches/0596-account-managed-browser-sync.patch)、[Android 同步补丁](../../apps/browser/patches-android/0425-android-link-bookmarks.patch)、[iOS 同步](../../apps/ios/AegisApp/LinkBookmarkSync.swift) | 桌面已有抑制专用登录凭据保存的逻辑。移动端有独立集成路径，普通集合互通不能证明密码库互通 |
 
 既有桌面八类同步、旧版 `bookmarks` 和 `preferences`、代理订阅及扩展清理规则保持原协议。密码功能关闭、锁定或出错时，其余类别继续按原选择同步。历史、书签等普通同步仍可能包含同一站点的网址，隐私说明不得把密码库的加密范围扩展到整站。
 

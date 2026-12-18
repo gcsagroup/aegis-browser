@@ -444,7 +444,7 @@ index c570d7b99c53a60ede41ece4487b40c2e6369175..7c21c333b5611e81de6b90b66f7f2f51
  
   private:
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index bc8418cde0e3f0898cf896721bc378cb669de5b5..e5841aaa54f816d7d6169abf2282c4a3e67733e2 100644
+index 5b5d8e65e9f556c1d9b0ca6151778194c3638c19..3983c7dcb0803862178aac700b3db77b0cdad8a3 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
 @@ -159,6 +159,10 @@
@@ -459,7 +459,7 @@ index bc8418cde0e3f0898cf896721bc378cb669de5b5..e5841aaa54f816d7d6169abf2282c4a3
    E(kActionViewPasswords, IDC_VIEW_PASSWORDS) \
    E(kActionAbout, IDC_ABOUT) \
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index ad3a4c6a98a0e35ca569bd2a53d8285ee8888785..c1fbfc60357fff265b54e2ada0d2c7816a51f11f 100644
+index 863dc99f1bc745f47833e023e4d75cb48011aa6c..403598e524a12f051755cd948b967480fbffa9e1 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -440,6 +440,16 @@ void BrowserActions::InitializeSidePanelActions() {
@@ -519,7 +519,7 @@ index ad3a4c6a98a0e35ca569bd2a53d8285ee8888785..c1fbfc60357fff265b54e2ada0d2c781
        actions::ActionItem::Builder(
            base::BindRepeating(
 diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
-index 6563c262ea5077c7dd858ebddd6498232b1d5151..fbb7c1a164b7764da55719234aa762dcd5709177 100644
+index 99aecc0898e8df6575f456754d4be4908fc1c973..6da00ac45ad2f32b4352e60b94e630edcf698522 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -758,7 +758,10 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
@@ -550,7 +550,7 @@ index 7c65aa78aa6b1c801017fcd358a7394f7c2ae1c0..60422694db8bcd5a0cae4711489fa0ca
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/test/BUILD.gn b/chrome/test/BUILD.gn
-index 39cba8efee3f455136bb41f9c2530c11ef8fb0d6..eb5b8fa43bee6aa5165e8ce663e82bef20ad5442 100644
+index 07ec58c6e9fc6d18549920e6008523c989c94780..0255e3e4b8ca8d2e26f40d9e63817c3823d47450 100644
 --- a/chrome/test/BUILD.gn
 +++ b/chrome/test/BUILD.gn
 @@ -3907,6 +3907,10 @@ if (!is_android && !is_chromeos_device) {

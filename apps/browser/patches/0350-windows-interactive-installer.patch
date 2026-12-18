@@ -616,7 +616,7 @@ index 0000000000000000000000000000000000000000..56485db6187abe8de8e456aa1c3555b7
 +}
 +}  // namespace installer
 diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
-index 3b9e3170f0b737c3c86eb35a48f31b66d080270d..34af694e21b13b24481cfe6efb5ab16661dc0d68 100644
+index 9249a5b526ca9681baf96d029d5553e8878127c0..5b617a2a50d25267f7df4c783da5524b68099498 100644
 --- a/chrome/installer/setup/setup_main.cc
 +++ b/chrome/installer/setup/setup_main.cc
 @@ -54,6 +54,7 @@

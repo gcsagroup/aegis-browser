@@ -436,7 +436,7 @@ index 0c2abce187a288f391f7f78033eb19a15f1194e1..bc21a7ad18e7d593b27e477442975b2e
    if (call.tool_name == "monitor.list") {
      return HasList(value, "monitors") && HasString(value, "revision")
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui.cc b/chrome/browser/chrome_browser_interface_binders_webui.cc
-index 7962e24806b25932309ee869a35bba05b2218c3e..2e8159024a7920eaa3d4314458572db796d2c3ec 100644
+index 81e0eb37626f03276c4f10d755bbe67471c1de8a..b7fac6795fc3d01e6e144ab8c393cedb456b55ec 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui.cc
 +++ b/chrome/browser/chrome_browser_interface_binders_webui.cc
 @@ -509,6 +509,10 @@ void PopulateUntrustedChromeWebUIFrameInterfaceBrokers(
@@ -464,7 +464,7 @@ index 2d808084606666a6109b407546f29102174e31de..e57facdabefed9e0a8e13640f8d3d6d2
  // These assumes "Desktop" is non-Android.
  void PopulateChromeWebUIFrameBindersPartsDesktop(
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui_parts_android.cc b/chrome/browser/chrome_browser_interface_binders_webui_parts_android.cc
-index 7557530c3690f774ba9efeacf82ad5f7e1c7fd15..bebe6891a6437c08b9ddaa68d63a403ebece070d 100644
+index fef37deacfaa46991f68158532e529fda2896d68..91a722878f249a13c2c35f28000c22f15151e7e0 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui_parts_android.cc
 +++ b/chrome/browser/chrome_browser_interface_binders_webui_parts_android.cc
 @@ -4,6 +4,8 @@

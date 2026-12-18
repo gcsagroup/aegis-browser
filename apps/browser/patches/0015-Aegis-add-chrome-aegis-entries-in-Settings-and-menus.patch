@@ -9,19 +9,19 @@ macOS Chromium menu so users do not have to type the URL.
 ---
 
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index f526d4df2d5a440f91484bd1923b805adeb5b1b5..fd15e34d7d82df6b0bce6046c4572159abc4731c 100644
+index 0756115e0919cdf653be6ef80d3f8cee860541cd..26199643945ec31cc8b1020d374baa6350b597ce 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -284,6 +284,7 @@
- #define IDC_SHOW_TABS_FROM_OTHER_DEVICES_SIDE_PANEL 40304
+@@ -285,6 +285,7 @@
  #define IDC_CHROME_ENTERPRISE_RELEASE_NOTES 40305
  #define IDC_SHOW_TTC_MENU 40306
+ #define IDC_OPEN_OTHER_DEVICE_TAB 40307
 +#define IDC_SHOW_AEGIS                  40310
  
  // Spell-check
  #define IDC_SPELLCHECK_SUGGESTION_0     41000
 diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
-index e1bf5d14c9fc2abfd989ad140d525f5b65c54a43..1b4b989328fcdc1817d7601626a1eb0b21802b1b 100644
+index 3bea0f2645b82643fc99d116b815cc197eb452d6..a729a3134d9cc95a9e76fb3ca2bafc1a19f832f2 100644
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
 @@ -1438,6 +1438,15 @@
@@ -40,31 +40,34 @@ index e1bf5d14c9fc2abfd989ad140d525f5b65c54a43..1b4b989328fcdc1817d7601626a1eb0b
      <message name="IDS_SETTINGS_PRIVACY" desc="Name of the settings page which allows users to modify privacy and security settings.">
        Privacy and security
      </message>
-diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-index 71101c571215bd60b0bdf252faf2f6b6d5e230ce..258241f78dd5cdf1d108716258703fa1ba4d1ba8 100644
---- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-@@ -1,4 +1,10 @@
-   <settings-section page-title="$i18n{privacyPageTitle}">
-+    <cr-link-row id="aegisLinkRow"
-+        start-icon="privacy:lock"
-+        label="$i18n{aegisSettingsRowLabel}"
-+        sub-label="$i18n{aegisSettingsRowSublabel}"
-+        @click="${this.onAegisSettingsClick_}"
-+        external></cr-link-row>
-     ${this.showClearBrowsingDataDialog_ ? html`
-       <settings-clear-browsing-data-dialog
-           @close="${this.onCbdDialogClose_}"
-@@ -11,6 +17,7 @@
-       </settings-privacy-guide-dialog>
-     ` : ''}
-     <cr-link-row id="clearBrowsingData"
-+        class="hr"
-         start-icon="cr:delete"
-         label="$i18n{clearBrowsingData}"
-         sub-label="$i18n{clearBrowsingDataDescription}"
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+index 6ab1a26f1e7f8bea124d882afcc27ea934c75b5e..aad6d12e2849fd00e87b1dcd3be223055cc45a55 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -9,6 +9,12 @@ import type {SettingsPrivacyPageElement} from './privacy_page.js';
+ export function getHtml(this: SettingsPrivacyPageElement) {
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="$i18n{privacyPageTitle}">
++  <cr-link-row id="aegisLinkRow"
++      start-icon="privacy:lock"
++      label="$i18n{aegisSettingsRowLabel}"
++      sub-label="$i18n{aegisSettingsRowSublabel}"
++      @click="${this.onAegisSettingsClick_}"
++      external></cr-link-row>
+   ${this.showClearBrowsingDataDialog_ ? html`
+     <settings-clear-browsing-data-dialog @close="${this.onCbdDialogClose_}"
+         @browsing-data-deleted="${this.onBrowsingDataDeleted_}">
+@@ -19,7 +25,7 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+         @close="${this.onPrivacyGuideDialogClose_}">
+     </settings-privacy-guide-dialog>
+   ` : ''}
+-  <cr-link-row id="clearBrowsingData" start-icon="cr:delete"
++  <cr-link-row id="clearBrowsingData" class="hr" start-icon="cr:delete"
+       label="$i18n{clearBrowsingData}"
+       sub-label="$i18n{clearBrowsingDataDescription}"
+       @click="${this.onClearBrowsingDataClick_}">
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-index b3ecabfb8fd6fb2f461004a4232a3f504148bd63..496a2ff78d3c987b7f89639c5f9a2908a465a1ac 100644
+index 3d6dba860be405edf4222ee870ef0260d7fbf4b6..72ee1093806bbb9a09381bfc03204a705078fb94 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 @@ -23,6 +23,7 @@ import type {CrToastElement} from 'chrome://resources/cr_elements/cr_toast/cr_to
@@ -88,7 +91,7 @@ index b3ecabfb8fd6fb2f461004a4232a3f504148bd63..496a2ff78d3c987b7f89639c5f9a2908
      this.interactedWithPage_();
  
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index e12e43ef640a903410e359182094cd53f66f119e..63d639331d5e1dcdeeeb61ff45638db3874fb700 100644
+index 9c46985bfe3665eca7790d4a3113e947ddeb2e66..006ec8b8ba21b9c9f77d4f80518e9f18be730b04 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -1349,6 +1349,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
@@ -119,7 +122,7 @@ index e12e43ef640a903410e359182094cd53f66f119e..63d639331d5e1dcdeeeb61ff45638db3
    command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);
    command_updater_->UpdateCommandEnabled(IDC_CHROME_WHATS_NEW, show_main_ui);
 diff --git a/chrome/browser/ui/chrome_pages.cc b/chrome/browser/ui/chrome_pages.cc
-index 9bc0bdcaff9f52e4270d927b48e533faf1efd178..d78351063bef8f4fcb07e8c32ea287fa5ee02ca0 100644
+index ce0f03d8c6a17f5deff92cddf07d20784a37f9fd..e6cb8bcbdf0275f1dd0f4a8dc9bf330820a13b56 100644
 --- a/chrome/browser/ui/chrome_pages.cc
 +++ b/chrome/browser/ui/chrome_pages.cc
 @@ -464,6 +464,11 @@ void ShowSettings(BrowserWindowInterface* browser) {
@@ -147,7 +150,7 @@ index b70ea373b958c3e95db87d3489f6b71c1a6518d8..b6489127b02d2d56fbce313b38c1b5f3
                           std::string_view sub_page);
  void ShowSettingsSubPageForProfile(Profile* profile, std::string_view sub_page);
 diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
-index 047674248727a122fb3aee712981eefd0a4c3049..f37456f8073e430f6410d7f3efaf2700c3298b70 100644
+index 5e507eb268a573f8dd8f2b68facffe2c85344e0c..f6c0d3996d9c811665b41a6858b745ab8f88c78c 100644
 --- a/chrome/browser/ui/cocoa/main_menu_builder.mm
 +++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
 @@ -62,6 +62,9 @@ NSMenuItem* BuildAppMenu(NSApplication* nsapp,
@@ -161,7 +164,7 @@ index 047674248727a122fb3aee712981eefd0a4c3049..f37456f8073e430f6410d7f3efaf2700
                    .command_id(IDC_WEB_APP_SETTINGS)
                    .remove_if(!is_pwa),
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 49ef721d9e96f3ccf699e64bce19a8263ec6bd06..b8097a8adbb15b6f30591d7dc2072c78e39bb76b 100644
+index 8a1d52f8b1db10677a500dc81ab1b0317630986f..817e7cb0929b9d1be911228a98884420c4ccc2c6 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2495,6 +2495,9 @@ void AppMenuModel::Build() {
@@ -175,7 +178,7 @@ index 49ef721d9e96f3ccf699e64bce19a8263ec6bd06..b8097a8adbb15b6f30591d7dc2072c78
    if (browser_defaults::kShowExitMenuItem) {
      AddItemWithStringIdAndVectorIcon(
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 0bdda85eaadb15c23754e4968950df2c4fa0e14f..c54ae865c0eaa71dc809c39f78e3e83bff38d54d 100644
+index f7eca2dda778bce99d6fabb9ed09efebd3432910..a3250d0029e204377c4b64db2e93f910dedee577 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -2828,6 +2828,25 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,

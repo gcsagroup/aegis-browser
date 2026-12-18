@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-14",
+  "updated": "2026-12-16",
   "platforms": [
     "macOS",
     "Windows",
@@ -1260,7 +1260,7 @@
             "apps/browser/overlay/chrome/common/aegis/features.cc",
             "apps/browser/release-feature-contract.json",
             "apps/browser/overlay/chrome/browser/aegis/aegis_prefs.cc",
-            "apps/browser/patches/0736-assistant-escape-mac.patch"
+            "apps/browser/patches/0745-assistant-escape-mac.patch"
           ],
           "validation": "component",
           "evidence": [
@@ -1297,7 +1297,7 @@
             "apps/browser/overlay/chrome/common/aegis/features.cc",
             "apps/browser/release-feature-contract.json",
             "apps/browser/overlay/chrome/browser/aegis/aegis_prefs.cc",
-            "apps/browser/patches-android/0416-android-agent-window-workflows.patch"
+            "apps/browser/patches-android/0422-android-agent-window-workflows.patch"
           ],
           "validation": "component",
           "evidence": [
@@ -1448,7 +1448,7 @@
             "apps/browser/overlay/chrome/common/aegis/features.cc",
             "apps/browser/release-feature-contract.json",
             "apps/browser/overlay/chrome/browser/aegis/aegis_prefs.cc",
-            "apps/browser/patches-android/0416-android-agent-window-workflows.patch"
+            "apps/browser/patches-android/0422-android-agent-window-workflows.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -1865,7 +1865,7 @@
             "apps/browser/scripts/aegis-link-sync_test.mjs",
             "apps/browser/release-feature-contract.json",
             "apps/browser/scripts/verify-file-viewer-resources.py",
-            "apps/browser/patches/0738-link-history-and-settings-test.patch"
+            "apps/browser/patches/0747-link-history-and-settings-test.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -1884,7 +1884,7 @@
             "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
             "apps/browser/scripts/aegis-link-sync_test.mjs",
             "apps/browser/release-feature-contract.json",
-            "apps/browser/patches/0738-link-history-and-settings-test.patch"
+            "apps/browser/patches/0747-link-history-and-settings-test.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -1898,13 +1898,13 @@
           },
           "source": [
             "apps/browser/release-feature-contract.json",
-            "apps/browser/patches-android/0419-android-link-bookmarks.patch",
-            "apps/browser/patches-android/0421-android-link-history.patch",
+            "apps/browser/patches-android/0425-android-link-bookmarks.patch",
+            "apps/browser/patches-android/0427-android-link-history.patch",
             "apps/browser/tests/enhancements/android-link-bookmarks.test.mjs",
             "apps/browser/tests/enhancements/link-loopback-fixture.mjs",
-            "apps/browser/patches-android/0426-android-link-session.patch",
-            "apps/browser/patches-android/0427-android-selected-personal-data.patch",
-            "apps/browser/patches-android/0433-android-link-import-receipts.patch"
+            "apps/browser/patches-android/0432-android-link-session.patch",
+            "apps/browser/patches-android/0433-android-selected-personal-data.patch",
+            "apps/browser/patches-android/0439-android-link-import-receipts.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -2021,7 +2021,7 @@
             "zh-TW": "已納入 Chromium 產品實作。專項測試範圍見 11.0 驗收記錄。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2038,7 +2038,7 @@
             "zh-TW": "已核對 Chromium 基線入口，詳見本次復評。當前成品的端到端行為未單獨驗證。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2096,8 +2096,8 @@
             "zh-TW": "已納入 Chromium 產品實作。專項測試範圍見 11.0 驗收記錄。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2114,8 +2114,8 @@
             "zh-TW": "已核對 Chromium 基線入口，詳見本次復評。當前成品的端到端行為未單獨驗證。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2173,8 +2173,8 @@
             "zh-TW": "已納入 Chromium 產品實作。專項測試範圍見 11.0 驗收記錄。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2191,8 +2191,8 @@
             "zh-TW": "已核對 Chromium 基線入口，詳見本次復評。當前成品的端到端行為未單獨驗證。"
           },
           "source": [
-            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -2576,7 +2576,7 @@
           "source": [
             "apps/browser/overlay/chrome/browser/aegis/aegis_download_prefs.cc",
             "apps/browser/README.md",
-            "apps/browser/patches-android/0434-android-torrent-downloads.patch"
+            "apps/browser/patches-android/0440-android-torrent-downloads.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -2633,8 +2633,8 @@
             "zh-TW": "已接入下載入口與隔離傳輸服務。尚無 Windows 原生套件，待驗證程序隔離、檔案存取和實際傳輸。"
           },
           "source": [
-            "apps/browser/patches/0740-windows-torrent-transfer.patch",
-            "apps/browser/patches/0742-windows-torrent-require-appcontainer.patch",
+            "apps/browser/patches/0749-windows-torrent-transfer.patch",
+            "apps/browser/patches/0751-windows-torrent-require-appcontainer.patch",
             "apps/browser/overlay/chrome/services/aegis_torrent/aegis_torrent_service.cc",
             "apps/browser/scripts/ci/candidate.py"
           ],
@@ -2651,11 +2651,11 @@
             "zh-TW": "接入種子與磁力的確認、前景傳輸和檔案管理。模擬器驗證範圍見 11.1 記錄，未驗實機和程序終止後續傳。"
           },
           "source": [
-            "apps/browser/patches-android/0434-android-torrent-downloads.patch",
-            "apps/browser/patches-android/0435-android-torrent-engine.patch",
+            "apps/browser/patches-android/0440-android-torrent-downloads.patch",
+            "apps/browser/patches-android/0441-android-torrent-engine.patch",
             "apps/browser/mobile-torrent/android_jni.cc",
             "apps/browser/mobile-torrent/torrent.cc",
-            "apps/browser/patches-android/0437-android-torrent-localized-status.patch"
+            "apps/browser/patches-android/0443-android-torrent-localized-status.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -2887,11 +2887,11 @@
             "zh-TW": "Android 15 及以上可擷取指定頁文字並交給閱讀註記庫。需要可讀文字層，舊版系統和掃描件不在此路徑內。"
           },
           "source": [
-            "apps/browser/patches-android/0406-localize-pdf-pagination-402.patch",
+            "apps/browser/patches-android/0410-localize-pdf-pagination-402.patch",
             "apps/browser/patches-android/0277-feat-reading-workspace-145.patch",
             "docs/audit/local-parity-2026-12-14.zh-CN.md",
             "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc",
-            "apps/browser/patches-android/0415-android-local-pdf-notes.patch"
+            "apps/browser/patches-android/0421-android-local-pdf-notes.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3084,7 +3084,7 @@
             "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
             "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
             "apps/browser/scripts/aegis-link-sync_test.mjs",
-            "apps/browser/patches/0738-link-history-and-settings-test.patch"
+            "apps/browser/patches/0747-link-history-and-settings-test.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -3102,7 +3102,7 @@
             "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
             "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
             "apps/browser/scripts/aegis-link-sync_test.mjs",
-            "apps/browser/patches/0738-link-history-and-settings-test.patch"
+            "apps/browser/patches/0747-link-history-and-settings-test.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -3119,13 +3119,13 @@
             "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
             "apps/browser/scripts/aegis-link-sync_test.mjs",
             "apps/browser/README.md",
-            "apps/browser/patches-android/0419-android-link-bookmarks.patch",
-            "apps/browser/patches-android/0421-android-link-history.patch",
+            "apps/browser/patches-android/0425-android-link-bookmarks.patch",
+            "apps/browser/patches-android/0427-android-link-history.patch",
             "apps/browser/tests/enhancements/android-link-bookmarks.test.mjs",
             "apps/browser/tests/enhancements/link-loopback-fixture.mjs",
-            "apps/browser/patches-android/0426-android-link-session.patch",
-            "apps/browser/patches-android/0427-android-selected-personal-data.patch",
-            "apps/browser/patches-android/0433-android-link-import-receipts.patch"
+            "apps/browser/patches-android/0432-android-link-session.patch",
+            "apps/browser/patches-android/0433-android-selected-personal-data.patch",
+            "apps/browser/patches-android/0439-android-link-import-receipts.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3176,7 +3176,7 @@
           },
           "source": [
             "apps/browser/overlay/chrome/browser/default_browser/default_browser_notification_observer.cc",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -3194,7 +3194,7 @@
           },
           "source": [
             "apps/browser/overlay/chrome/browser/default_browser/default_browser_notification_observer.cc",
-            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html",
+            "apps/browser/overlay/chrome/browser/resources/settings/settings_main/settings_main.html.ts",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/README.md"
           ],
@@ -3350,8 +3350,8 @@
             "zh-TW": "支持菜單、選取複製、子域繼承、本站停用和刪除規則。未移植桌面調試功能。"
           },
           "source": [
-            "apps/browser/patches-android/0411-android-userjs.patch",
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch"
+            "apps/browser/patches-android/0417-android-userjs.patch",
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3435,7 +3435,7 @@
             "zh-TW": "盾牌與設定可開啟指令碼管理員。包含 AI 草稿、匯入匯出、隔離試執行、依網站暫停、版本回復與私密階段隔離。"
           },
           "source": [
-            "apps/browser/patches-android/0411-android-userjs.patch",
+            "apps/browser/patches-android/0417-android-userjs.patch",
             "apps/browser/tests/enhancements/android-userjs.test.mjs"
           ],
           "validation": "emulator",
@@ -3516,7 +3516,7 @@
             "zh-TW": "本地檔案有目錄、源碼、查找、閱讀外觀和確認後 AI 閱讀。外部圖片、資料庫和網站自動預覽仍有差異。"
           },
           "source": [
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch"
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3639,7 +3639,7 @@
           "source": [
             "apps/browser/overlay/chrome/browser/aegis/proxy/BUILD.gn",
             "apps/browser/overlay/chrome/browser/aegis/proxy/core_tls_unittest.cc",
-            "apps/browser/patches/0731-port-p01-transport.patch"
+            "apps/browser/patches/0740-port-p01-transport.patch"
           ],
           "validation": "component",
           "evidence": [
@@ -3655,7 +3655,7 @@
           },
           "source": [
             "apps/browser/overlay/chrome/browser/aegis/proxy/BUILD.gn",
-            "apps/browser/patches/0731-port-p01-transport.patch"
+            "apps/browser/patches/0740-port-p01-transport.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -3669,7 +3669,7 @@
           },
           "source": [
             "apps/browser/overlay/chrome/browser/aegis/proxy/BUILD.gn",
-            "apps/browser/patches-android/0420-android-p01-transport.patch"
+            "apps/browser/patches-android/0426-android-p01-transport.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3726,8 +3726,8 @@
           "source": [
             "apps/browser/overlay/chrome/browser/aegis/access/access_paid_site_win.cc",
             "apps/browser/overlay/chrome/browser/aegis/aegis_service_access_account_win.cc",
-            "apps/browser/patches/0732-windows-strict-site-proxy.patch",
-            "apps/browser/patches/0734-fix-strict-proxy-toolbar.patch"
+            "apps/browser/patches/0741-windows-strict-site-proxy.patch",
+            "apps/browser/patches/0743-fix-strict-proxy-toolbar.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -3742,7 +3742,7 @@
           "source": [
             "apps/browser/patches-android/0375-integrate-access-a3-manual-and-automatic.patch",
             "apps/browser/patches-android/0392-fix-page-info-node-status-and-subscription.patch",
-            "apps/browser/patches-android/0418-android-protected-route-recovery.patch"
+            "apps/browser/patches-android/0424-android-protected-route-recovery.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -3894,8 +3894,8 @@
             "apps/browser/patches-android/0376-package-android-access-core.patch",
             "apps/browser/patches-android/0379-bound-android-core-probe-io.patch",
             "apps/browser/overlay/chrome/browser/aegis/access/BUILD.gn",
-            "apps/browser/patches-android/0417-android-core-diagnostics.patch",
-            "apps/browser/patches-android/0423-android-diagnostic-session.patch"
+            "apps/browser/patches-android/0423-android-core-diagnostics.patch",
+            "apps/browser/patches-android/0429-android-diagnostic-session.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -4352,7 +4352,7 @@
           "source": [
             "apps/browser/patches/0677-site-environment-engine.patch",
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -4370,7 +4370,7 @@
           "source": [
             "apps/browser/patches/0677-site-environment-engine.patch",
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -4385,7 +4385,7 @@
             "zh-TW": "425 模擬器用 de-DE 和獨立 User Agent 驗證文件、專用和共用 Worker、Service Worker、重新導向及跨站復原，共 15 個請求。"
           },
           "source": [
-            "apps/browser/patches-android/0413-worker-site-headers.patch",
+            "apps/browser/patches-android/0419-worker-site-headers.patch",
             "apps/browser/scripts/verify-worker-site-headers.py",
             "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
             "apps/browser/patches-android/v8/0004-site-formatting.patch",
@@ -4438,7 +4438,7 @@
           "source": [
             "apps/browser/release-feature-contract.json",
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4453,7 +4453,7 @@
           "source": [
             "apps/browser/patches/0677-site-environment-engine.patch",
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4467,7 +4467,7 @@
           },
           "source": [
             "apps/browser/patches-android/0362-select-android-site-content-language.patch",
-            "apps/browser/patches-android/0413-worker-site-headers.patch",
+            "apps/browser/patches-android/0419-worker-site-headers.patch",
             "apps/browser/scripts/verify-worker-site-headers.py",
             "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
             "apps/browser/patches-android/v8/0004-site-formatting.patch",
@@ -4547,7 +4547,7 @@
             "zh-TW": "Android 的「本站設定與權限」已接入跟隨全域、本站固定、每次啟動隨機與本站關閉四種模式。"
           },
           "source": [
-            "apps/browser/patches-android/0410-site-controls-tabs.patch",
+            "apps/browser/patches-android/0416-site-controls-tabs.patch",
             "apps/browser/patches-android/0395-integrate-validated-site-settings.patch"
           ],
           "validation": "native",
@@ -4610,7 +4610,7 @@
             "zh-TW": "預設阻止第三方 Cookie，保留已設偏好。待原生隔離測試。"
           },
           "source": [
-            "apps/browser/patches/0728-windows-cookie-default.patch"
+            "apps/browser/patches/0737-windows-cookie-default.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4623,7 +4623,7 @@
             "zh-TW": "預設阻止第三方 Cookie，保留已設偏好。"
           },
           "source": [
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch",
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch",
             "apps/browser/scripts/verify-storage-partition-runtime.mjs"
           ],
           "validation": "emulator",
@@ -4678,7 +4678,7 @@
             "zh-TW": "跟隨頂層站點的保護開關，尚未在 Windows 原生驗證。"
           },
           "source": [
-            "apps/browser/patches/0727-windows-web-battery.patch"
+            "apps/browser/patches/0736-windows-web-battery.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4691,7 +4691,7 @@
             "zh-TW": "428 模擬器的預設受保護站點無法讀取電池資訊，已關閉本站保護的對照站點回傳有效數值。"
           },
           "source": [
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch"
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -4747,8 +4747,8 @@
           },
           "source": [
             "apps/browser/release-feature-contract.json",
-            "apps/browser/patches/0732-windows-strict-site-proxy.patch",
-            "apps/browser/patches/0734-fix-strict-proxy-toolbar.patch"
+            "apps/browser/patches/0741-windows-strict-site-proxy.patch",
+            "apps/browser/patches/0743-fix-strict-proxy-toolbar.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4762,7 +4762,7 @@
           },
           "source": [
             "apps/browser/release-feature-contract.json",
-            "apps/browser/patches-android/0418-android-protected-route-recovery.patch"
+            "apps/browser/patches-android/0424-android-protected-route-recovery.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4832,9 +4832,9 @@
             "zh-TW": "盾牌提供本站開關、攔截數和保護明細。窄螢幕減少重複按鈕並保留新手選的操作。完整風險提示待驗。"
           },
           "source": [
-            "apps/browser/patches-android/0410-site-controls-tabs.patch",
-            "apps/browser/patches-android/0429-android-compact-adaptive-toolbar.patch",
-            "apps/browser/patches-android/0431-android-explicit-toolbar-choice.patch"
+            "apps/browser/patches-android/0416-site-controls-tabs.patch",
+            "apps/browser/patches-android/0435-android-compact-adaptive-toolbar.patch",
+            "apps/browser/patches-android/0437-android-explicit-toolbar-choice.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -5081,7 +5081,7 @@
           "source": [
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
             "apps/browser/patches/0677-site-environment-engine.patch",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5100,7 +5100,7 @@
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
             "apps/browser/patches/0677-site-environment-engine.patch",
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5115,13 +5115,13 @@
             "zh-TW": "城市聯動地區語言和時區。洛杉磯在 425 模擬器上為 en-US 和 America/Los_Angeles，另測了獨立語言設定。"
           },
           "source": [
-            "apps/browser/patches-android/0409-regional-city-language-tags-405.patch",
-            "apps/browser/patches-android/0410-site-controls-tabs.patch",
-            "apps/browser/patches-android/0413-worker-site-headers.patch",
+            "apps/browser/patches-android/0415-regional-city-language-tags-405.patch",
+            "apps/browser/patches-android/0416-site-controls-tabs.patch",
+            "apps/browser/patches-android/0419-worker-site-headers.patch",
             "apps/browser/scripts/verify-worker-site-headers.py",
             "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
             "apps/browser/patches-android/v8/0004-site-formatting.patch",
-            "apps/browser/patches-android/0424-android-location-shortcut.patch"
+            "apps/browser/patches-android/0430-android-location-shortcut.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -5169,7 +5169,7 @@
           },
           "source": [
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
-            "apps/browser/patches/0707-macos-site-geolocation-pin-permissions.patch"
+            "apps/browser/patches/0712-macos-site-geolocation-pin-permissions.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5184,8 +5184,11 @@
             "zh-TW": "接入桌面按站授權和地圖點傳遞。已檢查條件分支，未在 Windows 實測。"
           },
           "source": [
+            "apps/browser/patches/0677-site-environment-engine.patch",
+            "apps/browser/patches/0712-macos-site-geolocation-pin-permissions.patch",
+            "docs/audit/site-settings-ports-2026-12-10.zh-CN.md",
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
-            "apps/browser/patches/0726-windows-site-location-permissions.patch"
+            "apps/browser/patches/0735-windows-site-location-permissions.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -5198,9 +5201,9 @@
             "zh-TW": "425 模擬器驗證從盾牌修改、取消、儲存和復原座標。系統和網站均未被自動授權。先前 385 在 Pixel 驗證拒絕，目前版本仍需實機。"
           },
           "source": [
-            "apps/browser/patches-android/0410-site-controls-tabs.patch",
+            "apps/browser/patches-android/0416-site-controls-tabs.patch",
             "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
-            "apps/browser/patches-android/0424-android-location-shortcut.patch"
+            "apps/browser/patches-android/0430-android-location-shortcut.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5247,7 +5250,7 @@
             "apps/browser/scripts/verify-file-viewer-resources.py",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "apps/browser/overlay/chrome/browser/aegis/file_preview.cc",
-            "apps/browser/patches/0730-file-viewer-language.patch"
+            "apps/browser/patches/0739-file-viewer-language.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5263,9 +5266,9 @@
             "zh-TW": "共享查看器在 Windows 的 Edge 158 通過 8 項斷言。沒有當前 Windows Aegis 安裝包的閱讀結果。"
           },
           "source": [
-            "apps/browser/patches/0714-desktop-file-preview.patch",
+            "apps/browser/patches/0721-desktop-file-preview.patch",
             "apps/browser/overlay/chrome/browser/aegis/file_preview.cc",
-            "apps/browser/patches/0730-file-viewer-language.patch"
+            "apps/browser/patches/0739-file-viewer-language.patch"
           ],
           "validation": "component",
           "evidence": [
@@ -5281,10 +5284,10 @@
           },
           "source": [
             "apps/browser/tests/enhancements/file-viewer.test.mjs",
-            "apps/browser/patches-android/0400-open-local-documents-android.patch",
-            "apps/browser/patches-android/0401-offline-file-viewer-assets.patch",
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch",
-            "apps/browser/patches-android/0414-file-viewer-language.patch"
+            "apps/browser/patches-android/0404-open-local-documents-android.patch",
+            "apps/browser/patches-android/0405-offline-file-viewer-assets.patch",
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch",
+            "apps/browser/patches-android/0420-file-viewer-language.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -5333,7 +5336,7 @@
           "source": [
             "apps/browser/scripts/verify-file-viewer-resources.py",
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
-            "apps/browser/patches/0714-desktop-file-preview.patch"
+            "apps/browser/patches/0721-desktop-file-preview.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5349,7 +5352,7 @@
             "zh-TW": "Windows 獨立程序檔案分流通過 17 例。沒有整包 Ctrl+O、拖放與下載清單打開的驗收。"
           },
           "source": [
-            "apps/browser/patches/0714-desktop-file-preview.patch"
+            "apps/browser/patches/0721-desktop-file-preview.patch"
           ],
           "validation": "component",
           "evidence": [
@@ -5364,9 +5367,9 @@
             "zh-TW": "系統選取、內容授權、PDF 翻頁及交給其他應用各有獨立路徑。"
           },
           "source": [
-            "apps/browser/patches-android/0400-open-local-documents-android.patch",
-            "apps/browser/patches-android/0404-offer-external-file-fallback-400.patch",
-            "apps/browser/patches-android/0406-localize-pdf-pagination-402.patch"
+            "apps/browser/patches-android/0404-open-local-documents-android.patch",
+            "apps/browser/patches-android/0408-offer-external-file-fallback-400.patch",
+            "apps/browser/patches-android/0410-localize-pdf-pagination-402.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -5414,7 +5417,7 @@
           "source": [
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
             "apps/browser/overlay/chrome/browser/aegis/aegis_service.cc",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "native",
           "evidence": [
@@ -5431,7 +5434,7 @@
           "source": [
             "apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc",
             "apps/browser/patches/0677-site-environment-engine.patch",
-            "apps/browser/patches/0729-worker-site-headers.patch"
+            "apps/browser/patches/0738-worker-site-headers.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -5444,10 +5447,10 @@
             "zh-TW": "425 模擬器用 de-DE 和獨立 User Agent 驗證文件、專用和共用 Worker、Service Worker、重新導向及跨站復原，共 15 個請求。"
           },
           "source": [
-            "apps/browser/patches-android/0410-site-controls-tabs.patch",
-            "apps/browser/patches-android/0413-worker-site-headers.patch",
+            "apps/browser/patches-android/0416-site-controls-tabs.patch",
+            "apps/browser/patches-android/0419-worker-site-headers.patch",
             "apps/browser/scripts/verify-worker-site-headers.py",
-            "apps/browser/patches-android/0412-site-identity-and-tools.patch"
+            "apps/browser/patches-android/0418-site-identity-and-tools.patch"
           ],
           "validation": "emulator",
           "evidence": [
@@ -5472,68 +5475,6 @@
             "docs/audit/cross-session-parity-2026-12-14.zh-CN.md",
             "docs/audit/v11-platform-acceptance-2026-12-14.zh-CN.md"
           ]
-        }
-      }
-    },
-    {
-      "id": "platform-media-decoders",
-      "name": {
-        "zh-CN": "系统音视频解码",
-        "en": "System media decoders",
-        "zh-TW": "系統音視頻解碼"
-      },
-      "platforms": {
-        "macOS": {
-          "status": "source",
-          "reason": {
-            "zh-CN": "接入 Apple 平台解码器。",
-            "en": "Apple platform decoders are integrated.",
-            "zh-TW": "接入 Apple 平台解碼器。"
-          },
-          "source": [
-            "apps/browser/patches/0704-macos-native-media-decoders.patch"
-          ],
-          "validation": "not-run",
-          "evidence": []
-        },
-        "Windows": {
-          "status": "source",
-          "reason": {
-            "zh-CN": "已接入 Windows 系统解码路径，需在目标系统验证。",
-            "en": "Integrated Windows system decoding requires testing on the target OS.",
-            "zh-TW": "已接入 Windows 系統解碼路徑，需在目標系統驗證。"
-          },
-          "source": [
-            "apps/browser/patches/0705-use-windows-system-media-codecs.patch"
-          ],
-          "validation": "not-run",
-          "evidence": []
-        },
-        "Android": {
-          "status": "source",
-          "reason": {
-            "zh-CN": "已接入 MediaCodec，实际格式取决于设备。",
-            "en": "MediaCodec integration depends on device format support.",
-            "zh-TW": "已接入 MediaCodec，實際格式取決於設備。"
-          },
-          "source": [
-            "apps/browser/patches-android/0395-integrate-validated-site-settings.patch"
-          ],
-          "validation": "not-run",
-          "evidence": []
-        },
-        "iOS": {
-          "status": "system",
-          "reason": {
-            "zh-CN": "媒体播放由 WebKit 和系统提供。",
-            "en": "Playback is provided by WebKit and the system.",
-            "zh-TW": "媒體播放由 WebKit 和系統提供。"
-          },
-          "source": [
-            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
-          ],
-          "validation": "not-run",
-          "evidence": []
         }
       }
     },
@@ -5615,7 +5556,7 @@
             "zh-TW": "已配置團隊標識，需正式簽名後做注冊及驗簽。"
           },
           "source": [
-            "apps/browser/patches/0702-configure-macos-webauthn-team.patch"
+            "apps/browser/patches/0707-configure-macos-webauthn-team.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -6023,6 +5964,401 @@
           "evidence": [
             "docs/audit/feature-review-80-2026-12-14.zh-CN.md",
             "docs/audit/v11-platform-acceptance-2026-12-14.zh-CN.md"
+          ]
+        }
+      }
+    },
+    {
+      "id": "windows-installer-progress",
+      "name": {
+        "zh-CN": "Windows 安装、修复与卸载进度",
+        "en": "Windows installation, repair and uninstall progress",
+        "zh-TW": "Windows 安裝、修復與解除安裝進度"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "安装器提供进度反馈和同版本修复，安装包按摘要核验订阅核心及许可证。",
+            "en": "The installer reports progress, supports same-version repair and verifies the bundled subscription core and license by digest.",
+            "zh-TW": "安裝程式提供進度回饋和同版本修復，安裝包按摘要核驗訂閱核心及授權文件。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/overlay/chrome/installer/aegis_install_progress.h",
+            "apps/browser/overlay/chrome/installer/setup/aegis_launch_policy.h",
+            "apps/browser/scripts/windows-link-installer_test.py",
+            "docs/windows-installer.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "windows-mp4-playback",
+      "name": {
+        "zh-CN": "Windows H.264/AAC 分段 MP4 播放",
+        "en": "Fragmented MP4 playback with H.264 and AAC on Windows",
+        "zh-TW": "Windows H.264/AAC 分段 MP4 播放"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "Windows 构建启用 H.264/AAC，回归入口检查 MediaSource 播放至结尾和音视频解码。",
+            "en": "The Windows build enables H.264 and AAC. The regression checks MediaSource playback to the end and verifies audio and video decoding.",
+            "zh-TW": "Windows 組建啟用 H.264/AAC，回歸入口檢查 MediaSource 播放至結尾及音視訊解碼。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/args/aegis-windows.gn",
+            "apps/browser/tests/media/windows-mp4.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "platform-media-decoders",
+      "name": {
+        "zh-CN": "系统 H.264 与 AAC 解码",
+        "en": "System H.264 and AAC decoding",
+        "zh-TW": "系統 H.264 與 AAC 解碼"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用 VideoToolbox 和 AudioToolbox。",
+            "en": "Uses VideoToolbox and AudioToolbox.",
+            "zh-TW": "使用 VideoToolbox 和 AudioToolbox。"
+          },
+          "source": [
+            "apps/browser/args/aegis-release.gn",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md",
+            "apps/browser/patches/0709-macos-native-media-decoders.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用系统媒体组件。",
+            "en": "Uses Windows media components.",
+            "zh-TW": "使用系統媒體元件。"
+          },
+          "source": [
+            "apps/browser/args/aegis-windows.gn",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md",
+            "apps/browser/patches/0710-use-windows-system-media-codecs.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用设备 MediaCodec，支持范围取决于设备。",
+            "en": "Uses MediaCodec within the capabilities of the device.",
+            "zh-TW": "使用裝置 MediaCodec，支援範圍取決於裝置。"
+          },
+          "source": [
+            "apps/browser/args/aegis-android.gn",
+            "apps/browser/patches-android/0395-integrate-validated-site-settings.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "播放由 WebKit 和系统媒体框架提供。",
+            "en": "Playback uses WebKit and the system media frameworks.",
+            "zh-TW": "播放由 WebKit 和系統媒體框架提供。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "macos-passkey-keychain",
+      "name": {
+        "zh-CN": "macOS 通行密钥钥匙串",
+        "en": "macOS passkey keychain access",
+        "zh-TW": "macOS 通行密鑰鑰匙圈"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "按签名团队配置应用标识和钥匙串访问组。",
+            "en": "Configures the application identifier and keychain group for the signing team.",
+            "zh-TW": "按簽署團隊設定應用程式識別碼和鑰匙圈存取群組。"
+          },
+          "source": [
+            "apps/browser/patches/0707-configure-macos-webauthn-team.patch",
+            "scripts/release/macos-dmg.py"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Windows 使用自己的系统认证器。",
+            "en": "Windows uses its system authenticator.",
+            "zh-TW": "Windows 使用自己的系統驗證器。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Android 使用系统凭据提供方。",
+            "en": "Android uses its system credential provider.",
+            "zh-TW": "Android 使用系統憑據提供方。"
+          },
+          "source": [
+            "docs/audit/android-site-fingerprint-passkeys-2026-12-10.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "iOS 通过 WebKit 请求系统认证。",
+            "en": "iOS requests system authentication through WebKit.",
+            "zh-TW": "iOS 透過 WebKit 要求系統驗證。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "android-credential-manager",
+      "name": {
+        "zh-CN": "Android 网页通行密钥与凭据选择器",
+        "en": "Android web passkeys and credential selection",
+        "zh-TW": "Android 網頁通行密鑰與憑據選擇器"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "macOS 使用系统认证与钥匙串。",
+            "en": "macOS uses system authentication and Keychain.",
+            "zh-TW": "macOS 使用系統驗證與鑰匙圈。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Windows 使用系统 WebAuthn。",
+            "en": "Windows uses system WebAuthn.",
+            "zh-TW": "Windows 使用系統 WebAuthn。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "浏览器请求使用系统凭据提供方，正式分发依赖包签名及提供方登记。",
+            "en": "Browser requests use the system credential provider. Distribution depends on package signing and provider registration.",
+            "zh-TW": "瀏覽器要求使用系統憑據提供方，正式分發依賴套件簽署及提供方登記。"
+          },
+          "source": [
+            "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
+            "docs/audit/android-site-fingerprint-passkeys-2026-12-10.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "WebKit 请求 iOS 系统认证。",
+            "en": "WebKit requests iOS system authentication.",
+            "zh-TW": "WebKit 要求 iOS 系統驗證。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "offline-file-preview",
+      "name": {
+        "zh-CN": "离线文件预览和安全打开",
+        "en": "Offline file preview and safe opening",
+        "zh-TW": "離線檔案預覽與安全開啟"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地文档在隔离页面打开，读取权限限定到发起预览的标签页和文档。",
+            "en": "Local documents open in an isolated viewer. Read access is limited to the requesting tab and document.",
+            "zh-TW": "本機文件在隔離頁面開啟，讀取權限限於發起預覽的分頁和文件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc",
+            "apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地文档在隔离页面打开，读取权限限定到发起预览的标签页和文档。",
+            "en": "Local documents open in an isolated viewer. Read access is limited to the requesting tab and document.",
+            "zh-TW": "本機文件在隔離頁面開啟，讀取權限限於發起預覽的分頁和文件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc",
+            "apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "从文件选择器和下载列表打开本地文档，PDF 由隔离服务渲染。",
+            "en": "The file picker and downloads list open local documents. An isolated service renders PDFs.",
+            "zh-TW": "從檔案選擇器和下載清單開啟本機文件，PDF 由隔離服務繪製。"
+          },
+          "source": [
+            "apps/browser/patches-android/0404-open-local-documents-android.patch",
+            "apps/browser/patches-android/0408-offer-external-file-fallback-400.patch",
+            "apps/browser/patches-android/0410-localize-pdf-pagination-402.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地阅读器使用 WebKit，RTF 等文件由系统预览。已在 iPhone 模拟器验证文档显示、外部文件、选择器和共享文件处理。",
+            "en": "The local reader uses WebKit and opens RTF with system preview. iPhone Simulator tests covered rendering, external files, the picker and shared files.",
+            "zh-TW": "本機閱讀器使用 WebKit，RTF 等檔案由系統預覽。已在 iPhone 模擬器驗證文件顯示、外部檔案、選擇器與共享檔案處理。"
+          },
+          "source": [
+            "apps/ios/AegisApp/FilePreviewView.swift",
+            "apps/ios/Shared/FilePreviewItem.swift"
+          ],
+          "validation": "simulator",
+          "evidence": [
+            "docs/audit/offline-file-preview-2026-12-13.zh-CN.md"
           ]
         }
       }

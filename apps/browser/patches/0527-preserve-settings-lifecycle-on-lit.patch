@@ -5,11 +5,11 @@ Subject: [PATCH] Preserve Aegis settings lifecycle on Lit
 
 ---
 
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 5688f74523129068e47e5a493024e7c68c6feb77..1756c7d0bc9fa674c9927900cbafc1a5fc76212c 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -13,52 +13,52 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index 7b89793c2f1d04f0b457336555e22c6eebf57abd..41d53bcb01414a944b754a88ffe9d20415312021 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -23,52 +23,52 @@ ${this.showResetProfileBanner_ ? html`
  
  <cr-view-manager id="switcher" ?show-all="${this.shouldShowAll_()}">
    <div slot="view" id="aegis">
@@ -73,7 +73,7 @@ index 5688f74523129068e47e5a493024e7c68c6feb77..1756c7d0bc9fa674c9927900cbafc1a5
      ` : ''}
    </div>
 diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index 81a789f8543e96bebf3d7919b25fcd6407a3b5ed..4617b17bc92b0b90380c85343a2a437bd6d33d38 100644
+index d6c58ef93f985fccb49a67d580fe2eaa848c58ba..dd64a5b8e5397df36cf964c4c16dd10b3154db75 100644
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -296,6 +296,12 @@ export class SettingsMainElement extends SettingsMainElementBase {

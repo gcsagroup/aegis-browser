@@ -5263,7 +5263,7 @@ index 6edea567482d9d1b170b232fcc80d6fd4dccf181..faebe688f5df54875f4c3c0539b4b519
  
    // <if expr="is_chromeos">
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index c68b8a736a665c7e0ce8aa3d6fc9ec41405590f6..04d2fc9381719a12b806977ae936892114f88495 100644
+index a6bd60d0e1e6b0d9038380a5ecaf1d225364db63..e921db585ca8489a903db2fcbf35150d47d5ece0 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -58,6 +58,7 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -5308,7 +5308,7 @@ index c68b8a736a665c7e0ce8aa3d6fc9ec41405590f6..04d2fc9381719a12b806977ae9368921
      <div class="aegis-fixed">
        <div>${this.aegisStrings_.stopSeeding}</div>
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 63c0aa04e5eb6526b40d1d9460da14eb83c965c7..1fa2fd98bdc226ebf617e7336433769a0a0b92ef 100644
+index b76342d88ec98d036806157f06278f348239b29a..f66f3dd54f55d4c8fcce0d89734818bf11de7b5b 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -127,6 +127,7 @@ export class SettingsDownloadsPageElement extends
@@ -5442,7 +5442,7 @@ index 63c0aa04e5eb6526b40d1d9460da14eb83c965c7..1fa2fd98bdc226ebf617e7336433769a
    }
  
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index 47a77678b560a0380495862cc88d5f904ae04381..9a27c563dc1d221d145920525883f869b156f4b4 100644
+index f7fb373cc487c7451ebe0203a2a2dd47bf2a3e4d..6b823d1bc50f74cf17bada41fbb777e42f676e41 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -298,6 +298,11 @@ export class Router {
@@ -5924,7 +5924,7 @@ index 2b4dd9d48545a03d0040a8f2b632e22ceea78795..f1e219b0bc6fc00c151bd9497eaca865
        DownloadSettingsFromValue(args[1]);
    if (!settings) {
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index e059e36cc27c1d2536af2ec65ef9482b720a990a..09a880aa77d8692b8607e5ce4a08f2cabd4950e7 100644
+index d2c800c3a50b2f9a72e44b362de9f6ff5a4764ee..59f7e4ab38dbeb722f2fb99d02c5dd3a6b0bb7ff 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -285,19 +285,19 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

@@ -229,31 +229,45 @@ def build_targets(name, features):
     targets = (['chrome_public_apk', 'aegis_agent_core_unittests'] if name == 'android' else
                ['chrome', 'aegis_agent_core_unittests', 'aegis_github_update_unittests'])
     if name == 'windows':
-        targets.extend(['mini_installer', 'aegis_torrent_unittests'])
+        targets.append('mini_installer')
+    if name in ('mac', 'windows'):
+        targets.append('aegis_torrent_unittests')
     for feature in features:
         if RELEASE_PLATFORM[name] in feature['platforms']:
             targets.extend(feature.get('nativeTargets', []))
     return list(dict.fromkeys(targets))
 
 
-def gesture_cases(summary, filters):
+def checked_cases(summary, filters, suite):
     """按测试程序列出的用例核对实际执行，任何遗漏、跳过或重试都保留为失败。"""
     def selected(name):
         return any(fnmatch.fnmatchcase(name, pattern) for pattern in filters)
     expected = {name for name in summary['all_tests'] if selected(name)}
     iterations = summary['per_iteration_data']
     if not expected or len(iterations) != 1 or {n for n in iterations[0] if selected(n)} != expected:
-        raise ValueError('手势测试清单为空或实际执行不完整')
+        raise ValueError(suite + '测试清单为空或实际执行不完整')
     for name in expected:
         attempts = iterations[0][name]
         if len(attempts) != 1 or attempts[0].get('status') != 'SUCCESS':
-            raise ValueError('手势用例失败、跳过或发生重试：' + name)
+            raise ValueError(suite + '用例失败、跳过或发生重试：' + name)
     return expected
 
 
-def run_gesture_tests(feature, name, src, out, evidence, minimum):
+def gesture_cases(summary, filters):
+    return checked_cases(summary, filters, '手势')
+
+
+def torrent_cases(summary):
+    cases = checked_cases(summary, ['*'], 'BT')
+    if ('AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds' not in cases or
+            not any(case.startswith('AegisTorrentSafetyTest.') for case in cases)):
+        raise ValueError('BT 缺少安全测试或本机双节点传输测试')
+    return sorted(cases)
+
+
+def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, suite):
     filters = feature['testFilters']
-    directory = Path(tempfile.mkdtemp(prefix='gestures-', dir=evidence))
+    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=evidence))
     cases = set()
     summaries = {}
     for target in feature['nativeTargets']:
@@ -262,17 +276,23 @@ def run_gesture_tests(feature, name, src, out, evidence, minimum):
         run([binary, '--gtest_filter=' + ':'.join(filters), '--no-proxy-server',
              '--test-launcher-jobs=1', '--test-launcher-retry-limit=0',
              '--test-launcher-summary-output=' + str(path)], src, directory / (target + '.log'), src, minimum)
-        cases.update(gesture_cases(json.loads(path.read_text(encoding='utf-8')), filters))
+        cases.update(checked_cases(json.loads(path.read_text(encoding='utf-8')), filters, suite))
         summaries[target] = {'file': path.relative_to(evidence).as_posix(), 'sha256': sha256(path)}
     if any(not any(fnmatch.fnmatchcase(n, pattern) for n in cases) for pattern in filters):
-        raise ValueError('手势功能清单中的测试过滤器未命中')
+        raise ValueError(suite + '功能清单中的测试过滤器未命中')
+    return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+
+
+def run_gesture_tests(feature, name, src, out, evidence, minimum):
+    report = run_filtered_tests(feature, name, src, out, evidence, minimum, prefix='gestures-', suite='手势')
+    cases = set(report['cases'])
     pdf = {n for n in cases if fnmatch.fnmatchcase(n, '*AegisGesturePdfTest.*')}
     for prefix in {n.rpartition('/')[0] for n in pdf}:
         if not {prefix + '/0', prefix + '/1'} <= pdf:
             raise ValueError('PDF 手势缺少 GuestView 或 OOPIF 模式')
     if not pdf:
         raise ValueError('缺少 PDF 手势用例')
-    return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+    return report
 
 
 def command_argv(command, *, allow_path_lookup=True):
@@ -469,12 +489,18 @@ def build(name, evidence, *, mac_upstream=False):
                      '--product', '--src', src, '--out', out, product],
                     src, evidence / 'product-resources.log', src, minimum)
                 if name != 'android':
-                    native_tests = targets[1:3]
-                    if name == 'windows':
-                        native_tests.append('aegis_torrent_unittests')
-                    for target in native_tests:
+                    for target in (*targets[1:3], 'aegis_torrent_unittests'):
                         binary = out / (target + ('.exe' if name == 'windows' else ''))
-                        run([binary, '--test-launcher-jobs=2', '--test-launcher-print-test-stdio=always'], src, evidence / (target + '.log'), src, minimum)
+                        args = [binary, '--test-launcher-jobs=2', '--test-launcher-print-test-stdio=always']
+                        if target == 'aegis_torrent_unittests':
+                            report = Path(tempfile.mkdtemp(prefix='torrent-', dir=evidence)) / 'summary.json'
+                            args += ['--test-launcher-retry-limit=0', '--test-launcher-summary-output=' + str(report)]
+                        run(args, src, evidence / (target + '.log'), src, minimum)
+                        if target == 'aegis_torrent_unittests':
+                            result['torrentCases'] = torrent_cases(json.loads(report.read_text(encoding='utf-8')))
+                    link = next(f for f in baseline['features'] if f['id'] == 'aegis-link-desktop-sync')
+                    result['linkTests'] = run_filtered_tests(
+                        link, name, src, out, evidence, minimum, prefix='link-', suite='账号同步')
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'

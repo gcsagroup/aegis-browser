@@ -12,7 +12,7 @@ const downloadsPath = java + 'download/AegisTorrentActivity.java';
 const settingsPath = 'chrome/browser/resources/aegis/mobile_settings.ts';
 const files = patchedResources('patches-android', [catalogPath, settingsPath, downloadsPath],
     '-unify-mobile-settings-and-handle-unloaded-tabs-252.patch');
-const source = readFileSync(new URL('../../patches-android/0439-android-unified-settings-and-assistant.patch',
+const source = readFileSync(new URL('../../patches-android/0445-android-unified-settings-and-assistant.patch',
     import.meta.url), 'utf8');
 const added = source.split('\n').filter(row => row.startsWith('+') && !row.startsWith('+++ '))
     .map(row => row.slice(1)).join('\n');
@@ -149,7 +149,7 @@ test('Android 原生账号、网络、额度各自保留定位，传给 Link 的
   }
 });
 
-const followup = readFileSync(new URL('../../patches-android/0441-android-settings-task-and-source-review.patch',
+const followup = readFileSync(new URL('../../patches-android/0447-android-settings-task-and-source-review.patch',
     import.meta.url), 'utf8');
 const updates = followup.split('\n').filter(row => row.startsWith('+') && !row.startsWith('+++ '))
     .map(row => row.slice(1)).join('\n');
@@ -205,7 +205,7 @@ test('Android 的 Markdown 搜索打开实际本机查看器，网站复制与�
 
 test('Android 助手、任务页与设置共用已保存模型判定，横屏输入保留同行主操作', () => {
   const fix = readFileSync(new URL(
-      '../../patches-android/0449-android-agent-configuration-and-compact-layout.patch',
+      '../../patches-android/0455-android-agent-configuration-and-compact-layout.patch',
       import.meta.url), 'utf8').split('\n').filter(line => line.startsWith('+')).join('\n');
   assert.match(fix, /ReadExplicitAgentModelDestination\(profile\)/);
   assert.match(fix, /entry.enabled && entry.authorized && entry.supports_tool_calls/);
@@ -223,7 +223,7 @@ test('Android 助手、任务页与设置共用已保存模型判定，横屏输
 
 test('Android 更新错误采用受控资源编号，菜单和更新提示配备简繁翻译', () => {
   const change = readFileSync(new URL(
-      '../../patches-android/0452-android-localization-script-privacy-and-rotation.patch',
+      '../../patches-android/0458-android-localization-script-privacy-and-rotation.patch',
       import.meta.url), 'utf8');
   const additions = change.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++ '))
       .map(line => line.slice(1)).join('\n');
@@ -243,7 +243,7 @@ test('Android 更新错误采用受控资源编号，菜单和更新提示配备
 
 test('Android 横屏盾牌共用底栏留白，宽短窗口合并页签并保留可滚动容器', () => {
   const additions = readFileSync(new URL(
-      '../../patches-android/0458-android-site-sheet-toolbar-clearance.patch',
+      '../../patches-android/0464-android-site-sheet-toolbar-clearance.patch',
       import.meta.url), 'utf8').split('\n').filter(line => line.startsWith('+'))
       .map(line => line.slice(1)).join('\n');
   assert.match(additions, /params.y = siteToolbarClearance\(container\)/);

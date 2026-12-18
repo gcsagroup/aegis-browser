@@ -18,7 +18,7 @@
 | macOS 447 | 固定路径签名校验通过。用隔离资料加载新版助手，简中从摘要草稿撤销并打开模型设置，英语和繁中从翻译草稿撤销。深色窄窗、125% 缩放下，英语、繁中和德语系统环境均能从助手进入模型页。英语首次测试输入网址有误，复测以活动网页的辅助功能树确认打开了本机文章。 |
 | iPhone、iPad 450 | 为设置搜索、模型地址、助手提问和脚本源码补齐可读名称。两台模拟器通过 24/24 项。英语、繁中、德语共核对 33 条辅助功能记录。最大字号下，窄屏示例地址会省略。 |
 | Android 451 | 横屏可用高度较小时，模型操作按钮随正文滚动。在 130% 字号下打开键盘，英语、繁中、德语的输入区原先分别被遮挡 32、31、32 像素，复测均为 0。实际输入并取消后恢复原值。 |
-| Android UserJS | 449 在内嵌设置页无法显示浏览器确认框，开关静默恢复。451 将 11 处确认改为[页内对话框](../../apps/browser/patches-android/0464-android-userjs-embedded-confirmation.patch)。复测了默认取消、未选目标提示、201 字符标题的草稿取消和确认删除。只删除合成草稿，既有脚本保持停用。 |
+| Android UserJS | 449 在内嵌设置页无法显示浏览器确认框，开关静默恢复。451 将 11 处确认改为[页内对话框](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0464-android-userjs-embedded-confirmation.patch)。复测了默认取消、未选目标提示、201 字符标题的草稿取消和确认删除。只删除合成草稿，既有脚本保持停用。 |
 
 Android 另核对 38 个文档资源，三种语言环境中，阅读器的目录、源码、查找和字号按钮都有可读名称。德语环境下自定义按钮使用英语。iOS 本轮抽查了文档自动预览设置，未重测全部文件格式。Android 模拟器早期有系统语音合成异常，后续能读取控件树，未核验语音播放质量。
 
@@ -50,7 +50,7 @@ Android 另核对 38 个文档资源，三种语言环境中，阅读器的目�
 
 [BT 依赖脚本](../../apps/browser/scripts/bootstrap-torrent-deps.py)原先用 POSIX 路径与 Windows 本地路径直接进行集合比较，导致重复执行误报源码不一致。现在先把路径统一成归档格式。回归覆盖正常复用、被修改的头文件和额外文件，仍拒绝覆盖未知内容。
 
-首次生成工程时，站点代理测试经私有间接依赖使用共用头文件，GN 拒绝生成。已在[构建目标](../../apps/browser/overlay/chrome/browser/aegis/access/BUILD.gn#L742)和[补丁 0770](../../apps/browser/patches/0770-fix-windows-access-coordinator-test-deps.patch)为 Windows 补上直接依赖，Mac 独有的选项服务不变。未关闭头文件检查。
+首次生成工程时，站点代理测试经私有间接依赖使用共用头文件，GN 拒绝生成。已在[构建目标](../../apps/browser/overlay/chrome/browser/aegis/access/BUILD.gn#L742)和[补丁 0770](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches/0770-fix-windows-access-coordinator-test-deps.patch)为 Windows 补上直接依赖，Mac 独有的选项服务不变。未关闭头文件检查。
 
 下次完整编译应沿用已核验的新源目录和本机工具链。此次使用开发门户参数，未验证生产门户、正式签名、安装升级、Windows 界面或运行时行为。预演不会执行编译与链接，实际耗时和峰值空间仍需在全量构建时记录。
 

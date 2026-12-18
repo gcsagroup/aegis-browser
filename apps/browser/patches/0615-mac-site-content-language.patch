@@ -344,7 +344,7 @@ index ea9064e8e7090a434d4fb17926d96d0bc8e24c27..fdbefc15a9dd019df37ea19d5dd88665
   public:
    void OnAegisStateChanged() override { ++change_count_; }
 diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
-index fe9467c10f423d0a0e5eb879a378efb7bbddbc8a..691a05d0adf9150a5bc5d285739848ae7bd06c18 100644
+index 27aca4382a3e8de56aaf544a5923e7dc3eefb934..994b570ee2274a78420cacc6cbbc5ff47f910c0d 100644
 --- a/chrome/browser/reduce_accept_language/BUILD.gn
 +++ b/chrome/browser/reduce_accept_language/BUILD.gn
 @@ -30,6 +30,9 @@ source_set("impl") {
@@ -546,11 +546,19 @@ index 019cef9cb2e18360392591636744fa2870b4d979..b262977d10733f49dae9b49ec7b1cd33
  inline constexpr char kAwarenessIntroShown[] = "aegis.awareness_intro_shown";
  inline constexpr char kTorrentDisclosureAcknowledged[] =
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b86bbb15f 100644
+index cdb638513d4735e27c96f5d5f91fddafe2f9fc0b..9f13bca8f95798fcad3d41f615060a3de93849db 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -344,6 +344,25 @@ void UpdateLoadFlagsWithCacheFlags(int* load_flags,
-   }
+@@ -142,6 +142,7 @@
+ #include "content/public/browser/network_service_util.h"
+ #include "content/public/browser/origin_trials_controller_delegate.h"
+ #include "content/public/browser/peak_gpu_memory_tracker_factory.h"
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/runtime_feature_state/runtime_feature_state_document_data.h"
+ #include "content/public/browser/security_principal.h"
+@@ -347,6 +348,25 @@ int CalculateCacheLoadFlags(blink::mojom::NavigationType navigation_type,
+   NOTREACHED();
  }
  
 +bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
@@ -575,7 +583,7 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b
  // This should match blink::ResourceRequest::needsHTTPOrigin.
  bool NeedsHTTPOrigin(const std::string& method) {
    // Blink version of this function checks if the Origin header might have
-@@ -2154,6 +2173,18 @@ NavigationRequest::NavigationRequest(
+@@ -2200,6 +2220,18 @@ NavigationRequest::NavigationRequest(
      }
  
      headers.AddHeadersFromString(begin_params_->headers);
@@ -594,7 +602,7 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b
      AddAdditionalRequestHeaders(
          &headers, common_params_->url, common_params_->navigation_type,
          ui::PageTransitionFromInt(common_params_->transition),
-@@ -4184,6 +4215,11 @@ bool NavigationRequest::ExistingDocumentWasDiscarded() const {
+@@ -4257,6 +4289,11 @@ bool NavigationRequest::ExistingDocumentWasDiscarded() const {
  
  void NavigationRequest::SetContentSettings(
      blink::mojom::RendererContentSettingsPtr content_settings) {
@@ -606,8 +614,8 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b
    commit_params_->content_settings = std::move(content_settings);
  }
  
-@@ -6843,6 +6879,25 @@ void NavigationRequest::OnRedirectChecksComplete(
-     headers_update_params.modified_headers.MergeFrom(accept_language_headers);
+@@ -6925,6 +6962,25 @@ void NavigationRequest::OnRedirectChecksComplete(
+     }
    }
  
 +  if (UsesSiteContentLanguage(*frame_tree_node_) &&
@@ -633,7 +641,7 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b
  }
  
 diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
-index 30f56a1bacbaa91167de38b54f57a14bc944b748..812e403c8572d0429cefae7a09f0641778a0cd42 100644
+index 88f033b3b1c4cb84df2d095c7d646203e6c401b1..03dbf10a0b6a0840b787f3d2325576e3f0fb8e6f 100644
 --- a/content/browser/renderer_host/navigation_request.h
 +++ b/content/browser/renderer_host/navigation_request.h
 @@ -3008,6 +3008,9 @@ class CONTENT_EXPORT NavigationRequest
@@ -655,27 +663,11 @@ index 2c1195fcc328a1422fc531a4804ad412e9874a1e..711fced58494d94f3c8b266e9d9abbf5
    virtual ~ReduceAcceptLanguageControllerDelegate() = default;
  
 +  // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
-+  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
 +
    // Get which language was persisted for the given origin, if any.
    virtual std::optional<std::string> GetReducedLanguage(
        const url::Origin& origin) = 0;
-diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
-index 8f2a39d69199b0c4ec1a24af1db1eca23b71f773..06768880662e1d197fc41909c362530a8f0adbad 100644
---- a/content/public/browser/reduce_accept_language_utils.cc
-+++ b/content/public/browser/reduce_accept_language_utils.cc
-@@ -42,6 +42,11 @@ bool ReduceAcceptLanguageFeatureEnabled() {
- 
- }  // namespace
- 
-+std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
-+    const url::Origin& origin) {
-+  return {};
-+}
-+
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
-     default;
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(
 diff --git a/third_party/blink/common/navigation/navigation_params.cc b/third_party/blink/common/navigation/navigation_params.cc
 index ee5525154194b9612542141408fe594fd8abd7b5..0af55e2102e88b94487e245f71813b130ce70b5d 100644
 --- a/third_party/blink/common/navigation/navigation_params.cc

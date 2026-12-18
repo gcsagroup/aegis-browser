@@ -9,12 +9,12 @@ browser-process service once the startup Profile is ready.
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index f0f529901a3fcde87402a508a627cdfc2419be42..9b173a2ea4c6b11e5079cabf7a31ec8a24bb08da 100644
+index 5386c5281d85247270dedcfe6f7b78a38646b7fb..70e476d9b1e45264381e2a789e9c712252760269 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -408,6 +408,7 @@ source_set("chrome_browser_main") {
+@@ -405,6 +405,7 @@ source_set("chrome_browser_main") {
    public = [ "chrome_browser_main.h" ]
-   deps = [
+   public_deps = [
      ":after_startup_task_utils",
 +    "//chrome/browser/aegis",
      ":buildflags",
@@ -123,7 +123,7 @@ index 0000000000000000000000000000000000000000..fb76c457df3ea6db3ee3447c1ebe149f
 +
 +#endif  // CHROME_BROWSER_AEGIS_AEGIS_SERVICE_H_
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 9aa6f338c73e80ee878c068db1811230ee3e6339..dcecdbeb1443bc9b6ed6330c749be0bd65a5a0aa 100644
+index 41b28743dfe526afd45efe1dda643e3750b28a11..cfd28e18db8c906358dc7f6c76537ed0ae25421b 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -3,6 +3,7 @@

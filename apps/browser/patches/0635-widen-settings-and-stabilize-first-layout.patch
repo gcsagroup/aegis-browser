@@ -429,7 +429,7 @@ index 7d709789718c2119df14539d3060c420a9275c91..e0756a8a8f3f3b510beb2c615e0afd5e
    }
    private status_(id: string, text: string) { this.element_(id).textContent = this.translate_(text); }
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index d171988a54cd581b8dc2d976354816ff750a3e2a..5d83b70ffb77b01f0e8c19180d68670611c16a3a 100644
+index 6654f9a3fb3391a953454b9af1bf9f5f7b06699d..76ea3e2ddb0d3037267844f88efbf7071f9b3ff1 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -59,7 +59,7 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -442,7 +442,7 @@ index d171988a54cd581b8dc2d976354816ff750a3e2a..5d83b70ffb77b01f0e8c19180d686706
        class="cr-centered-card-container" ?hidden="${!this.aegisOnly || !this.aegisSettingsReady_}">
      <div class="cr-row first">
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index deaeedc6e10b9243671de8067d44981f891cb180..d87f0bf38ec34c42653ccefbd26955a4e1208c7c 100644
+index 7d036788e2b6af1134ae682862d3ac987a2038b0..d8cde1b732c89d2c2d5b5fc75eb2c9d501e4a29d 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -225,7 +225,12 @@ export class SettingsDownloadsPageElement extends
@@ -460,7 +460,7 @@ index deaeedc6e10b9243671de8067d44981f891cb180..d87f0bf38ec34c42653ccefbd26955a4
  
    private async loadAegisDownloadSettings_() {
 diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index eb4bfef50e4f763a2864bf15bcc5c2b4b019a0c6..4cc38a4cf8fd146162f972da07c9cf675c4e8cef 100644
+index 0ca686953f1c92e1ef3e46017bf6d841210c82ba..bf5dc95a254bba1e33ddb6fc2ad3458344e2c9a6 100644
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -302,11 +302,8 @@ export class SettingsMainElement extends SettingsMainElementBase {
@@ -478,7 +478,7 @@ index eb4bfef50e4f763a2864bf15bcc5c2b4b019a0c6..4cc38a4cf8fd146162f972da07c9cf67
  
    protected renderPlugin_(route: Route): boolean {
 diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.css b/chrome/browser/resources/settings/settings_ui/settings_ui.css
-index 0c8671254d01c9efee58a56417ed11e0e48f84fd..f0162474cf9eb028e191f9358cb91ff4233ed68b 100644
+index 328f2a385553b020fb9932897c97f92aac678b41..77abef8e264077c1754f96f22be676161f306a4a 100644
 --- a/chrome/browser/resources/settings/settings_ui/settings_ui.css
 +++ b/chrome/browser/resources/settings/settings_ui/settings_ui.css
 @@ -17,12 +17,12 @@
@@ -515,8 +515,8 @@ index 0c8671254d01c9efee58a56417ed11e0e48f84fd..f0162474cf9eb028e191f9358cb91ff4
 +  box-sizing: border-box;
  }
  
- cr-toolbar:not([narrow]) {
-@@ -90,6 +99,11 @@ cr-toolbar[narrow] #settingsAppIcon {
+ cr-toolbar::part(search-field) {
+@@ -104,6 +113,11 @@ settings-search-dropdown {
    flex: 1 1 0;
  }
  
@@ -528,7 +528,7 @@ index 0c8671254d01c9efee58a56417ed11e0e48f84fd..f0162474cf9eb028e191f9358cb91ff4
  #left {
    height: 100%;
    position: sticky;
-@@ -108,17 +122,8 @@ cr-toolbar[narrow] #settingsAppIcon {
+@@ -122,17 +136,8 @@ settings-search-dropdown {
  }
  
  #main {

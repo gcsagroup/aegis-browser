@@ -6,7 +6,7 @@ Subject: [PATCH] fix: preserve initial blank ownership across hash navigation
 ---
 
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index d412acb1498949fb0ab7234ccb09bccbf411863b..b57ceafc34ac524b0ab2fb49053e675fd4a50fbb 100644
+index e9120314ad71c1ccc7c5c1ca8730b6071e724b3c..e0c254b5d5bd7ad2fabc983bb2d3eff306e57fe2 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -793,6 +793,17 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
@@ -41,7 +41,7 @@ index fd5cbd9a9987dc44771a68b1d8d4559fe73ef9ea..f8a34c5276c328609f798834f1b20320
           target->GetType() == DevToolsAgentHost::kTypeTab);
      const WeakDocumentPtr target_document =
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index ca387ba37550ad03626769231d3b281ed545d492..f1dccd6c3e604e10dac52eecadf74bf068018826 100644
+index 14e63ff684bf5eeba94189f23481406426ddd053..1c805cab5d011395856c2f88a09ccc7e2ca9ca93 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -1223,8 +1223,7 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(

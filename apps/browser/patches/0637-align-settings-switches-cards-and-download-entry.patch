@@ -849,7 +849,7 @@ index 500835fc5a17187b031c967f6dc047c6a3fcc648..023dcaeef3bfeb856a0c8967fd6ab8c1
  .aegis-rate-row {
    align-items: start;
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index 5d83b70ffb77b01f0e8c19180d68670611c16a3a..7752e7ca413d96e3fa05ab7c5448452d68f39565 100644
+index 76ea3e2ddb0d3037267844f88efbf7071f9b3ff1..0c2472749aaa335e87110ec237969a764d32477b 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -56,8 +56,13 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -868,7 +868,7 @@ index 5d83b70ffb77b01f0e8c19180d68670611c16a3a..7752e7ca413d96e3fa05ab7c5448452d
    <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_ || !this.aegisSaveStatus_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
    <settings-section page-title="${this.aegisStrings_.title}"
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index d87f0bf38ec34c42653ccefbd26955a4e1208c7c..93820d8d79b4ab194181f383749e04ecb198b15a 100644
+index d8cde1b732c89d2c2d5b5fc75eb2c9d501e4a29d..5d9f6648283ae6b5efcb40d07d539ebd5c90b233 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -9,6 +9,7 @@

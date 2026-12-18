@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-index b309658e43bb2220743573d6ee4a822da232e385..010bc181d7ee194e40235451fee92fed74efb1d4 100644
+index 01698bd63ba45157da2b11d19b9129b8e1ef3579..b9e910c346598b48006c2511eba77a2a56320f50 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 @@ -4503,7 +4503,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt

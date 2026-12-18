@@ -6,10 +6,10 @@ Subject: [PATCH] fix: preserve initial CDP documents across remote creation
 ---
 
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-index 0a41cef141d3dc540196902d9bea7786bde2c4b0..6d49e2d6cde72dd2b9f98633c3da35c655c0628a 100644
+index aa508855949b6fa46b59c89521a27f3f4511d980..a5bc327dd5c662672cbd7354ac0d942f43fb4c18 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-@@ -492,13 +492,29 @@ scoped_refptr<DevToolsAgentHost> ChromeDevToolsManagerDelegate::CreateNewTarget(
+@@ -528,13 +528,29 @@ scoped_refptr<DevToolsAgentHost> ChromeDevToolsManagerDelegate::CreateNewTarget(
      const GURL& url,
      DevToolsManagerDelegate::TargetType target_type,
      bool new_window) {
@@ -30,7 +30,7 @@ index 0a41cef141d3dc540196902d9bea7786bde2c4b0..6d49e2d6cde72dd2b9f98633c3da35c6
      return nullptr;
    }
    NavigateParams params(profile, url, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
-   params.disposition = WindowOpenDisposition::kNewForegroundTab;
+   params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
 +  if (navigation_mode == NewTargetNavigationMode::kKeepInitialBlankDocument) {
 +    content::WebContents::CreateParams create_params(profile);
 +    create_params.desired_renderer_state =
@@ -41,10 +41,10 @@ index 0a41cef141d3dc540196902d9bea7786bde2c4b0..6d49e2d6cde72dd2b9f98633c3da35c6
    if (!params.navigated_or_inserted_contents)
      return nullptr;
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-index ddbf51d9eaa5b1c044f1f0a9a31092505cbd03f3..d65f7e041df9bbc2a027285808f1371acac41784 100644
+index 623986c1aa760b5afc3da12b769cd95acf603124..0f61e8fc5f72041f2fb5777b4e8943c5af6796b3 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-@@ -106,6 +106,11 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
+@@ -112,6 +112,11 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
        const GURL& url,
        TargetType target_type,
        bool new_window) override;
@@ -54,10 +54,10 @@ index ddbf51d9eaa5b1c044f1f0a9a31092505cbd03f3..d65f7e041df9bbc2a027285808f1371a
 +      bool new_window,
 +      NewTargetNavigationMode navigation_mode) override;
    bool HasBundledFrontendResources() override;
-   void AcceptDebugging(AcceptCallback) override;
-   void SetActiveWebSocketConnections(size_t count) override;
+   void GetBrowserWindowCaptureDevice(
+       content::WebContents* web_contents,
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index b903c363f7ae7c479614e5cc26a20b8b28b7a733..36fc355478e0242d65739a42ad10f1c7cb95a568 100644
+index bcd1dedc657a919a677f8a7b4d0b9658bdbe3992..eedd310d15d5f8e3c8b7bb59f51a1182316191ba 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -369,6 +369,19 @@ IN_PROC_BROWSER_TEST_F(DevToolsProtocolTest, CreateInDefaultContextById) {
@@ -198,7 +198,7 @@ index f8a34c5276c328609f798834f1b20320a3880ead..6b1546a6a955acf04805e5341213f6bc
           target->GetType() == DevToolsAgentHost::kTypeTab);
      const WeakDocumentPtr target_document =
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index 3f146d1d69a9ded1ac35b58df6cee729e59b55ae..745865945a6db958b74ccf79092948aca39793ad 100644
+index dec28145befbd744d7047ce48c92afe02ac62c5a..a906ac405d6dee720313d18b24768717678e34c0 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
 @@ -140,6 +140,19 @@ bool RequestIsSafeToServe(const net::HttpServerRequestInfo& info) {
@@ -491,7 +491,7 @@ index 0422052b959ceacb0c0d0a51292af5cedfe3399a..f7f3cd2dfdad3ed7c499276bfc1c726b
    std::vector<uint8_t> message = ToVector("{invalid cbor/json");
    EXPECT_FALSE(DevToolsSession::ValidateMessage("", false, message,
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index 5ddbe8572bdbea2713bb87aadf5e1b9703d70ec0..b7bceea64bde769d6a80c92b5f58a4ad9683066d 100644
+index 9cc5ac9d9b6adb3a41028728c0140ed6779ce9d3..1644db7336edad0a1eca410af9e49114aecae743 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -1685,8 +1685,15 @@ Response TargetHandler::CreateTarget(
@@ -512,7 +512,7 @@ index 5ddbe8572bdbea2713bb87aadf5e1b9703d70ec0..b7bceea64bde769d6a80c92b5f58a4ad
      return Response::ServerError("Not supported");
    }
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index f1dccd6c3e604e10dac52eecadf74bf068018826..c26588af9f0fc5049564a2897768d8afa87a1d2b 100644
+index 1c805cab5d011395856c2f88a09ccc7e2ca9ca93..3c7e57333b8d1341792ea882871900859e7c1c60 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -1223,7 +1223,9 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
@@ -527,7 +527,7 @@ index f1dccd6c3e604e10dac52eecadf74bf068018826..c26588af9f0fc5049564a2897768d8af
         agent_host->GetType() == DevToolsAgentHost::kTypeTab);
    if (is_initial_blank_target &&
 diff --git a/content/public/browser/devtools_manager_delegate.cc b/content/public/browser/devtools_manager_delegate.cc
-index 5047566720c9ff712a35a7d338142cc961627047..bce467000b7c8fc97a43e14981080adc9efa009f 100644
+index 382d80e16e6f34a4187f63d10327aa434415e1b5..53cd16b65e2c0221eeb80cf798ba980edc28e099 100644
 --- a/content/public/browser/devtools_manager_delegate.cc
 +++ b/content/public/browser/devtools_manager_delegate.cc
 @@ -83,6 +83,15 @@ scoped_refptr<DevToolsAgentHost> DevToolsManagerDelegate::CreateNewTarget(
@@ -547,7 +547,7 @@ index 5047566720c9ff712a35a7d338142cc961627047..bce467000b7c8fc97a43e14981080adc
  DevToolsManagerDelegate::GetBrowserContexts() {
    return std::vector<base::WeakPtr<BrowserContext>>();
 diff --git a/content/public/browser/devtools_manager_delegate.h b/content/public/browser/devtools_manager_delegate.h
-index 859b5f55633ba2a6b4db8f47cf26a39ee078a422..4970e9913cbfc8a0e0115657ecdc47f40b04d7b0 100644
+index ff88d0da0b84b5d77bb2f5a50b94a26ada82cd2b..f8afc058d07bb8c36dc83cbb22ad12bb8435a342 100644
 --- a/content/public/browser/devtools_manager_delegate.h
 +++ b/content/public/browser/devtools_manager_delegate.h
 @@ -113,6 +113,11 @@ class CONTENT_EXPORT DevToolsManagerDelegate {
@@ -579,7 +579,7 @@ index 859b5f55633ba2a6b4db8f47cf26a39ee078a422..4970e9913cbfc8a0e0115657ecdc47f4
    // MUST include contexts previously created via CreateBrowserContext(), but
    // embedder may choose to omit some contexts that were not created via
 diff --git a/content/shell/browser/shell_devtools_manager_delegate.cc b/content/shell/browser/shell_devtools_manager_delegate.cc
-index 856b49d3ccb306b0e66173566dd5617cc4a8a446..76a2f537649f2fd74ab83b75a1f11c96db3422bf 100644
+index deb0f608ecae103703d5bcbb569a0e12a408072e..b8d17cb2d660fc81d084e5b4566ebc0d7840a87f 100644
 --- a/content/shell/browser/shell_devtools_manager_delegate.cc
 +++ b/content/shell/browser/shell_devtools_manager_delegate.cc
 @@ -220,7 +220,21 @@ scoped_refptr<DevToolsAgentHost> ShellDevToolsManagerDelegate::CreateNewTarget(

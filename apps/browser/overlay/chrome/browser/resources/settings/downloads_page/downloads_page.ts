@@ -55,7 +55,9 @@ export class SettingsDownloadsPageElement extends
       aegisSaveStatus_: {type: String},
       autoOpenDownloads_: {type: Boolean},
 
+      // <if expr="not is_chromeos">
       downloadDefaultDirectoryPref_: {type: Object},
+      // </if>
 
       aegisSettingsReady_: {
         type: Boolean,
@@ -109,8 +111,10 @@ export class SettingsDownloadsPageElement extends
   accessor aegisOnly: boolean = false;
   protected accessor aegisSaveStatus_: string = '';
   protected accessor autoOpenDownloads_: boolean = false;
+  // <if expr="not is_chromeos">
   protected accessor downloadDefaultDirectoryPref_:
       chrome.settingsPrivate.PrefObject<string>|undefined = undefined;
+  // </if>
   protected accessor aegisSettingsReady_: boolean = false;
   protected accessor aegisParallelMode_: number = 0;
   protected accessor aegisReduceOnMetered_: boolean = true;
@@ -205,8 +209,10 @@ export class SettingsDownloadsPageElement extends
   override connectedCallback() {
     super.connectedCallback();
 
+    // <if expr="not is_chromeos">
     this.mirrorPref(
         'download.default_directory', 'downloadDefaultDirectoryPref_');
+    // </if>
 
     // <if expr="is_chromeos">
     this.addPrefObserver<string>('download.default_directory', pref => {

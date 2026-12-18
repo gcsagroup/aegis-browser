@@ -18,7 +18,7 @@ Subject: [PATCH] Resolve permission activation from the owning Views widget
  11 files changed, 50 insertions(+), 48 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
-index f871c5ba7a5ae221be0b8b96de46bb55110cb303..fbc92b7325574016e4033046a125c61f1fd5ce10 100644
+index fe507c79461352fb29adc4b6cc05f08b9c93fee0..1cc7f4fb42455dbe5f82c57b508c7d19ce2a3569 100644
 --- a/chrome/browser/ui/views/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/views/omnibox/BUILD.gn
 @@ -153,6 +153,7 @@ source_set("impl") {
@@ -30,40 +30,41 @@ index f871c5ba7a5ae221be0b8b96de46bb55110cb303..fbc92b7325574016e4033046a125c61f
      "//chrome/browser/ui/views/tab_contents",
      "//chrome/browser/ui/views/tabs/organizer",
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-index ce8a8b677f2dcd1369acc94c323fa49717564990..8ac617dc2e438b8bc7930077047b4ab6e0c95856 100644
+index 11204e7e89c4506e0bdfaf51cfbe796f41684bce..b123a2bf9da4fadde20de35568e906469d00df27 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-@@ -607,8 +607,9 @@ void OmniboxPopupFullPresenter::RefocusAfterActivation() {
+@@ -713,8 +713,8 @@ void OmniboxPopupFullPresenter::OnWidgetWindowModalVisibilityChanged(
  
  void OmniboxPopupFullPresenter::BlurIfBrowserOrPopupInactive() {
    // The permission manager has installed the prompt by the time this task
 -  // runs. A widget owned by that prompt can be the destination of the handoff.
--  if (!IsBrowserOrPopupActive() && !HasActivePermissionPromptWidget()) {
+-  if (IsBrowserOrPopupActive() || HasActivePermissionPromptWidget()) {
 +  // runs, so its browser-owned widget can hold activation.
-+  if (!IsBrowserOrPopupActive() &&
-+      !HasActivePermissionPromptWidget(GetBrowserWidget())) {
-     BlurForWindowDeactivation();
++  if (IsBrowserOrPopupActive() || HasActivePermissionPromptWidget(GetBrowserWidget())) {
+     return;
    }
- }
+ #if BUILDFLAG(IS_CHROMEOS)
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 9def550d76ee8aa8cca69f3f801ad8685b30fc9d..4046ae9ce08740cbb83579924283c16d2cc47b55 100644
+index d3432184eaf109134713b9fecb7bedbd41e5105e..fc3bebf2497c9af2454e9e4ec3f81df4ad919d22 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-@@ -28,12 +28,12 @@
- #include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter_delegate.h"
+@@ -33,6 +33,7 @@
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_content.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_pool_client.h"
  #include "chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h"
 +#include "chrome/browser/ui/views/permissions/permission_prompt_base_view.h"
  #include "chrome/browser/ui/views/theme_copying_widget.h"
  #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_ui.h"
  #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_web_contents_helper.h"
+@@ -40,7 +41,6 @@
  #include "components/omnibox/common/omnibox_features.h"
  #include "components/omnibox/common/omnibox_metrics_utils.h"
+ #include "components/viz/common/frame_timing_details.h"
 -#include "components/permissions/permission_prompt.h"
  #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
  #include "ui/compositor/compositor.h"
- #include "ui/views/metadata/view_factory.h"
-@@ -51,10 +51,11 @@ const void* kOmniboxWebUIPopupWidgetId = &kOmniboxWebUIPopupWidgetId;
+@@ -61,10 +61,11 @@ const void* kOmniboxWebUIPopupWidgetId = &kOmniboxWebUIPopupWidgetId;
  
  namespace {
  
@@ -79,7 +80,7 @@ index 9def550d76ee8aa8cca69f3f801ad8685b30fc9d..4046ae9ce08740cbb83579924283c16d
  }
  
  std::string_view CreationReasonToString(
-@@ -96,8 +97,8 @@ class OmniboxPopupPresenterBase::RequestingPromptObservation
+@@ -122,8 +123,8 @@ class OmniboxPopupPresenterBase::RequestingPromptObservation
  
    bool IsLocked() const { return observation_.IsObserving(); }
  
@@ -90,8 +91,8 @@ index 9def550d76ee8aa8cca69f3f801ad8685b30fc9d..4046ae9ce08740cbb83579924283c16d
    }
  
    void Reset() {
-@@ -955,9 +956,41 @@ bool OmniboxPopupPresenterBase::IsPermissionPromptPreventingClose() const {
-           requesting_prompt_observation_->IsLocked());
+@@ -1198,9 +1199,41 @@ bool OmniboxPopupPresenterBase::DeferReshowPopup() {
+   return false;
  }
  
 -bool OmniboxPopupPresenterBase::HasActivePermissionPromptWidget() const {
@@ -138,7 +139,7 @@ index 9def550d76ee8aa8cca69f3f801ad8685b30fc9d..4046ae9ce08740cbb83579924283c16d
 +  return false;
  }
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index 2235f8c8c9d2e37c3a2e747d9a5368ff1c97e459..b33f05bf156fba8a1e30651cffec5e63acdcba7f 100644
+index 7ceb199a1890a9c0ab076fd0cce38273a7ebd5e4..82e3b121fda07c28d356e33444e6880a1f932375 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 @@ -329,7 +329,7 @@ class OmniboxPopupPresenterBase
@@ -151,7 +152,7 @@ index 2235f8c8c9d2e37c3a2e747d9a5368ff1c97e459..b33f05bf156fba8a1e30651cffec5e63
    // Called by subclasses when widget activation changes to active = true.
    void FinishPermissionPromptFocusRestore();
 diff --git a/chrome/browser/ui/views/permissions/embedded_permission_prompt.cc b/chrome/browser/ui/views/permissions/embedded_permission_prompt.cc
-index 789db6001ab37540a964194a5eba800876b725a2..d0d9322965d0fd1c176c6845c91e6047f956ae81 100644
+index 201ced0c404eae735b0f9026948a70a50756dc0e..a788499564da28fe250f34ed93104b2443ebf4db 100644
 --- a/chrome/browser/ui/views/permissions/embedded_permission_prompt.cc
 +++ b/chrome/browser/ui/views/permissions/embedded_permission_prompt.cc
 @@ -24,7 +24,6 @@
