@@ -126,8 +126,6 @@
             </label>
           </div>
         </fieldset>
-        <!-- 只有后台无法自行处理的类别才提供恢复入口。 -->
-        <button class="secondary" type="button" id="resolve" data-copy="resolve" hidden></button>
       </section>
       <p role="status" id="status"></p>
       <button class="secondary" id="retry" data-copy="retry" hidden></button>
@@ -184,43 +182,5 @@
         <path stroke-width="3" d="M7 12h.01M10 8h.01M16 9h.01" />
       </svg>
     </template>
-    <!-- 点击保存前只展示类别和数量，不把本机资料发给门户。 -->
-    <!-- 跨账号的旧本机资料只有在用户处理具体冲突时才允许合并。 -->
-    <dialog id="localConflict" aria-labelledby="localConflictTitle">
-      <form method="dialog">
-        <h2 id="localConflictTitle" data-copy="localConflict"></h2>
-        <p id="localSubject"></p>
-        <div class="actions">
-          <button class="secondary" value="cancel" data-copy="cancel"></button>
-          <button value="merge" data-copy="mergeLocal"></button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="legacy" aria-labelledby="legacyTitle">
-      <form method="dialog">
-        <h2 id="legacyTitle" data-copy="legacyTitle"></h2>
-        <p data-copy="legacyHint"></p>
-        <label for="oldPass" data-copy="oldPass"></label>
-        <input id="oldPass" type="password" required autocomplete="off" />
-        <div class="actions">
-          <button value="migrate" data-copy="migrate"></button>
-          <button
-            value="cancel"
-            formnovalidate
-            class="secondary"
-            data-copy="cancel"
-          ></button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="decision">
-      <h2 data-copy="conflictTitle"></h2>
-      <p id="subject"></p>
-      <form method="dialog" class="actions">
-        <button value="upload" data-copy="local"></button
-        ><button value="restore" class="secondary" data-copy="cloud"></button
-        ><button value="cancel" class="secondary" data-copy="cancel"></button>
-      </form>
-    </dialog>
   </body>
 </html>

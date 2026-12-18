@@ -1,49 +1,83 @@
 // 按 Profile、站点和账号隔离加密副本。每次写云端使用 CAS，写本机前检查读取时的原像。
-import { fingerprint, seal, unseal } from "./account_crypto.js";
+import { fingerprint, importAccountKey, seal, unseal } from "./account_crypto.js";
+import { syncKinds } from "./account_catalog.js";
+import { collectionCall } from "./account_version.js";
 import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
 import {
   equalValue as same,
-  mergeRows,
+  reconcileRows,
   mergeTree,
   mergeVisits,
   sameVisits,
 } from "./account_merge.js";
 import { readBase, saveBase } from "./account_base.js";
 import { existingIDs, partitionLocal } from "./account_local.js";
-const lists = new Set(["addresses", "reading_list", "apps", "extensions", "settings"]);
+const lists = new Set(["addresses", "reading_list", "apps", "extensions", "settings", "preferences"]);
 function bindingFor(user, kind) {
   return JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
 }
 // 兼容旧版信封，仅提取 visits。缺失或损坏时不能当作空历史执行删除。
 function visits(snapshot) {
-  const rows = snapshot?.visits;
-  if (!rows || typeof rows !== "object" || Array.isArray(rows))
-    throw new Error("invalid");
-  return rows;
+  return record(snapshot?.visits);
 }
-// scope 固定本次账号关联及用户明确允许导入的类别。锁内先保存私有条目边界，
-// 避免网络失败后将新条目再次归为旧资料，或把换号前的基线当成本机删除。
+/** 只由原生后台文档发起。各类别独立重试，账号变化或会话失效则终止本轮。
+ * 并发写入只允许重读后再合并一次，持续冲突、密文损坏和模型未就绪留到下一轮。 */
+export async function syncEnabledCollections(call, user, store) {
+  const selected = syncKinds(user);
+  if (!selected.length) return;
+  const master = await importAccountKey((await call("key", { account: user.id })).key);
+  for (const kind of selected) {
+    const active = () => syncKinds(user).includes(kind);
+    // 账号切换或关闭开关时，连已经发出的请求回执也不能沿用到下一步。
+    const guarded = async (action, input) => {
+      if (!active()) throw new Error("cancelled");
+      const result = await collectionCall(call, action, input);
+      if (!active()) throw new Error("cancelled");
+      return result;
+    };
+    for (let attempt = 0; attempt < 2 && active(); ++attempt) {
+      try {
+        await synchronize(guarded, user, kind, master, store);
+        break;
+      } catch (error) {
+        const code = error?.message ?? error;
+        if (code === "signin" || code === "account") throw error;
+        if (code === "conflict" && attempt === 0) continue;
+        // 仅供本机调试区分类别，不记录原始错误、账号、具体条目或密文。
+        if (code !== "cancelled") console.warn("Link sync deferred", kind);
+        break;
+      }
+    }
+  }
+}
+
+// 同步前确认快照类型。畸形快照不能被当作空集合或隐式删除。
+function record(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid");
+  return value;
+}
+
+/** 在账号和类别锁内合并一次，跨账号的私有记录始终留在本机。
+ * 旧口令信封只允许已有迁移凭据的兼容调用方读取，后台没有交互入口。 */
 export async function synchronize(
   call,
   user,
   kind,
   master,
-  choose,
-  requestLegacy,
-  scope,
   store = { read: readBase, save: saveBase },
+  requestLegacy,
 ) {
+  if (!user.epoch) throw new Error("account");
   const binding = bindingFor(user, kind);
   return navigator.locks.request(binding, async () => {
     const input = { account: user.id, collection: kind };
-    const original = await call("profile", input);
+    const original = record(await call("profile", input));
     const historic = kind === "history_tabs";
     const entries = historic ? visits(original) : original;
     const matches = historic ? sameVisits : same;
     let base = await store.read(binding, master);
-    if (base?.epoch !== scope.epoch) {
-      if (scope.importLocal) throw new Error("account");
-      const migrating = scope.migrating && base?.value !== undefined && !base.epoch;
+    if (base?.epoch !== user.epoch) {
+      const migrating = user.migrating && base?.value !== undefined && !base.epoch;
       // 重新登录同一账号时，只有与该账号加密基线完全一致的已同步部分可直接接续。
       // 登出期间发生的本机变更不能自动当作上传或删除意图。
       const unchanged =
@@ -54,51 +88,51 @@ export async function synchronize(
           historic ? visits(base.value) : base.value,
         );
       if (migrating || unchanged) {
-        base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
+        base = { ...base, epoch: user.epoch, ids: base.ids ?? [] };
       } else if (user.firstLink && !base) {
         // 首次关联的已启用类别共用开关授权。已有加密基线和换号前的私有条目仍保持隔离。
-        base = { epoch: scope.epoch, ids: [] };
+        base = { epoch: user.epoch, ids: [] };
       } else if (historic) {
         // 换号或重新登录时只认当前账号已同步的访问。其他旧记录留在本机，
         // 此后新访问继续自动同步，不把登出期间缺少的记录解释成云端删除。
         const known = base?.value ? visits(base.value) : {};
         const ids = Object.keys(entries).filter((key) => !Object.hasOwn(known, key));
-        base = { epoch: scope.epoch, ids };
+        base = { epoch: user.epoch, ids };
       } else {
         const ids = await existingIDs(kind, original, () =>
           call("profile", { ...input, defaults: true }),
         );
-        base = { epoch: scope.epoch, ids };
+        base = { epoch: user.epoch, ids };
       }
       await store.save(binding, master, base);
     }
-    const importing = scope.importLocal && base.ids.length > 0;
-    const ids = importing ? [] : base.ids;
+    const ids = base.ids;
+    if (!Array.isArray(ids)) throw new Error("invalid");
     const part = partitionLocal(kind, entries, ids);
     const raw = await call("read", input);
-    // 换号前整类保留的偏好不能静默上传。云端尚无副本时也没有冲突要提示。
+    // 换号前保留的偏好不能静默上传。两端不同就保持各自原值。
     if (part.value === undefined && raw.version === 0) return;
     const remote =
       raw.version === 0
         ? undefined
         : await unseal(raw.envelope, master, binding, requestLegacy);
-    const cloud = remote?.value;
+    const cloud = remote && record(remote.value);
     if (part.value === undefined) {
-      if (!same(entries, cloud)) throw new Error("localConflict");
+      if (!same(entries, cloud)) return;
       // 两端已经相同即可接续同一账号的基线，无需写入任一端或弹出确认。
-      await store.save(binding, master, { version: raw.version, value: cloud, epoch: scope.epoch, ids: [] });
+      await store.save(binding, master, { version: raw.version, value: cloud, epoch: user.epoch, ids: [] });
       return;
     }
     const left = part.value;
     const revisionKey = "revision:" + binding;
-    const revision = scope.migrating
+    const revision = user.migrating
       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
       : null;
-    const prior = base.value;
+    const prior = base.value === undefined ? undefined : record(base.value);
     const right = historic && remote ? visits(cloud) : cloud;
     const ancestor = historic && prior ? visits(prior) : prior;
     let merged = left;
-    let explicit = false;
+    let rows;
     if (!remote && kind === "bookmark_tree") {
       const legacy = await call("read", { ...input, collection: "bookmarks" });
       if (legacy.version !== 0) {
@@ -116,7 +150,6 @@ export async function synchronize(
       // 新设备的出厂设置不应覆盖账号已有偏好，也无需用户解决默认值冲突。
       if (
         prior === undefined &&
-        !importing &&
         ["settings", "preferences", "themes"].includes(kind) &&
         !(
           await existingIDs(kind, left, () =>
@@ -127,36 +160,24 @@ export async function synchronize(
         merged = right;
       else if (kind === "bookmark_tree" && prior === undefined)
         merged = combineBookmarks(left, cloud);
-      else if (kind === "bookmark_tree" || lists.has(kind)) {
-        const merge = (prefer) =>
-          kind === "bookmark_tree"
-            ? mergeTree(left, right, ancestor, prefer)
-            : mergeRows(left, right, ancestor, prefer);
-        try {
-          merged = merge();
-        } catch (error) {
-          if (!["choice", "structure"].includes(error.message)) throw error;
-          const prefer = (await choose(kind)) === "upload" ? "local" : "cloud";
-          explicit = true;
-          try {
-            merged = merge(prefer);
-          } catch (error) {
-            if (error.message !== "structure") throw error;
-            merged = prefer === "local" ? left : right;
-          }
-        }
-      } else if (prior !== undefined && same(prior, left)) merged = right;
+      else if (kind === "bookmark_tree")
+        merged = mergeTree(left, right, ancestor);
+      else if (lists.has(kind))
+        rows = reconcileRows(left, right, ancestor, ids);
+      else if (prior !== undefined && same(prior, left)) merged = right;
       else if (prior === undefined && revision?.digest === (await fingerprint(left)))
         merged = right;
-      else if (!(base?.version === raw.version || revision?.version === raw.version)) {
-        merged = (await choose(kind)) === "upload" ? left : right;
-        explicit = true;
+      else if (base.version !== raw.version && revision?.version !== raw.version) {
+        // 主题是整体，双方都改过时保留两份，禁止静默覆盖。
+        return;
       }
     }
     // 只写访问记录，去掉旧版设备与标签页字段，不按设备时钟裁剪历史。
-    const value = historic ? { visits: merged } : merged;
+    const value = historic ? { visits: merged } : rows?.cloud ?? merged;
+    const nextLocal = rows?.local ?? merged;
+    const nextBase = rows?.base ?? value;
     // 先验证可无损还原本机条目，再提交云端。私有标识冲突时两侧均不写入。
-    const restored = part.restore(merged);
+    const restored = part.restore(nextLocal);
     let version = raw.version;
     if (!remote || remote.legacy || !same(value, cloud)) {
       const saved = await call("write", {
@@ -169,13 +190,10 @@ export async function synchronize(
       version = saved.version;
     }
     // Chromium 同一网址的多次访问共用标题。只在访问集合改变时回写原生库。
-    if (!matches(left, merged)) {
-      if (explicit) await store.save("backup:" + binding, master, { value: original });
+    if (!matches(left, nextLocal))
       await call("profile", { ...input, before: original, value: restored });
-    }
-    if (importing || base.version !== version || !same(prior, value))
-      await store.save(binding, master, { version, value, epoch: scope.epoch, ids });
+    if (base.version !== version || !same(prior, nextBase))
+      await store.save(binding, master, { version, value: nextBase, epoch: user.epoch, ids });
     if (revision) localStorage.removeItem(revisionKey);
-    return "same";
   });
 }

@@ -98,10 +98,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
-  // 原生设置路由仅承载前台账号表单。后台完成、专用退出窗和门户跳转各有自己的入口。
+  // 设置页仅管理账号和开关。密钥与集合读写不再经由设置页转发，退出窗仍独立核验扩展清单。
   if (settings_account && action != "session" && action != "login" &&
-      action != "requestSync" && action != "openSignout" && action != "key" &&
-      action != "profile" && action != "read" && action != "write" &&
+      action != "requestSync" && action != "openSignout" &&
       action != "passwordSync") {
     RejectJavascriptCallback(callback, base::Value("unavailable"));
     return;
