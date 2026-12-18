@@ -814,3 +814,4 @@
 0814-bump-desktop-build-458.patch
 0815-test-https-upgrade-prerender-fixture.patch
 0816-bump-desktop-build-459.patch
+0817-test-https-browser-test-dependency.patch
