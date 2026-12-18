@@ -1,0 +1,59 @@
+From 5beeca7942e49ae1480b4f2eb1031a5a9883e4c8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?test(browser):=20=E5=9C=A8=20159=20=E7=9A=84?=
+ =?UTF-8?q?=E5=AD=90=E8=B5=84=E6=BA=90=E6=B5=8B=E8=AF=95=E5=AE=A2=E6=88=B7?=
+ =?UTF-8?q?=E7=AB=AF=E9=80=8F=E4=BC=A0=E5=AF=BC=E8=88=AA=E5=B7=A5=E5=8E=82?=
+ =?UTF-8?q?=E6=9D=A5=E6=BA=90?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../render_frame_host_impl_browsertest.cc            | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/content/browser/renderer_host/render_frame_host_impl_browsertest.cc b/content/browser/renderer_host/render_frame_host_impl_browsertest.cc
+index 818318e3e0bd1daea2b930c36848286616c3593a..dba14a48119c386f6aaa790ee794865a296f2c19 100644
+--- a/content/browser/renderer_host/render_frame_host_impl_browsertest.cc
++++ b/content/browser/renderer_host/render_frame_host_impl_browsertest.cc
+@@ -13128,7 +13128,8 @@ class SubresourceProxyTaskRunnerRecordingClient
+       bool* disable_secure_dns,
+       network::mojom::URLLoaderFactoryOverridePtr* factory_override,
+       scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
+-      bool is_for_network_service) override {
++      bool is_for_network_service,
++      NavigationFactorySource navigation_factory_source) override {
+     if (frame && type == URLLoaderFactoryType::kDocumentSubResource &&
+         is_for_network_service) {
+       if (navigation_response_task_runner) {
+@@ -13144,7 +13145,8 @@ class SubresourceProxyTaskRunnerRecordingClient
+         isolation_info, std::move(navigation_id), ukm_source_id,
+         factory_builder, header_client, bypass_redirect_checks,
+         disable_secure_dns, factory_override,
+-        std::move(navigation_response_task_runner), is_for_network_service);
++        std::move(navigation_response_task_runner), is_for_network_service,
++        navigation_factory_source);
+   }
+ 
+   std::optional<bool> HasTaskRunner(RenderFrameHost* rfh) const {
+@@ -13365,7 +13367,8 @@ class SubresourceProxyCommitOrderingClient
+       bool* disable_secure_dns,
+       network::mojom::URLLoaderFactoryOverridePtr* factory_override,
+       scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
+-      bool is_for_network_service) override {
++      bool is_for_network_service,
++      NavigationFactorySource navigation_factory_source) override {
+     if (frame && type == URLLoaderFactoryType::kDocumentSubResource &&
+         is_for_network_service && intercept_next_subresource_factory_) {
+       intercept_next_subresource_factory_ = false;
+@@ -13381,7 +13384,8 @@ class SubresourceProxyCommitOrderingClient
+         isolation_info, std::move(navigation_id), ukm_source_id,
+         factory_builder, header_client, bypass_redirect_checks,
+         disable_secure_dns, factory_override,
+-        std::move(navigation_response_task_runner), is_for_network_service);
++        std::move(navigation_response_task_runner), is_for_network_service,
++        navigation_factory_source);
+   }
+ 
+   // network::mojom::URLLoaderFactory:
