@@ -75,11 +75,11 @@ function Test-LinkMenu([bool]$PrivateWindow) {
     Invoke-FixtureControl '^Aegis$' 'Button$'
     Invoke-FixtureControl '^Passwords and autofill$' 'MenuItem$'
     if ($PrivateWindow) {
-        $entry = Find-FixtureControl '^Link password vault$' 'MenuItem$' -AllowDisabled
+        $entry = Find-FixtureControl '^Aegis Link password vault$' 'MenuItem$' -AllowDisabled
         if ($entry.Current.IsEnabled) { throw '隐身窗口错误启用了密码库' }
     } else {
-        Invoke-FixtureControl '^Link password vault$' 'MenuItem$'
-        $null = Find-FixtureControl '^Sign in to Link and close any other vault window' 'Text$'
+        Invoke-FixtureControl '^Aegis Link password vault$' 'MenuItem$'
+        $null = Find-FixtureControl '^Sign in to Aegis Link and close any other vault window' 'Text$'
     }
 }
 
@@ -139,7 +139,7 @@ function Test-PortalSignIn {
         Write-Output '门户邮箱页'
         return
     }
-    throw '未打开指定的 Link 登录标签页或本地重试页'
+    throw '未打开指定的 Aegis Link 登录标签页或本地重试页'
 }
 
 function Invoke-IsolatedBrowser([string]$Case, [string]$Url) {

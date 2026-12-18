@@ -44,7 +44,7 @@ export async function syncEnabledCollections(call, user, store) {
         if (code === "signin" || code === "account") throw error;
         if (code === "conflict" && attempt === 0) continue;
         // 仅供本机调试区分类别，不记录原始错误、账号、具体条目或密文。
-        if (code !== "cancelled") console.warn("Link sync deferred", kind);
+        if (code !== "cancelled") console.warn("Aegis Link sync deferred", kind);
         break;
       }
     }

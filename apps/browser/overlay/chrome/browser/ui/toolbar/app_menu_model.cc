@@ -785,9 +785,9 @@ PasswordsAndAutofillSubMenuModel::PasswordsAndAutofillSubMenuModel(
   // 原生入口由浏览器菜单创建，网页及扩展不提供账号或目标来源。
   const auto locale = g_browser_process->GetApplicationLocale();
   AddItem(kVaultCommand,
-          locale == "zh-TW" || locale == "zh-HK" ? u"Link 密碼庫"
-          : locale.starts_with("zh")             ? u"Link 密码库"
-                                                 : u"Link password vault");
+          locale == "zh-TW" || locale == "zh-HK" ? u"Aegis Link 密碼庫"
+          : locale.starts_with("zh")             ? u"Aegis Link 密码库"
+                                                 : u"Aegis Link password vault");
 #endif
 
   AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_PAYMENT_METHODS,

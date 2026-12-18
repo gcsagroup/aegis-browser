@@ -69,7 +69,8 @@ class VaultDialog final : public views::DialogDelegate,
         origin_(tab->GetPrimaryMainFrame()->GetLastCommittedOrigin()) {
     SetOwnershipOfNewWidget(Widget::InitParams::CLIENT_OWNS_WIDGET);
     SetModalType(ui::mojom::ModalType::kChild);
-    SetTitle(Text(u"Link 密码库", u"Link 密碼庫", u"Link password vault"));
+    SetTitle(Text(u"Aegis Link 密码库", u"Aegis Link 密碼庫",
+                  u"Aegis Link password vault"));
     SetButtonLabel(Button::kOk, Text(u"继续", u"繼續", u"Continue"));
     SetButtonEnabled(Button::kOk, false);
     SetAcceptCallbackWithClose(
@@ -94,7 +95,8 @@ class VaultDialog final : public views::DialogDelegate,
     choices.emplace_back(
         Text(u"自动填充当前网站", u"自動填入目前網站", u"Autofill this site"));
     choices.emplace_back(
-        Text(u"修改 Link 密码", u"變更 Link 密碼", u"Change Link password"));
+        Text(u"修改 Aegis Link 密码", u"變更 Aegis Link 密碼",
+             u"Change Aegis Link password"));
     choices.emplace_back(Text(u"用恢复密钥恢复", u"使用復原金鑰復原",
                               u"Recover with a recovery key"));
     action_ = panel->AddChildView(std::make_unique<views::Combobox>(
@@ -113,7 +115,8 @@ class VaultDialog final : public views::DialogDelegate,
     user_ = field(Text(u"网站用户名", u"網站使用者名稱", u"Website username"),
                   false);
     password_ = field(
-        Text(u"当前 Link 密码", u"目前的 Link 密碼", u"Current Link password"),
+        Text(u"当前 Aegis Link 密码", u"目前的 Aegis Link 密碼",
+             u"Current Aegis Link password"),
         true);
     extra_ = field(u"", true);
     confirm_ = field(
@@ -166,10 +169,10 @@ class VaultDialog final : public views::DialogDelegate,
     constexpr auto annotation =
         net::DefineNetworkTrafficAnnotation("aegis_link_vault_session", R"(
       semantics { sender: "Aegis Link password vault"
-        description: "Confirm the current Link account before using the vault."
-        trigger: "The user opens the native Link vault or confirms autofill."
+        description: "Confirm the current Aegis Link account before using the vault."
+        trigger: "The user opens the native Aegis Link vault or confirms autofill."
         data: "First-party session cookie." destination: OTHER
-        destination_other: "Configured Link HTTPS portal" }
+        destination_other: "Configured Aegis Link HTTPS portal" }
       policy { cookies_allowed: YES cookies_store: "Regular profile"
         setting: "User opens the password vault."
         policy_exception_justification: "Optional account feature." })");
@@ -201,9 +204,9 @@ class VaultDialog final : public views::DialogDelegate,
     confirm_->SetVisible(mode_ == VaultMode::kChange);
     auto label =
         mode_ == VaultMode::kChange
-            ? Text(u"新 Link 密码（15 至 128 个字符）",
-                   u"新 Link 密碼（15 至 128 個字元）",
-                   u"New Link password (15–128 characters)")
+            ? Text(u"Aegis Link 新密码（15 至 128 个字符）",
+                   u"Aegis Link 新密碼（15 至 128 個字元）",
+                   u"New Aegis Link password (15–128 characters)")
             : Text(u"原恢复密钥", u"原復原金鑰", u"Previous recovery key");
     extra_->SetPlaceholderText(label);
     extra_->GetViewAccessibility().SetName(label);
@@ -222,9 +225,9 @@ class VaultDialog final : public views::DialogDelegate,
                             u"Focus the login field first. Only the site above "
                             u"is filled, without submitting."));
     } else {
-      status_->SetText(Text(u"请验证当前 Link 密码。",
-                            u"請驗證目前的 Link 密碼。",
-                            u"Confirm your current Link password."));
+      status_->SetText(Text(u"请验证当前 Aegis Link 密码。",
+                            u"請驗證目前的 Aegis Link 密碼。",
+                            u"Confirm your current Aegis Link password."));
     }
     Resize();
   }
@@ -261,9 +264,9 @@ class VaultDialog final : public views::DialogDelegate,
     if (!authenticated ||
         !(session_ = VaultPasswords::ForAccount(profile(), *id, *csrf)) ||
         !(lease_ = session_->Acquire())) {
-      End(Text(u"请先登录 Link，并关闭其他密码库窗口。",
-               u"請先登入 Link，並關閉其他密碼庫視窗。",
-               u"Sign in to Link and close any other vault window."));
+      End(Text(u"请先登录 Aegis Link，并关闭其他密码库窗口。",
+               u"請先登入 Aegis Link，並關閉其他密碼庫視窗。",
+               u"Sign in to Aegis Link and close any other vault window."));
       return;
     }
     owner_ = *id;
@@ -452,9 +455,9 @@ class VaultDialog final : public views::DialogDelegate,
       return;
     }
     if (mode_ == VaultMode::kChange) {
-      End(Text(u"密码已修改，请重新登录 Link。",
-               u"密碼已變更，請重新登入 Link。",
-               u"Password changed. Sign in to Link again."));
+      End(Text(u"密码已修改，请重新登录 Aegis Link。",
+               u"密碼已變更，請重新登入 Aegis Link。",
+               u"Password changed. Sign in to Aegis Link again."));
       ClearSession(profile());
     } else {
       End(Text(u"操作已完成。", u"操作已完成。", u"Completed."));

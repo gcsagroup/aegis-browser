@@ -1,4 +1,4 @@
-// 浏览器主动打开的 Link 登录页与本机认证内核之间的窄接口。
+// 浏览器主动打开的 Aegis Link 登录页与本机认证内核之间的窄接口。
 // 页面只能提交用户刚确认的本次账号输入，回执不包含密钥、密码或会话令牌。
 #include "chrome/browser/ui/webui/aegis/link_vault_portal.h"
 
@@ -218,12 +218,12 @@ class PortalSignIn final : public content::WebContentsObserver,
     constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
         "aegis_link_vault_portal_session", R"(
       semantics { sender: "Aegis Link sign-in"
-        description: "Confirm the Link session before unlocking the password vault."
-        trigger: "User submits the browser's Link sign-in form."
+        description: "Confirm the Aegis Link session before unlocking the password vault."
+        trigger: "User submits the browser's Aegis Link sign-in form."
         data: "First-party session cookie." destination: OTHER
-        destination_other: "Configured Link HTTPS portal" }
+        destination_other: "Configured Aegis Link HTTPS portal" }
       policy { cookies_allowed: YES cookies_store: "Regular profile"
-        setting: "Sign in to Link."
+        setting: "Sign in to Aegis Link."
         policy_exception_justification: "Optional account feature." })");
     lookup_ = network::SimpleURLLoader::Create(
         PortalRequest("/api/v1/auth/session"), annotation);

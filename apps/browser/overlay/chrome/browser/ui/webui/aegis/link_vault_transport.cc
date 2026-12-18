@@ -65,7 +65,7 @@ void VaultTransport::Post(Profile& profile,
     semantics {
       sender: "Aegis Link password vault"
       description: "Verify a device or synchronize a user-selected encrypted password."
-      trigger: "Native Link sign-in, periodic sync, confirmed save or autofill."
+      trigger: "Native Aegis Link sign-in, periodic sync, confirmed save or autofill."
       data: "First-party session cookie, device proofs and OPAQUE messages or encrypted records."
       destination: OTHER
       destination_other: "Configured Aegis Link HTTPS portal"
@@ -73,7 +73,7 @@ void VaultTransport::Post(Profile& profile,
     policy {
       cookies_allowed: YES
       cookies_store: "Regular profile"
-      setting: "The user must opt into Link password synchronization."
+      setting: "The user must opt into Aegis Link password synchronization."
       policy_exception_justification: "Optional user-initiated operation."
     })");
   auto request = PortalRequest(path);

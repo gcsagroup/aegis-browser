@@ -89,8 +89,10 @@ class Consent final : public views::DialogDelegate,
     SetShowTitle(false);
     SetButtonStyle(Button::kOk, ui::ButtonStyle::kProminent);
     SetButtonStyle(Button::kCancel, ui::ButtonStyle::kText);
-    SetTitle(Text(u"用 Link 同步密码？", u"用 Link 同步密碼？",
-                  u"Sync passwords with Link?"));
+    // 窗口的无障碍名称与可见标题共用同一份本地化文案。
+    const auto title = Text(u"用 Aegis Link 同步密码？", u"用 Aegis Link 同步密碼？",
+                            u"Sync passwords with Aegis Link?");
+    SetTitle(title);
     SetDefaultButton(static_cast<int>(Button::kNone));
     SetButtonLabel(Button::kCancel, offer_->saved || offer_->signed_out
                                         ? Text(u"仅保存在本机", u"只儲存在本機",
@@ -111,10 +113,7 @@ class Consent final : public views::DialogDelegate,
     auto* header = panel->AddChildView(std::make_unique<views::View>());
     header->SetLayoutManager(
         std::make_unique<Box>(Box::Orientation::kVertical, gfx::Insets(), 5));
-    title_ = Paragraph(header,
-                       Text(u"用 Link 同步密码？", u"用 Link 同步密碼？",
-                            u"Sync passwords with Link?"),
-                       416);
+    title_ = Paragraph(header, title, 416);
     title_->SetFontList(
         title_->font_list().DeriveWithSizeDelta(8).DeriveWithWeight(
             gfx::Font::Weight::SEMIBOLD));
@@ -128,12 +127,12 @@ class Consent final : public views::DialogDelegate,
     description_ = Paragraph(
         panel,
         offer_->signed_out
-            ? Text(u"这条密码已保存在本机。登录 Link 并开启同步后，\n"
+            ? Text(u"这条密码已保存在本机。登录 Aegis Link 并开启同步后，\n"
                    u"新保存的密码就能在其他设备上自动填充。",
-                   u"這筆密碼已儲存在本機。登入 Link 並開啟同步後，\n"
+                   u"這筆密碼已儲存在本機。登入 Aegis Link 並開啟同步後，\n"
                    u"新儲存的密碼就能在其他裝置上自動填入。",
-                   u"Saved on this device. Sign in to Link and turn on sync to "
-                   u"autofill future passwords on your other devices.")
+                   u"Saved on this device. Sign in to Aegis Link and turn on "
+                   u"sync to autofill future passwords on your other devices.")
         : offer_->saved
             ? Text(u"这条密码和今后保存或更新的密码，\n"
                    u"都能在其他已开启同步的设备上自动填充。",
@@ -141,12 +140,12 @@ class Consent final : public views::DialogDelegate,
                    u"都能在其他已開啟同步的裝置上自動填入。",
                    u"Autofill this password and future saves or updates on "
                    u"your other devices with sync turned on.")
-            : Text(u"在这台设备上自动填充 Link 中的密码，\n"
+            : Text(u"在这台设备上自动填充 Aegis Link 中的密码，\n"
                    u"并同步今后保存或更新的密码。",
-                   u"在這台裝置上自動填入 Link 中的密碼，\n"
+                   u"在這台裝置上自動填入 Aegis Link 中的密碼，\n"
                    u"並同步日後儲存或更新的密碼。",
-                   u"Autofill your Link passwords here and sync passwords you "
-                   u"save or update from now on."),
+                   u"Autofill your Aegis Link passwords here and sync "
+                   u"passwords you save or update from now on."),
         416);
     description_->SetLineHeight(22);
     description_->SetFontList(description_->font_list().DeriveWithSizeDelta(1));
@@ -173,12 +172,13 @@ class Consent final : public views::DialogDelegate,
     caption->SetEnabledColor(ui::kColorSysPrimary);
     auto* privacy = Paragraph(
         copy,
-        Text(u"密码在本机加密后才上传，Link 无法读取明文。\n"
+        Text(u"密码先在本机加密，Aegis Link 无法读取明文。\n"
              u"不会批量上传已有密码，随时可在设置中关闭。",
-             u"密碼在本機加密後才上傳，Link 無法讀取明文。\n"
+             u"密碼先在本機加密，Aegis Link 無法讀取明文。\n"
              u"不會批次上傳已有密碼，隨時可在設定中關閉。",
-             u"Passwords are encrypted here before upload. Link can’t read "
-             u"them. No bulk uploads. Turn sync off anytime in Settings."),
+             u"Passwords are encrypted here before upload. Aegis Link "
+             u"can’t read them. No bulk uploads. Turn sync off anytime "
+             u"in Settings."),
         352);
     privacy->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
     privacy->SetLineHeight(20);
@@ -273,7 +273,7 @@ class Consent final : public views::DialogDelegate,
         description: "Verify that password sync is enabled for the displayed account."
         trigger: "The user confirms turning on password sync."
         data: "First-party session cookie." destination: OTHER
-        destination_other: "Configured Link HTTPS portal" }
+        destination_other: "Configured Aegis Link HTTPS portal" }
       policy { cookies_allowed: YES cookies_store: "Regular profile"
         setting: "Password sync in Account and sync, disabled by default."
         policy_exception_justification: "Optional account feature." })");
@@ -367,12 +367,12 @@ class Consent final : public views::DialogDelegate,
         Text(u"保存恢复密钥", u"儲存復原金鑰", u"Save your recovery key"));
     SetTitle(std::u16string(title_->GetText()));
     description_->SetText(
-        Text(u"已开启密码同步。请离线保存下方密钥，忘记 Link "
-             u"密码时需要它。密钥只显示一次。",
-             u"已開啟密碼同步。請離線保存下方金鑰，忘記 Link "
-             u"密碼時需要它。金鑰只顯示一次。",
+        Text(u"已开启密码同步。请离线保存下方密钥，忘记 "
+             u"Aegis Link 密码时需要它。密钥只显示一次。",
+             u"已開啟密碼同步。請離線保存下方金鑰，忘記 "
+             u"Aegis Link 密碼時需要它。金鑰只顯示一次。",
              u"Sync is on. Save this one-time recovery key offline in case you "
-             u"forget your Link password."));
+             u"forget your Aegis Link password."));
     status_->SetBackground(views::CreateRoundedRectBackground(
         ui::kColorSysSurfaceContainerLow, 12));
     status_->SetBorder(views::CreateEmptyBorder(gfx::Insets(12)));
@@ -394,9 +394,9 @@ class Consent final : public views::DialogDelegate,
     SetButtonEnabled(Button::kOk, true);
     SetButtonLabel(Button::kOk, Text(u"重试", u"重試", u"Try again"));
     status_->SetText(
-        Text(u"同步未开启。请检查网络和 Link 登录状态，本机密码不受影响。",
-             u"同步未開啟。請檢查網路和 Link 登入狀態，本機密碼不受影響。",
-             u"Sync is off. Check your connection and Link sign-in. Local "
+        Text(u"同步未开启。请检查网络和 Aegis Link 登录状态，本机密码不受影响。",
+             u"同步未開啟。請檢查網路和 Aegis Link 登入狀態，本機密碼不受影響。",
+             u"Sync is off. Check your connection and Aegis Link sign-in. Local "
              u"passwords are unchanged."));
     status_->SetVisible(true);
     Resize();

@@ -1,4 +1,4 @@
-// Link 的原生登录传输仅供 Rust 固定事件使用。网页、填充回调和同步命令都不能指定
+// Aegis Link 的原生登录传输仅供 Rust 固定事件使用。网页、填充回调和同步命令都不能指定
 // URL。
 #include "chrome/browser/ui/webui/aegis/link_vault_account.h"
 #include "base/functional/bind.h"
@@ -80,12 +80,12 @@ void VaultAccount::Post(VaultEvent event,
   constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
       "aegis_link_native_password_login", R"(
  semantics { sender: "Aegis Link sign-in"
- description: "Sign in to the fixed HTTPS Link account service."
- trigger: "User confirms the native Link sign-in form."
+ description: "Sign in to the fixed HTTPS Aegis Link account service."
+ trigger: "User confirms the native Aegis Link sign-in form."
  data: "Email, first-party cookies, OPAQUE messages and only for an unconverted registration the account password."
- destination: OTHER destination_other: "Configured Link portal" }
+ destination: OTHER destination_other: "Configured Aegis Link portal" }
  policy {cookies_allowed: YES cookies_store: "Regular profile"
- setting: "Sign in to Link" policy_exception_justification: "User-initiated login." })");
+ setting: "Sign in to Aegis Link" policy_exception_justification: "User-initiated login." })");
   auto request = PortalRequest(path);
   request->method = "POST";
   request->headers.SetHeader("Origin", AEGIS_LINK_PORTAL_ORIGIN);

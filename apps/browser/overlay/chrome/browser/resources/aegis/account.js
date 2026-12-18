@@ -23,9 +23,9 @@ const words = new Map(
       "目前只儲存在本機。開啟後，可在其他裝置上自動填入。",
     ],
     passwordOn: [
-      "New and updated passwords are encrypted on this device before syncing. Turning this off keeps copies already in Link.",
-      "新保存或更新的密码会先在本机加密，再同步到 Link。关闭不会删除已同步的密码。",
-      "新儲存或更新的密碼會先在本機加密，再同步至 Link。關閉不會刪除已同步的密碼。",
+      "New and updated passwords are encrypted on this device before syncing. Turning this off keeps copies already in Aegis Link.",
+      "新保存或更新的密码会先在本机加密，再同步到 Aegis Link。关闭不会删除已同步的密码。",
+      "新儲存或更新的密碼會先在本機加密，再同步至 Aegis Link。關閉不會刪除已同步的密碼。",
     ],
     back: ["Back to settings", "返回设置", "返回設定"],
     heading: ["Sign in to Aegis", "登录 Aegis", "登入 Aegis"],

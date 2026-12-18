@@ -29,8 +29,8 @@ foreach($profile in $devices) {
     for($i=0;$i -lt 35;$i++){
         if($browser.WaitForExit(400)){throw '独立开发窗口提前退出'}
         $browser.Refresh()
-        if($browser.MainWindowHandle -ne 0 -and $browser.MainWindowTitle -match 'Link 密码同步测试'){break}
+        if($browser.MainWindowHandle -ne 0 -and $browser.MainWindowTitle -match 'Aegis Link 密码同步测试'){break}
     }
-    if($browser.MainWindowTitle -notmatch 'Link 密码同步测试'){throw '新资料未到达指定 HTTPS 测试页'}
+    if($browser.MainWindowTitle -notmatch 'Aegis Link 密码同步测试'){throw '新资料未到达指定 HTTPS 测试页'}
     Write-Output "开发资料 $(Split-Path -Leaf $profile) 已打开，浏览器 PID $($browser.Id)"
 }

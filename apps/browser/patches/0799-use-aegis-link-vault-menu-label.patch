@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index a9bb5af7b75049b2e3ad6633c3a67360ea3a410f..abd9353532baac470a60a1b0e1afad0709c831ff 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -787,5 +787,5 @@ PasswordsAndAutofillSubMenuModel::PasswordsAndAutofillSubMenuModel(
+   AddItem(kVaultCommand,
+-          locale == "zh-TW" || locale == "zh-HK" ? u"Link 密碼庫"
+-          : locale.starts_with("zh")             ? u"Link 密码库"
+-                                                 : u"Link password vault");
++          locale == "zh-TW" || locale == "zh-HK" ? u"Aegis Link 密碼庫"
++          : locale.starts_with("zh")             ? u"Aegis Link 密码库"
++                                                 : u"Aegis Link password vault");
+ #endif
