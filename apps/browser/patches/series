@@ -812,3 +812,5 @@
 0812-fix-render-and-assistant-tests.patch
 0813-check-file-url-policy.patch
 0814-bump-desktop-build-458.patch
+0815-test-https-upgrade-prerender-fixture.patch
+0816-bump-desktop-build-459.patch
