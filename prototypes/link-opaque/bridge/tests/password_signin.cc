@@ -85,7 +85,7 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
     } else if (event == VaultEvent::kDone) {
       return login && bound && !ready && data.empty();
     } else if (event == VaultEvent::kReady) {
-      if (login || !bound || ready || data.size() != (slot ? 0u : 80u))
+      if (login || !bound || ready || !data.empty())
         return false;
       ready = true;
       reply = slot ? Suggestions("https://other.invalid/") : Command(2);

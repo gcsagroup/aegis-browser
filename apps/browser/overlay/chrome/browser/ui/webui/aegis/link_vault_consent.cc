@@ -26,7 +26,6 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
-#include "crypto/secure_util.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/simple_url_loader.h"
@@ -90,8 +89,9 @@ class Consent final : public views::DialogDelegate,
     SetButtonStyle(Button::kOk, ui::ButtonStyle::kProminent);
     SetButtonStyle(Button::kCancel, ui::ButtonStyle::kText);
     // 窗口的无障碍名称与可见标题共用同一份本地化文案。
-    const auto title = Text(u"用 Aegis Link 同步密码？", u"用 Aegis Link 同步密碼？",
-                            u"Sync passwords with Aegis Link?");
+    const auto title =
+        Text(u"用 Aegis Link 同步密码？", u"用 Aegis Link 同步密碼？",
+             u"Sync passwords with Aegis Link?");
     SetTitle(title);
     SetDefaultButton(static_cast<int>(Button::kNone));
     SetButtonLabel(Button::kCancel, offer_->saved || offer_->signed_out
@@ -113,18 +113,18 @@ class Consent final : public views::DialogDelegate,
     auto* header = panel->AddChildView(std::make_unique<views::View>());
     header->SetLayoutManager(
         std::make_unique<Box>(Box::Orientation::kVertical, gfx::Insets(), 5));
-    title_ = Paragraph(header, title, 416);
-    title_->SetFontList(
-        title_->font_list().DeriveWithSizeDelta(8).DeriveWithWeight(
+    auto* title_view = Paragraph(header, title, 416);
+    title_view->SetFontList(
+        title_view->font_list().DeriveWithSizeDelta(8).DeriveWithWeight(
             gfx::Font::Weight::SEMIBOLD));
-    title_->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+    title_view->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     if (!offer_->signed_out) {
       email_ = profile()->GetPrefs()->GetString(kEmail);
       auto* account = Paragraph(header, base::UTF8ToUTF16(email_), 416);
       account->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
       account->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     }
-    description_ = Paragraph(
+    auto* description = Paragraph(
         panel,
         offer_->signed_out
             ? Text(u"这条密码已保存在本机。登录 Aegis Link 并开启同步后，\n"
@@ -147,20 +147,20 @@ class Consent final : public views::DialogDelegate,
                    u"Autofill your Aegis Link passwords here and sync "
                    u"passwords you save or update from now on."),
         416);
-    description_->SetLineHeight(22);
-    description_->SetFontList(description_->font_list().DeriveWithSizeDelta(1));
-    description_->SetHorizontalAlignment(gfx::ALIGN_CENTER);
-    card_ = panel->AddChildView(std::make_unique<views::View>());
-    card_->SetBackground(views::CreateRoundedRectBackground(
+    description->SetLineHeight(22);
+    description->SetFontList(description->font_list().DeriveWithSizeDelta(1));
+    description->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+    auto* card = panel->AddChildView(std::make_unique<views::View>());
+    card->SetBackground(views::CreateRoundedRectBackground(
         ui::kColorSysSurfaceContainerLow, 16));
-    auto* layout = card_->SetLayoutManager(std::make_unique<Box>(
+    auto* layout = card->SetLayoutManager(std::make_unique<Box>(
         Box::Orientation::kHorizontal, gfx::Insets::VH(14, 16), 12));
     layout->set_cross_axis_alignment(Box::CrossAxisAlignment::kStart);
-    auto* icon = card_->AddChildView(std::make_unique<views::ImageView>());
+    auto* icon = card->AddChildView(std::make_unique<views::ImageView>());
     icon->SetImage(ui::ImageModel::FromVectorIcon(vector_icons::kLockIcon,
                                                   ui::kColorSysPrimary, 20));
     icon->GetViewAccessibility().SetIsIgnored(true);
-    auto* copy = card_->AddChildView(std::make_unique<views::View>());
+    auto* copy = card->AddChildView(std::make_unique<views::View>());
     copy->SetLayoutManager(
         std::make_unique<Box>(Box::Orientation::kVertical, gfx::Insets(), 4));
     layout->SetFlexForView(copy, 1);
@@ -222,8 +222,6 @@ class Consent final : public views::DialogDelegate,
     if (!offer_->session || email_.empty() ||
         email_ != profile()->GetPrefs()->GetString(kEmail))
       return false;
-    if (finished_)
-      return true;
     if (!offer_->saved)
       return web_contents()->GetLastCommittedURL().GetWithoutRef() ==
              GURL(kSettingsPage);
@@ -236,7 +234,7 @@ class Consent final : public views::DialogDelegate,
     widget_->SetSize(widget_->GetContentsView()->GetPreferredSize({}));
   }
   bool AcceptStep() {
-    if (finished_ || !Valid())
+    if (!Valid())
       return true;
     if (offer_->signed_out) {
       // 未登录时只引导至可信设置；不跨登录保留本次网站密码。
@@ -332,17 +330,15 @@ class Consent final : public views::DialogDelegate,
     operation_->Start(VaultMode::kEnable, fields);
   }
   void Output(VaultEvent event, std::string_view result) {
-    if (!Valid() || event != VaultEvent::kReady) {
+    if (!Valid() || event != VaultEvent::kReady || !result.empty()) {
       Failed();
       return;
     }
     // Rust
     // 已验证会话绑定、设备和主密钥证明，才持久化同意。仅移交这次明确保存的条目。
-    auto code = base::UTF8ToUTF16(result);
     auto session = offer_->session;
     session->SetSyncEnabled(true);
     if (!session || !session->SyncEnabled()) {
-      crypto::SecureZeroBuffer(base::as_writable_byte_span(code));
       Failed();
       return;
     }
@@ -357,35 +353,8 @@ class Consent final : public views::DialogDelegate,
     }
     offer_->saved.reset();
     lease_.RunAndReset();
-    finished_ = true;
-    if (code.empty()) {
-      Shutdown();
-      return;
-    }
-    // 仅首次创建密码库时展示恢复密钥，不把它返回给设置页或网站。
-    title_->SetText(
-        Text(u"保存恢复密钥", u"儲存復原金鑰", u"Save your recovery key"));
-    SetTitle(std::u16string(title_->GetText()));
-    description_->SetText(
-        Text(u"已开启密码同步。请离线保存下方密钥，忘记 "
-             u"Aegis Link 密码时需要它。密钥只显示一次。",
-             u"已開啟密碼同步。請離線保存下方金鑰，忘記 "
-             u"Aegis Link 密碼時需要它。金鑰只顯示一次。",
-             u"Sync is on. Save this one-time recovery key offline in case you "
-             u"forget your Aegis Link password."));
-    status_->SetBackground(views::CreateRoundedRectBackground(
-        ui::kColorSysSurfaceContainerLow, 12));
-    status_->SetBorder(views::CreateEmptyBorder(gfx::Insets(12)));
-    status_->SetLineHeight(24);
-    status_->SetVisible(true);
-    status_->SetText(code);
-    status_->SetSelectable(true);
-    crypto::SecureZeroBuffer(base::as_writable_byte_span(code));
-    card_->SetVisible(false);
-    SetButtons(static_cast<int>(Button::kOk));
-    SetButtonLabel(Button::kOk, Text(u"完成", u"完成", u"Done"));
-    SetButtonEnabled(Button::kOk, true);
-    Resize();
+    // 只有设置页可发起备份。首次同意后直接返回原页面。
+    Shutdown();
   }
   void Failed() {
     operation_.reset();
@@ -393,11 +362,11 @@ class Consent final : public views::DialogDelegate,
     busy_ = false;
     SetButtonEnabled(Button::kOk, true);
     SetButtonLabel(Button::kOk, Text(u"重试", u"重試", u"Try again"));
-    status_->SetText(
-        Text(u"同步未开启。请检查网络和 Aegis Link 登录状态，本机密码不受影响。",
-             u"同步未開啟。請檢查網路和 Aegis Link 登入狀態，本機密碼不受影響。",
-             u"Sync is off. Check your connection and Aegis Link sign-in. Local "
-             u"passwords are unchanged."));
+    status_->SetText(Text(
+        u"同步未开启。请检查网络和 Aegis Link 登录状态，本机密码不受影响。",
+        u"同步未開啟。請檢查網路和 Aegis Link 登入狀態，本機密碼不受影響。",
+        u"Sync is off. Check your connection and Aegis Link sign-in. Local "
+        u"passwords are unchanged."));
     status_->SetVisible(true);
     Resize();
   }
@@ -435,8 +404,7 @@ class Consent final : public views::DialogDelegate,
     lease_.RunAndReset();
     offer_.reset();
     status_->SetText(u"");
-    status_ = description_ = title_ = nullptr;
-    card_ = nullptr;
+    status_ = nullptr;
     if (closed_)
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE, std::move(closed_));
@@ -445,9 +413,8 @@ class Consent final : public views::DialogDelegate,
   base::OnceClosure closed_;
   const url::Origin origin_;
   std::string owner_, email_;
-  bool stopped_ = false, finished_ = false, busy_ = false;
-  raw_ptr<views::Label> title_, description_, status_;
-  raw_ptr<views::View> card_;
+  bool stopped_ = false, busy_ = false;
+  raw_ptr<views::Label> status_;
   base::OneShotTimer lifetime_;
   base::RepeatingTimer guard_;
   base::CallbackListSubscription lock_;

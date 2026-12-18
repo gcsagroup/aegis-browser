@@ -141,9 +141,9 @@ void VaultOperation::Poll() {
     return;
   }
   std::string_view value(reinterpret_cast<const char*>(out.data), out.len);
-  if (login_ && ((event >= VaultEvent::kPrepare &&
-                  event <= VaultEvent::kActivate) ||
-                 event == VaultEvent::kAccountLogin)) {
+  if (login_ &&
+      ((event >= VaultEvent::kPrepare && event <= VaultEvent::kActivate) ||
+       event == VaultEvent::kAccountLogin)) {
     login_->Post(event, value,
                  base::BindOnce(&VaultOperation::Reply, weak_.GetWeakPtr()));
     return;
@@ -197,7 +197,7 @@ void VaultOperation::Poll() {
 void VaultOperation::Activate() {
   output_.Reset();
   refresh_.Start(FROM_HERE, base::Seconds(30), this, &VaultOperation::Refresh);
-  // 立即清除 Rust 持有的恢复码，并使登录后的版本索引与服务端一致。
+  // 激活后立即续期，核对授权与版本索引。
   Refresh();
 }
 bool VaultOperation::active() const {

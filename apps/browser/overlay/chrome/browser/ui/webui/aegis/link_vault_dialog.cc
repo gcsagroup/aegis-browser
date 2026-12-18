@@ -9,6 +9,7 @@
 #include "base/json/json_reader.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
+#include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/password_manager/chrome_password_manager_client.h"
 #include "chrome/browser/profiles/profile.h"
@@ -94,9 +95,8 @@ class VaultDialog final : public views::DialogDelegate,
     std::vector<ui::SimpleComboboxModel::Item> choices;
     choices.emplace_back(
         Text(u"自动填充当前网站", u"自動填入目前網站", u"Autofill this site"));
-    choices.emplace_back(
-        Text(u"修改 Aegis Link 密码", u"變更 Aegis Link 密碼",
-             u"Change Aegis Link password"));
+    choices.emplace_back(Text(u"修改 Aegis Link 密码", u"變更 Aegis Link 密碼",
+                              u"Change Aegis Link password"));
     choices.emplace_back(Text(u"用恢复密钥恢复", u"使用復原金鑰復原",
                               u"Recover with a recovery key"));
     action_ = panel->AddChildView(std::make_unique<views::Combobox>(
@@ -114,10 +114,9 @@ class VaultDialog final : public views::DialogDelegate,
     site_ = label(base::UTF8ToUTF16(origin_.Serialize()));
     user_ = field(Text(u"网站用户名", u"網站使用者名稱", u"Website username"),
                   false);
-    password_ = field(
-        Text(u"当前 Aegis Link 密码", u"目前的 Aegis Link 密碼",
-             u"Current Aegis Link password"),
-        true);
+    password_ = field(Text(u"当前 Aegis Link 密码", u"目前的 Aegis Link 密碼",
+                           u"Current Aegis Link password"),
+                      true);
     extra_ = field(u"", true);
     confirm_ = field(
         Text(u"确认新密码", u"確認新密碼", u"Confirm new password"), true);
@@ -132,24 +131,34 @@ class VaultDialog final : public views::DialogDelegate,
     widget_.reset();
   }
   bool active() const { return !stopped_; }
-  // 建库后的单次提示禁止复用登录表单，回调只通知窗口关闭。
-  void Result(std::u16string_view code, base::OnceClosure closed) {
+  // 锁定提示和设置窗口都不接收页面提供的口令或密钥。
+  void LockedNotice(base::OnceClosure closed) {
     closed_ = std::move(closed);
-    End(code.empty()
-            ? Text(u"账号已登录，密码库仍锁定。请检查连接。若重置过密码，请使用"
-                   u"恢复密钥。",
-                   u"帳戶已登入，密碼庫仍鎖定。請檢查連線或使用復原金鑰。",
-                   u"Signed in, but passwords are locked. Check connectivity "
-                   u"or recover after a password reset.")
-            : Text(u"请离线保存恢复密钥。忘记密码时需要它，此密钥仅显示一次。",
-                   u"請離線保存復原金鑰。忘記密碼時需要它，此金鑰僅顯示一次。",
-                   u"Save this one-time recovery key offline in case you "
-                   u"forget your password."));
+    End(
+        Text(u"账号已登录，密码同步暂未恢复。请检查网络。若刚重置密码，请在原设"
+             u"备上用新密码重新登录，或在「账号与同步」里使用恢复密钥。",
+             u"帳號已登入，密碼同步暫未恢復。請檢查網路。若剛重設密碼，請在原裝"
+             u"置上用新密碼重新登入，或在「帳號與同步」裡使用復原金鑰。",
+             u"Signed in, but passwords are locked. Check your connection. "
+             u"After a reset, sign in on your original device or use a "
+             u"recovery key in Account and sync."));
     action_->SetVisible(false);
     site_->SetVisible(false);
     account_->SetVisible(false);
-    backup_->SetText(std::u16string(code));
     SetButtons(static_cast<int>(Button::kOk));
+    Show();
+  }
+  // 在创建窗口之前绑定操作和身份。切号、导航、隐藏、锁屏都销毁未完成的备份。
+  void Settings(VaultSetting setting,
+                std::string_view owner,
+                std::string_view csrf,
+                base::OnceClosure closed) {
+    closed_ = std::move(closed);
+    owner_ = owner;
+    csrf_ = csrf;
+    setting_ = setting;
+    action_->SetVisible(false);
+    Choose();
     Show();
   }
   void Show() {
@@ -195,13 +204,21 @@ class VaultDialog final : public views::DialogDelegate,
   void Choose() {
     const auto index = action_->GetSelectedIndex().value_or(0);
     mode_ = static_cast<VaultMode>(index + 3);
+    if (setting_) {
+      mode_ = *setting_ == VaultSetting::kBackup    ? VaultMode::kBackup
+              : *setting_ == VaultSetting::kRecover ? VaultMode::kRestoreBackup
+                                                    : VaultMode::kRestart;
+    }
     const bool fill = mode_ == VaultMode::kFill;
     site_->SetVisible(fill);
     user_->SetVisible(fill);
-    password_->SetVisible(!fill || !session_ || !session_->Current());
+    password_->SetVisible(mode_ != VaultMode::kBackup &&
+                          (!fill || !session_ || !session_->Current()));
     extra_->SetVisible(mode_ == VaultMode::kChange ||
-                       mode_ == VaultMode::kRecover);
-    confirm_->SetVisible(mode_ == VaultMode::kChange);
+                       mode_ == VaultMode::kRecover ||
+                       mode_ == VaultMode::kRestoreBackup);
+    confirm_->SetVisible(mode_ == VaultMode::kChange ||
+                         mode_ == VaultMode::kRestart);
     auto label =
         mode_ == VaultMode::kChange
             ? Text(u"Aegis Link 新密码（15 至 128 个字符）",
@@ -213,12 +230,52 @@ class VaultDialog final : public views::DialogDelegate,
     Clear(password_);
     Clear(extra_);
     Clear(confirm_);
-    if (fill && session_ && !session_->SyncEnabled()) {
+    if (mode_ == VaultMode::kBackup) {
+      SetTitle(Text(u"备份恢复密钥", u"備份復原金鑰", u"Back up recovery key"));
+      SetButtonLabel(Button::kOk,
+                     Text(u"生成密钥", u"產生金鑰", u"Generate key"));
+      status_->SetText(
+          Text(u"换设备后若忘记密码，可用恢复密钥找回已同步的网站密码。请离线保"
+               u"管。确认新密钥后，旧密钥将失效。",
+               u"換裝置後若忘記密碼，可用復原金鑰找回已同步的網站密碼。請離線保"
+               u"管。確認新金鑰後，舊金鑰將失效。",
+               u"Keep a recovery key offline to recover passwords if you lose "
+               u"your devices. Confirming a new key replaces the old one."));
+    } else if (mode_ == VaultMode::kRestart) {
+      SetTitle(Text(u"重新建立密码库？", u"重新建立密碼庫？",
+                    u"Start a new password vault?"));
+      SetButtonLabel(Button::kOk, Text(u"新建并开启同步", u"新建並開啟同步",
+                                       u"Start over and sync"));
+      auto prompt = Text(u"再次输入当前密码以确认", u"再次輸入目前密碼以確認",
+                         u"Repeat your current password to confirm");
+      confirm_->SetPlaceholderText(prompt);
+      confirm_->GetViewAccessibility().SetName(prompt);
+      status_->SetText(
+          Text(u"仅在邮箱重置后无法恢复时使用。重新开始后，旧库的网站密码将无法"
+               u"再访问，旧恢复密钥也会失效。本机密码不受影响，不会自动上传。",
+               u"僅在郵箱重設後無法復原時使用。重新開始後，舊庫的網站密碼將無法"
+               u"再存取，舊復原金鑰也會失效。本機密碼不受影響，不會自動上傳。",
+               u"Only after an email reset. Previous synced passwords will be "
+               u"inaccessible and the old recovery key will stop working. "
+               u"Local passwords stay on this device."));
+    } else if (mode_ == VaultMode::kRestoreBackup) {
+      SetTitle(Text(u"使用恢复密钥", u"使用復原金鑰", u"Use recovery key"));
+      SetButtonLabel(Button::kOk, Text(u"恢复并开启同步", u"復原並開啟同步",
+                                       u"Recover and sync"));
+      status_->SetText(
+          Text(u"请输入当前密码和备份的恢复密钥。成功后此密钥失效，可在设置中重"
+               u"新备份。",
+               u"請輸入目前密碼和備份的復原金鑰。成功後此金鑰失效，可在設定中重"
+               u"新備份。",
+               u"Enter your current password and recovery key. After recovery, "
+               u"back up a new key in Settings."));
+    } else if (fill && session_ && !session_->SyncEnabled()) {
       user_->SetVisible(false);
       password_->SetVisible(false);
-      status_->SetText(Text(u"密码同步已关闭。如需使用，请在「设置 › 账号与同步」中开启。",
-                            u"密碼同步已關閉。請在「設定 › 帳號與同步」中開啟。",
-                            u"Password sync is off. Turn it on in Settings › Account and sync."));
+      status_->SetText(Text(
+          u"密码同步已关闭。如需使用，请在「设置 › 账号与同步」中开启。",
+          u"密碼同步已關閉。請在「設定 › 帳號與同步」中開啟。",
+          u"Password sync is off. Turn it on in Settings › Account and sync."));
     } else if (fill) {
       status_->SetText(Text(u"请先聚焦网站登录框。仅填入上方网站，不自动提交。",
                             u"請先聚焦網站登入欄。僅填入上方網站，不自動提交。",
@@ -261,8 +318,9 @@ class VaultDialog final : public views::DialogDelegate,
       Fill(*candidate);
       return;
     }
-    if (!authenticated ||
+    if (!authenticated || (setting_ && (*id != owner_ || *csrf != csrf_)) ||
         !(session_ = VaultPasswords::ForAccount(profile(), *id, *csrf)) ||
+        (mode_ == VaultMode::kBackup && !session_->SyncEnabled()) ||
         !(lease_ = session_->Acquire())) {
       End(Text(u"请先登录 Aegis Link，并关闭其他密码库窗口。",
                u"請先登入 Aegis Link，並關閉其他密碼庫視窗。",
@@ -272,8 +330,8 @@ class VaultDialog final : public views::DialogDelegate,
     owner_ = *id;
     csrf_ = *csrf;
     Choose();
-    account_->SetText(
-        base::UTF8ToUTF16(*email + "  ·  " + AEGIS_LINK_PORTAL_ORIGIN));
+    account_->SetText(base::UTF8ToUTF16(
+        setting_ ? *email : *email + "  ·  " + AEGIS_LINK_PORTAL_ORIGIN));
     SetButtonEnabled(Button::kOk, true);
     guard_.Start(
         FROM_HERE, base::Milliseconds(250),
@@ -318,7 +376,10 @@ class VaultDialog final : public views::DialogDelegate,
         (mode_ == VaultMode::kChange &&
          (extra_->GetText() != confirm_->GetText() ||
           extra_->GetText().size() < 15)) ||
-        (mode_ == VaultMode::kRecover && extra_->GetText().size() != 80)) {
+        (mode_ == VaultMode::kRestart &&
+         password_->GetText() != confirm_->GetText()) ||
+        ((mode_ == VaultMode::kRecover || mode_ == VaultMode::kRestoreBackup) &&
+         extra_->GetText().size() != 80)) {
       status_->SetText(
           Text(u"请检查密码、确认输入或恢复密钥。",
                u"請檢查密碼、確認輸入或復原金鑰。",
@@ -373,7 +434,7 @@ class VaultDialog final : public views::DialogDelegate,
   void Prepared(scoped_refptr<os_crypt_async::Encryptor> encryptor) {
     if (!Valid() || !encryptor ||
         !session_->WithDevice(
-            *encryptor, true,
+            *encryptor, mode_ != VaultMode::kBackup,
             base::BindOnce(&VaultDialog::Launch, weak_.GetWeakPtr())))
       Failed();
   }
@@ -387,11 +448,12 @@ class VaultDialog final : public views::DialogDelegate,
         base::BindRepeating(&VaultDialog::Output, weak_.GetWeakPtr()));
     auto password = base::UTF16ToUTF8(password_->GetText());
     std::string extra;
-    if (mode_ == VaultMode::kRecover || mode_ == VaultMode::kChange) {
+    if (mode_ == VaultMode::kRecover || mode_ == VaultMode::kChange ||
+        mode_ == VaultMode::kRestoreBackup) {
       extra = base::UTF16ToUTF8(extra_->GetText());
     }
     auto user = base::UTF16ToUTF8(user_->GetText());
-    auto realm = origin_.GetURL().spec();
+    auto realm = setting_ ? std::string() : origin_.GetURL().spec();
     VaultBytes fields[] = {
         VaultBytes::From(owner_),   {seed.data(), seed.size()},
         VaultBytes::From(password), VaultBytes::From(extra),
@@ -414,8 +476,14 @@ class VaultDialog final : public views::DialogDelegate,
       Failed();
       return;
     }
-    if (event == VaultEvent::kBackup) {
-      backup_->SetText(base::UTF8ToUTF16(value));
+    if (event == VaultEvent::kBackup && value.size() == 80 &&
+        (mode_ == VaultMode::kBackup || mode_ == VaultMode::kRecover)) {
+      auto secret = base::UTF8ToUTF16(value);
+      backup_->SetText(secret);
+      crypto::SecureZeroBuffer(base::as_writable_byte_span(secret));
+      backup_->SetSelectable(true);
+      SetButtonLabel(Button::kOk,
+                     Text(u"确认备份", u"確認備份", u"Confirm backup"));
       status_->SetText(Text(u"请离线保存，重新输入完整恢复密钥后才会提交。",
                             u"請離線保存，重新輸入完整復原金鑰後才會提交。",
                             u"Save this recovery key offline, then re-enter it "
@@ -450,11 +518,28 @@ class VaultDialog final : public views::DialogDelegate,
           base::BindOnce(&VaultDialog::Verified, weak_.GetWeakPtr()));
       return;
     }
+    if (event == VaultEvent::kReady && value.empty() &&
+        (mode_ == VaultMode::kRestart || mode_ == VaultMode::kRestoreBackup)) {
+      // 只有用户点击明确写着开启同步的按钮，且新会话已证明持有主密钥，才交给自动填充。
+      session_->SetSyncEnabled(true);
+      if (!session_ || !session_->SyncEnabled()) {
+        Failed();
+        return;
+      }
+      operation_->Activate();
+      session_->Adopt(std::move(operation_));
+      End(Text(u"密码同步已开启。", u"密碼同步已開啟。",
+               u"Password sync is on."));
+      return;
+    }
     if (event != VaultEvent::kDone) {
       Failed();
       return;
     }
-    if (mode_ == VaultMode::kChange) {
+    if (mode_ == VaultMode::kBackup) {
+      End(Text(u"恢复密钥已生效，请妥善保管。", u"復原金鑰已生效，請妥善保管。",
+               u"Your recovery key is active. Keep it safe."));
+    } else if (mode_ == VaultMode::kChange) {
       End(Text(u"密码已修改，请重新登录 Aegis Link。",
                u"密碼已變更，請重新登入 Aegis Link。",
                u"Password changed. Sign in to Aegis Link again."));
@@ -483,6 +568,17 @@ class VaultDialog final : public views::DialogDelegate,
     Shutdown();
   }
   void Failed() {
+    if (setting_) {
+      End(
+          Text(u"操作未确认。请检查网络和账号状态。仅在邮箱重置后原设备无法恢复"
+               u"时才可重新建库。",
+               u"操作未確認。請檢查網路和帳號狀態。僅在郵箱重設後原裝置無法復原"
+               u"時才可重新建庫。",
+               u"Check your connection and account. A new vault is only "
+               u"available after an email reset when this device cannot "
+               u"recover the old one."));
+      return;
+    }
     End(Text(u"未完成。请检查登录、网络或本机同名密码。",
              u"未完成。請檢查登入、網路或本機同名密碼。",
              u"Check sign-in, connectivity or a conflicting local "
@@ -539,9 +635,11 @@ class VaultDialog final : public views::DialogDelegate,
     account_ = site_ = backup_ = status_ = nullptr;
     user_ = password_ = extra_ = confirm_ = nullptr;
     if (closed_)
-      std::move(closed_).Run();
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, std::move(closed_));
   }
 
+  std::optional<VaultSetting> setting_;
   base::OnceClosure closed_;
   const url::Origin origin_;
   std::string owner_, csrf_;
@@ -562,14 +660,29 @@ class VaultDialog final : public views::DialogDelegate,
   base::WeakPtrFactory<VaultDialog> weak_{this};
 };
 }  // namespace
-void ShowVaultResult(content::WebContents* tab,
-                     std::u16string_view code,
-                     base::OnceClosure closed) {
-  // 密钥永不返回给门户页面。只持有到窗口关闭、标签隐藏、超时或锁屏。
+void ShowVaultLocked(content::WebContents* tab, base::OnceClosure closed) {
   auto result = std::make_unique<VaultDialog>(tab);
   auto* view = result.get();
   tab->SetUserData("aegis.link.vault.result", std::move(result));
-  view->Result(code, std::move(closed));
+  view->LockedNotice(std::move(closed));
+}
+void ShowVaultSetting(content::WebContents& tab,
+                      VaultSetting setting,
+                      std::string_view owner,
+                      std::string_view csrf,
+                      base::OnceClosure closed) {
+  auto* previous = static_cast<VaultDialog*>(tab.GetUserData(kDialog));
+  if ((previous && previous->active()) || tab.IsBeingDestroyed() ||
+      owner.empty() || csrf.empty() ||
+      !GURL(AEGIS_LINK_PORTAL_ORIGIN).SchemeIs("https") ||
+      ui::CheckIdleStateIsLocked()) {
+    std::move(closed).Run();
+    return;
+  }
+  auto dialog = std::make_unique<VaultDialog>(&tab);
+  auto* current = dialog.get();
+  tab.SetUserData(kDialog, std::move(dialog));
+  current->Settings(setting, owner, csrf, std::move(closed));
 }
 void ShowVaultDialog(content::WebContents* tab) {
   if (!tab || tab->IsBeingDestroyed() ||

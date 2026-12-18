@@ -15,6 +15,15 @@ const zh = /^zh/i.test(locale);
 const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
 const words = new Map(
   Object.entries({
+    backupKey: ["Back up recovery key", "备份恢复密钥", "備份復原金鑰"],
+    recoveryHelp: ["Can't unlock after a password reset?", "重置密码后无法解锁？", "重設密碼後無法解鎖？"],
+    recoveryHint: [
+      "Sign in again on a device that previously synced passwords. If that device is unavailable, use a recovery key. Start over only if neither is available.",
+      "请先在曾开启密码同步的原设备上用新密码登录。无法使用原设备时，可用备份的恢复密钥。两者都无法使用时，才考虑重新开始。",
+      "請先在曾開啟密碼同步的原裝置上用新密碼登入。無法使用原裝置時，可用備份的復原金鑰。兩者都無法使用時，才考慮重新開始。",
+    ],
+    useKey: ["Use a recovery key", "使用恢复密钥", "使用復原金鑰"],
+    startOver: ["Start a new vault", "重新建立密码库", "重新建立密碼庫"],
     passwordTitle: ["Sync passwords", "同步密码", "同步密碼"],
     passwordPrivacy: ["End-to-end encrypted", "端到端加密", "端對端加密"],
     passwordOff: [
@@ -190,6 +199,9 @@ function show(account) {
   el("sync").hidden = !user;
   // 只有当前账号的原生答复能点亮开关。旧构建和后台资料页不展示无法使用的功能。
   el("passwordRow").hidden = !embedded || typeof user?.passwordSync !== "boolean";
+  el("recoveryOptions").hidden = el("passwordRow").hidden;
+  el("backupKey").hidden = user?.passwordSync !== true;
+  el("recoveryHelp").open = false;
   el("passwordSync").checked = user?.passwordSync === true;
   el("passwordNote").textContent = tr(user?.passwordSync ? "passwordOn" : "passwordOff");
   el("logout-label").textContent = user?.signoutLabel || "";
@@ -269,6 +281,18 @@ el("logout").onclick = async () => {
     feedback(error?.message || error);
   }
 };
+// 仅传递操作名称和当前账号。原生端重验用户手势、会话与资料，关闭后再获取真实状态。
+for (const [id, kind] of [["backupKey", "backup"], ["useKey", "recover"], ["startOver", "restart"]]) {
+  el(id).onclick = async () => {
+    if (busy || !embedded || !user || typeof user.passwordSync !== "boolean") return;
+    try {
+      await call("passwordRecovery", { account: user.id, kind });
+      await refresh();
+    } catch {
+      feedback("unavailable");
+    }
+  };
+}
 // 不向 localStorage 或普通同步队列写入密码开关。用户取消、拒绝或切号后重新获取真实状态。
 el("passwordSync").onchange = async ({ target }) => {
   const enabled = target.checked;

@@ -201,19 +201,18 @@ class PortalSignIn final : public content::WebContentsObserver,
       Finish(u"ok");
       return;
     }
-    if (event != VaultEvent::kReady || !session_->SyncEnabled()) {
-      Notice({});
+    if (event != VaultEvent::kReady || !value.empty() ||
+        !session_->SyncEnabled()) {
+      Notice();
       return;
     }
-    // 恢复码只交给受信任的原生界面，没有密钥或口令可以通过网页通道取回。
-    auto code = base::UTF8ToUTF16(value);
+    // 登录仅激活已获同意的密码库，任何密钥材料都不得通过登录回调交付。
     operation_->Activate();
     session_->Adopt(std::move(operation_));
-    if (!code.empty() || !session_->Current())
-      Notice(code);
-    else
+    if (session_->Current())
       Finish(u"ok");
-    crypto::SecureZeroBuffer(base::as_writable_byte_span(code));
+    else
+      Notice();
   }
   void Verify(bool account_only) {
     // 认证成功回执与真实的第一方 Cookie 必须指向同一用户和同一会话。
@@ -230,13 +229,13 @@ class PortalSignIn final : public content::WebContentsObserver,
     lookup_ = network::SimpleURLLoader::Create(
         PortalRequest("/api/v1/auth/session"), annotation);
     lookup_->SetTimeoutDuration(base::Seconds(15));
-    lookup_->DownloadToString(
-        profile()
-            ->GetDefaultStoragePartition()
-            ->GetURLLoaderFactoryForBrowserProcess()
-            .get(),
-        base::BindOnce(&PortalSignIn::Verified, weak_.GetWeakPtr(), account_only),
-        128 * 1024);
+    lookup_->DownloadToString(profile()
+                                  ->GetDefaultStoragePartition()
+                                  ->GetURLLoaderFactoryForBrowserProcess()
+                                  .get(),
+                              base::BindOnce(&PortalSignIn::Verified,
+                                             weak_.GetWeakPtr(), account_only),
+                              128 * 1024);
   }
   void Verified(bool account_only, std::optional<std::string> body) {
     auto loader = std::move(lookup_);
@@ -269,7 +268,7 @@ class PortalSignIn final : public content::WebContentsObserver,
     preparing_ = !session_->SyncEnabled();
     auto* service = g_browser_process->os_crypt_async();
     if (!service || !(lease_ = session_->Acquire())) {
-      Notice({});
+      Notice();
       return;
     }
     service->GetInstance(
@@ -284,22 +283,21 @@ class PortalSignIn final : public content::WebContentsObserver,
         !session_->WithDevice(
             *encryptor, true,
             base::BindOnce(&PortalSignIn::BindDevice, weak_.GetWeakPtr())))
-      Notice({});
+      Notice();
   }
   void BindDevice(base::span<const uint8_t, 32> seed) {
     operation_->Bind(session_, csrf_, seed);
   }
-  // 只有首次备份或开库失败才需要说明，正常解锁直接返回原来的成功页。
-  void Notice(std::u16string_view code) {
+  // 账号登录成功但开库失败时，保留登录结果并提示本机恢复选项。
+  void Notice() {
     operation_.reset();
     lease_.RunAndReset();
     if (preparing_) {
       Finish(u"ok");
       return;
     }
-    ShowVaultResult(
-        web_contents(), code,
-        base::BindOnce(&PortalSignIn::Acknowledged, weak_.GetWeakPtr()));
+    ShowVaultLocked(web_contents(), base::BindOnce(&PortalSignIn::Acknowledged,
+                                                   weak_.GetWeakPtr()));
   }
   void Acknowledged() { Finish(Current() ? u"ok" : u"cancelled"); }
   void TimedOut() { Finish(u"failed"); }

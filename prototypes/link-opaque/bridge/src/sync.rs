@@ -3,7 +3,7 @@
 use super::job::{Bytes, Channel, Event, Input, utf8};
 use aegis_link_opaque::{
     Error,
-    native::{Device, Host, Unlocked, account_binding},
+    native::{Device, Host, Recovery, RecoveryChoice, Unlocked, account_binding},
 };
 use std::{
     collections::BTreeMap,
@@ -195,7 +195,20 @@ impl Channel {
         // 密码、恢复码或网页参数，也不能借此创建新会话。
         let resume = input.mode == 7;
         // 首次开启与恢复均不接受任何口令。只有普通登录能生成待确认材料。
-        let (owner, mut seed) = if resume || input.mode == 8 {
+        let settings = matches!(input.mode, 10 | 11);
+        let (owner, mut seed) = if settings {
+            if input.password.is_empty()
+                || !input.user.is_empty()
+                || !input.realm.is_empty()
+                || (input.mode == 10 && !input.extra.is_empty())
+            {
+                return Err(Error);
+            }
+            (
+                utf8(&input.owner)?.to_owned(),
+                std::mem::take(&mut input.seed),
+            )
+        } else if resume || input.mode == 8 {
             if !input.user.is_empty()
                 || !input.password.is_empty()
                 || !input.extra.is_empty()
@@ -239,8 +252,17 @@ impl Channel {
             }
             return Ok((Event::Done, Bytes::default()));
         }
-        let (vault, code) = if resume {
-            (Unlocked::resume(self, &device, owner)?, None)
+        let vault = if settings {
+            // 重新开始使用专用模式，缺失或无效的恢复码不会切换到该模式。
+            let choice = if input.mode == 10 {
+                RecoveryChoice::StartOver
+            } else {
+                RecoveryChoice::FromBackup(Recovery::parse(utf8(&input.extra)?)?)
+            };
+            input.extra.zeroize();
+            Unlocked::restore_settings(self, &device, owner, &input.password, choice)?
+        } else if resume {
+            Unlocked::resume(self, &device, owner)?
         } else if input.mode == 8 {
             Unlocked::enable_sync(self, &device, owner)?
         } else {
@@ -248,15 +270,9 @@ impl Channel {
         };
         input.password.zeroize();
         let mut known = Index::default();
-        // 建库后不要再等待网络才展示唯一恢复码。新库必为空。
-        if code.is_none() {
-            self.refresh(&vault, &mut known, false)?;
-        }
-        let mut next = (
-            Event::Ready,
-            code.map(|s| Bytes::new(s.as_bytes().to_vec()))
-                .unwrap_or_default(),
-        );
+        self.refresh(&vault, &mut known, false)?;
+        // 登录和首次同意均不得将密钥交给 UI。仅设置中的备份动作能触发 Backup。
+        let mut next = (Event::Ready, Bytes::default());
         loop {
             self.deadline = Instant::now() + Duration::from_secs(330);
             let delivered = next.0 == Event::Delivered;

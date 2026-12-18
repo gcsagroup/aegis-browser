@@ -1,7 +1,10 @@
 //! 仅使用匿名管道和合成账号验证真实协议。没有访问系统凭据、文件或网络的能力。
 use aegis_link_opaque::{
     Error,
-    native::{Action, Backup, Device, Host, Recovery, Unlocked, account_binding, change_password},
+    native::{
+        Action, Backup, Device, Host, Recovery, RecoveryChoice, Unlocked, account_binding,
+        change_password,
+    },
 };
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -36,11 +39,79 @@ fn main() -> Result<(), Error> {
     let (mut a, mut b) = (Fixture(0), Fixture(1));
     let first = Device::create(|_| Ok(()))?;
     let second = Device::create(|_| Ok(()))?;
-    // 新账号登录即建库，恢复密钥只能在首次建库时返回一次。
-    let (created, code) = Unlocked::sign_in(&mut a, &first, owner, PASSWORD)?;
-    let code = code.ok_or(Error)?;
+    // 首次登录不提供恢复密钥；仅主动生成并回输后建立离线备份。
+    let created = Unlocked::sign_in(&mut a, &first, owner, PASSWORD)?;
+    let backup = Backup::generate()?;
+    let code = backup.display();
+    created.replace_backup(&mut a, backup.confirm(&code)?)?;
     created.renew(&mut a)?;
     let id = created.login_id("https://site.invalid/", "alice")?;
+    // 隔离宿主在此执行邮件重置和真实新口令登录，不向测试客户端传递口令或令牌。
+    if let Some(mode @ ("original" | "offline" | "empty" | "revoked")) =
+        std::env::args().nth(1).as_deref()
+    {
+        created.save(&mut a, id, 1, ITEM)?;
+        call(json!({"reset":true}))?;
+        let password = b"changed synthetic password";
+        if Unlocked::sign_in(&mut b, &second, owner, password).is_ok() {
+            return Err(Error);
+        }
+        if mode == "revoked" {
+            if Unlocked::sign_in(&mut a, &first, owner, password).is_ok() {
+                return Err(Error);
+            }
+            return Ok(());
+        }
+        if mode == "empty" {
+            // 新库只在显式操作后出现，未授权设备不能用旧标识读到已归档条目。
+            let empty = Unlocked::restore_settings(
+                &mut b,
+                &second,
+                owner,
+                password,
+                RecoveryChoice::StartOver,
+            )?;
+            if !empty.list(&mut b, None)?.is_empty()
+                || empty.login_id("https://site.invalid/", "alice")? == id
+            {
+                return Err(Error);
+            }
+            empty.save(
+                &mut b,
+                empty.login_id("https://site.invalid/", "bob")?,
+                1,
+                ITEM,
+            )?;
+            return Ok(());
+        }
+        if mode == "original" {
+            let restored = Unlocked::sign_in(&mut a, &first, owner, password)?;
+            if restored.load(&mut a, id, 1)?.1.as_slice() != ITEM {
+                return Err(Error);
+            }
+            // 邮件重置后旧备份仍有效，另一台设备可用新密码重新打开。
+            let other = Unlocked::sign_in(&mut b, &second, owner, password)?;
+            if other.load(&mut b, id, 1)?.1.as_slice() != ITEM {
+                return Err(Error);
+            }
+            other.save(&mut b, id, 2, b"after-reset")?;
+            if restored.load(&mut a, id, 2)?.1.as_slice() != b"after-reset" {
+                return Err(Error);
+            }
+            return Ok(());
+        }
+        let restored = Unlocked::restore_settings(
+            &mut b,
+            &second,
+            owner,
+            password,
+            RecoveryChoice::FromBackup(Recovery::parse(&code)?),
+        )?;
+        if restored.load(&mut b, id, 1)?.1.as_slice() != ITEM {
+            return Err(Error);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("change") {
         created.save(&mut a, id, 1, ITEM)?;
         const NEW: &[u8] = b"changed synthetic password";
@@ -74,10 +145,7 @@ fn main() -> Result<(), Error> {
         return Ok(());
     }
     created.save(&mut a, id, 1, ITEM)?;
-    let (unlocked, again) = Unlocked::sign_in(&mut b, &second, owner, PASSWORD)?;
-    if again.is_some() {
-        return Err(Error);
-    }
+    let unlocked = Unlocked::sign_in(&mut b, &second, owner, PASSWORD)?;
     unlocked.renew(&mut b)?;
     let directory = unlocked.list(&mut b, None)?;
     let &[(discovered, version)] = directory.as_slice() else {

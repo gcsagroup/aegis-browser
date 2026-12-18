@@ -32,6 +32,12 @@ pub enum Action {
     Recover(Recovery, Confirmed),
 }
 
+/// 恢复码缺失或错误时禁止自动尝试 StartOver。
+pub enum RecoveryChoice {
+    FromBackup(Recovery),
+    StartOver,
+}
+
 /// 解锁后的本次能力仅存在内存，宿主在锁屏、超时、切号和销毁时释放整个对象。
 pub struct Unlocked<'a> {
     device: &'a Device,
@@ -69,6 +75,7 @@ impl<'a> Flow<'a> {
         let op = match (op, reply.get("opened").and_then(Value::as_str)) {
             ("open" | "prepare" | "enable", Some("create")) => "create",
             ("open" | "prepare" | "enable", Some("unlock")) => "unlock",
+            ("open", Some("restore")) => "restore",
             ("enable", Some("resume")) => "resume",
             ("open" | "prepare" | "enable", _) | (_, Some(_)) => return Err(Error),
             (op, None) => op,
@@ -193,23 +200,64 @@ pub fn account_binding(user_id: &str) -> Result<[u8; 32], Error> {
 }
 
 impl<'a> Unlocked<'a> {
-    /// 登录自动选择建库或解锁。建库成功后只向原生窗口交付一次恢复码，失败不得重试建库。
+    /// 同步已开启时登录。只有服务器明确匹配已登记设备时才尝试恢复，解封失败绝不重建。
     pub fn sign_in(
         host: &mut impl Host,
         device: &'a Device,
         owner: [u8; 32],
         password: &[u8],
-    ) -> Result<(Self, Option<Zeroizing<String>>), Error> {
-        let f = Flow::authenticate(host, device, owner, "open", password)?;
-        let (action, code) = if f.operation == "create" {
-            let backup = Backup::generate()?;
-            let code = backup.display();
-            (Action::Create(backup.for_new_account()), Some(code))
+    ) -> Result<Self, Error> {
+        let mut f = Flow::authenticate(host, device, owner, "open", password)?;
+        if f.operation == "restore" {
+            let keys = f.scope.restore_device(device, &bytes(&f.reply["wrap"])?)?;
+            let export = f.handshake(host, password)?;
+            let body = keys.password_wrap(&export)?;
+            return Self::commit_keys(host, f, keys, body);
+        }
+        let action = if f.operation == "create" {
+            Action::Create(Backup::generate()?.for_new_account())
         } else {
-            (Action::Unlock, None)
+            Action::Unlock
         };
-        Ok((Self::complete(host, f, password, action)?, code))
+        Self::complete(host, f, password, action)
     }
+
+    /// 设置页独立确认的恢复或重新开始。两者都需要当前账号口令并重新登记设备；
+    /// 恢复使用原主密钥，明确重新开始才生成全新的库。任何失败都不会互相回退。
+    pub fn restore_settings(
+        host: &mut impl Host,
+        device: &'a Device,
+        owner: [u8; 32],
+        password: &[u8],
+        choice: RecoveryChoice,
+    ) -> Result<Self, Error> {
+        let op = match choice {
+            RecoveryChoice::FromBackup(_) => "recover-login",
+            RecoveryChoice::StartOver => "restart",
+        };
+        let f = Flow::authenticate(host, device, owner, op, password)?;
+        // 离线密钥消费后作废。选择再次备份时才生成用户可见的新密钥。
+        let fresh = Backup::generate()?.for_new_account();
+        let action = match choice {
+            RecoveryChoice::FromBackup(key) => Action::Recover(key, fresh),
+            RecoveryChoice::StartOver => Action::Create(fresh),
+        };
+        Self::complete(host, f, password, action)
+    }
+
+    /// 仅在用户主动确认新密钥后替换离线封装，取消或输错不发出替换请求。
+    pub fn replace_backup(&self, host: &mut impl Host, backup: Confirmed) -> Result<(), Error> {
+        let mut f = Flow::begin(host, self.device, self.keys.scope.owner, "backup", &[])?;
+        if f.scope != self.keys.scope {
+            return Err(Error);
+        }
+        let mut body = self.keys.backup_wrap(backup)?;
+        let proof = self.keys.proof(&f.message("master", "backup", &body)?)?;
+        body.extend(proof);
+        f.send(host, "backup", &body)?;
+        f.expect("done")
+    }
+
     /// 登录时仅证明口令并封存设备专属的待确认材料。不请求库封装、条目或读写授权。
     pub fn prepare_sync(
         host: &mut impl Host,
@@ -236,10 +284,10 @@ impl<'a> Unlocked<'a> {
         host: &mut impl Host,
         device: &'a Device,
         owner: [u8; 32],
-    ) -> Result<(Self, Option<Zeroizing<String>>), Error> {
+    ) -> Result<Self, Error> {
         let mut flow = Flow::begin(host, device, owner, "enable", &[])?;
         if flow.operation == "resume" {
-            return Ok((Self::finish_resume(host, flow)?, None));
+            return Self::finish_resume(host, flow);
         }
         flow.send(host, "enable", &[])?;
         flow.expect("commit")?;
@@ -248,20 +296,15 @@ impl<'a> Unlocked<'a> {
             &id(&flow.reply["id"])?,
             &bytes(&flow.reply["response"])?,
         )?;
-        let (created, code) = if flow.operation == "create" {
+        let created = if flow.operation == "create" {
             if flow.reply.get("wrap").is_some() {
                 return Err(Error);
             }
-            let backup = Backup::generate()?;
-            let code = backup.display();
-            (
-                Some((flow.scope.create()?, backup.for_new_account())),
-                Some(code),
-            )
+            Some((flow.scope.create()?, Backup::generate()?.for_new_account()))
         } else {
-            (None, None)
+            None
         };
-        Ok((Self::commit(host, flow, export, created)?, code))
+        Self::commit(host, flow, export, created)
     }
 
     /// 重启只复用同一登录会话。先签设备挑战取得会话封装，再签第二个新挑战。
@@ -283,8 +326,14 @@ impl<'a> Unlocked<'a> {
             &id(&flow.reply["id"])?,
             &bytes(&flow.reply["wrap"])?,
         )?;
-        let proof = keys.proof(&flow.message("master", "resume-proof", &[])?)?;
-        flow.send(host, "resume-proof", &proof)?;
+        // 旧版资料升级时首次成功恢复会话即可登记，无需重输账号密码。
+        let mut body = Vec::new();
+        if flow.reply["protect"] == true {
+            body.extend(keys.device_wrap(device)?);
+        }
+        let proof = keys.proof(&flow.message("master", "resume-proof", &body)?)?;
+        body.extend(proof);
+        flow.send(host, "resume-proof", &body)?;
         flow.expect("done")?;
         Ok(Self { device, keys })
     }
@@ -347,12 +396,11 @@ impl<'a> Unlocked<'a> {
     // 开启、恢复、正常登录共享完整主密钥证明，不能由单个设备签名代替。
     fn commit(
         host: &mut impl Host,
-        mut f: Flow<'a>,
+        f: Flow<'a>,
         export: Secret,
         recovered: Option<(Keys, Confirmed)>,
     ) -> Result<Self, Error> {
-        let device = f.device;
-        let (keys, mut body) = if let Some((keys, backup)) = recovered {
+        let (keys, body) = if let Some((keys, backup)) = recovered {
             let body = keys.wraps(&export, backup)?;
             (keys, body)
         } else {
@@ -361,13 +409,32 @@ impl<'a> Unlocked<'a> {
                 Vec::new(),
             )
         };
-        // 只有新版 Link 在原生密码登录的 commit 返回会话绑定标识。旧服务端
-        // 沿用旧报文，不持久化密码。新封装与其他字段一起纳入两份签名。
+        Self::commit_keys(host, f, keys, body)
+    }
+    // 设备恢复与短期会话分别封装。同一提交中的全部字节都由设备和原主密钥签名。
+    fn commit_keys(
+        host: &mut impl Host,
+        mut f: Flow<'a>,
+        keys: Keys,
+        mut body: Vec<u8>,
+    ) -> Result<Self, Error> {
+        let device = f.device;
         if let Some(tag) = f.reply.get("id") {
-            if !matches!(f.operation, "create" | "unlock") {
+            if !matches!(
+                f.operation,
+                "create" | "unlock" | "restore" | "restart" | "recover-login"
+            ) {
                 return Err(Error);
             }
             body.extend(keys.resume_wrap(device, &id(tag)?)?);
+            if f.reply["protect"] == true {
+                body.extend(keys.device_wrap(device)?);
+            } else if f.operation != "unlock" {
+                // 不在缺少原设备恢复能力的旧服务上静默新建密码库。
+                return Err(Error);
+            }
+        } else if f.operation == "restore" {
+            return Err(Error);
         }
         let proof = keys.proof(&f.message("master", "commit", &body)?)?;
         body.extend(proof);

@@ -124,6 +124,16 @@
               <input type="checkbox" id="passwordSync" role="switch"
                      aria-labelledby="passwordTitle" aria-describedby="passwordPrivacy passwordNote">
             </label>
+            <!-- 设置只能请求原生弹窗。密钥、口令与确认输入都不能进入页面。 -->
+            <div id="recoveryOptions" hidden>
+              <button id="backupKey" type="button" data-copy="backupKey" hidden></button>
+              <details id="recoveryHelp">
+                <summary data-copy="recoveryHelp"></summary>
+                <p data-copy="recoveryHint"></p>
+                <button id="useKey" type="button" data-copy="useKey"></button>
+                <button id="startOver" type="button" data-copy="startOver"></button>
+              </details>
+            </div>
           </div>
         </fieldset>
       </section>

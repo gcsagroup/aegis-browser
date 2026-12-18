@@ -391,6 +391,25 @@ main:has(#sync:not([hidden])) {
   font-size: 13px;
   line-height: 1.5;
 }
+/* 备份是次要操作。恢复和重新开始收在说明里，避免误触相邻的同步开关。 */
+#recoveryOptions { margin: -4px 0 14px 34px; font-size: 13px; line-height: 1.6; }
+#recoveryOptions button, #recoveryOptions summary {
+  cursor: pointer;
+  font: inherit;
+  color: light-dark(#155db0, #99caff);
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  min-height: 28px;
+  padding: 3px 5px;
+  margin-inline: -5px 14px;
+  width: fit-content;
+  text-align: start;
+}
+#recoveryOptions :is(button, summary):hover { background: light-dark(#edf5ff, #283d56); }
+#recoveryOptions #startOver { color: light-dark(#a53926, #ffa997); }
+#recoveryOptions p { margin: 4px 12px 6px 0; color: var(--muted); }
+#recoveryOptions:not([hidden]) + label,
 #types label:not([hidden]) + label {
   border-top: 1px solid var(--line);
 }

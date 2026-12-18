@@ -28,7 +28,11 @@ enum class VaultMode : uint32_t {
   // 只接收已验证账号和当前 Profile 现有的设备种子，不接收密码。
   kResume,
   // 已登录的原生用户明确同意后，仅对当前账号执行密码库验证，不再次登录账号。
-  kEnable
+  kEnable,
+  // 仅设置页的原生窗口可备份或在确认放弃旧库后重新开始。
+  kBackup,
+  kRestart,
+  kRestoreBackup
 };
 enum class VaultEvent : uint32_t {
   kPending,

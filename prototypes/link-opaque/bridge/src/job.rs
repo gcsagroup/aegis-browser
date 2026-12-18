@@ -81,7 +81,7 @@ impl Channel {
         backup.confirm(utf8(&typed)?)
     }
     fn run(&mut self, input: Input) -> Result<(Event, Bytes), Error> {
-        if matches!(input.mode, 6..=8) {
+        if matches!(input.mode, 6..=8 | 10 | 11) {
             return self.login(input);
         }
         let owner = account_binding(utf8(&input.owner)?)?;
@@ -89,6 +89,20 @@ impl Channel {
             input.seed[..].try_into().map_err(|_| Error)?,
         ));
         let done = (Event::Done, Bytes::default());
+        if input.mode == 9 {
+            // 只有同一设备绑定的原登录能备份，先核验双签会话，再生成新密钥。
+            if !input.password.is_empty()
+                || !input.extra.is_empty()
+                || !input.user.is_empty()
+                || !input.realm.is_empty()
+            {
+                return Err(Error);
+            }
+            let vault = Unlocked::resume(self, &device, owner)?;
+            let confirmed = self.backup()?;
+            vault.replace_backup(self, confirmed)?;
+            return Ok(done);
+        }
         if input.mode == 4 {
             change_password(self, &device, owner, &input.password, &input.extra)?;
             return Ok(done);

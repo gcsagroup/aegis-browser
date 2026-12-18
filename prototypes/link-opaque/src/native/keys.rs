@@ -40,12 +40,17 @@ impl Device {
         let seed = Secret::new(self.0.to_bytes());
         derive(&seed, session, b"aegis-link/vault/resume-device/v1")
     }
+    // 恢复跨登录会话，仅绑定原设备和原库。禁止复用签名、待确认或会话封装用途。
+    fn recovery_key(&self, vault: &[u8; 32]) -> Result<Secret, Error> {
+        let seed = Secret::new(self.0.to_bytes());
+        derive(&seed, vault, b"aegis-link/vault/recovery-device/v1")
+    }
     pub(super) fn sign(&self, msg: &[u8]) -> [u8; 64] {
         self.0.sign(msg).to_bytes()
     }
 }
 
-/// 待用户离线备份的随机恢复码。首次自动建库时只展示一次，主动恢复时必须回输确认。
+/// 待用户离线备份的随机恢复码。只有用户主动备份时才显示并回输确认。
 pub struct Backup(Secret);
 /// 已回验的新恢复密钥。无法从已有恢复码直接构造，防止轮换时重复使用。
 pub struct Confirmed(Secret);
@@ -181,6 +186,18 @@ impl Scope {
         }
         self.open(&device.resume_key(session)?, b"resume", self.revision, wrap)
     }
+    // 主密钥跨改密保持不变。版本零表示绑定库生命周期，不能与任一会话封装互换。
+    pub fn restore_device(&self, device: &Device, wrap: &[u8]) -> Result<Keys, Error> {
+        if self.revision < 2 || wrap.len() != 76 {
+            return Err(Error);
+        }
+        self.open(
+            &device.recovery_key(&self.vault)?,
+            b"device-recovery",
+            0,
+            wrap,
+        )
+    }
     pub fn recover(&self, old: Recovery, revision: u64, wrap: &[u8]) -> Result<Keys, Error> {
         if revision == 0 || revision >= self.revision {
             return Err(Error);
@@ -211,6 +228,20 @@ impl Keys {
     // 仅密码登录成功时建立。密文随服务端会话销毁，绝不在本机保存主密钥副本。
     pub fn resume_wrap(&self, device: &Device, session: &[u8; 32]) -> Result<Vec<u8>, Error> {
         self.checked_wrap(&device.resume_key(session)?, b"resume", self.scope.revision)
+    }
+    // 设备封装不含账号口令，不依赖可撤销的会话，解密必须持有本机受系统保护的种子。
+    pub fn device_wrap(&self, device: &Device) -> Result<Vec<u8>, Error> {
+        self.checked_wrap(
+            &device.recovery_key(&self.scope.vault)?,
+            b"device-recovery",
+            0,
+        )
+    }
+    pub fn backup_wrap(&self, backup: Confirmed) -> Result<Vec<u8>, Error> {
+        self.checked_wrap(&backup.0, b"recovery", self.scope.revision)
+    }
+    pub fn password_wrap(&self, export: &Secret) -> Result<Vec<u8>, Error> {
+        self.checked_wrap(export, b"password", self.scope.revision)
     }
     // 正常改密只回读并更换密码封装，恢复码由单独的版本保护。
     pub fn rewrap(&self, export: &Secret) -> Result<Vec<u8>, Error> {
@@ -378,6 +409,40 @@ mod tests {
         scope.revision -= 1;
         wrap[38] ^= 1;
         assert!(scope.resume(&device, &tag, &wrap).is_err());
+    }
+    // 原设备可跨凭据版本找回同一主密钥，跨账号、跨库、跨设备及篡改全部拒绝。
+    #[test]
+    fn device_recovery_is_not_a_session_or_offline_backup() {
+        let mut s = Scope {
+            owner: [7; 32],
+            vault: [8; 32],
+            revision: 1,
+        };
+        let device = Device::create(|_| Ok(())).unwrap();
+        let other = Device::create(|_| Ok(())).unwrap();
+        let keys = s.create().unwrap();
+        let mut sealed = keys.device_wrap(&device).unwrap();
+        assert!(s.restore_device(&device, &sealed).is_err());
+        s.revision = 4;
+        let old = s.restore_device(&device, &sealed).unwrap();
+        assert_eq!(
+            old.proof(b"verify").unwrap(),
+            keys.proof(b"verify").unwrap()
+        );
+        assert!(s.restore_device(&other, &sealed).is_err());
+        assert!(s.resume(&device, &s.vault, &sealed).is_err());
+        assert!(
+            s.restore_device(&device, &keys.resume_wrap(&device, &s.vault).unwrap())
+                .is_err()
+        );
+        s.owner[0] ^= 1;
+        assert!(s.restore_device(&device, &sealed).is_err());
+        s.owner[0] ^= 1;
+        s.vault[0] ^= 1;
+        assert!(s.restore_device(&device, &sealed).is_err());
+        s.vault[0] ^= 1;
+        sealed[12] ^= 1;
+        assert!(s.restore_device(&device, &sealed).is_err());
     }
     // 用户名缓存与网站密码分域，篡改来源、端口、版本或密文均不得产生候选。
     #[test]
