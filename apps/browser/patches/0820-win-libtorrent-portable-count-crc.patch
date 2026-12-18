@@ -1,0 +1,45 @@
+From 3f630161f1952e2b94679e4ee1d46eb954fcec45 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:46:24 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=20Windows=20=E5=9F=BA?=
+ =?UTF-8?q?=E7=BA=BF=E7=9B=AE=E6=A0=87=E4=B8=8B=20libtorrent=20=E7=BC=96?=
+ =?UTF-8?q?=E8=AF=91=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20461?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ third_party/aegis_libtorrent/BUILD.gn              | 2 ++
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 2e700304047d0c31a72c4449e5d2256408ecd8ed..19de812e61d54fcb7602df97cfc3f1be7671b337 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.460";
+-inline constexpr unsigned kMacInstallSerial = 460;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (460)";
++inline constexpr char kProductVersion[] = "12.0.0.461";
++inline constexpr unsigned kMacInstallSerial = 461;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (461)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/third_party/aegis_libtorrent/BUILD.gn b/third_party/aegis_libtorrent/BUILD.gn
+index 46f098372aa6d20a1880207918f577adbddb9e6c..cbc3576b7237d4219965ec524267f911166f0246 100644
+--- a/third_party/aegis_libtorrent/BUILD.gn
++++ b/third_party/aegis_libtorrent/BUILD.gn
+@@ -218,6 +218,8 @@ config("public_config") {
+   } else {
+     defines += [
+       "BOOST_ALL_NO_LIB",
++      # clang-cl 的基线目标未启用 POPCNT 和 CRC32，使用库内置的通用实现。
++      "TORRENT_HAS_SSE=0",
+       "_CRT_SECURE_NO_DEPRECATE",
+       "_SCL_SECURE_NO_DEPRECATE",
+     ]

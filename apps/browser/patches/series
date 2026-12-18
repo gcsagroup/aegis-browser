@@ -817,3 +817,4 @@
 0817-test-https-browser-test-dependency.patch
 0818-test-content-proxy-navigation-factory-source.patch
 0819-bump-desktop-build-460.patch
+0820-win-libtorrent-portable-count-crc.patch

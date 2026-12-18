@@ -218,6 +218,8 @@ config("public_config") {
   } else {
     defines += [
       "BOOST_ALL_NO_LIB",
+      # clang-cl 的基线目标未启用 POPCNT 和 CRC32，使用库内置的通用实现。
+      "TORRENT_HAS_SSE=0",
       "_CRT_SECURE_NO_DEPRECATE",
       "_SCL_SECURE_NO_DEPRECATE",
     ]
