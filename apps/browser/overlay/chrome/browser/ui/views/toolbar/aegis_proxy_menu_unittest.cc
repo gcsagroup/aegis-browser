@@ -143,8 +143,8 @@ TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
     EXPECT_TRUE(other->HasFocus());
     other->SetState(views::Button::STATE_HOVERED);
     EXPECT_EQ(other->GetStyle(), selected->GetStyle());
-    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorSysSurface2);
-    EXPECT_FALSE(other->GetStrokeColorIdOverride().has_value());
+    EXPECT_EQ(other->GetBgColorOverride(), ui::kColorSysSurface2);
+    EXPECT_FALSE(other->GetStrokeColorOverride().has_value());
     EXPECT_FALSE(other->GetImageModel(views::Button::STATE_NORMAL).has_value());
     EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
               ax::mojom::CheckedState::kFalse);
