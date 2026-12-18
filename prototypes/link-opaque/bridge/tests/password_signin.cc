@@ -32,7 +32,7 @@ std::string Suggestions(const char* site) {
 
 // 链接生产
 // ABI，严格按授权、就绪、写入、刷新、填充顺序推进，验证明文只在投递事件出现。
-bool Run(int slot, std::string& owner, VaultMode mode) {
+bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
   const bool login = mode == VaultMode::kLogin;
   VaultBytes fields[6] = {{}, {}, VaultBytes::From(kPassword),
                           {}, {}, VaultBytes::From(kEmail)};
@@ -62,6 +62,15 @@ bool Run(int slot, std::string& owner, VaultMode mode) {
       return false;
     std::string data(reinterpret_cast<const char*>(output.data), output.len),
         reply;
+    // 停迁时只允许协商、普通登录、核对会话，不绑定设备种子，也不允许继续发出其他事件。
+    if (paused && event == VaultEvent::kAccountOnly) {
+      std::cout << "{\"slot\":0,\"event\":21,\"body\":" << data << "}"
+                << std::endl;
+      return !aegis_vault_reply(job.get(), VaultBytes::From(seed));
+    }
+    if (paused && event != VaultEvent::kPrepare &&
+        event != VaultEvent::kAccountLogin)
+      return false;
     if (event == VaultEvent::kAuthenticated) {
       if (bound || ready)
         return false;
@@ -111,7 +120,7 @@ bool Run(int slot, std::string& owner, VaultMode mode) {
     } else {
       if (data.find(kSecret) != std::string::npos ||
           data.find("fixture.invalid") != std::string::npos ||
-          (event != VaultEvent::kLegacy &&
+          (event != (paused ? VaultEvent::kAccountLogin : VaultEvent::kLegacy) &&
            data.find(kPassword) != std::string::npos))
         return false;
       std::cout << "{\"slot\":" << slot
@@ -131,8 +140,12 @@ bool Run(int slot, std::string& owner, VaultMode mode) {
   }
 }
 }  // namespace
-int main() {
+int main(int argc, char** argv) {
   std::string owner;
+  if (argc == 2 && std::string_view(argv[1]) == "paused")
+    return Run(0, owner, VaultMode::kLogin, true) ? 0 : 4;
+  if (argc != 1)
+    return 5;
   // 两台设备先完成登录，再依次开启，确保 B 能使用 A 建库后的凭据。
   if (!Run(0, owner, VaultMode::kLogin) || !Run(1, owner, VaultMode::kLogin))
     return 1;

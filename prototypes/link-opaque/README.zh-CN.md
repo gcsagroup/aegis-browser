@@ -16,6 +16,12 @@
 
 Chromium 覆盖层位于 `apps/browser/overlay/chrome/browser/ui/webui/aegis`。`link_vault_account.cc` 只发送固定的登录请求。`link_vault_device.cc` 使用系统加密服务封存设备种子，按门户、Profile 和用户隔离，密文损坏时拒绝重建。设备种子无需人机验证，单独不能解密密码库。
 
+## Windows 分支包连接正式 Aegis Link
+
+在待验收分支运行 `./Start-Aegis.ps1 -ProductionVaultPackage`。它只编译 Windows x64 浏览器和安装包，将来源固定为 `https://alink-web.aisky.loc.cc`，不取环境中的临时门户地址。产物位于 Chromium 源码树的 `out/AegisRelease/mini_installer.exe`。它与开发构建共用增量目录，切换模式前应另存产物并记录摘要。测试包不会自动安装、签名或合并分支。勿用开发入口的证书例外或旧资料测试正式站。
+
+正式门户须先更新 API 和网页。可对解包后的 `chrome.exe` 运行 `bridge/tests/windows_vault_smoke.ps1 -Chrome <路径> -ProductionPortal -Only signin`，只核对固定来源及邮箱表单，不提交账号。该检查不证明门户已支持密码同步。服务端对未升级账号明确下发 `account_only: true` 时只核验登录会话，不准备或开启密码库。启用迁移后再次从头像正常登录才会完成升级。已升级账号不接受旧密码路径，协议错误不会触发重试。
+
 ## Windows 开发库双资料联调
 
 本机开发门户和 HTTPS 入口共享现有的 `aegis_development` 数据库、Redis 及身份服务。保持普通门户 `http://127.0.0.1:5276` 与后台 `http://127.0.0.1:5277`。仅 `https://localhost:15276` 使用浏览器解锁通道。开发库里的账号和网站条目会持久保存。

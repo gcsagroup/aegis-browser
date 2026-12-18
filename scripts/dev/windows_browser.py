@@ -19,17 +19,26 @@ PROJECT = Path(__file__).resolve().parents[2]
 GN_ARGS = "apps/browser/args/aegis-windows.gn"
 
 
-def vault_args(project, content):
-    """验收包固定走本机 HTTPS，不继承生产地址，也不修改仓库的发行参数。"""
+def vault_args(project, content, production=False):
+    """两种验收包都固定来源，不继承终端中的临时地址，不修改仓库的发行参数。"""
     root = (project / "prototypes/link-opaque").resolve(strict=True)
     # GN 字符串允许变量展开和转义，拒绝引号、换行和插值，避免路径变成构建代码。
     if not re.fullmatch(r"[A-Za-z]:/[A-Za-z0-9_./ -]+", root.as_posix()):
         raise ValueError("密码库构建需要本机 Windows 绝对路径")
     if not (root / "Cargo.lock").is_file() or not (root / "bridge/Cargo.toml").is_file():
         raise ValueError("缺少锁定的原生密码库工程")
-    if content.count(b'aegis_link_portal = ""') != 1 or b'aegis_link_environment = "development"' not in content:
-        raise ValueError("无法确认开发门户配置")
-    content = content.replace(b'aegis_link_portal = ""', b'aegis_link_portal = "https://localhost:15276"')
+    # 正式站测试必须显式选择。仓库模板改变时直接报错，避免意外编入开发地址。
+    if production:
+        expected = b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")'
+        environment = b'aegis_link_environment = "production"'
+        origin = b"https://alink-web.aisky.loc.cc"
+    else:
+        expected = b'aegis_link_portal = ""'
+        environment = b'aegis_link_environment = "development"'
+        origin = b"https://localhost:15276"
+    if content.splitlines().count(expected) != 1 or content.splitlines().count(environment) != 1:
+        raise ValueError("无法确认正式门户配置" if production else "无法确认开发门户配置")
+    content = content.replace(expected, b'aegis_link_portal = "' + origin + b'"')
     content += f'\naegis_link_vault_root = "{root.as_posix()}"\n'.encode()
     # 使用既有预览包缓存时，仍由 Chromium 的 prepare_link_installer.py 检查两个固定摘要。
     # 只选择本仓库的固定路径，残缺的离线缓存直接报错，不自动下载替代文件。
@@ -41,7 +50,7 @@ def vault_args(project, content):
     return content
 
 
-def synchronize(project, src, cache, state_file, check_only, vault_package=False):
+def synchronize(project, src, cache, state_file, check_only, vault_package=False, production=False):
     """两棵源码树和 GN 参数全部预检成功后才发布。先记录恢复信息，允许断电后重新运行。"""
     browser = project / "apps/browser"
     base = read_pin(browser / "CHROMIUM_COMMIT")
@@ -68,13 +77,16 @@ def synchronize(project, src, cache, state_file, check_only, vault_package=False
 
     args = src / "out/AegisRelease/args.gn"
     content = (project / GN_ARGS).read_bytes()
-    # 开发启动器复用 Windows 编译参数，但固定使用本机门户，与发行域名隔离。
-    content = content.replace(b'aegis_link_environment = "production"',
-                              b'aegis_link_environment = "development"')
-    content = content.replace(b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")',
-                              b'aegis_link_portal = ""')
+    if production and not vault_package:
+        raise ValueError("正式门户只允许用于构建验收包")
+    if not production:
+        # 开发启动器复用 Windows 编译参数，但固定使用本机门户，与发行域名隔离。
+        content = content.replace(b'aegis_link_environment = "production"',
+                                  b'aegis_link_environment = "development"')
+        content = content.replace(b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")',
+                                  b'aegis_link_portal = ""')
     if vault_package:
-        content = vault_args(project, content)
+        content = vault_args(project, content, production)
     wanted_args = overlay_id(content)
     current = identities(args)
     args_changed = wanted_args not in current
@@ -96,7 +108,7 @@ def synchronize(project, src, cache, state_file, check_only, vault_package=False
     return args_changed
 
 
-def run(project, checkout, jobs, check_only, preview=False, vault_package=False):
+def run(project, checkout, jobs, check_only, preview=False, vault_package=False, production=False):
     """共用 Windows 增量输出，成功后以所选资料目录启动；编译失败时将错误传回 PowerShell。"""
     src = checkout.resolve(strict=True) / "src"
     out = src / "out/AegisRelease"
@@ -119,11 +131,11 @@ def run(project, checkout, jobs, check_only, preview=False, vault_package=False)
     if check_only:
         # 预检仅使用临时 Git 对象，允许在只读的实际编译目录上检查同一套输入。
         with tempfile.TemporaryDirectory(prefix="aegis-dev-check-") as directory:
-            synchronize(project, src, Path(directory), state, True, vault_package)
+            synchronize(project, src, Path(directory), state, True, vault_package, production)
         return
     lock = acquire_lock(src)
     try:
-        args_changed = synchronize(project, src, cache, state, False, vault_package)
+        args_changed = synchronize(project, src, cache, state, False, vault_package, production)
         if args_changed or vault_package or not (out / "build.ninja").is_file():
             # 首次生成和参数变更也执行头文件依赖检查，使后续 Ninja 自动重生成沿用同一契约。
             run_process([str(gn), "gen", "out/AegisRelease", "--check"], cwd=src, output=None)
@@ -134,7 +146,8 @@ def run(project, checkout, jobs, check_only, preview=False, vault_package=False)
             for filename in ("chrome.exe", "chrome.dll", "mini_installer.exe"):
                 if not (out / filename).is_file():
                     raise ValueError(f"缺少验收产物 {filename}")
-            print(f"本机密码库验收包 {out / 'mini_installer.exe'}", flush=True)
+            site = "正式站" if production else "本机"
+            print(f"{site}密码库验收包 {out / 'mini_installer.exe'}", flush=True)
             return
         binary = out / "chrome.exe"
         # 预览沿用原预览包的登录和设置，开发入口继续使用自己的资料目录。
@@ -161,9 +174,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="使用独立的中文预览资料目录")
     mode.add_argument("--vault-package", action="store_true", help="只构建本机 HTTPS 密码库验收包")
+    mode.add_argument("--production-vault-package", action="store_true", help="只构建连接正式 Aegis Link 的分支验收包")
     args = parser.parse_args()
     try:
-        run(PROJECT, args.checkout, args.jobs, args.check_only, args.preview, args.vault_package)
+        run(PROJECT, args.checkout, args.jobs, args.check_only, args.preview,
+            args.vault_package or args.production_vault_package, args.production_vault_package)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Aegis 启动失败：{error}", file=sys.stderr)
         return 1

@@ -41,6 +41,9 @@ pub enum Event {
     Ready = 17,
     Delivered = 18,
     Synced = 19,
+    // 停迁时只验证账号。AccountOnly 是终态，宿主不得回复种子或发起密码库请求。
+    AccountLogin = 20,
+    AccountOnly = 21,
 }
 pub struct Job {
     pub events: Receiver<(Event, Bytes)>,

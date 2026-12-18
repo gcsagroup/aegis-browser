@@ -68,7 +68,10 @@ pub unsafe extern "C" fn aegis_vault_poll(job: *mut Job, out: *mut View) -> u32 
     }
     match j.events.try_recv() {
         Ok((kind, bytes)) => {
-            j.waiting = !matches!(kind, Event::Done | Event::Failure | Event::Fill);
+            j.waiting = !matches!(
+                kind,
+                Event::Done | Event::Failure | Event::Fill | Event::AccountOnly
+            );
             j.output = bytes;
             *out = View {
                 data: j.output.as_ptr(),

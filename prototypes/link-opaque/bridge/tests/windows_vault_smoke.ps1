@@ -4,6 +4,8 @@
 param(
     [Parameter(Mandatory)][string]$Chrome,
     [string]$Python = 'python.exe',
+    # 正式站验收只观察未登录入口，不向门户提交凭据，不放行证书错误或本地重试页。
+    [switch]$ProductionPortal,
     [ValidateSet('all','signin','local','private','regular')][string]$Only = 'all'
 )
 $ErrorActionPreference = 'Stop'
@@ -131,11 +133,13 @@ function Test-PortalSignIn {
     $field = Find-FixtureControl '^Retry$|email' 'Edit$|Button$'
     $bar = Find-FixtureControl '^Address and search bar$' 'Edit$'
     $url = $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
-    if ($field.Current.Name -eq 'Retry' -and $url -match '^(?:aegis|chrome)://aegis/account\.html#login-unavailable$') {
+    if (!$ProductionPortal -and $field.Current.Name -eq 'Retry' -and $url -match '^(?:aegis|chrome)://aegis/account\.html#login-unavailable$') {
         Write-Output '服务不可用，停留在重试页'
         return
     }
-    if ($field.Current.Name -match 'email' -and $url -match '^(?:https://)?localhost:15276/login/browser#aegis-sync$') {
+    $hostName = if ($ProductionPortal) { 'alink-web.aisky.loc.cc' } else { 'localhost:15276' }
+    $expected = "$hostName/login/browser#aegis-sync"
+    if ($field.Current.Name -match 'email' -and $url -cin @($expected, "https://$expected")) {
         Write-Output '门户邮箱页'
         return
     }

@@ -177,7 +177,9 @@ class PortalSignIn final : public content::WebContentsObserver,
       Finish(u"cancelled");
       return;
     }
-    if (event == VaultEvent::kAuthenticated && !lookup_ && !session_) {
+    if ((event == VaultEvent::kAuthenticated ||
+         event == VaultEvent::kAccountOnly) &&
+        !lookup_ && !session_) {
       auto binding = base::JSONReader::ReadDict(value, base::JSON_PARSE_RFC);
       const auto* owner = binding ? binding->FindString("id") : nullptr;
       const auto* csrf = binding ? binding->FindString("csrf") : nullptr;
@@ -187,7 +189,7 @@ class PortalSignIn final : public content::WebContentsObserver,
       }
       owner_ = *owner;
       csrf_ = *csrf;
-      Verify();
+      Verify(event == VaultEvent::kAccountOnly);
       return;
     }
     if (!session_) {
@@ -213,7 +215,7 @@ class PortalSignIn final : public content::WebContentsObserver,
       Finish(u"ok");
     crypto::SecureZeroBuffer(base::as_writable_byte_span(code));
   }
-  void Verify() {
+  void Verify(bool account_only) {
     // 认证成功回执与真实的第一方 Cookie 必须指向同一用户和同一会话。
     constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
         "aegis_link_vault_portal_session", R"(
@@ -233,10 +235,10 @@ class PortalSignIn final : public content::WebContentsObserver,
             ->GetDefaultStoragePartition()
             ->GetURLLoaderFactoryForBrowserProcess()
             .get(),
-        base::BindOnce(&PortalSignIn::Verified, weak_.GetWeakPtr()),
+        base::BindOnce(&PortalSignIn::Verified, weak_.GetWeakPtr(), account_only),
         128 * 1024);
   }
-  void Verified(std::optional<std::string> body) {
+  void Verified(bool account_only, std::optional<std::string> body) {
     auto loader = std::move(lookup_);
     const auto* info = loader->ResponseInfo();
     auto json = Current() && body && info &&
@@ -251,6 +253,11 @@ class PortalSignIn final : public content::WebContentsObserver,
     if (!id || !csrf || *id != owner_ || *csrf != csrf_ ||
         !AcceptSession(profile(), *data)) {
       Finish(u"failed");
+      return;
+    }
+    // 停迁账号也要核对 Cookie 和 CSRF，之后立即结束，不进入设备或密码库流程。
+    if (account_only) {
+      Finish(u"ok");
       return;
     }
     session_ = VaultPasswords::ForAccount(profile(), owner_, csrf_);

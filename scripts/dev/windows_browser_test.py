@@ -176,6 +176,19 @@ class WindowsBrowserTests(unittest.TestCase):
         self.assertIn(b"https://localhost:15276", args.read_bytes())
         self.assertIn(root.as_posix().encode(), args.read_bytes())
         self.assertNotIn(b"PRODUCTION", args.read_bytes())
+        # 正式验收也不能接收任意环境变量地址，切回开发时不得残留正式来源或密码库。
+        with patch.dict(os.environ, AEGIS_LINK_PRODUCTION_PORTAL="https://untrusted.example"):
+            launcher.synchronize(self.project, self.src, self.cache, self.state, False,
+                                 vault_package=True, production=True)
+        self.assertIn(b'aegis_link_environment = "production"', args.read_bytes())
+        self.assertIn(b'aegis_link_portal = "https://alink-web.aisky.loc.cc"', args.read_bytes())
+        self.assertIn(root.as_posix().encode(), args.read_bytes())
+        self.assertNotIn(b"localhost", args.read_bytes())
+        self.assertNotIn(b"getenv", args.read_bytes())
+        with self.assertRaisesRegex(ValueError, "正式门户"):
+            launcher.vault_args(self.project, development, production=True)
+        with self.assertRaisesRegex(ValueError, "只允许"):
+            launcher.synchronize(self.project, self.src, self.cache, self.state, False, production=True)
         with patch.object(launcher, "synchronize", return_value=False), \
              patch.object(launcher, "run_process") as command, patch("windows_browser.subprocess.Popen") as start:
             with self.assertRaisesRegex(ValueError, "缺少验收产物"):

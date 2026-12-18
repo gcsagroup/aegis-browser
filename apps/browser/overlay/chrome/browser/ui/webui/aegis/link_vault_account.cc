@@ -32,6 +32,8 @@ std::string_view Path(VaultEvent event) {
       return "/api/v1/auth/opaque/start";
     case VaultEvent::kFinish:
       return "/api/v1/auth/opaque/finish";
+    case VaultEvent::kAccountLogin:
+      return "/api/v1/auth/login";
     case VaultEvent::kLegacy:
       return "/api/v1/auth/opaque/legacy";
     case VaultEvent::kStage:
@@ -70,13 +72,13 @@ void VaultAccount::Post(VaultEvent event,
       ui::CheckIdleStateIsLocked() ||
       (protected_request &&
        (csrf_.empty() || !net::HttpUtil::IsValidHeaderValue(csrf_))) ||
-      (event == VaultEvent::kLegacy &&
-       (!legacy_ ||
+      ((event == VaultEvent::kLegacy || event == VaultEvent::kAccountLogin) &&
+       (password_request_ != event ||
         profile_->GetPrefs()->GetDict(kVaultDevices).contains(slot_)))) {
     std::move(callback).Run({});
     return;
   }
-  legacy_ = false;
+  password_request_.reset();
   constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
       "aegis_link_native_password_login", R"(
  semantics { sender: "Aegis Link sign-in"
@@ -121,7 +123,15 @@ void VaultAccount::Complete(VaultEvent event,
   }
   if (event == VaultEvent::kPrepare) {
     const auto* scheme = data->FindString("scheme");
-    legacy_ = scheme && *scheme == "legacy";
+    // 与 Rust 独立检查服务端许可。普通登录和迁移互斥，任何缺失都不能触发重试。
+    if (scheme && *scheme == "legacy") {
+      if (!data->contains("account_only") && data->FindString("flow")) {
+        password_request_ = VaultEvent::kLegacy;
+      } else if (data->FindBool("account_only").value_or(false) &&
+                 !data->contains("flow")) {
+        password_request_ = VaultEvent::kAccountLogin;
+      }
+    }
   }
   if (event == VaultEvent::kLegacy) {
     auto registration =

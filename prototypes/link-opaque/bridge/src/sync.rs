@@ -208,7 +208,12 @@ impl Channel {
                 std::mem::take(&mut input.seed),
             )
         } else {
-            self.authenticate(utf8(&input.user)?, &input.password)?
+            match self.authenticate(utf8(&input.user)?, &input.password)? {
+                super::account::Authentication::AccountOnly(binding) => {
+                    return Ok((Event::AccountOnly, binding));
+                }
+                super::account::Authentication::Vault(owner, seed) => (owner, seed),
+            }
         };
         // 浏览器核对会话后明确给出同步选择。缺少选择位绝不视作已同意。
         let prepare = if input.mode == 6 {

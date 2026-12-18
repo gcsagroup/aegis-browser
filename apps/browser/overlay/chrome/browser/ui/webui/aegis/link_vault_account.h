@@ -26,7 +26,8 @@ class VaultAccount {
                 std::optional<std::string> body);
   base::WeakPtr<Profile> profile_;
   std::string slot_, csrf_;
-  bool legacy_ = false;
+  // 只允许本轮协商明确选中的一个口令接口，用后即撤销。
+  std::optional<VaultEvent> password_request_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
   base::WeakPtrFactory<VaultAccount> weak_{this};
 };

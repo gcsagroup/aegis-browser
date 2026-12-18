@@ -141,8 +141,9 @@ void VaultOperation::Poll() {
     return;
   }
   std::string_view value(reinterpret_cast<const char*>(out.data), out.len);
-  if (login_ && event >= VaultEvent::kPrepare &&
-      event <= VaultEvent::kActivate) {
+  if (login_ && ((event >= VaultEvent::kPrepare &&
+                  event <= VaultEvent::kActivate) ||
+                 event == VaultEvent::kAccountLogin)) {
     login_->Post(event, value,
                  base::BindOnce(&VaultOperation::Reply, weak_.GetWeakPtr()));
     return;

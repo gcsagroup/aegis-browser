@@ -12,6 +12,42 @@ fn decoded(field: &Value) -> Result<Vec<u8>, Error> {
     B64.decode(field.as_str().ok_or(Error)?).map_err(|_| Error)
 }
 
+/// 普通登录只返回待核对的会话，不产生设备材料。只有完整认证路径能继续解锁。
+pub(super) enum Authentication {
+    AccountOnly(Bytes),
+    Vault(String, Bytes),
+}
+
+enum Plan<'a> {
+    AccountOnly,
+    Upgrade(&'a str),
+    Opaque(&'a str),
+}
+
+// 只有明确的停迁许可才能走普通登录；缺字段、冲突指令、失败和不认识的套件都不能触发降级。
+fn select_plan(plan: &Value) -> Result<Plan<'_>, Error> {
+    let valid = |s: &str, len| {
+        s.len() == len
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    };
+    if !plan["pin"].as_str().is_some_and(|s| valid(s, 43)) {
+        return Err(Error);
+    }
+    match (
+        plan["scheme"].as_str(),
+        plan.get("flow"),
+        plan.get("account_only"),
+    ) {
+        (Some("legacy"), None, Some(Value::Bool(true))) => Ok(Plan::AccountOnly),
+        (Some("legacy"), Some(Value::String(s)), None) if valid(s, 22) => Ok(Plan::Upgrade(s)),
+        (Some("p256-scrypt-v1"), Some(Value::String(s)), None) if valid(s, 22) => {
+            Ok(Plan::Opaque(s))
+        }
+        _ => Err(Error),
+    }
+}
+
 impl Channel {
     fn request(&mut self, kind: Event, mut body: Value) -> Result<Value, Error> {
         let bytes = serde_json::to_vec(&body).map_err(|_| Error)?;
@@ -60,27 +96,24 @@ impl Channel {
         Ok(session)
     }
 
-    /// 返回本轮账号与设备种子。宿主须以独立的 session 查询核对用户和 CSRF 后才能回复。
+    /// 两种登录均须由宿主独立查询 session 核对用户和 CSRF，仅完整路径等待种子。
     pub(super) fn authenticate(
         &mut self,
         email: &str,
         password: &[u8],
-    ) -> Result<(String, Bytes), Error> {
+    ) -> Result<Authentication, Error> {
         let email = email.trim();
         if email.is_empty() || email.len() > 320 || password.is_empty() {
             return Err(Error);
         }
         let plan = self.request(Event::Prepare, json!({"email":email}))?;
-        let flow = plan["flow"]
-            .as_str()
-            .filter(|s| {
-                s.len() == 22
-                    && s.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-            })
-            .ok_or(Error)?;
-        let session = match plan["scheme"].as_str() {
-            Some("p256-scrypt-v1") => {
+        let plan = select_plan(&plan)?;
+        let session = match plan {
+            Plan::AccountOnly => self.request(
+                Event::AccountLogin,
+                json!({"email":email,"password":utf8(password)?}),
+            )?,
+            Plan::Opaque(flow) => {
                 let login = Login::new(password)?;
                 let start = self.request(
                     Event::Start,
@@ -90,8 +123,7 @@ impl Channel {
                 let ke3 = login.finish(&id, &decoded(&start["response"])?)?;
                 self.request(Event::Finish, json!({"flow":flow,"ke3":B64.encode(ke3)}))?
             }
-            Some("legacy") => self.enroll(flow, password)?,
-            _ => return Err(Error),
+            Plan::Upgrade(flow) => self.enroll(flow, password)?,
         };
         let principal = &session["principal"];
         if principal["kind"] != "user" {
@@ -103,10 +135,92 @@ impl Channel {
             .filter(|token| !token.is_empty())
             .ok_or(Error)?;
         let binding = json!({"id":owner,"csrf":csrf});
-        let seed = self.exchange(
-            Event::Authenticated,
-            Bytes::new(serde_json::to_vec(&binding).map_err(|_| Error)?),
-        )?;
-        Ok((owner.to_owned(), seed))
+        let binding = Bytes::new(serde_json::to_vec(&binding).map_err(|_| Error)?);
+        if matches!(plan, Plan::AccountOnly) {
+            return Ok(Authentication::AccountOnly(binding));
+        }
+        let seed = self.exchange(Event::Authenticated, binding)?;
+        Ok(Authentication::Vault(owner.to_owned(), seed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 真实工作线程只接受一次登录请求，核对身份后即结束，杜绝等待种子或隐式创建密码库。
+    #[test]
+    fn account_only_ends_before_device_binding() {
+        use crate::job::{Input, launch};
+        use std::time::Duration;
+        let job = launch(Input {
+            mode: 6,
+            owner: Bytes::default(),
+            seed: Bytes::default(),
+            password: Bytes::new(b"test-only".to_vec()),
+            extra: Bytes::default(),
+            realm: Bytes::default(),
+            user: Bytes::new(b"paused@example.test".to_vec()),
+        })
+        .unwrap();
+        let receive = |kind| {
+            let (event, data) = job.events.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert!(event == kind);
+            serde_json::from_slice::<Value>(&data).unwrap()
+        };
+        let reply = |data| {
+            job.replies
+                .send(Bytes::new(
+                    serde_json::to_vec(&json!({"data":data})).unwrap(),
+                ))
+                .unwrap()
+        };
+        assert_eq!(
+            receive(Event::Prepare),
+            json!({"email":"paused@example.test"})
+        );
+        reply(json!({"scheme":"legacy","pin":"a".repeat(43),"account_only":true}));
+        assert_eq!(
+            receive(Event::AccountLogin),
+            json!({"email":"paused@example.test","password":"test-only"})
+        );
+        reply(json!({"principal":{"kind":"user","id":"account"},"csrf_token":"test-token"}));
+        assert_eq!(
+            receive(Event::AccountOnly),
+            json!({"id":"account","csrf":"test-token"})
+        );
+        assert!(matches!(
+            job.events.recv_timeout(Duration::from_secs(3)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
+    }
+
+    // 伪造停迁标志或截断流程都不得将 OPAQUE 账号送往口令接口。
+    #[test]
+    fn only_explicit_paused_legacy_is_account_only() {
+        let pin = "a".repeat(43);
+        let flow = "b".repeat(22);
+        let mut plan = json!({"scheme":"legacy", "pin":pin});
+        assert!(select_plan(&plan).is_err());
+        plan["account_only"] = json!(true);
+        assert!(matches!(select_plan(&plan), Ok(Plan::AccountOnly)));
+        plan["flow"] = Value::Null;
+        assert!(select_plan(&plan).is_err());
+        plan["flow"] = json!(flow);
+        assert!(select_plan(&plan).is_err());
+        plan["scheme"] = json!("p256-scrypt-v1");
+        assert!(select_plan(&plan).is_err());
+        plan.as_object_mut().unwrap().remove("account_only");
+        assert!(matches!(select_plan(&plan), Ok(Plan::Opaque(_))));
+        plan["scheme"] = json!("legacy");
+        assert!(matches!(select_plan(&plan), Ok(Plan::Upgrade(_))));
+        for bad in [
+            json!({"scheme":"legacy","account_only":true}),
+            json!({"scheme":"legacy","account_only":"true","pin":pin}),
+            json!({"scheme":"p256-scrypt-v1","account_only":true,"pin":pin}),
+            json!({"scheme":"legacy","flow":"bad","pin":pin}),
+        ] {
+            assert!(select_plan(&bad).is_err());
+        }
     }
 }

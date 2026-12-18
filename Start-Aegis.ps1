@@ -7,15 +7,19 @@ param(
     [switch]$Preview,
     # 明确选择本机 HTTPS 密码库验收包。默认开发、预览与生产入口不加载该内核。
     [switch]$VaultPackage,
+    # 分支验收包固定连接正式 Aegis Link，仅构建，不安装、启动或复用本机测试资料。
+    [switch]$ProductionVaultPackage,
     # 与现有 Link 开发库联调时，使用已编译的 HTTPS 密码库版本并打开两套全新资料。
     [switch]$LinkDevices,
     [string]$BrowserDirectory,
-    [string]$LinkDirectory = (Join-Path (Split-Path $PSScriptRoot) 'aegis-link')
+    [string]$LinkDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 if ($LinkDevices) {
-    if ($Preview -or $VaultPackage -or $CheckOnly) {throw '双资料启动不能与编译或预览参数同时使用'}
+    if ($Preview -or $VaultPackage -or $ProductionVaultPackage -or $CheckOnly) {throw '双资料启动不能与编译或预览参数同时使用'}
+    # Windows PowerShell 5.1 在绑定默认参数时可能还没有脚本根路径，只有联调才解析相邻仓库。
+    if (!$LinkDirectory) { $LinkDirectory = Join-Path (Split-Path $PSScriptRoot) 'aegis-link' }
     if (!$BrowserDirectory) {
         if (!$ChromiumRoot) { $ChromiumRoot = (Get-Content -Raw -LiteralPath "$PSScriptRoot/apps/browser/.chromium-root").Trim() }
         $BrowserDirectory = Join-Path $ChromiumRoot 'src/out/AegisRelease'
@@ -23,7 +27,8 @@ if ($LinkDevices) {
     & "$PSScriptRoot/scripts/dev/start_link_devices.ps1" -BrowserDirectory $BrowserDirectory -LinkDirectory $LinkDirectory
     return
 }
-if ($Preview -and $VaultPackage) { throw '验收包仅构建，不启动预览资料。' }
+if ($ProductionVaultPackage -and $VaultPackage) { throw '不能同时选择本机和正式门户。' }
+if ($Preview -and ($VaultPackage -or $ProductionVaultPackage)) { throw '验收包仅构建，不启动预览资料。' }
 if (-not $ChromiumRoot) {
     $marker = Join-Path $PSScriptRoot 'apps/browser/.chromium-root'
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
@@ -50,13 +55,13 @@ $worker = {
     $arguments = @('-B', (Join-Path $project 'scripts/dev/windows_browser.py'), $checkout, '--jobs', $jobs)
     if ($mode -eq 'check') { $arguments += '--check-only' }
     if ($profileMode -eq 'preview') { $arguments += '--preview' }
-    if ($profileMode -eq 'vault-package') {
+    if ($profileMode -in @('vault-package', 'production-vault-package')) {
         # 构建环境会收窄 PATH，只向本次进程追加当前用户的 Rust 工具链目录。
         $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
         $cargo = Join-Path $cargoHome 'bin\cargo.exe'
         if (-not (Test-Path -LiteralPath $cargo -PathType Leaf)) { throw '缺少本机 Rust 工具链' }
         $env:PATH += ';' + (Split-Path -Parent $cargo)
-        $arguments += '--vault-package'
+        $arguments += "--$profileMode"
     }
     & $python @arguments
     exit $LASTEXITCODE
@@ -69,6 +74,6 @@ $shell = if ($PSVersionTable.PSEdition -eq 'Core') {
     if ($modernShell) { $modernShell.Source } else { Join-Path $PSHOME 'powershell.exe' }
 }
 $mode = if ($CheckOnly) { 'check' } else { 'run' }
-$profileMode = if ($VaultPackage) { 'vault-package' } elseif ($Preview) { 'preview' } else { 'development' }
+$profileMode = if ($ProductionVaultPackage) { 'production-vault-package' } elseif ($VaultPackage) { 'vault-package' } elseif ($Preview) { 'preview' } else { 'development' }
 & $shell -NoLogo -NoProfile -NonInteractive -Command $worker -Args $PSScriptRoot,$checkout,$python,$Jobs,$mode,$profileMode
 exit $LASTEXITCODE

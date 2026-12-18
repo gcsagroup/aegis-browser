@@ -49,7 +49,10 @@ enum class VaultEvent : uint32_t {
   kAuthenticated,
   kReady,
   kDelivered,
-  kSynced
+  kSynced,
+  // 与 Rust ABI 追加的 20、21 一致。仅账号登录结束后不回传设备种子。
+  kAccountLogin = 20,
+  kAccountOnly = 21
 };
 extern "C" {
 // 参数依次为账号、设备种子、Link 密码、附加输入、精确来源、网站用户名。
