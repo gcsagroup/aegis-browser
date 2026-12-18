@@ -183,10 +183,10 @@ void UninstallView::UpdateColors() {
   delete_profile_->SetEnabledTextColors(ink);
   for (auto* button : {GetOkButton(), GetCancelButton()}) {
     const bool primary = button == GetOkButton();
-    button->SetBgColorOverrideDeprecated(
+    button->SetBgColorOverride(
         high_contrast ? std::nullopt
                       : std::make_optional(primary ? kAccent : kSecondary));
-    button->SetStrokeColorOverrideDeprecated(
+    button->SetStrokeColorOverride(
         high_contrast ? std::nullopt : std::make_optional(SK_ColorTRANSPARENT));
     button->SetEnabledTextColors(high_contrast
                                     ? std::nullopt

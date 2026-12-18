@@ -145,13 +145,14 @@ TEST_F(UninstallViewTest, HighContrastRestoresSystemButtonColors) {
   const auto original = theme->forced_colors();
   theme->set_forced_colors(ui::ColorProviderKey::ForcedColors::kSystem);
   view->OnThemeChanged();
-  EXPECT_FALSE(view->GetOkButton()->GetBgColorOverrideDeprecated().has_value());
+  EXPECT_FALSE(view->GetOkButton()->GetBgColorOverride().has_value());
   EXPECT_FALSE(
-      view->GetCancelButton()->GetStrokeColorOverrideDeprecated().has_value());
+      view->GetCancelButton()->GetStrokeColorOverride().has_value());
   theme->set_forced_colors(ui::ColorProviderKey::ForcedColors::kNone);
   view->OnThemeChanged();
-  EXPECT_EQ(view->GetOkButton()->GetBgColorOverrideDeprecated(),
+  EXPECT_EQ(view->GetOkButton()->GetBgColorOverride(),
             SkColorSetRGB(0, 128, 160));
+  EXPECT_EQ(view->GetCancelButton()->GetStrokeColorOverride(), SK_ColorTRANSPARENT);
   theme->set_forced_colors(original);
   widget->CloseNow();
 }
