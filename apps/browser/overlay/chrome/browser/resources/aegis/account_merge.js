@@ -1,4 +1,4 @@
-// 在已认证的账号快照间合并资料。访问记录按键去重，书签等可编辑资料的冲突交由本人选择。
+// 在已认证的账号快照间合并资料。访问记录按键去重，只有能确定共同结果的变更才跨端写回。
 import { bookmarkRoots } from "./account_bookmarks.js";
 
 /** JSON 对象的字段次序不表达资料变化，数组顺序表达书签的位置。 */
@@ -35,28 +35,55 @@ export function mergeVisits(local, cloud, prior) {
   return Object.fromEntries(merged);
 }
 
-/** 对同一主键的增删改执行三方合并；偏好只处理确实发生冲突的条目。 */
-export function mergeRows(local, cloud, prior, prefer, mergeExisting) {
+// 书签的目录、位置和内容有依赖关系。无法确定唯一结果时整棵树保持原状。
+function divergent() {
+  throw new Error("diverged");
+}
+
+/** 按主键做三方比较。只要一侧仍与上次相同，就能确定另一侧的编辑或删除。 */
+export function mergeRows(local, cloud, prior, onConflict = divergent) {
   const left = new Map(Object.entries(local));
   const right = new Map(Object.entries(cloud));
   const baseline = new Map(Object.entries(prior ?? {}));
-  const result = new Map();
-  for (const key of new Set([...left.keys(), ...right.keys(), ...baseline.keys()])) {
+  const result = Object.create(null);
+  for (const key of new Set([...left.keys(), ...right.keys()])) {
     const a = left.get(key);
     const b = right.get(key);
     const old = baseline.get(key);
     let chosen;
     if (equalValue(a, b) || equalValue(b, old)) chosen = a;
     else if (equalValue(a, old)) chosen = b;
-    else if (mergeExisting && a && b && old) chosen = mergeExisting(a, b, old, prefer);
-    else if (prefer === "local") chosen = a;
-    else if (prefer === "cloud") chosen = b;
-    else throw new Error("choice");
-    if (chosen !== undefined) result.set(key, chosen);
+    else chosen = onConflict(a, b, old, key);
+    if (chosen !== undefined) result[key] = chosen;
   }
-  // 维持无原型的结果字典，保留与原型属性同名的同步键。
-  return Object.assign(Object.create(null), Object.fromEntries(result));
+  return result;
 }
+
+/** 独立条目两端都改过时，各自保留原值和上轮共同基线。其他条目照常同步。
+ * 不能把冲突的某一端当作新基线，否则下轮会误判另一端是单边编辑或删除。 */
+export function reconcileRows(local, cloud, prior, privateIDs) {
+  const localOnly = Object.create(null);
+  const cloudOnly = Object.create(null);
+  const visible = Object.assign(Object.create(null), cloud);
+  // 本机保留项已由 partitionLocal 拆出。即使云端存在同名键，也不能覆盖或反向上传。
+  for (const id of privateIDs) {
+    if (Object.hasOwn(visible, id)) {
+      cloudOnly[id] = visible[id];
+      delete visible[id];
+    }
+  }
+  const conflicts = [];
+  const base = mergeRows(local, visible, prior, (left, right, old, id) => {
+    conflicts.push(id);
+    if (left !== undefined) localOnly[id] = left;
+    if (right !== undefined) cloudOnly[id] = right;
+    return old;
+  });
+  const common = Object.assign(Object.create(null), base);
+  for (const key of conflicts) delete common[key];
+  return { local: { ...common, ...localOnly }, cloud: { ...common, ...cloudOnly }, base };
+}
+
 function flatten(tree) {
   const entries = new Map();
   function add(rows, parent, depth) {
@@ -77,15 +104,17 @@ function flatten(tree) {
   for (const [root, nodes] of bookmarkRoots(tree)) add(nodes, root, 0);
   return Object.fromEntries(entries);
 }
-/** 父目录、顺序、名称与地址参与三方比较；未发生冲突的新增和删除不随用户的冲突选择丢失。 */
-export function mergeTree(local, cloud, prior, prefer) {
+/** 父目录、顺序、名称与地址参与三方比较；结构不完整或产生循环时不允许提交。 */
+export function mergeTree(local, cloud, prior) {
   // 分别比较同一节点的属性：一台改名、另一台移动时，两项操作可以同时保留。
   const rows = mergeRows(
     flatten(local),
     flatten(cloud),
     flatten(prior),
-    prefer,
-    mergeRows,
+    (left, right, old) => {
+      if (!left || !right || !old) return divergent();
+      return mergeRows(left, right, old);
+    },
   );
   const result = { bar: [], other: [], mobile: [] };
   const children = new Map(bookmarkRoots(result));

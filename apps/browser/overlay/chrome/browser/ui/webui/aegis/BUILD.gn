@@ -1,6 +1,11 @@
 # Copyright 2026 GCSA
 # Intended path: chrome/browser/ui/webui/aegis/BUILD.gn
 
+import("//build/config/clang/clang.gni")
+import("//build/config/rust.gni")
+import("//build/toolchain/toolchain.gni")
+import("//chrome/common/aegis/link_vault.gni")
+
 declare_args() {
   # 发行构建可预置正式的 HTTPS OCR 接口地址。
   aegis_ocr_service_url = ""
@@ -31,6 +36,12 @@ if (!is_android) {
       "link_browser_login.h",
       "link_session.cc",
       "link_session.h",
+      "link_vault_device.cc",
+      "link_vault_device.h",
+      "link_vault_passwords.cc",
+      "link_vault_passwords.h",
+      "link_vault_transport.cc",
+      "link_vault_transport.h",
     ]
     deps = [
       ":link_background_sync",
@@ -40,13 +51,38 @@ if (!is_android) {
       "//chrome/browser/profiles:profile",
       "//chrome/common",
       "//chrome/common/aegis",
+
+      # 只依赖原生密码接口，不创建或复用其它提供方的账号存储。
+      "//components/os_crypt/async/common",
+      "//components/password_manager/core/browser",
+      "//components/password_manager/core/browser/password_store:password_store_interface",
+      "//components/password_manager/core/common",
       "//components/prefs",
       "//content/public/browser",
+      "//crypto",
       "//net",
       "//services/network/public/cpp",
       "//services/network/public/mojom",
+      "//ui/base/idle",
       "//url",
     ]
+
+    # 原生密码管理器只观察已解析表单。普通构建不添加观察者或 Rust 依赖。
+    if (aegis_build_vault) {
+      sources += [
+        "link_vault_autofill.cc",
+        "link_vault_autofill.h",
+        "link_vault_fill.cc",
+        "link_vault_fill.h",
+      ]
+      deps += [
+        "//components/autofill/core/common",
+        "//components/password_manager/content/browser",
+        "//components/password_manager/core/browser:password_form",
+        "//components/password_manager/core/browser/features:password_features",
+      ]
+    }
+
     # Windows 的订阅绑定和头像使用同一份已验证的身份。
     if (is_win && current_cpu == "x64") {
       deps += [ ":link_subscription" ]
@@ -61,11 +97,16 @@ if (!is_android) {
     ]
     deps = [
       ":link_browser_login",
+      ":link_first_run_choice",
       "//chrome/browser/ui/browser_window",
       "//chrome/browser/ui/tabs:tab_strip",
+      "//chrome/common/aegis",
       "//components/tabs:public",
       "//content/public/browser",
     ]
+    if (aegis_build_vault) {
+      deps += [ ":link_vault_dialog" ]
+    }
   }
 
   source_set("link_first_run_choice") {
@@ -102,6 +143,122 @@ if (!is_android) {
       "--environment=$aegis_link_environment",
       "--portal=$aegis_link_portal",
       "--output=" + rebase_path(outputs[0], root_build_dir),
+    ]
+  }
+}
+
+# 原生密码库仅在提供锁定 Rust 工程的 Windows x64 包中启用。
+if (aegis_build_vault) {
+  assert(enable_rust, "Link vault needs the Chromium Rust toolchain")
+  # link_environment.py
+  # 再校验完整来源，禁用回退地址和带路径的配置。
+  vault_portal = string_split(aegis_link_portal, "://")
+  assert(vault_portal[0] == "https",
+         "Link vault requires an explicitly configured HTTPS portal")
+  vault_library = "$target_gen_dir/aegis_vault_bridge.lib"
+  vault_builtins = "$clang_base_path/lib/clang/$clang_version/lib/windows/clang_rt.builtins-x86_64.lib"
+
+  action("link_vault_rust") {
+    script = "build_vault.py"
+    # 使用 Chromium 的 rustc 和本次构建的标准库，避免两套运行时各自提供异常处理符号。
+    deps = [ "//build/rust/std:std" ]
+    inputs = [
+      rustc_exe_path,
+      vault_builtins,
+      "$aegis_link_vault_root/Cargo.lock",
+      "$aegis_link_vault_root/Cargo.toml",
+      "$aegis_link_vault_root/bridge/Cargo.toml",
+      "$aegis_link_vault_root/bridge/src/account.rs",
+      "$aegis_link_vault_root/bridge/src/sync.rs",
+      "$aegis_link_vault_root/bridge/src/job.rs",
+      "$aegis_link_vault_root/bridge/src/matching.rs",
+      "$aegis_link_vault_root/bridge/src/lib.rs",
+      "$aegis_link_vault_root/src/lib.rs",
+      "$aegis_link_vault_root/src/native/keys.rs",
+      "$aegis_link_vault_root/src/native/mod.rs",
+      "$aegis_link_vault_root/src/native/rotate.rs",
+      "$aegis_link_vault_root/src/protocol.rs",
+      "$aegis_link_vault_root/src/upgrade.rs",
+      "$aegis_link_vault_root/src/vault.rs",
+    ]
+    outputs = [ vault_library ]
+    args = [
+      rebase_path(aegis_link_vault_root, root_build_dir),
+      rebase_path(vault_library, root_build_dir),
+      rebase_path(rustc_exe_path, root_build_dir),
+      rebase_path(local_rustc_sysroot, root_build_dir),
+      rebase_path(vault_builtins, root_build_dir),
+    ]
+    if (is_component_build) {
+      args += [ "dynamic" ]
+    } else {
+      args += [ "static" ]
+    }
+  }
+
+  source_set("link_vault_dialog") {
+    sources = [
+      "link_vault_account.cc",
+      "link_vault_account.h",
+      "link_vault_bridge.h",
+      "link_vault_consent.cc",
+      "link_vault_consent.h",
+      "link_vault_consent_art.cc",
+      "link_vault_dialog.cc",
+      "link_vault_dialog.h",
+      "link_vault_operation.cc",
+      "link_vault_operation.h",
+      "link_vault_portal.cc",
+      "link_vault_portal.h",
+      "link_vault_recovery.cc",
+      "link_vault_recovery.h",
+      "link_vault_resume.cc",
+      "link_vault_resume.h",
+    ]
+    deps = [
+      ":link_browser_login",
+      ":link_configuration",
+      ":link_vault_rust",
+      "//cc/paint",
+      "//skia",
+      "//ui/gfx",
+      "//components/vector_icons",
+      "//ui/color",
+      "//third_party/blink/public/common",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//base",
+      "//chrome/browser:browser_process",
+      "//chrome/browser/password_manager",
+      "//chrome/browser/profiles:profile",
+      "//components/autofill/core/common",
+      "//components/constrained_window",
+      "//components/os_crypt/async/browser",
+      "//components/os_crypt/async/common",
+      "//components/password_manager/content/browser",
+      "//components/password_manager/core/browser",
+      "//components/password_manager/core/browser:password_form",
+      "//components/password_manager/core/browser/password_store:password_store_interface",
+      "//content/public/browser",
+      "//crypto",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//ui/base",
+      "//ui/base/idle",
+      "//ui/views",
+      "//url",
+    ]
+    libs = [
+      vault_library,
+      "advapi32.lib",
+      "bcrypt.lib",
+      "dbghelp.lib",
+      "kernel32.lib",
+      "ntdll.lib",
+      "synchronization.lib",
+      "userenv.lib",
+      "ws2_32.lib",
     ]
   }
 }
@@ -194,6 +351,9 @@ source_set("aegis") {
     deps += [ ":link_subscription" ]
   }
   if (!is_android) {
+    if (aegis_build_vault) {
+      deps += [ ":link_vault_dialog" ]
+    }
     sources += [
       "link_account_handler.cc",
       "link_account_handler.h",

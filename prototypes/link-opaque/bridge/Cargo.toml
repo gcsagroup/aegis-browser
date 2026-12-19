@@ -1,0 +1,20 @@
+# Windows 桌面专用。保持内核禁止 unsafe，原生指针只在本库入口校验和复制。
+[package]
+name = "aegis-vault-bridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+aegis-link-opaque = { path = "..", features = ["link-vault"] }
+serde_json = "1"
+zeroize = "1.8"
+# 与账号内核共用依赖版本，生成首次注册的独立一次性承诺。
+base64 = "0.22"
+rand = { version = "0.10", features = ["sys_rng"], default-features = false }
+sha2 = "0.11"
+# 只给本次已解锁会话生成比对标签，清理 MAC 内部状态，不改变服务端协议。
+hmac = { version = "0.13", features = ["zeroize"] }
