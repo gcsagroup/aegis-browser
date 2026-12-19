@@ -47,6 +47,8 @@ export function combineBookmarks(local, cloud) {
     }
     for (const row of rows) {
       let match = localById.get(row.id);
+      // 同一标识在首次合并时缺少共同历史，不能把另一端的改名或地址更新静默丢掉。
+      if (match && signature(match) !== signature(row)) throw new Error("diverged");
       if (!match) {
         match = candidates.get(signature(row))?.shift();
         if (match) {

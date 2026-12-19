@@ -1,0 +1,4 @@
+# 本地互通测试产物，不进入浏览器安装包。
+/target/
+/pkg/
+/account-pkg/

@@ -20,7 +20,7 @@ Aegis Browser 1.0.3 is available for iPhone and iPad. This maintenance release u
 
 ## Desktop account and sync
 
-**Sign in to Aegis Browser** in the toolbar avatar menu opens the sign-in page directly. When signed out, you can open **Aegis Link** or **Proxy settings** to read about that feature. Select **Sign in to Aegis Link** on either page to sign in. Back returns to the settings page you opened.
+Signing in from the toolbar avatar, the shield menu, **Aegis Link**, or **Proxy settings** opens a separate tab in the same window. Your original page stays open. Selecting sign-in again brings the existing sign-in tab to the front without reloading the form.
 
 In a regular Windows x64 window, the shield menu shows **Direct connection** when signed out. Select **Sign in to Aegis Link** to open the sign-in tab. Once signed in, the gear opens proxy settings.
 

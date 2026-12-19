@@ -97,15 +97,6 @@ button:disabled {
 label {
   display: block;
 }
-input[type="password"] {
-  width: 100%;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  border-radius: 8px;
-  padding: 10px;
-  font: inherit;
-  margin: 6px 0;
-}
 #status {
   margin: 16px 0;
 }
@@ -379,7 +370,18 @@ main:has(#sync:not([hidden])) {
   padding: 6px 8px;
   cursor: pointer;
 }
-#types label + label {
+/* 密码与其他项目共用行高和开关，仅保留加密标识。 */
+#passwordPrivacy {
+  display: inline-block;
+  margin-inline-start: 6px;
+  border-radius: 20px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: light-dark(#006d59, #8ce7cf);
+  background: light-dark(#e1f6f0, #153e39);
+}
+#types label:not([hidden]) + label {
   border-top: 1px solid var(--line);
 }
 #types label:hover,
@@ -396,9 +398,6 @@ main:has(#sync:not([hidden])) {
   stroke-linejoin: round;
 }
 #types label:has(:disabled) { cursor: default; }
-/* 静默同步只在需要用户处理时显示恢复入口。 */
-#resolve { margin-top: 14px; }
-
 /* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
 body.account-settings { display: block; }
 .account-settings > main, .account-settings main:has(#sync:not([hidden])) {

@@ -8,6 +8,7 @@
 #include "chrome/browser/ui/webui/aegis/link_background_sync.h"
 #include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
 #include "chrome/common/aegis/link_account.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_service.h"
@@ -44,14 +45,20 @@ bool AcceptSession(Profile* profile, const base::DictValue& data) {
   const auto* principal = data.FindDict("principal");
   const auto* csrf = data.FindString("csrf_token");
   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() || !principal ||
-      !csrf || csrf->empty())
+      !csrf || csrf->empty()) {
+    ClearVaultProfile(profile);
     return false;
+  }
   const auto* kind = principal->FindString("kind");
   const auto* id = principal->FindString("id");
   const auto* email = principal->FindString("email");
   if (!kind || *kind != "user" || !id || id->empty() || !email ||
-      email->empty())
+      email->empty()) {
+    ClearVaultProfile(profile);
     return false;
+  }
+  // 仅更新身份边界。普通登录不读取本机密码，也不会自动开库。
+  BindVaultProfile(profile, *id, *csrf);
   const auto* name = principal->FindString("display_name");
   profile->GetPrefs()->SetString(kEmail, *email);
   profile->GetPrefs()->SetString(kDisplayName, name ? *name : "");
@@ -62,6 +69,7 @@ bool AcceptSession(Profile* profile, const base::DictValue& data) {
 }
 
 void ClearSession(Profile* profile) {
+  ClearVaultProfile(profile);
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
   SetProxyAccount(profile, "");
 #endif
