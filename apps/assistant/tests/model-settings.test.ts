@@ -12,6 +12,19 @@ import { listenAssistantApp } from '../src/server/app.ts';
 import type { AssistantModelSettings, AssistantProviderDraft, ModelSettingsRequest } from '../src/model-settings.ts';
 import { openAppTestPage } from './support/app-page.ts';
 
+test('Ollama HTTP never reaches discovery, validation or persistence', async t => {
+  const base=fileURLToPath(new URL('../.artifacts/model-management/',import.meta.url)); await mkdir(base,{recursive:true});
+  const root=await mkdtemp(join(base,'insecure-')),host=await startAssistantHost({dataRoot:root,contextualTitles:false,skills:false}),manager=createModelSettings(host);
+  t.after(async()=>{await host.fiber.dispose();assert.equal(dirname(resolve(root)),resolve(base));await rm(root,{recursive:true,force:true});});
+  const draft:AssistantProviderDraft={name:'Cloud',api:'openai-completions',baseURL:'http://OLLAMA.COM./v1',auth:'key',models:[{id:'test',contextWindow:4096,maxTokens:512,images:false}]};
+  const initial=await manager.handle({op:'state'});assert.ok(initial.ok&&initial.state);
+  for (const action of [{op:'discover',draft},{op:'test',draft,model:'test'},{op:'save',draft,revision:initial.state.revision}] as const) {
+    const result = await manager.handle(action);
+    assert.equal(result.ok,false); assert.equal(result.code,'HTTPS_REQUIRED');
+  }
+  assert.deepEqual(await manager.handle({op:'state'}),initial);
+});
+
 test('initial model must belong to the new catalog and cannot replace an existing default',async t=>{
   const base=fileURLToPath(new URL('../.artifacts/model-management/',import.meta.url));await mkdir(base,{recursive:true});
   const root=await mkdtemp(join(base,'initial-model-')),host=await startAssistantHost({dataRoot:root,contextualTitles:false,skills:false}),manager=createModelSettings(host);
@@ -74,7 +87,7 @@ test('model management supports cold setup, real discovery/calls, safe key reuse
   const calls: { path: string; key?: string }[] = [];
   const server = createServer((req, res) => {
     calls.push({ path: req.url!, key: req.headers.authorization }); req.resume();
-    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'fixture-model', context_window: 131072, max_output_tokens: 8192 }] })); return; }
+    if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'fixture-model', context_window: 131072, max_model_len: 4096, max_output_tokens: 8192 }, {id: "served-model", max_model_len: 1048576}, {id: "invalid-model", max_model_len: -1}] })); return; }
     res.setHeader('content-type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ id: 'probe', model: 'fixture-model',
       choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
   });
@@ -85,13 +98,13 @@ test('model management supports cold setup, real discovery/calls, safe key reuse
   const state = async () => { const result = await manager.handle({ op: 'state' }); assert.ok(result.ok && result.state); return result.state; };
   const request = async (value: ModelSettingsRequest) => { const result = await manager.handle(value); assert.equal(result.ok, true, JSON.stringify(result)); return result; };
   const initial = await state(); assert.deepEqual(initial.default, { provider: '', model: '' }); assert.deepEqual(initial.providers, []);
-  assert.deepEqual((await host.sessionController.modelCatalog()).groups, [], 'cold settings do not mount a fake model');
+  assert.deepEqual((await host.modelController.catalog()).groups, [], 'cold settings do not mount a fake model');
   const token = 'c'.repeat(64); app = await listenAssistantApp(host, token); page = await openAppTestPage({origin: app.origin, token});
   await page.wait(() => !!page?.sessionId, 'unconfigured Host still opens an official chat');
   page.edit('TEST_ONLY_COLD_CHAT'); assert.equal(page.button('send').disabled, true, 'unconfigured chat cannot send a doomed request');
   const draft: AssistantProviderDraft = { name: 'Local fixture', api: 'openai-completions', baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
     auth: 'key', apiKey: 'TEST_ONLY_INITIAL_KEY', models: [{ id: 'fixture-model', contextWindow: 4096, maxTokens: 512, images: false }] };
-  const discovered = await request({ op: 'discover', draft: {...draft, name: '', models: []} }); assert.ok(discovered.ok); assert.deepEqual(discovered.models, [{ id: 'fixture-model', name: 'fixture-model', contextWindow: 131072, maxTokens: 8192 }]);
+  const discovered = await request({ op: 'discover', draft: {...draft, name: '', models: []} }); assert.ok(discovered.ok); assert.deepEqual(discovered.models, [{ id: 'fixture-model', name: 'fixture-model', contextWindow: 131072, maxTokens: 8192 }, {id: 'served-model', name: 'served-model', contextWindow: 1048576}, {id: 'invalid-model', name: 'invalid-model'}]);
   // A controlled official-discovery seam checks the facade's whitelist. The
   // current HTTP parser does not disclose modalities; this is not a claim that it does.
   const endpointDiscovery = host.llm.discoverModels.bind(host.llm);

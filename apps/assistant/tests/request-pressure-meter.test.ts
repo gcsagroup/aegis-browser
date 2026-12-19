@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
 import {Context} from '@deepseek-ai/cordis';
-import SessionStore, {Session, type SessionEvent, type EpochHeader} from '@deepseek-ai/dsh-session';
+import SessionStore, {Session as StoredSession} from '@deepseek-ai/dsh-session-store';
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted';
+import {SessionId, type Session, type SessionEvent, type EpochHeader} from '@deepseek-ai/dsh-session';
 import SessionProjections from '@deepseek-ai/dsh-session-projection';
 import TokenMeter, {type TokenMeasurement} from '@deepseek-ai/dsh-token-meter';
 import {estimateMessage} from '@deepseek-ai/dsh-token-meter/estimate';
@@ -29,6 +31,7 @@ class PricingAdapter extends LlmAdapter {
 
 async function setup(t:TestContext) {
   const ctx=new Context();t.after(()=>ctx.fiber.dispose());
+  await ctx.plugin(PersistedSessionData).await();
   await ctx.plugin(SessionStore).await();
   ctx.sessions.registerMessageProjection(imageOffloadProjection);
   await ctx.plugin(SessionProjections).await();
@@ -39,8 +42,19 @@ async function setup(t:TestContext) {
   ctx.on('session/event',(session,event)=>{
     const list=recorded.get(session)??[];list.push(event);recorded.set(session,list);
   });
-  return {ctx,events:(session:Session)=>recorded.get(session)??[],
-    assertCold:(session:Session,expected:TokenMeasurement)=>{
+  let serial=0;
+  async function create(){
+    const data=await ctx.sessionData.create(SessionId('meter-'+ ++serial));
+    t.after(()=>data.close());
+    const session=ctx.sessions.prepare(data,{mode:'create'});
+    await data.flush();
+    const detach=ctx.sessions.enter(session);
+    t.after(()=>{detach();});
+    ctx.sessions.announce(session);
+    return session;
+  }
+  return {ctx,create,events:(session:Session)=>recorded.get(session)??[],
+    assertCold:async (session:Session,expected:TokenMeasurement)=>{
       // Close this controlled prefix explicitly. The constructor then restores
       // these exact events rather than adding an implicit lifecycle marker.
       const marker=session.append('session/end-seed',{});
@@ -48,7 +62,9 @@ async function setup(t:TestContext) {
       const warm=ctx.tokenMeter.measure(session);
       const {logRevision,...pricing}=warm,{logRevision:before,...expectedPricing}=expected;
       assert.equal(logRevision,before+1);assert.deepEqual(pricing,expectedPricing);
-      const restored=Session.create(session.id,recorded.get(session)??[],undefined,undefined,ctx.sessions.messageProjections);
+      const data=await ctx.sessionData.create(session.id,undefined,{seed:recorded.get(session)??[]});
+      t.after(()=>data.close());
+      const restored=StoredSession.fromData(data,{mode:'restore',projections:ctx.sessions.messageProjections});
       assert.deepEqual(ctx.tokenMeter.measure(restored),warm);
     }};
 }
@@ -65,11 +81,11 @@ function rawStream(value:string,usage?:TokenUsage) {
 }
 
 test('request pressure improves Unicode text and tool schemas while legacy references stay fixed',async t=>{
-  const {ctx}=await setup(t);
+  const {ctx,create}=await setup(t);
   for(const [value,request,legacy] of [
     ['A'.repeat(32),16,16],['汉'.repeat(32),32,16],['😀'.repeat(16),24,16],
   ] as const) {
-    const session=ctx.sessions.create(),message=text(value);
+    const session=await create(),message=text(value);
     session.append('user/message',message,{surfaceOp:'append'});
     const measured=ctx.tokenMeter.measure(session);
     assert.equal(measured.totalTokens,request);assert.equal(measured.nodes[0]!.heuristicTokens,legacy);
@@ -77,7 +93,7 @@ test('request pressure improves Unicode text and tool schemas while legacy refer
     assert.equal(ctx.tokenMeter.estimateRequestMessage(message),request);
     assert.equal(ctx.sessionProjections.snapshot(session).values.contextBreakdown?.messageTokens,legacy);
   }
-  const session=ctx.sessions.create();
+  const session=await create();
   const ascii:EpochHeader={...header(),tools:[{name:'lookup',description:'A'.repeat(40),parameters:{type:'object',properties:{}}}]};
   const chinese:EpochHeader={...header(),tools:[{name:'lookup',description:'汉'.repeat(40),parameters:{type:'object',properties:{}}}]};
   const a=ctx.tokenMeter.measure(session,ascii),b=ctx.tokenMeter.measure(session,chinese);
@@ -88,7 +104,7 @@ test('request pressure improves Unicode text and tool schemas while legacy refer
 });
 
 for(const operation of ['summary','prune'] as const)test(`legacy ${operation} shadow prices replay without changing persisted units`,async t=>{
-  const {ctx,assertCold}=await setup(t),session=ctx.sessions.create();
+  const {ctx,create,assertCold}=await setup(t),session=await create();
   const original=text('汉'.repeat(100));
   const old=session.append('user/message',original,{surfaceOp:'append'});
   const id=CompactionId('legacy-price-fixture');
@@ -101,11 +117,11 @@ for(const operation of ['summary','prune'] as const)test(`legacy ${operation} sh
   assert.equal(fresh.surfaceTokens,9);assert.equal(fresh.nodes[0]!.heuristicTokens,9);
   assert.equal(ctx.sessionProjections.snapshot(session).values.contextBreakdown?.messageTokens,9);
   assert.deepEqual(ctx.tokenMeter.measure(session),fresh,'repeated reads must not accumulate request corrections');
-  assertCold(session,fresh);
+  await assertCold(session,fresh);
 });
 
 test('same-route usage anchors use original assistant stream despite a rewritten durable message, including cold replay',async t=>{
-  const {ctx,assertCold}=await setup(t),session=ctx.sessions.create();
+  const {ctx,create,assertCold}=await setup(t),session=await create();
   const usage={inputTokens:1000,outputTokens:20};
   session.append('turn/start',{turn:1});session.append('step/start',{turn:1,step:1});
   session.append('user/message',text('A'.repeat(40)),{surfaceOp:'append'});
@@ -117,14 +133,14 @@ test('same-route usage anchors use original assistant stream despite a rewritten
   assert.equal(measured.baseline.kind,'usage');assert.equal(measured.baseline.tokens,1020);
   assert.equal(measured.surfaceDeltaTokens,-70,'subtract the original 83-token output, then retain the rewritten 13-token output');
   assert.equal(measured.totalTokens,950);
-  assertCold(session,measured);
+  await assertCold(session,measured);
   const changed=ctx.tokenMeter.measure(session,{...header(),config:{...header().config,model:'other'}});
   assert.equal(changed.baseline.kind,'estimated','another tokenizer cannot inherit exact usage');
   assert.equal(changed.totalTokens,31);
 });
 
 test('request pricing projects each image/file once and offload keeps heuristic history unchanged',async t=>{
-  const {ctx,assertCold}=await setup(t),session=ctx.sessions.create();
+  const {ctx,create,assertCold}=await setup(t),session=await create();
   session.append('request/header',{header:header('visual'),reason:'initial'});
   const attachment={attachmentId:AttachmentId('a'.repeat(64)),mediaType:'image/png' as const,bytes:80,width:20,height:20,name:'图中文.png'};
   const file={attachmentId:AttachmentId('b'.repeat(64)),bytes:30,name:'记录中文.txt'};
@@ -142,7 +158,7 @@ test('request pricing projects each image/file once and offload keeps heuristic 
   assert.equal(after.surfaceTokens,ctx.tokenMeter.estimateRequestMessage(equivalent(true))+121);
   assert.equal(after.nodes[0]!.heuristicTokens,legacy);
   assert.equal(ctx.sessionProjections.snapshot(session).values.contextBreakdown?.messageTokens,legacy);
-  assertCold(session,after);
+  await assertCold(session,after);
   const unpriced=ctx.tokenMeter.measure(session,header('no-image-pricing'));
   const fallback=createUserMessage({source:{kind:'user'},content:[{type:'text',text:'汉'.repeat(32)},
     {type:'image',attachment,offloaded:true},{type:'text',text:ctx.llm.fileRequestText(file)},{type:'image',attachment}]});
@@ -151,9 +167,9 @@ test('request pricing projects each image/file once and offload keeps heuristic 
 });
 
 test('empty raw output and no-usage settlements preserve their distinct anchor rules',async t=>{
-  const {ctx,assertCold}=await setup(t);
+  const {ctx,create,assertCold}=await setup(t);
   for(const mode of ['empty-raw','no-usage'] as const) {
-    const session=ctx.sessions.create(),usage={inputTokens:1000,outputTokens:20};
+    const session=await create(),usage={inputTokens:1000,outputTokens:20};
     session.append('turn/start',{turn:1});session.append('step/start',{turn:1,step:1});
     session.append('user/message',text('A'.repeat(40)),{surfaceOp:'append'});
     session.append('request/header',{header:header(),reason:'initial'});
@@ -172,12 +188,12 @@ test('empty raw output and no-usage settlements preserve their distinct anchor r
       assert.equal(measured.baseline.kind,'estimated');assert.equal(measured.surfaceDeltaTokens,0);
       assert.equal(measured.totalTokens,101,'without usage the durable message itself supplies the anchor');
     }
-    assertCold(session,measured);
+    await assertCold(session,measured);
   }
 });
 
 test('official compaction rejects a chars-shorter but request-heavier summary and preserves the original surface',async t=>{
-  const {ctx,events}=await setup(t),session=ctx.sessions.create();
+  const {ctx,create,events}=await setup(t),session=await create();
   session.append('turn/start',{turn:1});
   const source=session.append('user/message',text('A'.repeat(3000)),{surfaceOp:'append'});
   let called=0;
@@ -196,7 +212,7 @@ test('official compaction rejects a chars-shorter but request-heavier summary an
 });
 
 test('official compaction commits a useful summary with legacy shadow price and UTF8 request price',async t=>{
-  const {ctx,events,assertCold}=await setup(t),session=ctx.sessions.create();
+  const {ctx,create,events,assertCold}=await setup(t),session=await create();
   session.append('turn/start',{turn:1});
   const source=session.append('user/message',text('汉'.repeat(3000)),{surfaceOp:'append'});
   class ControlledSummary extends BasicCompactionEngine {
@@ -211,5 +227,5 @@ test('official compaction commits a useful summary with legacy shadow price and 
   const checkpoint=events(session).find(e=>e.type==='user/message'&&e.surfaceOp!=='append');assert.ok(checkpoint);
   const current=ctx.tokenMeter.measure(session);
   assert.ok(current.surfaceTokens<2258);assert.ok(current.surfaceTokens>current.nodes[0]!.heuristicTokens);
-  assertCold(session,current);
+  await assertCold(session,current);
 });

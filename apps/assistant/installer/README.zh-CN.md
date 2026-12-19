@@ -10,6 +10,9 @@
 - 快捷方式调用安装目录的 `Start-Aegis.ps1`，由该入口配置助手运行时和本地抓取服务，不能直接指向不带运行参数的 `chrome.exe`。
 - 冻结载荷前，用 `scripts/prepare-vision-crt.ps1 -Destination <PayloadDir>\tools\node` 放入经过哈希和微软签名核验的 x64 VC 运行库及说明。只从获许可的 Visual Studio Redist 取原文件，不从 System32 拷贝。缺少三个依赖时安装器拒绝编译，避免模型下载完整但运行器无法启动。依赖随应用更新维护，不需要管理员安装运行库，也不改用户模型目录。
 
+- 生成清单前，在安装器目录运行 PowerShell 命令 `.\prepare-firecrawl.ps1 -PayloadDir <PayloadDir>`。它仅调整本地抓取服务子进程的 PATH。firecrawl-local 仍以 `mcp --public-only` 启动，分配本机端口后由专用入口直接启动随包版本。系统及其他应用的 npm、npx 不变。升级抓取工具时先核对命令参数、版本和入口，验证失败时禁止回退到联网安装。
+- 安装后在新环境首次打开侧栏，分别记录点击至服务就绪、点击至模型入口可用的时间。检查进程中存在 firecrawl-local 和 run.cjs，确认没有启动 npx-cli.js。用实际 MCP 握手验证工具可用和访问限制仍然生效。
+
 ## 数据边界
 
 模型配置和会话保留在 `%LOCALAPPDATA%\AegisPilot\Internal`，与安装目录分离。安装器不打包任何人的 Profile、Key、会话或模型权重。卸载仅按 Inno 的安装文件日志删除程序，不递归删除用户数据。

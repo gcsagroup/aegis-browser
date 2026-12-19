@@ -6099,6 +6099,43 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
 
 // A test-only pause exposes the pressed interval deterministically; no product
 // request deadline or normal click delay changes.
+IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
+                       DistinguishesUnlabelledSiblingControlsByVisibleBounds) {
+  ASSERT_TRUE(content::ExecJs(page(), R"JS(
+    document.body.innerHTML = `<style>
+      .icon {position:absolute;top:40px;width:56px;height:56px;cursor:pointer}
+      #left {left:20px;background:orange} #right {left:160px;background:green}
+      </style><div id="left" class="icon"></div>
+      <div id="right" class="icon"></div>
+      <input type="password" value="private">`;
+    for (const el of document.querySelectorAll('.icon')) {
+      el.onclick = e => { if (e.isTrusted) window.clickedId = el.id; };
+    }
+  )JS"));
+  const auto observed = observe();
+  std::map<int, int> candidates;
+  for (const auto& item : *observed.FindList("nodes")) {
+    const auto& row = item.GetDict();
+    const auto* bounds = row.FindDict("visible_click_bounds_apc");
+    if (!bounds) continue;
+    EXPECT_FALSE(row.FindBool("is_sensitive_control").value_or(false));
+    EXPECT_FALSE(row.contains("form_control_type"));
+    EXPECT_TRUE(row.FindBool("in_viewport").value_or(false));
+    ASSERT_GT(bounds->FindInt("width").value_or(0), 0);
+    ASSERT_GT(bounds->FindInt("height").value_or(0), 0);
+    candidates.emplace(bounds->FindInt("x").value_or(-1),
+                       row.FindInt("node_id").value_or(0));
+  }
+  ASSERT_EQ(2u, candidates.size());
+  const int left = candidates.begin()->second;
+  ASSERT_GT(left, 0);
+  ASSERT_NE(left, candidates.rbegin()->second);
+  call(base::DictValue().Set("operation", "click")
+      .Set("ref", *observed.FindString("ref")).Set("nodeId", left));
+  EXPECT_EQ("left", content::EvalJs(page(), "window.clickedId"));
+  finish();
+}
+
 // Real renderer/Actor tests, not the original benchmark or model acceptance.
 class AssistantOwnedDragBrowserTest : public AssistantActionsBrowserTest {
  protected:
@@ -6745,9 +6782,64 @@ class AssistantTextFocusBrowserTest : public AssistantActionsBrowserTest {
     }
     finish();
   }
+  void CheckMenuHandoff() {
+    ASSERT_TRUE(content::ExecJs(page(), R"JS(
+      document.body.innerHTML =
+        '<button type="button" id="toggle">Options</button>' +
+        '<section id="options" hidden>Options shown</section>';
+      window.menuClicks = 0;
+      window.focusChanges = [];
+      const menu = document.getElementById('options');
+      document.getElementById('toggle').onclick = e => {
+        if (e.isTrusted) ++window.menuClicks;
+        menu.hidden = !menu.hidden;
+      };
+      window.addEventListener('focus', () => focusChanges.push('focus'));
+      window.addEventListener('blur', () => {
+        focusChanges.push('blur');
+        menu.hidden = true;
+      });
+    )JS"));
+    auto* peer = peer_view_->web_contents();
+    ASSERT_TRUE(peer);
+    BrowserActiveStateManager::From(browser())->DidBecomeActive();
+    peer_view_->RequestFocus();
+    peer->Focus();
+    ASSERT_TRUE(content::ExecJs(peer, "document.getElementById('peer').focus()"));
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      return content::EvalJs(peer,
+          "document.hasFocus() && document.activeElement.id==='peer'") == true &&
+          content::EvalJs(page(), "document.hasFocus()") == false;
+    }));
+    ASSERT_TRUE(content::ExecJs(page(), "window.focusChanges.length = 0"));
+    const auto observed = observe();
+    ASSERT_EQ("observed", *observed.FindString("status"));
+    const int button = node(observed,
+        optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
+    ASSERT_GT(button, 0);
+    const auto clicked = call(base::DictValue().Set("operation", "click")
+        .Set("ref", *observed.FindString("ref")).Set("nodeId", button));
+    ASSERT_TRUE(clicked.FindString("status"));
+    ASSERT_EQ("applied", *clicked.FindString("status"));
+    const char visible[] =
+        "document.getElementById('options').getClientRects().length > 0";
+    ASSERT_EQ(true, content::EvalJs(page(), visible));
+    finish();
+    EXPECT_EQ(true, content::EvalJs(page(), visible));
+    EXPECT_EQ(1, content::EvalJs(page(), "window.menuClicks"));
+    EXPECT_EQ("", content::EvalJs(page(), "window.focusChanges.join(',')"));
+    EXPECT_EQ(true, content::EvalJs(peer,
+        "document.hasFocus() && document.activeElement.id==='peer'"));
+    EXPECT_EQ(false, content::EvalJs(page(), "document.hasFocus()"));
+  }
  private:
   raw_ptr<views::WebView> peer_view_ = nullptr;
 };
+
+IN_PROC_BROWSER_TEST_F(AssistantTextFocusBrowserTest,
+                       MenuRemainsVisibleAfterControlEndsWithSidebarFocused) {
+  CheckMenuHandoff();
+}
 
 IN_PROC_BROWSER_TEST_F(AssistantTextFocusBrowserTest,
                        OtherWebContentsFocusedTextAscii) {
@@ -20642,6 +20734,9 @@ IN_PROC_BROWSER_TEST_F(AssistantConversationViewBrowserTest,
   EXPECT_EQ("user-link", created->creation().kind);
   EXPECT_EQ(true, created->creation().user_initiated);
   EXPECT_EQ("chat-A", created->creation().source_session_id);
+  EXPECT_TRUE(created->CanShareCreated(context_, "chat-A", 0));
+  EXPECT_FALSE(created->CanShareCreated(context_, "page-B", 0));
+  EXPECT_FALSE(created->CanShareCreated(context_, "chat-A", 1));
   EXPECT_EQ(source_id, created->creation().source_tab_id);
   EXPECT_TRUE(created->workspace_owner().empty());
   ASSERT_TRUE(source);

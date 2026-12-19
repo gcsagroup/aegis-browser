@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { LlmError, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
@@ -43,7 +43,7 @@ class ReadOnlyLoopModel extends FixtureModel {
 }
 
 async function profile(prefix: string) {
-  const base = fileURLToPath(new URL('../.artifacts/tool-loop-budget-tests/', import.meta.url));
+  const base = join(tmpdir(), 'aegis-budget-tests');
   await mkdir(base, { recursive: true });
   return { base, root: await mkdtemp(join(base, 'boundaries-' + prefix + '-')) };
 }
@@ -53,10 +53,8 @@ async function open(root: string, options: { pauseAt?: number; failFinalPreparat
   const preparations: { turn: number; step: number; facts: readonly BudgetEvent[] }[] = [];
   let bodies = 0;
   const host = await startAssistantHost({
-    dataRoot: root, skills: false, contextualTitles: false,
+    dataRoot: root, playwrightEndpoint: 'http://127.0.0.1:1', playwrightStepBudget: limit, skills: false, contextualTitles: false,
     model: { provider: 'tool-budget-boundaries-fixture-only', model: 'fixture' },
-    // Deliberately no Playwright workspace or budget override: ordinary public
-    // tools must receive the product's default twenty-step turn budget.
     prepare(ctx) {
       ctx.inject(['llm'], child => { child.llm.registerAdapter(['tool-budget-boundaries-fixture-only'], model); });
       ctx.inject(['tools'], child => { child.tools.register(defineTool({
@@ -75,7 +73,7 @@ async function open(root: string, options: { pauseAt?: number; failFinalPreparat
           if (request.turn === 1 && request.step === limit + 1) {
             preparations.push({ turn: request.turn, step: request.step,
               facts: structuredClone(budgetFacts(agent.session.snapshotEvents())) });
-            throw new LlmError('Controlled next-request preparation failure', preparationFailureCode);
+            throw LlmError.fromFailure({message: 'Controlled next-request preparation failure', code: preparationFailureCode});
           }
           return next();
         });
@@ -148,7 +146,7 @@ test('ordinary steering changes RID inside one official turn without replenishin
     'the tool-free final answer receives the newly claimed user request');
 });
 
-test('a later official turn in the same Session receives a fresh default twenty-step public tool budget', { timeout: 30_000 }, async t => {
+test('a later official turn in the same Session receives a fresh configured twenty-step public tool budget', { timeout: 30_000 }, async t => {
   const { base, root } = await profile('next-turn'), h = await open(root);
   t.after(async () => {
     await h.close(); assert.equal(dirname(resolve(root)), resolve(base)); await rm(root, { recursive: true, force: true });

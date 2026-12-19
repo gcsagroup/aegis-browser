@@ -1,8 +1,7 @@
 diff --git a/lib/index.js b/lib/index.js
-index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be012fda2d 100644
 --- a/lib/index.js
 +++ b/lib/index.js
-@@ -637,6 +637,7 @@ function analyzeNode(seq, message) {
+@@ -642,6 +642,7 @@
  	if (message === null) return {
  		seq,
  		heuristicTokens: 0,
@@ -10,7 +9,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  		imageStructuralTokens: 0,
  		fileStructuralTokens: 0,
  		images: [],
-@@ -649,6 +650,7 @@ function analyzeNode(seq, message) {
+@@ -654,6 +655,7 @@
  	return {
  		seq,
  		heuristicTokens,
@@ -18,7 +17,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  		imageStructuralTokens: structural.imageTokens,
  		fileStructuralTokens: structural.fileTokens,
  		images,
-@@ -701,6 +703,33 @@ function commitSurfaceTokens(nodes, plan) {
+@@ -706,6 +708,33 @@
  	nodes.splice(plan.target.startIdx, plan.target.endIdx - plan.target.startIdx + 1, plan.node);
  }
  //#endregion
@@ -52,7 +51,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  //#region lib/types/route-pricing.js
  /**
  * Request-projected surface pricing: replaces attachment-block heuristics with
-@@ -724,10 +753,10 @@ function priceSurface(nodes, pricing, fileText) {
+@@ -729,10 +758,10 @@
  		let surfaceTokens = 0;
  		return {
  			nodes: nodes.map((node) => {
@@ -65,7 +64,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  					heuristicTokens: node.heuristicTokens
  				};
  			}),
-@@ -740,10 +769,10 @@ function priceSurface(nodes, pricing, fileText) {
+@@ -745,10 +774,10 @@
  	let surfaceTokens = 0;
  	return {
  		nodes: nodes.map((node) => {
@@ -78,7 +77,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  					type: "text",
  					text: fileText(file)
  				}]);
-@@ -753,7 +782,7 @@ function priceSurface(nodes, pricing, fileText) {
+@@ -758,7 +787,7 @@
  				for (let occurrence = 0; occurrence < node.images.length; occurrence += 1) {
  					const price = prices[cursor];
  					cursor += 1;
@@ -87,7 +86,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  						type: "text",
  						text: price.text
  					}]);
-@@ -853,8 +882,8 @@ var TokenMeter = class extends Service {
+@@ -858,8 +887,8 @@
  		let baseline;
  		let surfaceDeltaTokens;
  		if (anchor !== null && optionalHeaderEquals(this._cachedHeader(state, anchor.headerSeq), header)) {
@@ -98,7 +97,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  			const usage = anchor.usage;
  			baseline = usage !== null && usageTokens(usage) >= estimatedAnchorTokens ? {
  				kind: "usage",
-@@ -874,7 +903,7 @@ var TokenMeter = class extends Service {
+@@ -879,7 +908,7 @@
  		} else {
  			baseline = {
  				kind: "estimated",
@@ -107,7 +106,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  			};
  			surfaceDeltaTokens = 0;
  		}
-@@ -907,6 +936,8 @@ var TokenMeter = class extends Service {
+@@ -912,6 +941,8 @@
  	estimateMessage(message) {
  		return estimateMessage(message);
  	}
@@ -116,7 +115,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  	/** Resolve one of the two header payloads retained by the rebuildable price cache. */
  	_cachedHeader(state, seq) {
  		if (seq === null) return void 0;
-@@ -923,6 +954,7 @@ var TokenMeter = class extends Service {
+@@ -928,6 +959,7 @@
  				header: void 0,
  				anchorHeader: void 0,
  				anchorNodes: [],
@@ -124,7 +123,7 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  				pendingMeasurement: measurementProjectionDefinition.init()
  			};
  			this.states.set(session, state);
-@@ -973,6 +1005,11 @@ var TokenMeter = class extends Service {
+@@ -978,6 +1010,11 @@
  		if (event.type === "assistant/message") {
  			state.anchorNodes = [...state.surface];
  			state.anchorHeader = state.header;
@@ -137,10 +136,9 @@ index 25e19807a1a6afe94fdefb2637de9aed3fa100a5..1304993c1ae5bedf06a81ff6ce2269be
  		if (plan !== void 0) commitSurfaceTokens(state.surface, plan);
  	}
 diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
-index 931e5955b4b9afd5d67ac2467186428d8f926cae..1f1d472ea307d0d451eada319096b71a54b052fc 100644
 --- a/lib/types/index.d.ts
 +++ b/lib/types/index.d.ts
-@@ -62,6 +62,8 @@ export declare class TokenMeter extends Service {
+@@ -62,6 +62,8 @@
       * @returns content and role-framing tokens under the fixed service heuristic.
       */
      estimateMessage(message: Message): number;
@@ -150,23 +148,20 @@ index 931e5955b4b9afd5d67ac2467186428d8f926cae..1f1d472ea307d0d451eada319096b71a
      private _cachedHeader;
      /** Catch rebuildable prices up to the current durable tail. */
 diff --git a/lib/types/index.js b/lib/types/index.js
-index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326ce2a19966 100644
 --- a/lib/types/index.js
 +++ b/lib/types/index.js
-@@ -1,3 +1,4 @@
+@@ -1,8 +1,10 @@
 +import {estimateRequestMessage,estimateRequestToolsTokens,requestContentCorrection,requestMessageCorrection} from './request-estimate.js';
  /**
   * Single replay-aware token-meter service for request and surface pressure.
   *
-@@ -6,6 +7,7 @@
+  * @module @deepseek-ai/dsh-token-meter
+  */
++import { assembleAssistantStream } from '@deepseek-ai/dsh-llm';
  import { Service } from '@deepseek-ai/cordis';
  import z from '@deepseek-ai/schemastery';
  import { deepFreeze } from '@deepseek-ai/dsh-util-values';
-+import { assembleAssistantStream } from '@deepseek-ai/dsh-llm';
- import { canonicalHeader, headerEquals, isSurfaceEvent, SessionLogOffset, SessionSeq, } from '@deepseek-ai/dsh-session';
- import { contextBreakdownProjectionDefinition } from "./breakdown-projection.js";
- import { contextPressureProjectionDefinition, tokenUsageProjectionDefinition } from "./usage-projection.js";
-@@ -107,8 +109,8 @@ export class TokenMeter extends Service {
+@@ -108,8 +110,8 @@
              // under the same pricing as the current surface and the signed delta
              // compares like with like.
              const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens
@@ -177,7 +172,7 @@ index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326c
              const usage = anchor.usage;
              // Signed heuristic deltas remain conservative only from an anchor
              // that is at least as large as the matching full heuristic price.
-@@ -124,7 +126,7 @@ export class TokenMeter extends Service {
+@@ -125,7 +127,7 @@
          else {
              baseline = {
                  kind: 'estimated',
@@ -186,7 +181,7 @@ index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326c
              };
              surfaceDeltaTokens = 0;
          }
-@@ -158,6 +160,8 @@ export class TokenMeter extends Service {
+@@ -159,6 +161,8 @@
      estimateMessage(message) {
          return estimateMessage(message);
      }
@@ -195,7 +190,7 @@ index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326c
      /** Resolve one of the two header payloads retained by the rebuildable price cache. */
      _cachedHeader(state, seq) {
          if (seq === null)
-@@ -176,6 +180,7 @@ export class TokenMeter extends Service {
+@@ -177,6 +181,7 @@
                  header: undefined,
                  anchorHeader: undefined,
                  anchorNodes: [],
@@ -203,7 +198,7 @@ index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326c
                  pendingMeasurement: measurementProjectionDefinition.init(),
              };
              this.states.set(session, state);
-@@ -230,6 +235,11 @@ export class TokenMeter extends Service {
+@@ -231,6 +236,11 @@
          if (event.type === 'assistant/message') {
              state.anchorNodes = [...state.surface];
              state.anchorHeader = state.header;
@@ -217,7 +212,6 @@ index 2117e814e714a2f81d672dc38f24d02fe136a2e1..6f1d16b881f9a74a5f6a23166c2b326c
              commitSurfaceTokens(state.surface, plan);
 diff --git a/lib/types/request-estimate.js b/lib/types/request-estimate.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..d41ba505c3b19cc5bb21a43d5233fbfdac84f8a1
 --- /dev/null
 +++ b/lib/types/request-estimate.js
 @@ -0,0 +1,30 @@
@@ -252,7 +246,6 @@ index 0000000000000000000000000000000000000000..d41ba505c3b19cc5bb21a43d5233fbfd
 +
 +export {requestContentCorrection,requestMessageCorrection,estimateRequestContent,estimateRequestMessage,estimateRequestToolsTokens};
 diff --git a/lib/types/route-pricing.js b/lib/types/route-pricing.js
-index 59cb5ca5016d1a131455cfa8bd5b79831b72e49f..c9068489332fd380e007eba85076dc9b05cfc40b 100644
 --- a/lib/types/route-pricing.js
 +++ b/lib/types/route-pricing.js
 @@ -4,7 +4,7 @@
@@ -264,7 +257,7 @@ index 59cb5ca5016d1a131455cfa8bd5b79831b72e49f..c9068489332fd380e007eba85076dc9b
  /**
   * Price one ordered surface under its model-request attachment projection.
   * @param nodes - the fold's current or snapshotted surface, in model-visible order.
-@@ -20,8 +20,8 @@ export function priceSurface(nodes, pricing, fileText) {
+@@ -20,8 +20,8 @@
      if ((pricing === undefined || images.length === 0) && !hasFiles) {
          let surfaceTokens = 0;
          const publicNodes = nodes.map((node) => {
@@ -275,7 +268,7 @@ index 59cb5ca5016d1a131455cfa8bd5b79831b72e49f..c9068489332fd380e007eba85076dc9b
          });
          return { nodes: publicNodes, surfaceTokens };
      }
-@@ -32,11 +32,11 @@ export function priceSurface(nodes, pricing, fileText) {
+@@ -32,11 +32,11 @@
      let cursor = 0;
      let surfaceTokens = 0;
      const publicNodes = nodes.map((node) => {
@@ -289,7 +282,7 @@ index 59cb5ca5016d1a131455cfa8bd5b79831b72e49f..c9068489332fd380e007eba85076dc9b
              }
          }
          if (pricing !== undefined && node.images.length > 0) {
-@@ -45,7 +45,7 @@ export function priceSurface(nodes, pricing, fileText) {
+@@ -45,7 +45,7 @@
                  // oxlint-disable-next-line typescript/no-non-null-assertion -- length equality is asserted above
                  const price = prices[cursor];
                  cursor += 1;
@@ -299,10 +292,9 @@ index 59cb5ca5016d1a131455cfa8bd5b79831b72e49f..c9068489332fd380e007eba85076dc9b
          }
          surfaceTokens += tokens;
 diff --git a/lib/types/surface-fold.d.ts b/lib/types/surface-fold.d.ts
-index 11b4b423a0f62d784fa29326d1e403ca87ea9f6b..79e80e607153b17036f4e345adb7c6b159148e9d 100644
 --- a/lib/types/surface-fold.d.ts
 +++ b/lib/types/surface-fold.d.ts
-@@ -24,6 +24,8 @@ export interface MeterSurfaceNode {
+@@ -24,6 +24,8 @@
      readonly seq: SessionSeq;
      /** Fixed-heuristic price of the node's exact message. */
      readonly heuristicTokens: number;
@@ -312,7 +304,6 @@ index 11b4b423a0f62d784fa29326d1e403ca87ea9f6b..79e80e607153b17036f4e345adb7c6b1
      readonly imageStructuralTokens: number;
      /** Structural JSON price replaced when request assembly projects files to text. */
 diff --git a/lib/types/surface-fold.js b/lib/types/surface-fold.js
-index 3308d0f7083fcd5647251da3aadeb6316a20b9f4..0f73ee081c4a42f81515a888d27868732b56d778 100644
 --- a/lib/types/surface-fold.js
 +++ b/lib/types/surface-fold.js
 @@ -13,6 +13,7 @@
@@ -323,7 +314,7 @@ index 3308d0f7083fcd5647251da3aadeb6316a20b9f4..0f73ee081c4a42f81515a888d2786873
  import { deriveEventMessage } from '@deepseek-ai/dsh-session';
  import { estimateMessage, estimateStructuralBlock } from "./estimate.js";
  /** Collect projected attachment occurrences and their structural prices. */
-@@ -37,6 +38,7 @@ function analyzeNode(seq, message) {
+@@ -37,6 +38,7 @@
          return {
              seq,
              heuristicTokens: 0,
@@ -331,7 +322,7 @@ index 3308d0f7083fcd5647251da3aadeb6316a20b9f4..0f73ee081c4a42f81515a888d2786873
              imageStructuralTokens: 0,
              fileStructuralTokens: 0,
              images: [],
-@@ -50,6 +52,7 @@ function analyzeNode(seq, message) {
+@@ -50,6 +52,7 @@
      return {
          seq,
          heuristicTokens,

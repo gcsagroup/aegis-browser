@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type {Context} from '@deepseek-ai/cordis';
 import {defineTool,type ToolRunContext} from '@deepseek-ai/dsh-tools';
 import {AttachmentId,type ImageAttachmentRef} from '@deepseek-ai/dsh-attachment';
@@ -52,7 +53,7 @@ export async function publishScreenshot(ctx:Context,exec:Pick<ToolRunContext,'ag
 /** DSH persists the image and owns the next model step; Native only owns the read. */
 export function installScreenshotTool(ctx:Context,provider:BrowserContextProvider,current:()=>BrowserTurnPayload,claimed:()=>string|undefined):void{
   if(!provider.screenshot||!provider.screenshotAvailable)return;
-  ctx.tools.register(defineTool({
+  registerConditionalTool(ctx, defineTool({
     name:'browser_screenshot',
     description:'查看已共享、当前可见网页的视口画面。主模型支持图片时返回真实图片；不支持时，仅在用户已开启本地视觉辅助后返回辅助模型的画面描述。正文或节点不能说明可见状态时可按需使用。只含网页可见像素（包括可见输入值），不含浏览器工具栏或其他标签；不会切页、点击，也不证明上一步操作完成。',
     parameters:{source_id:{type:'string',required:true,description:'当前共享网页的真实来源ID。'},
@@ -71,12 +72,15 @@ export function installScreenshotTool(ctx:Context,provider:BrowserContextProvide
       }},
     }},render:(_args,value)=>value.kind==='local-observation'?[
       {type:'text' as const,text:JSON.stringify({sourceId:value.sourceId,documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,
-        kind:value.kind,interpretation:'本地视觉辅助模型的描述，可能有误，不是网页操作回执。',visualObservation:value.visualObservation})},
+        kind:value.kind,interpretation:'本地视觉辅助模型的描述，可能有误，不是网页操作回执或可下载图片。',visualObservation:{text:value.visualObservation!.text}})},
     ]:[
       {type:'text' as const,text:JSON.stringify({sourceId:value.sourceId,documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,
         image:{width:value.image!.width,height:value.image!.height,...value.image!.originalDimensions?{originalDimensions:value.image!.originalDimensions}:{}}})},
       {type:'image' as const,attachment:{...value.image!,attachmentId:AttachmentId(value.image!.attachmentId)}},
-    ]},
+    ],presentationMeta:(_args,value)=>value.kind==='local-observation'?{
+      kind:'aegis-source-screenshot-result',version:1,receipt:{sourceId:value.sourceId,documentId:value.documentId,
+        url:value.url,capturedAt:value.capturedAt,kind:value.kind,visualObservation:{...value.visualObservation!}},
+    }:null},
     isConcurrencySafe:()=>false,
     execute:async(args,exec)=>{
       const scope=current(),id=claimed(),agent=exec.agent;

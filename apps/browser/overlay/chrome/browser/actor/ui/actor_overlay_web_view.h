@@ -5,6 +5,7 @@
 #ifndef CHROME_BROWSER_ACTOR_UI_ACTOR_OVERLAY_WEB_VIEW_H_
 #define CHROME_BROWSER_ACTOR_UI_ACTOR_OVERLAY_WEB_VIEW_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -40,7 +41,7 @@ class ActorOverlayWebView : public views::WebView {
 
   // Forwards the border glow visibility to WebUI.
   void SetBorderGlowVisibility(bool is_visible);
-  void SetWorkspaceControlEpoch(const std::string& epoch);
+  void SetWorkspaceControlEpoch(const std::string& epoch, bool allow_scroll);
 
   // Forwards the cursor coordinates to WebUI.
   void MoveCursorTo(const gfx::Point& point, base::OnceClosure callback);
@@ -60,6 +61,8 @@ class ActorOverlayWebView : public views::WebView {
   std::optional<content::WebContents::ScopedIgnoreInputEvents>
       scoped_ignore_input_events_;
 
+  class WorkspaceWheel;
+  std::unique_ptr<WorkspaceWheel> workspace_wheel_;
   raw_ptr<BrowserWindowInterface> browser_;
 
   // Callbacks to pass to ActorOverlayUI once the WebUI controller is ready. We

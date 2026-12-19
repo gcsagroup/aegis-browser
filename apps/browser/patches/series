@@ -791,3 +791,11 @@
 0791-integrate-assistant-setup-and-navigation.patch
 0792-integrate-link-password-sync.patch
 0793-harden-link-sync-boundaries.patch
+0794-preserve-workspace-navigation-bindings.patch
+0795-reconcile-assistant-workspace-and-model-settings.patch
+0796-scope-workspace-deadlines-and-page-dialogs.patch
+0797-recheck-main-page-auto-attach-after-commit.patch
+0798-wait-only-for-attached-remote-popup-debuggers.patch
+0799-pair-playwright-workpage-input.patch
+0800-workpage-gestures.patch
+0801-align-assistant-settings-and-workpage-dispatch.patch

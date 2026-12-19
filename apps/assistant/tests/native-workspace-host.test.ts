@@ -22,6 +22,10 @@ for(const preview of [false,true])test(`official workspace presentation capabili
   const model=new class extends FixtureModel {override async *stream(options:GenerateOptions){
     const step=this.calls.push(options)-1;
     const context=options.messages.filter(m=>String(m.source?.kind)==='runtime-context').flatMap(m=>m.content.filter(b=>b.type==='text').flatMap(b=>b.text.split('\n')));
+    const modelText=[options.system??'',...options.messages.flatMap(message=>message.content.filter(block=>block.type==='text').map(block=>block.text))].join('\n');
+    const catalog=modelText.split('\n').findLast(line=>line.startsWith('{"kind":"aegis-offered-tools.v1"'));
+    assert.ok(catalog,'model must receive the actual post-filter catalog rather than infer it from source permissions');
+    assert.deepEqual(JSON.parse(catalog).tools,(options.tools??[]).map(tool=>tool.name).sort(),'catalog must match tools actually sent to the model');
     factLine=context.findLast(line=>line.startsWith('{"kind":"aegis-workspace-presentation"'));
     assert.equal(!!factLine,preview,'an old/absent preview handshake must not promise a card');
     assert.ok(options.tools?.some(tool=>tool.name==='browser_workspace'));
@@ -48,7 +52,11 @@ for(const preview of [false,true])test(`official workspace presentation capabili
   assert.equal((await binding.session.prompt([{type:'text',text}],'queue',undefined,input.requestId)).ok,true);
   await waitFor(binding.eventSource,s=>s.entries.some(row=>row.event.type==='turn/end'));await waitFor(binding.session,s=>!s.running);
   const events=(await host.sessionQuery.readSession(sid)).events;
-  assert.equal(events.findLast(row=>row.type==='turn/end')?.data.reason.kind,'completed');
+  const ended=events.findLast(row=>row.type==='turn/end');
+  assert.equal(ended?.data.reason.kind,'completed',JSON.stringify(ended));
+  const shown=events.find(row=>row.type==='tool/result');
+  assert.ok(shown?.type==='tool/result'&&!shown.data.message.isError);
+  assert.equal(shown.data.meta,null,'non-open operations must return valid JSON metadata without altering their text');
   assert.equal(native.native.requests.filter(row=>row.method==='context/workspace'&&row.payload.operation==='show').length,1);
   if(preview){
     const fact=JSON.parse(factLine!);assert.equal(fact.requestId,input.requestId);assert.equal(fact.userPreviewAvailable,true);
@@ -61,6 +69,8 @@ test('official Host logs workspace effects and continues after user browsing and
   const root=fileURLToPath(new URL('../.artifacts/native-workspace-host/',import.meta.url));await mkdir(root,{recursive:true});
   const dataRoot=await mkdtemp(join(root,'profile-'));
   const page={targetId:'owned-work',targetStamp:'work-stamp',url:'https://example.test/work',title:'Work',documentId:'work-document'};
+  const openReply={version:1,operation:'open',selectionStamp:'selected-user-C',dispatch:'dispatched',createdTabId:page.targetId,
+    targetId:page.targetId,targetStamp:page.targetStamp,navigation:{status:'committed',url:page.url},presentation:{status:'background'}};
   let opened=false;
   const native=conversationNative({workspaceVersion:1,workspaceReply(p){
     if(p.operation==='list')return {version:1,operation:'list',selectionStamp:'selected-user-C',pages:opened?[page]:[]};
@@ -68,8 +78,7 @@ test('official Host logs workspace effects and continues after user browsing and
     assert.equal(p.operation,'open');opened=true;
     native.native.addTab({tabId:'user-C',documentId:'doc-C',bindingSessionId:'other-chat',sharedSessionIds:[]});
     native.native.activate('user-C');native.native.closeTab('user-B');
-    return {version:1,operation:'open',selectionStamp:'selected-user-C',dispatch:'dispatched',createdTabId:page.targetId,
-      targetId:page.targetId,targetStamp:page.targetStamp,navigation:{status:'committed',url:page.url},presentation:{status:'background'}};
+    return openReply;
   }});
   const model=new class extends FixtureModel {override async *stream(options:GenerateOptions){
     const step=this.calls.push(options)-1;
@@ -106,7 +115,19 @@ test('official Host logs workspace effects and continues after user browsing and
   const events=(await host.sessionQuery.readSession(sid)).events;
   const calls=events.filter(row=>row.type==='tool/call'),results=events.filter(row=>row.type==='tool/result');
   assert.equal(calls.length,4);assert.equal(results.length,4);
+  const opening=results.find(row=>row.data.message.toolCallId==='work-0')!;
+  const openedText=opening.data.message.content.find(block=>block.type==='text');
+  assert.ok(openedText?.type==='text');
+  assert.deepEqual(opening.data.meta,{kind:'aegis-workspace-open-result',version:1,receipt:openReply});
+  assert.match(openedText.text,/^导航已提交/);assert.ok(openedText.text.includes(JSON.stringify(openReply)));
+  const delivered=model.calls.flatMap(call=>call.messages).find(message=>message.role==='tool'&&message.toolCallId==='work-0');
+  assert.deepEqual(delivered?.content,opening.data.message.content,'the official loop delivers the rendered feedback intact');
+  for(const id of ['work-1','work-3'])assert.equal(results.find(row=>row.data.message.toolCallId===id)?.data.meta,null);
+  assert.equal(results.find(row=>row.data.message.toolCallId==='work-2')?.data.meta,undefined,'SDK failures cannot resurrect a receipt');
   assert.ok(JSON.stringify(results).includes('stale-document'));
+  const refusal=results.find(row=>row.data.message.toolCallId==='work-2')!;
+  const refusalText=refusal.data.message.content.filter(block=>block.type==='text').map(block=>block.text).join('');
+  assert.match(refusalText,/list/);assert.match(refusalText,/target_stamp/);
   assert.equal(events.filter(row=>row.type==='turn/end').every(row=>row.data.reason.kind==='completed'),true);
   for(const id of ids)assert.equal(native.leases.get(id)?.ended,true);
   assert.equal(native.native.requests.some(row=>['context/action','context/read','context/share'].includes(row.method)),false);

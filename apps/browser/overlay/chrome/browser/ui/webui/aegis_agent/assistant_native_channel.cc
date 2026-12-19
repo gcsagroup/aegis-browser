@@ -54,7 +54,7 @@ bool Exact(const base::DictValue& dict,
 
 bool FixedError(const std::string& error) {
   constexpr std::string_view errors[] = {
-      "unavailable", "not-found", "unsupported-page", "no-current-page", "page-loading", "stale-document", "observation-required", "control-changed",
+      "unavailable", "not-found", "unsupported-page", "no-current-page", "page-loading", "page-dialog-open", "stale-document", "observation-required", "control-changed",
       "not-shared", "scope-mismatch", "foreground-required", "canceled", "timeout",
       "protocol-error", "range-exhausted", "invalid-target",
       "service-lost", "no-selection", "selection-too-large",
@@ -343,8 +343,15 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
   const bool waits_for_actor_input =
       *method == "context/action" && operation &&
       (*operation == "click" || *operation == "approved-submit");
-  const auto timeout = waits_for_actor_input ? base::Seconds(15)
-                                            : base::Seconds(10);
+  // Workspace input is nested one level deeper than context/action.
+  // The runner owns cancellation. Reserve time for its stop acknowledgement
+  // before the channel or the host expires the same request.
+  const auto* outer = payload->FindString("operation");
+  const bool workspace_action = *method == "context/workspace" && outer &&
+                                *outer == "action" && operation;
+  const auto timeout = workspace_action
+      ? kWorkspaceActionBudget + base::Seconds(1)
+      : waits_for_actor_input ? base::Seconds(15) : base::Seconds(10);
   timer->Start(FROM_HERE, timeout, base::BindOnce(
       &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), *id, false));
   inbound_.emplace(*id, std::move(timer));

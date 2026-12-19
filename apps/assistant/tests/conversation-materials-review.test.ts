@@ -12,7 +12,7 @@ for (const mode of ['single', 'multiple'] as const) test(`a conversation change 
   let captureDocument: Record<string, unknown>;
   const finalRefresh = Promise.withResolvers<ReturnType<ReturnType<typeof createNativeFixture>['pauseNextCatalog']>>();
   const native = createNativeFixture({ conversationViewVersion: 1, requestOwnerVersion: 1, workspaceVersion: 1,
-    workspaceActionsVersion: 1, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
+    workspaceActionsVersion: 2, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
     conversationViewReply(payload) {
       if (payload.operation === 'select') {
         assert.equal(payload.expectedStamp, view.stamp);

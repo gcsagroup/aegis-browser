@@ -1,3 +1,5 @@
+import {inputPreparation} from './support/input-preparation.ts';
+import {parseActionResult} from '../src/browser/actions.ts';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test, type TestContext} from 'node:test';
@@ -13,16 +15,17 @@ const action = (status = 'observed') => ({sourceId:page.targetId,documentId:page
   ref:status==='observed'?ref:null,nodes:[],truncated:false,view:status==='observed'?{active:false,rootScroller:null}:null});
 const envelope = () => ({version:1,operation:'action',actorGeneration:generation,document:{...document},action:action(),page:{...page}});
 const query = () => ({operation:'action',targetId:page.targetId,targetStamp:page.targetStamp,query:{operation:'observe'}} as const);
-async function setup(t: TestContext, reply: (payload: Record<string,any>) => unknown, version: number | null = 1,
-  endReply?: () => unknown, childVersion?: number) {
-  const h=conversationNative({workspaceVersion:1,workspaceActionsVersion:version===null?undefined:version,
-    workspaceClickTabCreationVersion:childVersion,workspaceReply:reply,endReply});
+async function setup(t: TestContext, reply: (payload: Record<string,any>) => unknown, version: number | null = 2,
+  endReply?: () => unknown, childVersion?: number, controlled = true) {
+  const options={workspaceVersion:1,workspaceActionsVersion:version===null?undefined:version,
+    workspaceClickTabCreationVersion:childVersion,workspaceReply:reply,endReply};
+  const h=controlled ? inputPreparation(t,page,options) : {...conversationNative(options),epoch:undefined};
   t.after(()=>h.native.close());
   h.native.browser.configureSessions({async createSession(){throw Error('No session creation');},async verifySession(){}});
   const surface=await h.native.open('action-surface');
   const view=await h.native.browser.selectConversationView(surface.id,'work-chat',(await h.native.browser.readConversationView(surface.id)).stamp);
   const signal=await h.native.browser.bindConversationRequest(surface.id,'work-chat','work-rid',view.stamp,'http-owner');
-  const request={sessionId:'work-chat',requestId:'work-rid',signal:AbortSignal.timeout(10_000)} as BrowserContextPreparation;
+  const request={sessionId:'work-chat',requestId:'work-rid',workspaceControlEpoch:h.epoch,signal:AbortSignal.timeout(10_000)} as BrowserContextPreparation;
   return {...h,surface,signal,request,work:h.native.browser.workspace.bind(h.native.browser,request)};
 }
 
@@ -65,7 +68,7 @@ test('a retired Actor preflight carries only its actual current Native document 
 });
 
 test('independent Native action capability gates dispatch and unknown versions stay read-only',async t=>{
-  for(const version of [null,2]) {
+  for(const version of [null,1,3]) {
     const h=await setup(t,()=>envelope(),version);
     assert.equal(h.native.browser.workspaceActionsAvailable('work-chat','work-rid'),false);
     await assert.rejects(h.work(query()),{code:'unavailable'});
@@ -91,46 +94,60 @@ test('Native scope, target and observed document/stamp are checked before exposi
   response=envelope(); assert.equal((await h.work(query())).operation,'action');
 });
 
-test('workspace child receipts require the exact negotiated capability and preserve same-origin click validation',async t=>{
-  const child={...envelope(),action:{...action('applied'),createdTabId:'actual-child',createdTabUrl:'https://example.test/result'}};
-  const click={...query(),query:{operation:'click',ref,nodeId:2}} as const;
-  for(const version of [undefined,2]) {
-    const h=await setup(t,()=>child,1,undefined,version);
-    await assert.rejects(h.work(click),{name:'Error',message:'网页操作结果无效。'});
+test('without control support no Playwright input is prepared or dispatched',async t=>{
+  const h=await setup(t,()=>assert.fail('unexpected dispatch'),2,undefined,undefined,false);
+  await assert.rejects(h.work({...query(),query:{operation:'click',ref,nodeId:2}}),
+    {code:'unavailable',delivery:'not-dispatched'});
+  assert.equal(h.native.requests.some(row=>row.method==='context/workspace'),false);
+});
+
+for(const operation of ['click','fill'] as const)
+test('private '+operation+' preparation cannot accept an execution result or mixed input ticket',async t=>{
+  let response: unknown;
+  const h=await setup(t,()=>response,2,undefined,1);
+  const q=operation==='click'?{operation,ref,nodeId:2} as const:{operation,ref,nodeId:2,text:'abc'} as const;
+  const ticket={playwrightNode:2,...operation==='fill'?{expectedValue:''}:{}};
+  for(const value of [
+    action('applied'),{...action('unknown'),inputStopped:false},
+    {...action('document-changed'),changeKind:'new-document'},
+    {...action('applied'),createdTabId:'actual-child',createdTabUrl:'https://example.test/result'},
+    {...ticket,status:'applied'}, {...ticket,playwrightNode:0},
+    operation==='click'?{...ticket,expectedValue:''}:{playwrightNode:2}
+  ]) {
+    response={...envelope(),action:value};
+    await assert.rejects(h.work({...query(),query:q}),{code:'protocol-error'});
   }
-  let response: Record<string,unknown>=child;
-  const h=await setup(t,()=>response,1,undefined,1);
-  const result=await h.work(click);assert.ok('action'in result);
-  assert.equal(result.action.createdTabId,'actual-child');
-  assert.equal(result.action.createdTabUrl,'https://example.test/result');
+  response=envelope();
+  assert.equal((await h.work(query())).operation,'action');
+  assert.equal(h.signal.aborted,false);
+  assert.equal(h.native.requests.some(row=>row.method==='context/navigation-end'),false);
+});
+
+test('completed child receipts require negotiated capability and same-origin click validation',async t=>{
+  const child={...action('applied'),createdTabId:'actual-child',createdTabUrl:'https://example.test/result'};
+  const click={operation:'click',ref,nodeId:2} as const;
+  const parse=(value:unknown,kind:Parameters<typeof parseActionResult>[1]['query']=click,enabled=true)=>
+    parseActionResult(value,{sessionId:'work-chat',requestId:'work-rid',signal:AbortSignal.timeout(10000),
+      sourceId:page.targetId,documentId:page.documentId,query:kind},page.url,enabled);
+  for(const version of [undefined,2,1]) {
+    const h=await setup(t,()=>({...envelope(),action:child}),2,undefined,version);
+    assert.equal(h.native.browser['surfaces'].get(h.surface.id)?.workspaceClickTabCreationSupported, version===1);
+    await assert.rejects(h.work({...query(),query:click}),{code:'protocol-error'});
+    assert.equal(h.signal.aborted,false);
+    assert.equal(h.native.requests.some(row=>['context/action','context/pins'].includes(row.method)),false);
+  }
+  const invalid={name:'Error',message:'网页操作结果无效。'};
+  assert.throws(()=>parse(child,click,false),invalid);
+  const result=parse(child);
+  assert.equal(result.createdTabId,'actual-child');
+  assert.equal(result.createdTabUrl,'https://example.test/result');
   for(const changes of [
     {createdTabId:page.targetId},{createdTabUrl:'https://foreign.test/result'},
     {createdTabUrl:'https://user:secret@example.test/result'},
     {status:'unknown'},{inputStopped:false},
-  ]) {
-    response={...child,action:{...child.action,...changes}};
-    await assert.rejects(h.work(click),{name:'Error',message:'网页操作结果无效。'});
-  }
-  response=child;
-  await assert.rejects(h.work(query()),{name:'Error',message:'网页操作结果无效。'});
-  await assert.rejects(h.work({...click,query:{...click.query,button:'right'}}),{name:'Error',message:'网页操作结果无效。'});
-  assert.equal(h.signal.aborted,false);
-  assert.equal(h.native.requests.some(row=>['context/action','context/pins'].includes(row.method)),false);
-});
-
-test('document change keeps old input proof and separately reports the new page; unknown permits fresh observation',async t=>{
-  let response: Record<string,unknown>={...envelope(),action:{...action('document-changed'),changeKind:'new-document'},
-    page:{...page,targetStamp:'stamp-B',documentId:'doc-B',url:'https://example.test/next'}};
-  const h=await setup(t,()=>response);
-  const clicked=await h.work({...query(),query:{operation:'click',ref,nodeId:2}});
-  assert.equal(clicked.operation,'action');
-  assert.ok('action'in clicked);assert.equal(clicked.action.documentId,'doc-A'); assert.equal(clicked.page?.documentId,'doc-B');
-  response={...envelope(),action:{...action('unknown'),inputStopped:false}};
-  const unknown=await h.work({...query(),query:{operation:'click',ref,nodeId:2}});
-  assert.ok('action'in unknown);assert.equal(unknown.action.status,'unknown');
-  response=envelope(); assert.equal((await h.work(query())).operation,'action');
-  assert.equal(h.signal.aborted,false);
-  assert.equal(h.native.requests.some(row=>row.method==='context/navigation-end'),false);
+  ]) assert.throws(()=>parse({...child,...changes}),invalid);
+  assert.throws(()=>parse(child,query().query),invalid);
+  assert.throws(()=>parse(child,{...click,button:'right'}),invalid);
 });
 
 test('only the exact current View interruption reaches the official Host listener',async t=>{
@@ -148,7 +165,7 @@ test('only the exact current View interruption reaches the official Host listene
 
 test('View End waits beyond the former two-second timeout for its actual Native acknowledgement', {timeout:8000},async t=>{
   const ack=Promise.withResolvers<unknown>();
-  const h=await setup(t,()=>envelope(),1,()=>ack.promise);
+  const h=await setup(t,()=>envelope(),2,()=>ack.promise);
   let finished=false;
   const ending=h.native.browser.endBrowserNavigation('work-chat','work-rid').then(()=>{finished=true;});
   await delay(2100); assert.equal(finished,false);

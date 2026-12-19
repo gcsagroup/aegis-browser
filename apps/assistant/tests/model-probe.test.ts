@@ -54,6 +54,13 @@ test('connection confirmation accepts normal reasoning-only output, but never an
     ++count;
     const parsed = JSON.parse(body);
     assert.equal(parsed.max_tokens ?? parsed.max_completion_tokens, 64, JSON.stringify(parsed));
+    if (mode === 'json' || mode === 'interrupted') {
+      assert.equal(parsed.stream, true);
+      response.writeHead(200, {'content-type': mode === 'json' ? 'application/json' : 'text/event-stream'});
+      response.end(mode === 'json' ? JSON.stringify({choices:[{message:{role:'assistant',content:'TEST_ONLY_PRIVATE'},finish_reason:'stop'}]})
+        : 'data: {"choices":[{"index":0,"delta":{"content":"TEST_ONLY_PRIVATE"}}]}\n\n');
+      return;
+    }
     if (mode === '401' || mode === '403' || mode === '400') {
       response.writeHead(Number(mode), {'content-type': 'application/json'});
       response.end(JSON.stringify({error: {message: 'TEST_ONLY_PRIVATE_RESPONSE'}})); return;
@@ -80,6 +87,11 @@ test('connection confirmation accepts normal reasoning-only output, but never an
     assert.deepEqual(Object.keys(result), ['elapsedMs'], 'connection confirmation must not expose reasoning');
     assert.ok(result.elapsedMs >= 0);
   }
+  for (mode of ['json', 'interrupted']) {
+    await assert.rejects(probeModel(draft), (error: unknown) => error instanceof ModelProbeError
+      && error.code === 'INCOMPLETE_STREAM' && error.message.includes('流式')
+      && !/TEST_ONLY_PRIVATE|地址或网络/.test(error.message));
+  }
   for (mode of ['blank', 'empty', 'error', '401', '403', '400']) {
     await assert.rejects(probeModel(draft), (error: unknown) => error instanceof ModelProbeError
       && !error.message.includes('TEST_ONLY_PRIVATE')
@@ -91,5 +103,5 @@ test('connection confirmation accepts normal reasoning-only output, but never an
   const pending = probeModel(draft, cancel.signal);
   const rejected = assert.rejects(pending, (error: unknown) => error instanceof ModelProbeError && error.code === 'CANCELLED');
   await received.promise; cancel.abort(); await rejected;
-  assert.equal(count, 9, 'a failed probe must not automatically try another model or retry');
+  assert.equal(count, 11, 'a failed probe must not automatically try another model or retry');
 });

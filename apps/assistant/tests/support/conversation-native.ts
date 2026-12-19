@@ -22,6 +22,7 @@ export function conversationNative(options: {timeoutMs?: number; requestOwnerVer
   workspaceCurrentSourceVersion?: number;
   workspacePreviewVersion?: number;
   workspacePreviewReply?: (payload: Record<string, any>) => unknown;
+  tabCommandReply?: (payload: Record<string, any>) => unknown;
   workspaceReply?: (payload: Record<string, any>) => unknown;
   bindReply?: (reply: Record<string, unknown>, payload: Record<string, any>) => unknown;
   endReply?: () => unknown;
@@ -37,7 +38,7 @@ export function conversationNative(options: {timeoutMs?: number; requestOwnerVer
     if (!value) {value = {sessionId: null, stamp: randomUUID()}; views.set(surface, value);}
     return value;
   };
-  const native = createNativeFixture({timeoutMs:options.timeoutMs, conversationViewVersion: 1, requestOwnerVersion: options.requestOwnerVersion ?? 1,
+  const native = createNativeFixture({tabCommandReply: options.tabCommandReply, timeoutMs:options.timeoutMs, conversationViewVersion: 1, requestOwnerVersion: options.requestOwnerVersion ?? 1,
     conversationLifecycleVersion:options.conversationLifecycleVersion,
     quoteSharingVersion:options.quoteSharingVersion,
     catalogReply:options.catalogReply,

@@ -6,6 +6,7 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types';
 import type { CommandResult } from '@deepseek-ai/dsh-commands';
 import { regenerationInputs, regenerationSource } from '../regeneration.ts';
 import { BROWSER_EVIDENCE_PROJECTION, BROWSER_TURN_SECTION } from '../browser/turn-context.ts';
+import {decodeBrowserModelContext} from '../browser/model-context.ts';
 import { capturedBrowserContext } from './browser-context-retention.ts';
 import { snapshotContext } from './browser-context.ts';
 import { prepareImageAdmission } from './image-admission.ts';
@@ -59,7 +60,8 @@ function material(events: readonly SessionEvent[], intent: RegenerationIntent) {
     if (raw.kind === 'runtime-context' && raw.form === 'snapshot') {
       const section = raw.sections?.find(section => section.name === BROWSER_TURN_SECTION);
       if (section && typeof section.text === 'string' && section.text.length <= 65536) try {
-        if (JSON.parse(section.text).evidenceProjection !== BROWSER_EVIDENCE_PROJECTION) snapshots.set(activeTurn, section.text);
+        const parsed=decodeBrowserModelContext(JSON.parse(section.text));
+        if (parsed && parsed.evidenceProjection !== BROWSER_EVIDENCE_PROJECTION) snapshots.set(activeTurn, JSON.stringify(parsed));
       } catch { /* Unrecognized old material is not reconstructed. */ }
     }
   }

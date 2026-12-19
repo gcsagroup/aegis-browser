@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {decodeBrowserModelContext} from '../src/browser/model-context.ts';
 import { test, type TestContext } from 'node:test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
@@ -162,7 +163,7 @@ function browserFacts(events: readonly SessionEvent[]): BrowserTurnPayload[] {
     if (event.type !== 'user/message') return [];
     const source = event.data.source as { kind: string; form?: string; sections?: readonly { name: string; text: string }[] };
     return source.kind === 'runtime-context' && source.form === 'snapshot' ? (source.sections ?? [])
-      .filter(section => section.name === BROWSER_TURN_SECTION).map(section => JSON.parse(section.text) as BrowserTurnPayload) : [];
+      .filter(section => section.name === BROWSER_TURN_SECTION).map(section => decodeBrowserModelContext(JSON.parse(section.text)) as unknown as BrowserTurnPayload) : [];
   });
 }
 
@@ -857,7 +858,7 @@ test('built app reads only its paired current page; unshare, navigation, reshare
   assert.deepEqual(page.rows('user'), ['总结当前页', '普通聊天无需网页', '现在总结新页面']);
 });
 
-test('plus new conversation uses official creation, preserves X history/draft and moves only B', { timeout: 40_000 }, async t => {
+test('conversation-menu new chat uses official creation, preserves X history/draft and moves only B', { timeout: 40_000 }, async t => {
   const h = await setup(t); const scope = await h.native.open('new-chat-ui');
   const page = await h.open(scope.token); const x = page.sessionId;
   page.edit('X 的唯一记录'); await page.wait(() => !page.button('send').disabled, 'X first question ready to send'); page.button('send').click();
@@ -866,9 +867,10 @@ test('plus new conversation uses official creation, preserves X history/draft an
   const b = h.native.addTab({ title: 'B 页面', text: 'B-ONLY', activate: true,
     creation: { kind: 'user-link', userInitiated: true, sourceTabId: scope.tabId } });
   await page.wait(() => page.currentPage === '共享：B 页面' && !page.button('add-pages').disabled, 'B inherits X');
-  assert.equal(page.sessionId, x); page.button('add-pages').click();
-  assert.equal(page.element('picker-actions').hidden, false); assert.equal(page.button('new').disabled, false);
-  assert.equal(page.element('history-panel').contains(page.button('new')), false);
+  assert.equal(page.sessionId, x); page.button('more').click();
+  assert.equal(page.element('history-panel').hidden, false); assert.equal(page.button('new').disabled, false);
+  assert.equal(page.element('history-panel').contains(page.button('new')), true);
+  assert.equal(page.element('picker-actions').contains(page.button('new')), false);
   page.button('new').click(); page.button('new').click();
   await page.wait(() => page.sessionId !== x && !page.input.disabled && !page.button('add-pages').disabled
     && page.element('messages').childElementCount > 0 && page.element('page-picker').hidden, 'official Y selected');
@@ -1578,7 +1580,7 @@ test('keyboard focus leaving either menu dismisses it without stealing focus, dr
   assert.equal(page.element('page-picker').hidden, true); assert.equal(page.button('add-pages').getAttribute('aria-expanded'), 'false');
   assert.equal(doc.activeElement, page.button('shared-summary'));
   page.button('more').click();
-  assert.equal(doc.activeElement, page.button('conversation-settings-open'), 'empty history offers a keyboard-accessible settings destination'); assert.equal(page.element('history-panel').hidden, false);
+  assert.equal(doc.activeElement, page.button('new'), 'the conversation menu focuses its keyboard-accessible new-chat entry'); assert.equal(page.element('history-panel').hidden, false);
   page.input.focus();
   assert.equal(page.element('history-panel').hidden, true); assert.equal(page.button('more').getAttribute('aria-expanded'), 'false');
   assert.equal(doc.activeElement, page.input); assert.equal(page.input.value, '第一行草稿\n第二行草稿');
@@ -2057,24 +2059,13 @@ for(const timing of ['error-before-binding','error-after-binding'] as const) tes
   assert.equal(page.input.value,'设置期间保留的草稿');assert.equal(page.sessionId,other);assert.equal(requests,1);assert.equal(h.model.calls.length,0);
 });
 
-test('模板只改当前会话草稿，替换和撤销都不启动模型', {timeout: 20_000}, async t => {
-  const h = await setup(t), a = await h.native.open('draft-prompts');
+test('新会话直接显示输入框，编辑草稿不触发模型', {timeout: 20_000}, async t => {
+  const h = await setup(t), a = await h.native.open('plain-composer');
   const page = await h.open(a.token);
-  const click = (name: string) => {
-    const candidates = page.dom.window.document.querySelectorAll<HTMLButtonElement>('.draft-prompts button');
-    const button = Array.from(candidates).find(button => button.textContent === name);
-    assert.ok(button && !button.closest('[hidden]'));
-    button.click();
-  };
+  await page.wait(() => !page.input.disabled, 'composer ready');
+  assert.equal(page.dom.window.document.querySelector('.draft-prompts'), null);
+  assert.match(page.input.placeholder, /@.*\//);
   page.edit('原稿');
-  click('摘要');
-  assert.match(page.input.value, /^原稿\n请总结/);
-  click('替换原稿');
-  assert.doesNotMatch(page.input.value, /原稿/);
-  click('撤销');
   assert.equal(page.input.value, '原稿');
-  click('更多模板');
-  click('比较');
-  assert.match(page.input.value, /^原稿\n请比较/);
   assert.equal(h.model.calls.length, 0);
 });

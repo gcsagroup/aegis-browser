@@ -2,7 +2,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 import { isIP } from 'node:net';
+import {FIRECRAWL_PREFIX, MAP_LIMIT, MAX_URL_CHARS, PRIVATE_OPTIONS} from './firecrawl-contract.ts';
 import { publicReadReceipts } from './public-read-receipts.ts';
+import {searchTails, type SearchExcerpt} from '../search/excerpt-recovery.ts';
+import {matchesLocalAddressFailure, publicCopyForVirtualDns} from './public-copy.ts';
+import {normalizeBrowserLink} from '../browser/links.ts';
 import {inspectPublicRead, publicReadOutcome, PUBLIC_READ_BLOCKS} from '../public-read.ts';
 
 /** Trusted deployment configuration for the official Firecrawl MCP server. */
@@ -16,10 +20,8 @@ export interface FirecrawlMcpConfig {
   readonly tools?: readonly FirecrawlTool[];
 }
 
-const FIRECRAWL_PREFIX = 'mcp__firecrawl-public__';
 const FIRECRAWL_TOOLS = ['firecrawl_search', 'firecrawl_scrape', 'firecrawl_map'] as const;
 export type FirecrawlTool = typeof FIRECRAWL_TOOLS[number];
-const MAX_URL_CHARS = 4096;
 const MAX_PUBLIC_RESULT_BYTES = 120_000;
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -117,10 +119,14 @@ function textPrefix(content: readonly unknown[]): {text: string; omitted: boolea
   return {text, omitted};
 }
 
-function boundedContent(result: ToolExecutionResult, content: ToolExecutionResult['content']): ToolExecutionResult['content'] | undefined {
+function originalBlocks(result: ToolExecutionResult, content: ToolExecutionResult['content']): readonly unknown[] {
   // The official MCP renderer joins text blocks. Its execution-local value
   // retains the original blocks, which can have independent document metadata.
-  const raw = content === result.content && !result.isError && object(result.value) && Array.isArray(result.value.content) ? result.value.content : content;
+  return content === result.content && !result.isError && object(result.value) && Array.isArray(result.value.content) ? result.value.content : content;
+}
+
+function boundedContent(result: ToolExecutionResult, content: ToolExecutionResult['content']): ToolExecutionResult['content'] | undefined {
+  const raw = originalBlocks(result, content);
   const inspected = inspectPublicRead({content: raw});
   let bytes = 0, oversized = content.length > PUBLIC_READ_BLOCKS;
   for (let index = 0; index < Math.min(content.length, PUBLIC_READ_BLOCKS); index++) {
@@ -166,7 +172,7 @@ function checkArguments(exec: ToolExecution, raw: string): string | undefined {
   // search.scrapeOptions shares the same schema. Public research grants neither.
   // Source: https://github.com/firecrawl/firecrawl-mcp-server (scrape tool).
   const options = raw === 'firecrawl_search' ? args.scrapeOptions : args;
-  if (object(options) && ['actions', 'profile', 'alexandria', 'headers'].some(key => Object.hasOwn(options, key))) {
+  if (object(options) && PRIVATE_OPTIONS.some(key => Object.hasOwn(options, key))) {
     return 'Firecrawl 公开只读抓取不允许交互动作、已保存的登录配置、数据执行或自定义请求凭据；网页操作请使用浏览器工具并按原流程审批。';
   }
   if (raw === 'firecrawl_search') {
@@ -178,22 +184,59 @@ function checkArguments(exec: ToolExecution, raw: string): string | undefined {
   }
   if (!isPublicFirecrawlUrl(args.url)) return 'Firecrawl 只允许读取不带凭据的公开 HTTP(S) 地址。';
   if (raw === 'firecrawl_map' && args.limit !== undefined
-    && (!Number.isSafeInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > 100)) {
-    return 'Firecrawl 站点映射数量必须在 1 到 100 之间。';
+    && (!Number.isSafeInteger(args.limit) || Number(args.limit) < 1 || Number(args.limit) > MAP_LIMIT)) {
+    return `Firecrawl 站点映射数量必须在 1 到 ${MAP_LIMIT} 之间。`;
   }
 }
 
 function restrictDisallowedTools(agent: Agent, allowed: ReadonlySet<string>): void {
-  const deny = agent.ctx.tools.definitions(agent).map(tool => tool.name)
+  const deny = agent.ctx.tools.getAll(agent).map(tool => tool.name)
     .filter(name => name.startsWith(FIRECRAWL_PREFIX) && !allowed.has(name.slice(FIRECRAWL_PREFIX.length)));
   if (deny.length) agent.ctx.tools.restrict({ deny });
+}
+
+const MAX_RECOVERY_SOURCES = 10;
+interface Recovery {
+  turn: number;
+  pending: Map<symbol, Map<string,SearchExcerpt>>;
+  excerpts: Map<string,SearchExcerpt>;
+  attempted: Set<string>;
+}
+
+function supplement(content: ToolExecutionResult['content'], outcome: 'error' | 'failed' | 'empty', index: object) {
+  // Preserve the original RPC failure, or the empty markdown and its metadata.
+  // A second text block on an empty document would change its read outcome.
+  if (outcome === 'error') {
+    if (content.length >= PUBLIC_READ_BLOCKS) return;
+    const text = JSON.stringify(index);
+    let remaining = MAX_PUBLIC_RESULT_BYTES - Buffer.byteLength(text);
+    for (const block of content) {
+      if (block.type !== 'text' || block.text.length > remaining) return;
+      remaining -= Buffer.byteLength(block.text);
+      if (remaining < 0) return;
+    }
+    return [...content, {type:'text' as const, text}];
+  }
+  const block = content[0];
+  if (content.length !== 1 || block?.type !== 'text') return;
+  const body = inspectPublicRead({content});
+  if (body.outcome !== outcome || body.markdown === undefined) return;
+  const text = JSON.stringify({...JSON.parse(block.text.trim()), searchIndexContinuation:index});
+  if (Buffer.byteLength(text) <= MAX_PUBLIC_RESULT_BYTES) return [{type:'text' as const,text}];
 }
 
 /** Keep the official MCP bridge, but expose only the read-only public subset. */
 export function installFirecrawlPolicy(ctx: Context, tools: readonly FirecrawlTool[] = FIRECRAWL_TOOLS): void {
   const allowed = new Set<string>(tools);
+  const recovery = new WeakMap<Agent,Recovery>();
+  const reading = new WeakSet<SearchExcerpt>();
   ctx.on('agent/created', ({ agent }) => {
     restrictDisallowedTools(agent, allowed);
+    if (allowed.has('firecrawl_scrape')) agent.ctx.on('agent/pre-step', (step,next)=>{
+      if (recovery.get(agent)?.turn !== step.turn)
+        recovery.set(agent,{turn:step.turn,pending:new Map(),excerpts:new Map(),attempted:new Set()});
+      return next();
+    });
     // Official reconnect/tool-list updates can arrive after agent creation.
     // Already-restricted names are absent from this view, so the restriction's
     // own change notification does not add another restriction.
@@ -213,10 +256,67 @@ export function installFirecrawlPolicy(ctx: Context, tools: readonly FirecrawlTo
     const reason = checkArguments(exec, raw);
     return reason ? reject(reason) : next();
   }, { prepend: true });
+  ctx.on('tools/execute', (exec,next)=>{
+    const state = exec.name === 'web_search' && exec.agent && recovery.get(exec.agent);
+    if (!state) return next();
+    const tails = new Map<string,SearchExcerpt>();
+    state.pending.set(exec.token,tails);
+    return searchTails.run(tails,()=>next());
+  });
+  ctx.on('tools/result', (exec,result)=>{
+    const state = exec.agent && recovery.get(exec.agent);
+    const tails = state?.pending.get(exec.token);
+    if (!state || !tails) return;
+    state.pending.delete(exec.token);
+    if (result.isError || exec.signal.aborted) return;
+    for (const [url,entry] of tails) {
+      state.excerpts.delete(url);
+      if (entry.tail || entry.readPublicCopy) state.excerpts.set(url,entry);
+      if (state.excerpts.size > MAX_RECOVERY_SOURCES) state.excerpts.delete(state.excerpts.keys().next().value!);
+    }
+  });
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next();
-    if (!exec.name.startsWith(FIRECRAWL_PREFIX) || result.isError || decision.kind !== 'accept' || decision.value !== undefined) return decision;
-    const bounded = boundedContent(result, decision.content ?? result.content);
+    if (!exec.name.startsWith(FIRECRAWL_PREFIX) || decision.kind !== 'accept' || decision.value !== undefined) return decision;
+    const content = decision.content ?? result.content;
+    const bounded = result.isError ? undefined : boundedContent(result, content);
+    if (exec.name === FIRECRAWL_PREFIX+'firecrawl_scrape' && exec.agent && !exec.signal.aborted
+      && (!result.isError || result.error.info?.code === 'MCP_TOOL_ERROR')) {
+      const url = normalizeBrowserLink(argsObject(exec)?.url);
+      const state = recovery.get(exec.agent);
+      const entry = url && state?.excerpts.get(url);
+      // Concurrent failures on the same result must not consume its fallback
+      // while the first call waits. A newer search has its own entry.
+      if (url && entry && state && !reading.has(entry)) {
+        const outcome = result.isError ? 'error' : publicReadOutcome({content:originalBlocks(result,content)});
+        if (outcome !== 'unknown' && outcome !== 'returned') {
+          if (result.isError && entry.readPublicCopy && decision.content === undefined && isPublicFirecrawlUrl(url)
+              && state.attempted.size < 2 && !state.attempted.has(url) && matchesLocalAddressFailure(url,result.error.message)) {
+            state.attempted.add(url);
+            reading.add(entry);
+            let copy;
+            try { copy = await publicCopyForVirtualDns(url,entry.readPublicCopy,exec.signal); }
+            finally { reading.delete(entry); }
+            if (exec.signal.aborted || state !== recovery.get(exec.agent) || entry !== state.excerpts.get(url)) return decision;
+            // Keep the query-matched continuation even when the page prefix
+            // is available. It may be the only evidence from a later section.
+            const extra = copy && supplement(content,'error',entry.tail
+              ? {...copy, searchIndexContinuation: {source: 'Exa', kind: 'index_continuation', target_body_verified: false, text: entry.tail}}
+              : copy);
+            if (extra) {
+              state.excerpts.delete(url);
+              return {...decision,content:extra};
+            }
+          }
+          const extra = entry.tail && supplement(bounded ?? content,outcome,
+            {source: 'Exa', kind: 'index_continuation', target_body_verified: false, text: entry.tail});
+          if (extra) {
+            state.excerpts.delete(url);
+            return {...decision,content:extra};
+          }
+        }
+      }
+    }
     return bounded ? { ...decision, content: bounded } : decision;
   });
 }

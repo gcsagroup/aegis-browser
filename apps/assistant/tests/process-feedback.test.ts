@@ -44,6 +44,20 @@ test('unknown side effects remain a separate notice and cannot be called complet
  const {view}=mount(t);view.update(row.operations!,true,'completed',row.elapsedMs);assert.equal(row.operations![0]!.state,'unknown');assert.equal(view.element.hidden,true);assert.equal(view.element.querySelector('.execution-title'),null);assert.doesNotMatch(view.element.textContent ?? '',/已完成/);assert.equal(view.element.querySelector('button,.execution-list,.execution-item'),null);
 });
 
+test('normal presentation omits attempt history without resolving or rewriting unknown effects',()=>{
+ const s=trace();s.call('click','browser_action',{source_id:'A',operation:'click'});s.result('click',true);
+ s.add('assistant/message',{turn:1,step:2,message:{role:'assistant',content:[{type:'text',text:'我换了一个办法。'}]}});
+ s.add('turn/end',{turn:1,reason:{kind:'completed'}});
+ const diagnostic=projectTranscript(s.events).rows.find(r=>r.kind==='turn');
+ const visible=projectTranscript(s.events,{includeOperationHistory:false}).rows.find(r=>r.kind==='turn');
+ assert.ok(diagnostic?.kind==='turn'&&visible?.kind==='turn');
+ assert.match(diagnostic.actionNotice??'',/结果未确认/);
+ assert.equal(visible.actionNotice,undefined);
+ assert.deepEqual(visible.operations,diagnostic.operations,'presentation must retain every original effect fact');
+ assert.equal(visible.operations?.[0]?.state,'unknown');
+ assert.equal(visible.operations?.[0]?.resolved,undefined,'an answer is not proof that an earlier input resolved');
+});
+
 test('thinking requires a nonempty actual reasoning delta and never exposes its body',()=>{
  const s=trace();const live=(chunk:unknown)=>s.add('assistant/live-chunk',{turn:1,step:1,attemptId:'one',chunk});
  assert.equal(projectTranscript(s.events).progressText,'正在等待模型响应…');

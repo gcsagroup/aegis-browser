@@ -1,0 +1,61 @@
+From 4762dff8ee3cb2136a6b981af1b67509881947b1 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:29 +0800
+Subject: [PATCH] Aegis: recheck main page auto attach after commit
+
+---
+ .../devtools/browser_devtools_agent_host.cc   | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/content/browser/devtools/browser_devtools_agent_host.cc b/content/browser/devtools/browser_devtools_agent_host.cc
+index 639deec..a12d542 100644
+--- a/content/browser/devtools/browser_devtools_agent_host.cc
++++ b/content/browser/devtools/browser_devtools_agent_host.cc
+@@ -148,6 +148,7 @@ class BrowserDevToolsAgentHost::BrowserAutoAttacher final
+     } else {
+       if (have_observers_) {
+         DevToolsAgentHost::RemoveObserver(this);
++        pending_initial_pages_.clear();
+         shared_worker_devtools_manager_observation_.Reset();
+         service_worker_devtools_manager_observation_.Reset();
+       }
+@@ -163,11 +164,31 @@ class BrowserDevToolsAgentHost::BrowserAutoAttacher final
+     // are created, otherwise if they don't incur any network activity we'll
+     // never get a chance to throttle them (and auto-attach there).
+     if (ShouldAttachToTarget(host)) {
++      if (host->GetType() == DevToolsAgentHost::kTypePage &&
++          (host->GetURL().is_empty() || host->GetURL().IsAboutBlank())) {
++        pending_initial_pages_.insert(host->GetId());
++      }
+       DispatchAutoAttach(
+           host, wait_for_debugger_on_start() && !processing_existent_targets_);
+     }
+   }
+ 
++  // A popup can still be blank at creation. Offer the first nonblank
++  // commit through the same per-client filters, without pausing navigation.
++  // Do not reattach on later navigations after an explicit detach.
++  void DevToolsAgentHostNavigated(DevToolsAgentHost* host) override {
++    if (host->GetType() != DevToolsAgentHost::kTypePage ||
++        host->GetURL().is_empty() || host->GetURL().IsAboutBlank() ||
++        !pending_initial_pages_.erase(host->GetId()) || !IsMainFrameHost(host)) {
++      return;
++    }
++    DispatchAutoAttach(host, /*waiting_for_debugger=*/false);
++  }
++
++  void DevToolsAgentHostDestroyed(DevToolsAgentHost* host) override {
++    pending_initial_pages_.erase(host->GetId());
++  }
++
+   bool ShouldForceDevToolsAgentHostCreation() override { return true; }
+ 
+   static bool ShouldAttachToTarget(DevToolsAgentHost* host) {
+@@ -191,6 +212,7 @@ class BrowserDevToolsAgentHost::BrowserAutoAttacher final
+     return host == RenderFrameDevToolsAgentHost::GetFor(frame_tree_node);
+   }
+ 
++  std::set<std::string> pending_initial_pages_;
+   bool processing_existent_targets_ = false;
+   bool have_observers_ = false;
+   base::ScopedObservation<ServiceWorkerDevToolsManager, BrowserAutoAttacher>

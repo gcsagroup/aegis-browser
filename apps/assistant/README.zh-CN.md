@@ -28,12 +28,12 @@ CU再验收及外部调研：同会话基础14个页面目标全部达成，普�
 
 ## 固定版本
 
-- DSH 发行基线：**`0.2.2-rc.1`**。
-- 参考源码：[`fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`](https://github.com/deepseek-ai/deepseek-harness/tree/fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159)，用于核对契约；不声称它就是 npm 包的构建提交。
-- 实际已安装的官方 Client 图携带 `{ version: "0.2.2-rc.1", commit: "c59d10a" }`。此发行标记单独记录并由真实图回归核对，不修改官方标记或推断两个提交源码完全相同。
-- Host 启动锚点：官方 `@deepseek-ai/dsh-app-boot@0.2.2-rc.1`，发行包完整性写在 `runtime-version.json`。
-- 通用模型适配器：官方 `@deepseek-ai/dsh-llm-pi-ai@0.2.2-rc.1`。其传递依赖本次锁为 `@earendil-works/pi-ai@1.5.0`，不声称与参考源码当时的完整依赖闭包相同。
-- 本次所选 DSH 包逐个核对该提交的 package.json，使用精确版本；Cordis 是 `4.1.0`，相关 Cordis 插件是 `1.1.0`，不是一律填 DSH 版本。
+- DSH 发行基线：**`0.3.0-rc.2`**。
+- 参考源码：[`3c8592f5417a5cb74e52832ac656260f3a3b58ee`](https://github.com/deepseek-ai/deepseek-harness/tree/3c8592f5417a5cb74e52832ac656260f3a3b58ee)，用于核对契约；不声称它就是 npm 包的构建提交。
+- 实际已安装的官方 Client 图携带 `{ version: "0.3.0-rc.2", commit: "7196f87" }`。此发行标记单独记录并由真实图回归核对，不修改官方标记或推断两个提交源码完全相同。
+- Host 启动锚点：官方 `@deepseek-ai/dsh-app-boot@0.3.0-rc.2`，发行包完整性写在 `runtime-version.json`。
+- 通用模型适配器：官方 `@deepseek-ai/dsh-llm-pi-ai@0.3.0-rc.2`。其传递依赖本次锁为 `@earendil-works/pi-ai@1.9.0`，不声称与参考源码当时的完整依赖闭包相同。
+- 本次所选 DSH 包逐个核对该提交的 package.json，使用精确版本；Cordis 是 `4.2.0`，相关 Cordis 插件是 `1.2.0`，不是一律填 DSH 版本。
 - 当前 Node 最低 `24.22.1`（或 `26.12.1` 及以上的受支持版本）；文件阶段已验证 `24.22.1`，早期记录中的 `24.19.0` 仅代表当时验证。包管理器固定 `pnpm@9.15.0`。
 - `pnpm-lock.yaml` 属于助手自己；其中记录完整依赖树和 tarball integrity。安装使用 `--frozen-lockfile`，不自动跟随 `latest`。
 

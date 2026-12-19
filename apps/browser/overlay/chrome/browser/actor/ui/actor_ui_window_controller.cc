@@ -357,7 +357,10 @@ void ActorUiContentsContainerController::ApplyOverlayState(
   auto* workspace_tab = web_contents() ? tabs::TabInterface::MaybeGetFromContents(web_contents()) : nullptr;
   auto* workspace_controller = ActorUiTabControllerInterface::From(workspace_tab);
   const auto workspace_epoch = workspace_controller ? workspace_controller->GetAegisWorkspaceControlEpoch() : std::string();
-  overlay_->SetWorkspaceControlEpoch(workspace_epoch);
+  overlay_->SetWorkspaceControlEpoch(
+      workspace_epoch, workspace_controller &&
+          workspace_controller->GetAegisWorkspaceControlPhase() ==
+              AegisWorkspaceControl::Phase::kAssistant);
   if (!workspace_epoch.empty()) {
     // Workspace input uses the existing native paint-only cursor and must not
     // depend on a decorative WebUI animation completing before the next tool.

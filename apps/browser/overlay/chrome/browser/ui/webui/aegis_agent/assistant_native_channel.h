@@ -11,9 +11,12 @@
 #include "base/process/launch.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/threading/sequence_bound.h"
+#include "base/time/time.h"
 #include "base/values.h"
 
 namespace aegis::assistant {
+
+inline constexpr auto kWorkspaceActionBudget = base::Seconds(15);
 
 // Parent ends are overlapped on Windows. Child ends exist only during Launch;
 // all three standard handles must be explicitly inherited by that child alone.

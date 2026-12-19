@@ -1,6 +1,6 @@
 import {uiText} from '../ui-locale.ts';
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client';
-import { answerVersions, projectTranscript, type TranscriptEvent, type TranscriptRow } from './transcript.ts';
+import { answerVersions, observedFields, projectTranscript, type TranscriptEvent, type TranscriptRow } from './transcript.ts';
 import {assistantText} from './assistant-text.ts';
 
 /** Visible user materials only; no wire envelope, hidden context or image bytes. */
@@ -9,8 +9,8 @@ export function userMessageText(row: Extract<TranscriptRow, { kind: 'user' }>): 
     ...(row.images ?? []).map(image => uiText('export.image', {0: image.name || uiText('image.name')})), ...(row.files ?? []).map(file => uiText('export.attachment', {0: file.name}))].filter(Boolean).join('\n\n');
 }
 
-export function conversationText(events: readonly TranscriptEvent[], chosen: ReadonlyMap<number, number> = new Map()): string {
-  const { rows } = answerVersions(projectTranscript(events).rows, chosen);
+export function conversationText(events: readonly TranscriptEvent[], chosen: ReadonlyMap<number, number> = new Map(), fields?: ReturnType<typeof observedFields>): string {
+  const { rows } = answerVersions(projectTranscript(events, {fields}).rows, chosen);
   return rows.map(row => {
     if (row.kind === 'user') return `## ${uiText('export.user')}\n\n${userMessageText(row)}`;
     const links = new Map<string, string>();
@@ -26,6 +26,7 @@ export function conversationText(events: readonly TranscriptEvent[], chosen: Rea
 /** Read the complete official log at one fixed cut; never activate, replay or mutate it. */
 export async function readConversationText(binding: SessionBinding, chosen: ReadonlyMap<number, number>, signal: AbortSignal): Promise<string> {
   let cut: number | undefined = binding.eventSource.getSnapshot().entries.findLast(entry => entry.type === 'event')?.event.seq;
+  const fields = observedFields(binding);
   let before: number | undefined;
   const events: TranscriptEvent[] = [];
   while (true) {
@@ -45,5 +46,5 @@ export async function readConversationText(binding: SessionBinding, chosen: Read
     if (next === undefined || before !== undefined && next >= before) throw new Error(uiText('chat.incompleteHistory'));
     before = Number(next);
   }
-  return conversationText(events, chosen);
+  return conversationText(events, chosen, fields);
 }

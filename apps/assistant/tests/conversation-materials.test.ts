@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {conversationNative} from './support/conversation-native.ts';
 
 async function setup(t: {after(fn: () => Promise<void>): void}) {
-  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     captureReply(method,p){
       if(method==='context/capture-begin') {assert.equal(p.sessionId,'page-B');assert.equal(p.document.tabId,'B');return {captureId:'picker-B'};}
       if(method==='context/capture-status') return {captureId:'picker-B',state:'pending',finished:false,removedRegionIds:[],regions:[]};

@@ -8,7 +8,7 @@ import {BrowserContextError,type BrowserContextRegistry} from '../src/browser/co
 // Real adapter and framed transport; Native facts are controlled, not Chromium.
 async function setup(t:TestContext,version=2,extra?:Parameters<typeof conversationNative>[0]){
   const text='LOCAL-SHARED-ARTICLE';
-  const n=conversationNative({...extra,workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n=conversationNative({...extra,workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     linkedReadSupported:true,linkedViewReadVersion:version,
     pageReply(){return {text,page:{contentVersion:'b'.repeat(64),totalBytes:text.length,scanTruncated:false,offset:0,endOffset:text.length,
       nextOffset:null,text,matchCount:0,matches:[],sections:[],nextSectionIndex:null,status:'complete'}};}});

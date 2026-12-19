@@ -1,0 +1,387 @@
+From 67c64a725f9d4efbc350d506bee26a19330bbcd7 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:29 +0800
+Subject: [PATCH] Aegis: scope workspace deadlines and page dialogs
+
+---
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |  1 +
+ .../aegis_agent/assistant_browser_broker.cc   | 99 ++++++++++++++++++-
+ .../aegis_agent/assistant_native_channel.cc   | 13 ++-
+ .../aegis_agent/assistant_native_channel.h    |  3 +
+ .../aegis_agent/assistant_page_actions.h      |  4 +
+ .../tab_modal_dialog_manager.cc               | 47 +++++++++
+ .../tab_modal_dialog_manager.h                |  9 +-
+ 7 files changed, 170 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 1d09507..314c7be 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -171,6 +171,7 @@ source_set("impl") {
+     "//components/download/public/common:public",
+     "//components/optimization_guide/content/browser",
+     "//components/optimization_guide/proto:optimization_guide_proto",
++    "//components/javascript_dialogs",
+     "//components/sessions",
+     "//components/viz/common",
+     "//components/prefs",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 2afac45..2fca143 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_page_text.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h"
++#include "components/javascript_dialogs/tab_modal_dialog_manager.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
+ #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
+@@ -3828,6 +3829,14 @@ void AssistantBrowserBroker::CheckWorkspaceScreenshot(const std::string& context
+   if (reason.empty() && shot.capture && !shot.capture->GeometryCurrent()) reason = "viewport-changed";
+   if (!reason.empty()) CancelWorkspaceScreenshot(context_id, id, reason);
+ }
++namespace {
++bool PageDialogOpen(content::WebContents* contents) {
++  const auto* manager =
++      javascript_dialogs::TabModalDialogManager::FromWebContents(contents);
++  return manager && manager->HasBlockingDialog();
++}
++}  // namespace
++
+ void AssistantBrowserBroker::HandleWorkspaceScreenshot(
+     WindowContext& context, const std::string& rpc, const std::string& method,
+     const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
+@@ -3901,6 +3910,9 @@ void AssistantBrowserBroker::HandleWorkspaceScreenshot(
+   }
+   std::string reason; auto document = TabDocument(context, *target, reason);
+   if (!document) {std::move(reply).Run({}, reason); return;}
++  if (PageDialogOpen(document->tab->GetContents())) {
++    std::move(reply).Run({}, "page-dialog-open"); return;
++  }
+   auto shot = std::make_unique<WindowContext::WorkspaceScreenshot>();
+   shot->id = base::Uuid::GenerateRandomV4().AsLowercaseString(); shot->begin_rpc = rpc;
+   shot->surface = *surface; shot->session = *session; shot->request = *request; shot->token = *token;
+@@ -4060,6 +4072,11 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
+     std::move(reply).Run(base::DictValue().Set("targetId", id).Set("targetStamp", target_stamp), {}); return;
+   }
+   if (CapturePending(context) || ActiveCaptureCount() >= 4) {std::move(reply).Run({}, "unavailable"); return;}
++  // A modal dialog blocks renderer capture. Keep "show" available so the
++  // user can open the tab and respond; only decline the image request.
++  if (PageDialogOpen(contents.get())) {
++    std::move(reply).Run({}, "page-dialog-open"); return;
++  }
+   context.workspace_preview_rpc = rpc;
+   context.workspace_preview = std::make_unique<WorkspacePagePreview>(tab, document, current,
+       base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string cid,
+@@ -4462,6 +4479,9 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+   if (contents->GetController().GetPendingEntry() || !contents->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
+     std::move(reply).Run({}, "page-loading"); return;
+   }
++  if (PageDialogOpen(contents)) {
++    std::move(reply).Run({}, "page-dialog-open"); return;
++  }
+   const bool observing = query.FindString("operation") && *query.FindString("operation") == "observe";
+   auto prior = actions_.find(context.window_id);
+   if (prior != actions_.end() && !prior->second.runner->idle() &&
+@@ -4558,13 +4578,76 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+   }
+   // Keep the Actor argument independent of the callback-owned readback. C++
+   // may construct BindOnce (moving initial) before evaluating Run's arguments.
++  // Modal alerts block the renderer before normal post-click observation.
++  // Only the current, dispatched, controlled input may release a notification.
++  // No page text from an adopted user tab crosses this boundary.
++  auto alerts = std::make_shared<base::ListValue>();
++  base::ScopedClosureRunner watch;
++  if (ordinary_click && !control_epoch.empty() &&
++      context.workspace_control_owner.lock() == binding) {
++    watch = javascript_dialogs::TabModalDialogManager::WatchInputAlerts(
++        contents, base::BindRepeating(
++            [](base::WeakPtr<AssistantBrowserBroker> owner, const std::string& cid,
++               const std::string& rpc, const std::string& tab_id, const std::string& stamp,
++               content::WeakDocumentPtr native_document, const std::string& control_epoch,
++               std::weak_ptr<NavigationBinding> lease, std::shared_ptr<base::ListValue> alerts,
++               content::RenderFrameHost* frame, content::JavaScriptDialogType type,
++               const std::u16string& text) {
++              const auto live = lease.lock();
++              if (!owner || !live || live->ended || live->rpc != rpc ||
++                  live->workspace_control_epoch != control_epoch ||
++                  live->workspace_control_phase != "assistant" ||
++                  live->workspace_control_paused || live->workspace_stop_pending ||
++                  !live->workspace_actions ||
++                  !live->workspace_actions->DispatchingInput(rpc) ||
++                  native_document.AsRenderFrameHostIfValid() != frame ||
++                  alerts->size() >= 2)
++                return false;
++              const auto ctx = owner->contexts_.find(cid);
++              if (ctx == owner->contexts_.end() ||
++                  ctx->second->workspace_control_owner.lock() != live ||
++                  !owner->WorkspaceControlTargetCurrent(*ctx->second, *live, tab_id, stamp) ||
++                  !owner->RequestOwnerCurrent(*ctx->second, *live))
++                return false;
++              const bool dismiss = type == content::JAVASCRIPT_DIALOG_TYPE_ALERT &&
++                  owner->OwnedWorkspacePage(*ctx->second, live->session, tab_id, stamp);
++              auto alert = base::DictValue().Set("type",
++                  type == content::JAVASCRIPT_DIALOG_TYPE_ALERT ? "alert" :
++                  type == content::JAVASCRIPT_DIALOG_TYPE_CONFIRM ? "confirm" : "prompt");
++              alert.Set("disposition", dismiss ? "dismissed" : "requires-user");
++              if (dismiss) {
++                alert.Set("untrustedPageText", text.substr(0, 256));
++              } else {
++                // The renderer is blocked. Stop only this RPC after the dialog
++                // callback unwinds. Stop returns unknown, never a no-op claim.
++                base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++                    FROM_HERE, base::BindOnce(
++                        [](std::weak_ptr<NavigationBinding> lease, std::string rpc,
++                           std::string epoch, content::WeakDocumentPtr doc) {
++                          const auto item = lease.lock();
++                          auto* frame = doc.AsRenderFrameHostIfValid();
++                          if (item && frame && item->rpc == rpc && item->workspace_actions &&
++                              item->workspace_control_epoch == epoch &&
++                              item->workspace_control_phase == "assistant" &&
++                              PageDialogOpen(content::WebContents::FromRenderFrameHost(frame)))
++                            item->workspace_actions->CancelRequest(rpc);
++                        }, lease, rpc, control_epoch, native_document));
++              }
++              alerts->Append(std::move(alert));
++              return dismiss;
++            }, owner, cid, rpc, tab_id, stamp, native_document, control_epoch,
++            std::weak_ptr<NavigationBinding>(binding), alerts));
++  }
+   auto action_document = initial.Clone();
+   runner->Run(rpc, *action_tab, std::move(action_document), query,
+       base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string cid,
+           std::string window_id, std::string generation, std::string rpc,
+           std::shared_ptr<NavigationBinding> binding, std::string tab_id, std::string stamp,
+           content::WeakDocumentPtr native_document, base::DictValue initial,
++          std::string epoch, std::shared_ptr<base::ListValue> alerts,
++          base::ScopedClosureRunner watch,
+           AssistantNativeChannel::Reply reply, base::DictValue action, std::string error) {
++        watch.RunAndReset();
+         const bool matching = binding->rpc == rpc && binding->operation == "action";
+         if (matching && owner) {
+           const auto physical = owner->actions_.find(window_id);
+@@ -4596,10 +4679,19 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+         }
+         auto result = base::DictValue().Set("version", 1).Set("operation", "action")
+             .Set("actorGeneration", generation).Set("document", std::move(initial)).Set("action", std::move(action));
++        if (!alerts->empty() && owned &&
++            binding->workspace_control_phase == "assistant" &&
++            binding->workspace_control_epoch == epoch &&
++            context->second->workspace_control_owner.lock() == binding &&
++            owner->WorkspaceControlTargetCurrent(*context->second, *binding, tab_id, stamp) &&
++            native_document.AsRenderFrameHostIfValid() ==
++                context->second->tabs.at(tab_id)->tab->GetContents()->GetPrimaryMainFrame()) {
++          result.Set("pageAlerts", std::move(*alerts));
++        }
+         if (owned) result.Set("page", owner->WorkspacePageInfo(*context->second, tab_id));
+         std::move(reply).Run(std::move(result), {});
+       }, owner, cid, window_id, generation, rpc, binding, tab_id, stamp, native_document,
+-      std::move(initial), std::move(reply)),
++      std::move(initial), control_epoch, alerts, std::move(watch), std::move(reply)),
+       /*background_value_control=*/query.FindString("operation") && *query.FindString("operation") == "fill",
+       may_open_child, /*observed_shared_activation=*/false,
+       /*workspace_hover=*/true, control_epoch);
+@@ -4608,7 +4700,7 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+         base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string rpc,
+             std::shared_ptr<NavigationBinding> binding, std::shared_ptr<AssistantPageActions> runner) {
+           if (owner && binding->rpc == rpc && binding->workspace_actions == runner) runner->CancelRequest(rpc);
+-        }, owner, rpc, binding, runner), base::Seconds(15));
++        }, owner, rpc, binding, runner), kWorkspaceActionBudget);
+ }
+ 
+ void AssistantBrowserBroker::HandleWorkspace(
+@@ -6478,6 +6570,9 @@ void AssistantBrowserBroker::HandleRequest(
+ void AssistantBrowserBroker::StartReadExtraction(const std::string& id, content::WebContents* contents) {
+   const auto read = reads_.find(id);
+   if (read == reads_.end()) return;
++  if (PageDialogOpen(contents)) {
++    FinishRead(id, {}, false, "page-dialog-open"); return;
++  }
+   auto options = optimization_guide::DefaultAIPageContentOptions(true);
+   options->main_frame_only = true; options->exclude_form_and_editable_content = true;
+   options->require_complete_traversal = true;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index 0c5e7c6..e31532e 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -54,7 +54,7 @@ bool Exact(const base::DictValue& dict,
+ 
+ bool FixedError(const std::string& error) {
+   constexpr std::string_view errors[] = {
+-      "unavailable", "not-found", "unsupported-page", "no-current-page", "page-loading", "stale-document", "observation-required", "control-changed",
++      "unavailable", "not-found", "unsupported-page", "no-current-page", "page-loading", "page-dialog-open", "stale-document", "observation-required", "control-changed",
+       "not-shared", "scope-mismatch", "foreground-required", "canceled", "timeout",
+       "protocol-error", "range-exhausted", "invalid-target",
+       "service-lost", "no-selection", "selection-too-large",
+@@ -343,8 +343,15 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   const bool waits_for_actor_input =
+       *method == "context/action" && operation &&
+       (*operation == "click" || *operation == "approved-submit");
+-  const auto timeout = waits_for_actor_input ? base::Seconds(15)
+-                                            : base::Seconds(10);
++  // Workspace input is nested one level deeper than context/action.
++  // The runner owns cancellation. Reserve time for its stop acknowledgement
++  // before the channel or the host expires the same request.
++  const auto* outer = payload->FindString("operation");
++  const bool workspace_action = *method == "context/workspace" && outer &&
++                                *outer == "action" && operation;
++  const auto timeout = workspace_action
++      ? kWorkspaceActionBudget + base::Seconds(1)
++      : waits_for_actor_input ? base::Seconds(15) : base::Seconds(10);
+   timer->Start(FROM_HERE, timeout, base::BindOnce(
+       &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), *id, false));
+   inbound_.emplace(*id, std::move(timer));
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
+index d3623de..24c15c9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
+@@ -11,10 +11,13 @@
+ #include "base/process/launch.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/threading/sequence_bound.h"
++#include "base/time/time.h"
+ #include "base/values.h"
+ 
+ namespace aegis::assistant {
+ 
++inline constexpr auto kWorkspaceActionBudget = base::Seconds(15);
++
+ // Parent ends are overlapped on Windows. Child ends exist only during Launch;
+ // all three standard handles must be explicitly inherited by that child alone.
+ struct AssistantStdioPipes {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+index 803c7cc..96bac52 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+@@ -73,6 +73,10 @@ class AssistantPageActions {
+   // Physical identity survives tab moves; this is not a document/input grant.
+   bool TargetsTab(const tabs::TabInterface& tab) const;
+   bool HasPendingNavigation() const { return navigation_.has_value(); }
++  bool DispatchingInput(const std::string& rpc) const {
++    return rpc_ == rpc && busy_ && mutation_in_flight_ && !stopping_ &&
++           !pending_user_yield_ && !user_stop_requested_ && !control_pause_requested_;
++  }
+   bool UserStopRequested() const { return user_stop_requested_; }
+   bool ControlPauseRequested() const { return control_pause_requested_; }
+   // Workspace control transfer retains this SID/RID and the real ActorTask.
+diff --git a/components/javascript_dialogs/tab_modal_dialog_manager.cc b/components/javascript_dialogs/tab_modal_dialog_manager.cc
+index bffeb73..d849d95 100644
+--- a/components/javascript_dialogs/tab_modal_dialog_manager.cc
++++ b/components/javascript_dialogs/tab_modal_dialog_manager.cc
+@@ -7,6 +7,8 @@
+ #include <utility>
+ 
+ #include "base/feature_list.h"
++#include "base/supports_user_data.h"
++#include "content/public/browser/weak_document_ptr.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/memory/ptr_util.h"
+@@ -26,6 +28,12 @@ namespace javascript_dialogs {
+ 
+ namespace {
+ 
++const char kAlertWatchKey = 0;
++struct AlertWatch : base::SupportsUserData::Data {
++  TabModalDialogManager::AlertHandler handler;
++  base::WeakPtrFactory<AlertWatch> weak{this};
++};
++
+ AppModalDialogManager* GetAppModalDialogManager() {
+   return AppModalDialogManager::GetInstance();
+ }
+@@ -68,6 +76,22 @@ void TabModalDialogManager::SetDialogDismissedCallbackForTesting(
+   dialog_dismissed_ = std::move(callback);
+ }
+ 
++// A listener exists only during an individually authorized browser input.
++// Keep the registration on the tab, never on the profile or a process global.
++base::ScopedClosureRunner TabModalDialogManager::WatchInputAlerts(
++    content::WebContents* contents, AlertHandler handler) {
++  if (contents->GetUserData(&kAlertWatchKey))
++    return {};
++  auto watch = std::make_unique<AlertWatch>();
++  watch->handler = std::move(handler);
++  contents->SetUserData(&kAlertWatchKey, std::move(watch));
++  return base::ScopedClosureRunner(base::BindOnce(
++      [](base::WeakPtr<content::WebContents> tab) {
++        if (tab)
++          tab->RemoveUserData(&kAlertWatchKey);
++      }, contents->GetWeakPtr()));
++}
++
+ void TabModalDialogManager::RunJavaScriptDialog(
+     content::WebContents* alerting_web_contents,
+     content::RenderFrameHost* render_frame_host,
+@@ -81,6 +105,15 @@ void TabModalDialogManager::RunJavaScriptDialog(
+ 
+   content::WebContents* web_contents = WebContentsObserver::web_contents();
+ 
++  auto* registered = static_cast<AlertWatch*>(
++      web_contents->GetUserData(&kAlertWatchKey));
++  auto original_watch = registered ? registered->weak.GetWeakPtr() : nullptr;
++  const auto original_document = render_frame_host->GetWeakDocumentPtr();
++  const auto original_tab = web_contents->GetWeakPtr();
++  const bool may_report_alert =
++      original_watch && !dialog_ && !pending_dialog_ &&
++      render_frame_host == web_contents->GetPrimaryMainFrame() &&
++      render_frame_host->HasTransientUserActivation();
+   // Close any dialog already showing.
+   CloseDialog(DismissalCause::kSubsequentDialogShown, false, std::u16string());
+ 
+@@ -198,6 +231,7 @@ void TabModalDialogManager::RunJavaScriptDialog(
+                        false, std::u16string()));
+   }
+ 
++  auto original_dialog = dialog_;
+   delegate_->WillRunDialog();
+ 
+   // Message suppression is something that we don't give the user a checkbox
+@@ -206,6 +240,19 @@ void TabModalDialogManager::RunJavaScriptDialog(
+   // was doing, but now the user can just close the page.
+   *did_suppress_message = false;
+ 
++  // Preserve normal suppression and Safe Browsing notifications. Never dismiss
++  // a replacement dialog, a decision, or an alert pending in a background tab.
++  if (!original_tab || FromWebContents(original_tab.get()) != this)
++    return;
++  if (may_report_alert && original_watch && original_dialog &&
++      original_dialog.get() == dialog_.get() && dialog_callback_ &&
++      original_document.AsRenderFrameHostIfValid() == render_frame_host &&
++      original_tab->GetPrimaryMainFrame() == render_frame_host &&
++      original_watch->handler.Run(render_frame_host, dialog_type, truncated_message_text) &&
++      dialog_type == content::JAVASCRIPT_DIALOG_TYPE_ALERT) {
++    CloseDialog(DismissalCause::kHandleDialogCalled, false, std::u16string());
++    return;
++  }
+   if (!dialog_shown_.is_null())
+     std::move(dialog_shown_).Run();
+ }
+diff --git a/components/javascript_dialogs/tab_modal_dialog_manager.h b/components/javascript_dialogs/tab_modal_dialog_manager.h
+index 0931c0c..cfa3442 100644
+--- a/components/javascript_dialogs/tab_modal_dialog_manager.h
++++ b/components/javascript_dialogs/tab_modal_dialog_manager.h
+@@ -7,7 +7,8 @@
+ 
+ #include <memory>
+ 
+-#include "base/functional/callback_forward.h"
++#include "base/functional/callback.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/memory/sanitized_object.h"
+ #include "base/memory/weak_ptr.h"
+ #include "build/build_config.h"
+@@ -101,6 +102,12 @@ class TabModalDialogManager
+ 
+   ~TabModalDialogManager() override;
+ 
++  using AlertHandler = base::RepeatingCallback<bool(
++      content::RenderFrameHost*, content::JavaScriptDialogType, const std::u16string&)>;
++  static base::ScopedClosureRunner WatchInputAlerts(
++      content::WebContents* contents, AlertHandler handler);
++  bool HasBlockingDialog() const { return !dialog_callback_.is_null(); }
++
+   void BrowserActiveStateChanged();
+   void CloseDialogWithReason(DismissalCause reason);
+ 

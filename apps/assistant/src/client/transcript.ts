@@ -1,6 +1,10 @@
+import {parseBrowserTabsCloseReceipt} from '../browser/tab-commands.ts';
+import {insufficientCredit} from '../model-failure.ts';
+import {fieldViewKey, type FieldView} from '../browser/workspace-field.ts';
 import {uiText, uiLocale} from '../ui-locale.ts';
 import {toolPublicImages, type TurnImage} from '../images/public-images.ts';
-import {projectExecutionFacts, isToolCancellation, compactExecutionGroups, executionGroupText, workspaceResultTargets, type ExecutionRecord} from './execution-records.ts';
+import {projectExecutionFacts, isToolCancellation, compactExecutionGroups, executionGroupText, workspaceResultTargets, returnedWorkspaceTargets, type ExecutionRecord} from './execution-records.ts';
+import {isWorkspaceOpenCall} from '../browser/workspace-open-result.ts';
 import {continuationLabel} from '../continuation.ts';
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client';
 import type {} from '@deepseek-ai/dsh-llm-retry/types';
@@ -36,7 +40,7 @@ export interface TurnEvidence {
   unknownReadHosts?: string[];
 }
 export type TranscriptRow = { kind: 'user'; key: string; requestId?: string; command?: true; text: string; selections: readonly BrowserSelection[]; images?: readonly ImageAttachmentRef[]; imageMaterialReady?: boolean; files?: readonly FileAttachmentRef[] }
-  | { kind: 'turn'; key: string; turn: number; rootTurn?: number; questionId?: string; continued?: true; processScope?: true; endSeq?: number; endKind?: string; elapsedMs?: number; operations?: ExecutionRecord[]; workspaceTargets?: string[]; workspaceSteps?: {step: number; part?: number; targetIds: string[]}[]; workspacePreviewStep?: number; workspacePreviewPart?: number; ended: boolean; notice: string; imageNotice?: string; actionNotice?: string; budgetNotice?: string; answers: AssistantText[]; settlingStep?: number; files?: (DeliveredFile & { callId: string; step?: number })[]; images?: TurnImage[]; evidence: TurnEvidence };
+  | { kind: 'turn'; key: string; turn: number; rootTurn?: number; questionId?: string; continued?: true; processScope?: true; endSeq?: number; endKind?: string; elapsedMs?: number; operations?: ExecutionRecord[]; workspaceTargets?: string[]; workspaceCloseRequested?: boolean; workspaceRead?: PageReadingDisplay; workspaceSteps?: {read?: PageReadingDisplay; step: number; part?: number; targetIds: string[]; inventory?: boolean}[]; workspacePreviewStep?: number; workspacePreviewPart?: number; ended: boolean; notice: string; imageNotice?: string; actionNotice?: string; budgetNotice?: string; answers: AssistantText[]; settlingStep?: number; files?: (DeliveredFile & { callId: string; step?: number })[]; images?: TurnImage[]; evidence: TurnEvidence };
 const textOf = (blocks: readonly { type: string; text?: string }[]) => blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
 const hasAnswerText = (row: Extract<TranscriptRow, { kind: 'turn' }> | undefined) => row?.answers.some(answer => answer.text.trim()) ?? false;
 const skillLabel = (name: string) => ({ 'read-evidence': uiText('evidence.web'), 'compare-evidence': uiText('evidence.comparison'), 'browser-use': uiText('browser.actions') } as Record<string, string>)[name] || shortLabel(name);
@@ -57,7 +61,8 @@ function searchLabel(args: unknown): string | undefined {
 export type TranscriptEvent = ReturnType<SessionBinding['eventSource']['getSnapshot']>['entries'][number]['event'];
 export interface StopPresentation { readonly turn: number | undefined; readonly after: number }
 /** Classify formal model failures, never provider prose or business admission errors. */
-export function modelFailureNotice(code?: string): string {
+export function modelFailureNotice(code?: string, message?: unknown): string {
+  if (insufficientCredit(code, message)) return uiText('answer.balance');
   switch (code) {
     case 'CONTEXT_WINDOW_EXCEEDED': return uiText('model.contextExceeded');
     case 'TIMEOUT': return uiText('answer.timeout');
@@ -111,7 +116,11 @@ export function presentTurnProgress(entries: readonly { event: TranscriptEvent }
   return { stopping, hidden: !state.connected || !state.running || ended || writing && !stopping && !state.keepWhileWriting,
     text: stopping ? uiText('progress.stopping') : skill + (generating ? uiText('progress.generating') : current && facts.progressText || uiText('progress.preparing')) + elapsed };
 }
-export function projectTranscript(events: readonly TranscriptEvent[], options: {live?: boolean} = {}) {
+export function observedFields(binding: SessionBinding): FieldView | undefined {
+  return binding.session.projections.faceOf(fieldViewKey).getSnapshot() as FieldView | undefined;
+}
+
+export function projectTranscript(events: readonly TranscriptEvent[], options: {live?: boolean; includeOperationHistory?: boolean; fields?: FieldView} = {}) {
   const inputs = regenerationInputs(events);
   const durable = events.filter(event => event.type !== 'assistant/live-chunk');
   const publications = new Map(durable.flatMap(event => {
@@ -127,6 +136,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
   }
   const rows: TranscriptRow[] = [];
   const turnStarts = new Map<number, number>();
+  const supersededReplies = new Map<number, Set<number>>();
   const actionNoticeKeys = new Set<string>();
   const turns = new Map<number, Extract<TranscriptRow, { kind: 'turn' }>>();
   const budgetReasons = new Map<number, 'step-budget' | 'context-budget'>();
@@ -141,14 +151,16 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
   const finals = new Set<string>();
   const calls = new Set<string>();
   const pageCalls = new Set<string>();
-  const fileCalls = new Map<string, string>();
+  const previewClosures = new Map<string, 'closed' | 'close-requested'>();
+  const fileCalls = new Map<string, {name:string;open:boolean;args:string}>();
   const pending = new Map<string, { turn: number; query?: string; kind?: 'find' | 'read'; sourceId?: string }>();
   let activeTurn: number | undefined;
   let activeStep: number | undefined, thinkingInProgress = false;
   let modelRetry: (ModelRetryProgress & {retryId: string; step: number}) | undefined;
   let writingInProgress = false;
   let compactionId: string | undefined, browserTask: { sourceId?: string } | undefined;
-  const currentTools = new Map<string, ToolProgressDetails & { name: string; skill?: string; workspaceApproved?: boolean; approvalNotGranted?: boolean }>();
+  let navigationCount = 0;
+  const currentTools = new Map<string, ToolProgressDetails & { name: string; navigationCount?: number; skill?: string; workspaceApproved?: boolean; approvalNotGranted?: boolean }>();
   // Live arguments are model preparation, not a dispatched tool or a file receipt.
   const preparingTools=new Map<number,string|undefined>();
   let preparingAttempt:string|undefined;
@@ -180,13 +192,46 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
     if (message.source.kind === 'user') addQuestion(message.id, message.content, message.source.rpcId);
   };
   for (const event of events) {
-    if (event.type === 'tool/call') fileCalls.set(`${event.data.turn}:${event.data.step}:${event.data.callId}`, event.data.name);
+    if (event.type === 'tool/call') fileCalls.set(`${event.data.turn}:${event.data.step}:${event.data.callId}`,
+      {name:event.data.name,args:event.data.arguments,open:isWorkspaceOpenCall(event.data.name,event.data.arguments)});
     if (event.type === 'tool/result') {
-      const name = fileCalls.get(`${event.data.turn}:${event.data.step}:${event.data.message.toolCallId}`);
-      if ((name === 'browser_workspace' || name === 'browser_workspace_action' || name === 'browser_workspace_hover' || name === 'browser_workspace_screenshot') && !event.data.message.isError) {
-        const targets = workspaceResultTargets(event.data.message.content ?? []);
+      const call = fileCalls.get(`${event.data.turn}:${event.data.step}:${event.data.message.toolCallId}`),name=call?.name;
+      if (name === 'browser_workspace_close' && call && !event.data.message.isError) {
+        try {
+          const ids = JSON.parse(call.args)?.target_ids;
+          if (Array.isArray(ids) && ids.every(id => typeof id === 'string')) {
+            const receipt = parseBrowserTabsCloseReceipt(JSON.parse(textOf(event.data.message.content)), ids);
+            for (const {sourceId, status} of receipt.results) {
+              if (previewClosures.get(sourceId) === 'closed') continue;
+              if (status === 'closed' || status === 'close-requested') previewClosures.set(sourceId, status);
+              else previewClosures.delete(sourceId);
+            }
+          }
+        } catch { /* An unverified close must not remove a usable preview. */ }
+      }
+      if (name === 'browser_workspace' || name === 'browser_workspace_action' || name === 'browser_workspace_observe' || name === 'browser_workspace_hover' || name === 'browser_workspace_screenshot') {
+        const targets = event.data.message.isError ? returnedWorkspaceTargets(event,call?.args??'') : workspaceResultTargets(event.data.message.content ?? [],event.data.meta,call?.open);
         if (targets.length) {
-          (turn(event.data.turn).workspaceSteps ??= []).push({step: event.data.step,
+          let inventory = false, verifiedRead: PageReadingDisplay | undefined;
+          if (!event.data.message.isError && name === 'browser_workspace' && call && call.args.length <= 8192) {
+            try {
+              const args = JSON.parse(call.args);
+              inventory = args?.operation === 'list';
+              const read = args?.operation === 'read' && pageReadingDisplay(event.data.meta);
+              if (read && read.operation === 'read' && read.snippet.trim() && read.sourceId === args.target_id &&
+                  targets.length === 1 && targets[0] === read.sourceId) {
+                const receipt = JSON.parse(textOf(event.data.message.content));
+                if (receipt.operation === 'read' && receipt.documentId === read.documentId && receipt.url === read.url &&
+                    typeof receipt.view?.text === 'string' && receipt.view.text.startsWith(read.snippet) &&
+                    receipt.view.contentVersion === read.contentVersion) {
+                  verifiedRead = read;
+                  (turn(event.data.turn).evidence.reads ??= []).push(read);
+                }
+              }
+            } catch { /* No evidence from malformed or legacy calls. */ }
+          }
+          if (!inventory) for (const id of targets) previewClosures.delete(id);
+          (turn(event.data.turn).workspaceSteps ??= []).push({step: event.data.step, inventory, read: verifiedRead,
             part: workspaceParts.get(`${event.data.turn}:${event.data.step}:${event.data.message.toolCallId}`), targetIds: targets});
         }
       }
@@ -205,7 +250,9 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
         const args = JSON.parse(event.data.arguments);
         if (typeof args.name === 'string') skill = skillLabel(args.name);
       } catch { /* The official tool owns invalid arguments. */ }
-      currentTools.set(key, { name: event.data.name, skill, ...toolProgressDetails(event.data.arguments) });
+      const navigation = event.data.name === PLAYWRIGHT_WORKSPACE_TOOL_PREFIX + 'browser_navigate';
+      currentTools.set(key, { name: event.data.name, skill, ...toolProgressDetails(event.data.arguments),
+        ...navigation ? {navigationCount: ++navigationCount} : {} });
       if (BROWSER_ACTION_TOOLS.has(event.data.name))
         browserTask = toolProgressDetails(event.data.arguments);
     } else if (event.type === 'approval/asked' && event.data.toolName.startsWith(PLAYWRIGHT_WORKSPACE_TOOL_PREFIX)) {
@@ -258,7 +305,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       clearToolPreparation();retiredPreparingAttempts.clear();
       activeTurn = event.data.turn; activeStep = undefined; thinkingInProgress = false; hasCurrentContext = false;
       modelRetry = undefined;
-      writingInProgress = false; compactionId = undefined; browserTask = undefined; currentTools.clear(); workspaceApprovals.clear(); loadedSkills.clear();
+      writingInProgress = false; compactionId = undefined; browserTask = undefined; navigationCount = 0; currentTools.clear(); workspaceApprovals.clear(); loadedSkills.clear();
       // A claimed regeneration is already a new answer version before its first token.
       if (inputs.regenerations.has(activeTurn)) turn(activeTurn);
     }
@@ -290,6 +337,15 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
         // Presentation of the original human identity only. Do not turn this
         // publication into a new consumption or reassign the current turn.
         addQuestion(historical.source.originalId, historical.content, historical.source.originalInput.id);
+      }
+      // This Host message is admitted in the next step only when Done raced
+      // final generation. Only its immediately preceding reply is provisional.
+      const source = event.data.source;
+      if (source.kind === 'aegis-workspace-control-return' && source.turn === activeTurn &&
+          activeStep !== undefined && settled.has(`${source.turn}:${activeStep - 1}`)) {
+        const steps = supersededReplies.get(source.turn) ?? new Set<number>();
+        steps.add(activeStep - 1);
+        supersededReplies.set(source.turn, steps);
       }
       const sharing = readTaskTabSharingFact(event.data.source);
       if (sharing && turns.has(sharing.turn)) {
@@ -432,7 +488,7 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
           const code = event.data.reason.error?.code;
           row.notice = code === BROWSER_FINAL_TOOL_CALL
             ? [row.notice, uiText('answer.finalizationFailed')].filter(Boolean).join(' ')
-            : modelFailureNotice(code);
+            : modelFailureNotice(code, event.data.reason.error?.message);
           break;
         }
         case 'aborted': row.notice ||= event.data.reason.reason?.kind === 'hook'
@@ -454,13 +510,26 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
       if (activeTurn === event.data.turn) activeTurn = undefined;
     }
   }
+  // Keep the original events. If continuation fails, is cancelled or ends
+  // without a replacement, retain the last available explanation.
+  for (const [id, steps] of supersededReplies) {
+    const row = turns.get(id);
+    if (!row) continue;
+    const replaced = row.endKind === 'completed' && row.answers.some(a =>
+      a.step !== undefined && a.step > Math.max(...steps) && settled.has(`${id}:${a.step}`) && a.text.trim());
+    if (!row.ended || replaced) row.answers = row.answers.filter(a => a.step === undefined || !steps.has(a.step));
+  }
   for (const [id, reason] of budgetReasons) {
     const row = turn(id);
+    if (row.endKind === 'max-tokens' && hasAnswerText(row)) {
+      row.notice = uiText('progress.continueInterrupted');
+      continue;
+    }
     row.budgetNotice = reason === 'context-budget' ? uiText('action.contextExhausted')
-      : row.ended ? uiText('action.finalized') : uiText('action.finalizing');
+      : uiText(row.ended ? 'progress.stepLimit' : 'progress.organizing');
   }
   // The same formal fold owns record state and pending approval identity.
-  const execution = projectExecutionFacts(events, options.live ? activeTurn : undefined);
+  const execution = projectExecutionFacts(events, options.live ? activeTurn : undefined,options.fields,activeStep);
   const declined = new Set((activeTurn === undefined ? [] : execution.records.get(activeTurn) ?? [])
     .filter(record => record.state === 'not-approved' && !record.settled).map(record => record.key));
   // A rejected Native continuation is still an outstanding tool, not an active
@@ -481,6 +550,8 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
   let progressText = activeTurn === undefined ? '' : turns.get(activeTurn)?.budgetNotice && !modelRetry
     ? budgetReasons.get(activeTurn) === 'step-budget' ? uiText('progress.organizing')
       : turns.get(activeTurn)!.budgetNotice + uiText('progress.consolidating') : taskProgress(progressFacts);
+  if (progressPhase === 'model' && execution.received && !writingInProgress && activeTurn !== undefined && !turns.get(activeTurn)?.budgetNotice)
+    progressText = uiText(execution.received);
   for (const [id, operations] of execution.records) {
     const row = turn(id); row.operations = operations;
     if (id === activeTurn && !row.budgetNotice && ['tool', 'search', 'read'].includes(progressPhase)) {
@@ -492,10 +563,25 @@ export function projectTranscript(events: readonly TranscriptEvent[], options: {
     }
   }
   const ordered = orderTranscriptRows(rows, events, activeTurn, inputs);
+  // Retire the card, not just its last ID. Otherwise an unrelated tab takes its place.
+  if (previewClosures.size) for (const row of ordered.rows) {
+    if (row.kind !== 'turn') continue;
+    const id = row.workspaceTargets?.at(-1);
+    if (!id) continue;
+    const status = previewClosures.get(id);
+    if (status === 'close-requested') row.workspaceCloseRequested = true;
+    if (status === 'closed') {
+      row.workspaceTargets = undefined;
+      row.workspacePreviewStep = row.workspacePreviewPart = undefined;
+    }
+  }
   // Steering splits a formal turn into user-owned segments. Generate operation
   // history only after that split, so an old unresolved action stays with its
   // own question instead of being copied onto a later, recovered segment.
-  for (const row of ordered.rows) if (row.kind === 'turn') {
+  // This is diagnostic history of individual attempts, not the task outcome.
+  // Normal chat keeps the same operation facts and explicit user-action
+  // notices, while exports/diagnostics can retain this detailed prose.
+  for (const row of ordered.rows) if (options.includeOperationHistory !== false && row.kind === 'turn') {
     const notices = (row.operations ?? []).filter(operation => !actionNoticeKeys.has(operation.key) && !operation.readOnly && !operation.resolved
       && (operation.state === 'not-dispatched' ? row.ended && !operation.resolved
         : ['failed', 'unknown', 'not-approved'].includes(operation.state) && (operation.settled || row.ended))).map(operation => operation.text);

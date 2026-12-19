@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types';
@@ -109,7 +110,7 @@ export function installPlaywrightPDFReader(ctx: Context, agent: Agent, requestId
   ctx.on('session/event', (session, event) => {
     if (session === agent.session && event.type === 'turn/end') cached = undefined;
   });
-  ctx.tools.register(defineTool({
+  registerConditionalTool(ctx, defineTool({
     name: prefix + readPDFTool,
     description: '读取当前独立浏览器已打开的 PDF 正文。使用观察得到的 PDF 页面 URL，按 nextOffset 分段读取。返回页标和可提取文字，扫描图及公式排版可能缺失。此工具仅阅读页面中的 PDF。',
     parameters: { url: { type: 'string', required: true }, offset: { type: 'number' } },

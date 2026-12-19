@@ -1,0 +1,114 @@
+From ab5cf5bb78b086ee748f55ee100e6e791274bbba Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:28 +0800
+Subject: [PATCH] Aegis: preserve workspace navigation bindings
+
+---
+ .../aegis_agent/assistant_browser_broker.cc   | 17 ++++--
+ .../assistant_workspace_browsertest.cc        | 53 +++++++++++++++++++
+ 2 files changed, 66 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index d364ee2..50af471 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -2712,15 +2712,24 @@ void AssistantBrowserBroker::HandleNavigationBind(
+           context.selection_stamp == *current_source->FindString("expectedSelectionStamp") &&
+           row->second->linked_read_stamp == *current_source->FindString("sourceStamp")) {
+         const auto url = page->GetLastCommittedURL();
++        const auto visible_url = page->GetVisibleURL();
+         if (!metadata->workspace_owner().empty() && metadata->workspace_owner() != *session) {
+           view.current_source_fact.Set("reason", "scope-mismatch");
+-        } else if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) {
++        } else if (!visible_url.is_valid() || !visible_url.SchemeIsHTTPOrHTTPS() ||
++                   visible_url.has_username() || visible_url.has_password() || visible_url.spec().size() > 4096) {
+           view.current_source_fact.Set("reason", "unsupported-page");
+-        } else if (page->GetController().GetPendingEntry() || !page->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
+-          view.current_source_fact.Set("reason", "page-loading");
+         } else {
+           auto info = WorkspacePageInfo(context, id);
+-          if (!info.FindString("documentId")) {
++          // The selected tab's checked identity is independent of readable
++          // document authority. Keep HTTP loading/error metadata, but never
++          // mint a CurrentSourceWitness or expose a document through it.
++          auto identity = info.Clone();
++          identity.Set("documentId", base::Value());
++          view.current_source_fact.Set("page", std::move(identity));
++          if (page->GetController().GetPendingEntry() || !page->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
++            view.current_source_fact.Set("reason", "page-loading");
++          } else if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password() ||
++                     !info.FindString("documentId")) {
+             view.current_source_fact.Set("reason", "unsupported-page");
+           } else {
+             view.current_source = NavigationBinding::CurrentSourceWitness{id,
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 39d8d75..64d71e7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -1256,6 +1256,58 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, CurrentSourceAdoptionKeeps
+   Rpc("context/navigation-end", Owner("after-adoption-chat", next));
+ }
+ 
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, PendingCurrentSourceKeepsVisibleIdentityWithoutPageAuthority) {
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("chrome://newtab/")));
++  auto* contents = browser()->GetActiveTabInterface()->GetContents();
++  const GURL url = server_.GetURL("/pending-download");
++  contents->GetController().LoadURL(url, content::Referrer(), ui::PAGE_TRANSITION_TYPED, std::string());
++  pending_->WaitForRequest(); ASSERT_TRUE(contents->GetController().GetPendingEntry());
++  const auto selector = CurrentSelector(); ASSERT_FALSE(selector.empty());
++  const auto binding = BindCurrent("pending-current-source", selector);
++  const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
++  ASSERT_EQ("unavailable", *fact->FindString("status"));
++  ASSERT_EQ("page-loading", *fact->FindString("reason"));
++  const auto* page = fact->FindDict("page"); ASSERT_TRUE(page);
++  EXPECT_EQ(*selector.FindString("sourceId"), *page->FindString("targetId"));
++  EXPECT_EQ(*selector.FindString("sourceStamp"), *page->FindString("targetStamp"));
++  EXPECT_EQ(url.spec(), *page->FindString("url"));
++  ASSERT_TRUE(page->Find("documentId")); EXPECT_TRUE(page->Find("documentId")->is_none());
++  EXPECT_EQ(0u, List("pending-current-source", binding).FindList("pages")->size());
++  Work("pending-current-source", binding, base::DictValue().Set("operation", "control"));
++  Work("pending-current-source", binding, base::DictValue().Set("operation", "adopt_current"), "page-loading");
++  const auto* data = AssistantTabData::FromWebContents(contents); ASSERT_TRUE(data);
++  EXPECT_TRUE(data->workspace_owner().empty()); EXPECT_TRUE(data->shared().empty());
++  Rpc("context/navigation-end", Owner("pending-current-source", binding));
++  pending_->Send("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\n\r\n<p>new target</p>"); pending_->Done();
++  ASSERT_TRUE(content::WaitForLoadStop(contents));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, ErrorCurrentSourceKeepsIdentityWithoutPageAuthority) {
++  const GURL url("http://127.0.0.1:1/identity-only");
++  // Chromium 158 returns the committed RenderFrameHost, including an error
++  // document. A non-null result alone does not prove successful page loading.
++  auto* error_frame = ui_test_utils::NavigateToURL(browser(), url);
++  ASSERT_TRUE(error_frame); ASSERT_TRUE(error_frame->IsErrorDocument());
++  auto* contents = browser()->GetActiveTabInterface()->GetContents();
++  ASSERT_TRUE(contents->GetPrimaryMainFrame()->IsErrorDocument());
++  const auto selector = CurrentSelector(); ASSERT_FALSE(selector.empty());
++  const auto binding = BindCurrent("error-current-source", selector);
++  const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
++  ASSERT_EQ("unavailable", *fact->FindString("status"));
++  ASSERT_EQ("unsupported-page", *fact->FindString("reason"));
++  const auto* page = fact->FindDict("page"); ASSERT_TRUE(page);
++  EXPECT_EQ(*selector.FindString("sourceId"), *page->FindString("targetId"));
++  EXPECT_EQ(*selector.FindString("sourceStamp"), *page->FindString("targetStamp"));
++  EXPECT_EQ(url.spec(), *page->FindString("url"));
++  ASSERT_TRUE(page->Find("documentId")); EXPECT_TRUE(page->Find("documentId")->is_none());
++  EXPECT_EQ(0u, List("error-current-source", binding).FindList("pages")->size());
++  Work("error-current-source", binding, base::DictValue().Set("operation", "control"));
++  Work("error-current-source", binding, base::DictValue().Set("operation", "adopt_current"), "unsupported-page");
++  const auto* data = AssistantTabData::FromWebContents(contents); ASSERT_TRUE(data);
++  EXPECT_TRUE(data->workspace_owner().empty()); EXPECT_TRUE(data->shared().empty());
++  Rpc("context/navigation-end", Owner("error-current-source", binding));
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, UnsupportedCurrentSourceKeepsItsNativeReasonAndDoesNotGrantPageAuthority) {
+   int round = 0;
+   for (const auto* url : {"about:blank", "chrome://newtab/"}) {
+@@ -1270,6 +1322,7 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, UnsupportedCurrentSourceKe
+     const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
+     ASSERT_EQ("unavailable", *fact->FindString("status"));
+     ASSERT_EQ("unsupported-page", *fact->FindString("reason"));
++    EXPECT_FALSE(fact->contains("page"));
+     Work(rid, binding, base::DictValue().Set("operation", "control"));
+     for (int attempt = 0; attempt < 2; ++attempt)
+       Work(rid, binding, base::DictValue().Set("operation", "adopt_current"), "unsupported-page");

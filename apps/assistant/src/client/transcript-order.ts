@@ -80,7 +80,7 @@ export function orderTranscriptRows(rows: readonly TranscriptRow[], events: read
       if (existing) { if (compare(point.at, existing.at) < 0) existing.at = point.at; return existing; }
       const value = { owner: point.owner, at: point.at, row: { ...original, rootTurn: point.owner ? point.owner.rootTurn : original.rootTurn,
         questionId: point.owner?.id, answers: [], files: undefined, images: undefined, operations: undefined,
-        workspaceSteps: undefined, workspaceTargets: undefined, workspacePreviewStep: undefined, workspacePreviewPart: undefined,
+        workspaceRead: undefined, workspaceSteps: undefined, workspaceTargets: undefined, workspacePreviewStep: undefined, workspacePreviewPart: undefined,
         notice: '', imageNotice: undefined, actionNotice: undefined, budgetNotice: undefined,
         evidence: { searches: [] } } as TurnRow };
       groups.set(id, value); return value;
@@ -108,6 +108,9 @@ export function orderTranscriptRows(rows: readonly TranscriptRow[], events: read
         row.workspacePreviewStep = activity.step; row.workspacePreviewPart = activity.part;
       }
       const previous = row.workspaceTargets ?? [], targets = activity.targetIds;
+      // An inventory has no selected result. Never replace a specific page with a sibling.
+      if (activity.inventory && previous.length) continue;
+      row.workspaceRead = activity.read;
       row.workspaceTargets = (targets.length === 1 ? [...previous.filter(id => id !== targets[0]), targets[0]!]
         : [...new Set([...previous, ...targets])]).slice(-10);
     }

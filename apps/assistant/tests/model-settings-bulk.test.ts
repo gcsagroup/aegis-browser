@@ -33,7 +33,8 @@ test('actual settings bulk discovery saves more than 64 models and the official 
         const payload = JSON.parse(raw) as Record<string, unknown>; probes.push(payload);
         assert.equal(payload.model, advertised[0]!.id); assert.equal(payload.max_completion_tokens, 64);
         assert.equal(payload.max_tokens, undefined, 'the generic OpenAI adapter uses its declared completion cap field');
-        assert.deepEqual(payload.messages, [{role: 'user', content: 'Reply with OK.'}]);
+        assert.deepEqual((payload.tools as {function:{name:string}}[]).map(tool=>tool.function.name), ['connection_check']);
+        assert.deepEqual(payload.messages, [{role: 'user', content: [{type: 'text', text: 'Call connection_check with code 37.'}]}]);
         response.setHeader('content-type', 'text/event-stream');
         response.end('data: '+JSON.stringify({id: 'fixture-probe', object: 'chat.completion.chunk', model: payload.model,
           choices: [{index: 0, delta: {role: 'assistant', content: 'OK'}, finish_reason: 'stop'}]})+'\n\ndata: [DONE]\n\n');

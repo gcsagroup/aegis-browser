@@ -12,28 +12,45 @@ import {FixtureModel} from './support/runtime.ts';
 import {conversationNative} from './support/conversation-native.ts';
 import {openAppTestPage} from './support/app-page.ts';
 import type {SessionId} from '@deepseek-ai/dsh-session/types';
+import {BROWSER_TURN_SECTION} from '../src/browser/turn-context.ts';
+import {BROWSER_MODEL_CONTEXT_SCHEMA} from '../src/browser/model-context.ts';
 
 // Actual composer/HTTP/official Host path; Native and model are controlled.
 // No mode-button interaction and no instruction about the model's tool order.
-for (const scenario of ['normal','background-open','lost-before-host','late-error-after-accept','edit-branch','edit-held','edit-lost','edit-stop'] as const)
+for (const scenario of ['normal','background-open','candidate-refused','lost-before-host','late-error-after-accept','edit-branch','edit-held','edit-lost','edit-stop'] as const)
 test(`ordinary composer uses one official chat and a frozen source: ${scenario}`, {timeout:30000},async t=>{
   const root=fileURLToPath(new URL('../.artifacts/workspace-default-entry/',import.meta.url));await mkdir(root,{recursive:true});
   const dataRoot=await mkdtemp(join(root,'profile-'));
-  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+    ...(scenario==='normal'?{workspaceScreenshotVersion:1}:{}),
     workspaceReply(payload){
       if(payload.operation==='control')return {version:1,operation:'control',epoch:'default-control',phase:'assistant'};
+      if(scenario==='candidate-refused'){
+        if(payload.operation==='navigate')throw Error('stale-document');
+        assert.equal(payload.operation,'list');
+        return {version:1,operation:'list',selectionStamp:'selection',pages:[]};
+      }
       assert.equal(scenario,'background-open'); assert.equal(payload.operation,'open');
       return {version:1,operation:'open',selectionStamp:'original-selection',dispatch:'dispatched',createdTabId:'background-B',
         targetId:'background-B',targetStamp:'background-stamp',navigation:{status:'committed',url:payload.url},presentation:{status:'background'}};
     },
     bindReply(reply,payload){return payload.currentSource?{...reply,currentSource:{status:'ready',page:{targetId:payload.currentSource.sourceId,
       targetStamp:payload.currentSource.sourceStamp,url:'https://example.test/original',title:'Original page',documentId:'document-A'}}}:reply;}});
-  const fixture=scenario==='background-open'?new class extends FixtureModel {
+  const fixture=scenario==='background-open'||scenario==='candidate-refused'?new class extends FixtureModel {
     override async *stream(options:GenerateOptions):AsyncIterable<StreamChunk>{
       if(!this.calls.length){this.calls.push(options);
+        let args:Record<string,string>={operation:'open',url:'https://x.com/thsottiaux'};
+        if(scenario==='candidate-refused'){
+          const snapshot=options.messages.flatMap(message=>String(message.source?.kind)==='runtime-context'
+            ? (message.source as {sections?:readonly {name:string;text:string}[]}).sections??[]:[])
+            .find(section=>section.name===BROWSER_TURN_SECTION);
+          assert.ok(snapshot);
+          const candidate=JSON.parse(snapshot.text).workspaceCurrentSource.page;
+          args={operation:'navigate',url:'https://example.test/original#topic',target_id:candidate.targetId,target_stamp:candidate.targetStamp};
+        }
         yield {type:'block-start',index:0,blockType:'tool-call'};
-        yield {type:'block-end',index:0,block:{type:'tool-call',id:ToolCallId('background-open'),name:'browser_workspace',
-          arguments:JSON.stringify({operation:'open',url:'https://x.com/thsottiaux'})}};
+        yield {type:'block-end',index:0,block:{type:'tool-call',id:ToolCallId(scenario),name:'browser_workspace',
+          arguments:JSON.stringify(args)}};
         yield {type:'finish',reason:{kind:'tool-calls'}};return;
       }
       yield*super.stream(options);
@@ -87,7 +104,7 @@ test(`ordinary composer uses one official chat and a frozen source: ${scenario}`
     assert.equal(fixture.calls.length,0);assert.equal(page.input.value,'帮我看看tibo最近有没有什么新消息');
     assert.equal((await host.sessionQuery.readSession(sid)).events.some(row=>row.type==='user/message'),false);return;
   }
-  await page.wait(()=>fixture.calls.length===(scenario==='background-open'?2:1)&&page!.button('stop').hidden&&page!.input.value==='','ordinary official acceptance');
+  await page.wait(()=>fixture.calls.length===(scenario==='background-open'||scenario==='candidate-refused'?2:1)&&page!.button('stop').hidden&&page!.input.value==='','ordinary official acceptance');
   if(scenario==='late-error-after-accept'){
     receipt.resolve();await page.wait(()=>returnedLateError,'late error returned');await delay(100);
     assert.equal(page.element('status').classList.contains('error'),false,'a late bad receipt cannot override official Inbox acceptance');
@@ -98,7 +115,27 @@ test(`ordinary composer uses one official chat and a frozen source: ${scenario}`
     view:n.fact(surface.id),requests:n.native.requests.filter(row=>row.method==='context/navigation-bind'||row.method==='context/workspace').map(row=>({method:row.method,purpose:row.payload.purpose,operation:row.payload.operation,currentSource:row.payload.currentSource}))}));
   assert.ok(tools.includes('browser_workspace_action'),'ordinary entry must offer the negotiated work-page actor');
   const modelContext=fixture.calls[0]!.messages.flatMap(message=>message.content.filter(block=>block.type==='text').map(block=>block.text)).join('\n');
-  assert.match(modelContext,/capabilities\.pageActions只描述共享来源/,'the shared-source scope must not claim the independent workspace is disabled');
+  const section=fixture.calls[0]!.messages.flatMap(message=>String(message.source?.kind)==='runtime-context'
+    ? (message.source as {sections?:readonly {name:string;text:string}[]}).sections??[]:[])
+    .find(section=>section.name===BROWSER_TURN_SECTION);
+  assert.ok(section,'the actual model input contains the frozen source-scope section');
+  const sourceContext=JSON.parse(section.text);
+  assert.equal(sourceContext.schema,BROWSER_MODEL_CONTEXT_SCHEMA);
+  assert.equal(Object.hasOwn(sourceContext,'status'),false);assert.equal(Object.hasOwn(sourceContext,'capabilities'),false);
+  assert.equal(sourceContext.sourceScope.status,'unavailable');
+  assert.equal(sourceContext.sourceScope.capabilities.pageRead,false);assert.equal(sourceContext.sourceScope.capabilities.pageActions,false);
+  assert.equal(sourceContext.workspaceCurrentSource.status,'ready');
+  assert.equal(sourceContext.workspaceCurrentSource.page.targetId,'original-A');
+  const controlRow=modelContext.split('\n').findLast(row=>row.startsWith('{"kind":"aegis-workspace-control"'));
+  assert.ok(controlRow);
+  const route=JSON.parse(controlRow).currentViewport;
+  if(scenario==='normal'){
+    assert.ok(tools.includes('browser_workspace_screenshot'));
+    assert.equal(route?.targetId,'original-A');
+    assert.equal(route?.pixels,'not-included');
+    assert.deepEqual(route?.entryIfUnbound,{tool:'browser_workspace',arguments:{operation:'adopt_current'}});
+    assert.equal(route?.captureAfterBinding,'browser_workspace_screenshot');
+  }else assert.equal(route,undefined);
   assert.doesNotMatch(modelContext,/用户接管期间等待明确交还/,'a stable human owner must not instruct the entire answer to wait');
   assert.equal(tools.includes('browser_navigate'),false,'the ordinary background path must not retain the old front-page navigator');
   assert.ok(JSON.stringify(fixture.calls[0]!.tools?.find(tool=>tool.name==='browser_workspace')?.parameters).includes('adopt_current'),
@@ -109,7 +146,28 @@ test(`ordinary composer uses one official chat and a frozen source: ${scenario}`
   assert.equal(bound?.payload.currentSource?.sourceId,'original-A','the original page selector must be frozen at admission');
   assert.equal(n.native.requests.slice(beforeSend).some(row=>['context/read','context/action','context/pins'].includes(row.method)),false,
     'an identity candidate does not authorize reading or input before adoption');
+  if(scenario==='candidate-refused'){
+    const tool=fixture.calls[1]!.messages.findLast(m=>m.role==='tool');
+    assert.ok(tool?.role==='tool'&&tool.isError);
+    const response=tool.content.filter(b=>b.type==='text').map(b=>b.text).join('\n');
+    assert.match(response,/stale-document/);
+    assert.match(response,/adopt_current/);
+    assert.deepEqual(n.native.requests.slice(beforeSend).filter(r=>r.method==='context/workspace'&&r.payload.operation!=='control')
+      .map(r=>r.payload.operation),['navigate','list']);
+  }
+  assert.equal(page.element('messages').querySelector('.resume-workspace,.reopen-workspace'),null);
   if(scenario==='background-open'){
+    const retry=page.element('messages').querySelector<HTMLButtonElement>('.retry-answer')!;
+    assert.equal(retry.textContent?.trim(),'');
+    assert.ok(retry.getAttribute('aria-label'));
+    assert.ok(page.element('messages').querySelector('.answer-actions .copy-answer'));
+    assert.ok(page.element('messages').querySelector('.workspace-preview-open'));
+    page.edit('Continue on the current page');
+    assert.ok(!page.button('send').disabled);
+    assert.equal(fixture.calls.length,2,'typing cannot dispatch another request');
+    page.button('send').click();
+    await page.wait(()=>fixture.calls.length===3&&page!.button('stop').hidden,'reviewed follow-up delivered');
+    assert.ok(fixture.calls[2]!.tools?.some(tool=>tool.name==='browser_workspace'),'fresh user submission offers workspace tools');
     assert.equal(n.native.requests.filter(row=>row.method==='context/workspace'&&row.payload.operation==='open').length,1);
     assert.equal(n.native.requests.some(row=>row.method==='context/navigation'&&row.payload.operation==='navigate'),false);
     const state=await n.native.browser.state(surface.id);

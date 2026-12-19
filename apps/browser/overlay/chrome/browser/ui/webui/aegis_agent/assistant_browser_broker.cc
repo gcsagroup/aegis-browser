@@ -1,3 +1,7 @@
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/aegis_workpage_input.h"
 // Copyright 2026 GCSA
 
 #include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
@@ -34,6 +38,12 @@
 #include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params_utils.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+#include "ui/views/background.h"
+#include "ui/views/border.h"
+#include "ui/views/view_class_properties.h"
+#include "ui/views/view_tracker.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
@@ -42,6 +52,7 @@
 #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_page_text.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h"
+#include "components/javascript_dialogs/tab_modal_dialog_manager.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
 #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
@@ -64,9 +75,11 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "mojo/public/cpp/bindings/remote.h"
+#include "net/base/net_errors.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/service_manager/public/cpp/interface_provider.h"
 #include "skia/ext/image_operations.h"
+#include "third_party/blink/public/common/navigation/navigation_policy.h"
 #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -74,6 +87,35 @@
 
 namespace aegis::assistant {
 namespace {
+
+// A transient outline on the browser tab, independent of page focus and CU.
+void HighlightLinkTab(BrowserWindowInterface* window, tabs::TabInterface* tab) {
+  auto* browser = BrowserView::GetBrowserViewForBrowser(window);
+  auto* strip = browser ? browser->tab_strip_view() : nullptr;
+  auto* anchor = strip ? strip->GetTabAnchorView(tab->GetHandle()) : nullptr;
+  if (!anchor || !anchor->IsDrawn()) return;
+  auto outline = std::make_unique<views::View>();
+  outline->SetProperty(views::kViewIgnoredByLayoutKey, true);
+  outline->SetCanProcessEventsWithinSubtree(false);
+  outline->SetBorder(views::CreateRoundedRectBorder(2, 8, ui::kColorFocusableBorderFocused));
+  outline->SetBackground(views::CreateRoundedRectBackground(
+      SkColorSetARGB(52, 54, 135, 255), 8));
+  auto bounds = anchor->GetLocalBounds();
+  bounds.Inset(gfx::Insets::VH(6, 12));
+  outline->SetBoundsRect(bounds);
+  auto* marker = anchor->AddChildView(std::move(outline));
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, base::BindOnce([](std::unique_ptr<views::ViewTracker> tracker) {
+        if (auto* view = tracker->view(); view && view->parent())
+          view->parent()->RemoveChildViewT(view);
+      }, std::make_unique<views::ViewTracker>(marker)), base::Milliseconds(850));
+}
+
+bool IsWorkspaceClose(const base::DictValue& payload) {
+  const auto* operation = payload.FindString("operation");
+  return operation && (*operation == "prepare-workspace-close" ||
+      *operation == "workspace-close" || *operation == "discard-workspace-close");
+}
 
 constexpr size_t kMaxSharedTabs = 10;
 // Directory membership is distinct from proof/input/close batch budgets.
@@ -229,8 +271,152 @@ struct AssistantBrowserBroker::TrackedTab {
   base::CallbackListSubscription selection_intents;
   base::CallbackListSubscription became_visible;
 };
+// A private CDP root per input, bound to the existing workspace lease.
+// No socket, discovery endpoint or browser-wide auto-attach.
+class PrivateWorkpage final : public content::DevToolsAgentHostClient {
+ public:
+  PrivateWorkpage(std::string id,std::string epoch,content::WebContents* page)
+      : id_(std::move(id)),epoch_(std::move(epoch)),
+        document_(page->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
+        target_(DevToolsTargetId(page)),
+        root_(content::DevToolsAgentHost::CreateForBrowser(
+              nullptr,content::DevToolsAgentHost::CreateServerSocketCallback())) {
+    if (!root_ || !root_->AttachClient(this)) failed_=true;
+  }
+  ~PrivateWorkpage() override { if(root_)root_->DetachClient(this); }
+  bool Arm(const std::string& proof, content::workpage_input::Authorization grant) {
+    if (failed_ || !pages_.contains(proof)) return false;
+    grant.progress->expected_clicks = grant.typing ? 0 : grant.count;
+    const auto expires = grant.expires;
+    if (!client_.Arm(proof, std::move(grant))) return false;
+    grant_expiry_.Start(FROM_HERE, expires - base::TimeTicks::Now(), this,
+                        &PrivateWorkpage::Revoke);
+    return true;
+  }
+  void Revoke() {
+    grant_expiry_.Stop();
+    client_.Revoke();
+  }
+  bool Matches(const std::string& id,const std::string& epoch,content::WebContents* page) const {
+    return !failed_ && id==id_ && epoch==epoch_ && document_.AsRenderFrameHostIfValid()==page->GetPrimaryMainFrame();
+  }
+  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
+    return frame && frame==document_.AsRenderFrameHostIfValid();
+  }
+  bool MayAttachToURL(const GURL& url,bool webui) override {
+    return !webui && url.SchemeIsHTTPOrHTTPS();
+  }
+  bool MayReadLocalFiles() override {return false;}
+  bool MayWriteLocalFiles() override {return false;}
+  void AgentHostClosed(content::DevToolsAgentHost*) override { failed_=true; }
+  void DispatchProtocolMessage(content::DevToolsAgentHost*,base::span<const uint8_t> data) override {
+    if(failed_ || data.size()>256*1024){
+      failed_=true;return;
+    }
+    auto msg=base::JSONReader::ReadDict(base::as_string_view(data),base::JSON_PARSE_RFC);
+    if(!msg){failed_=true;return;}
+    // Log.enable replays historical diagnostics. This private input transport
+    // has no log consumer. Keep replies and all lifecycle events bounded.
+    const auto* event = msg->FindString("method");
+    if (!msg->contains("id") && event && *event == "Log.entryAdded")
+      return;
+    if (bytes_ + data.size() > 384 * 1024 || messages_.size() >= 256) {
+      failed_ = true;
+      return;
+    }
+    if(const auto* method=msg->FindString("method")){
+      const auto* session=msg->FindStringByDottedPath("params.sessionId");
+      if(*method=="Target.attachedToTarget" && session){
+        const auto* type=msg->FindStringByDottedPath("params.targetInfo.type");
+        const auto* id=msg->FindStringByDottedPath("params.targetInfo.targetId");
+        if(type && *type=="browser") browser_sessions_.insert(*session);
+        else if(id && *id==target_) pages_.insert(*session);
+        else return;
+      }
+      if(*method=="Target.detachedFromTarget" && session){
+        pages_.erase(*session);
+        browser_sessions_.erase(*session);
+      }
+    }
+    bytes_+=data.size();
+    messages_.Append(std::move(*msg));
+  }
+  bool Exchange(const base::ListValue& batch,base::DictValue& result,const std::string& proof){
+    if(batch.size()>64 || failed_)return false;
+    for(const auto& value:batch){
+      if(!value.is_string())return false;
+      auto parsed=base::JSONReader::ReadDict(value.GetString(),base::JSON_PARSE_RFC,96);
+      if(!parsed)return false;
+      auto msg=std::move(*parsed);
+      auto* method=msg.FindString("method");
+      if(!method || !msg.FindInt("id"))return false;
+      const bool input_command=method->starts_with("Input.");
+      const auto* sid=msg.FindString("sessionId");
+      if(!sid || browser_sessions_.contains(*sid)){
+        if(*method=="Target.setAutoAttach"){
+          msg.Set("method","Target.autoAttachRelated");
+          msg.Set("params",base::DictValue().Set("targetId",target_)
+              .Set("waitForDebuggerOnStart",false)
+              .Set("filter",base::ListValue().Append(base::DictValue().Set("type","page"))));
+        }else if(*method=="Target.attachToTarget"){
+          const auto* target=msg.FindStringByDottedPath("params.targetId");
+          if(!target || *target!=target_)return false;
+
+        }else if(*method=="Target.getTargetInfo"){
+          if(msg.FindStringByDottedPath("params.targetId"))return false;
+        }else if(*method!="Target.attachToBrowserTarget" && *method!="Browser.getVersion" && *method!="Target.getBrowserContexts" &&
+                 *method!="Target.detachFromTarget"){
+          return false;
+        }
+      }else if(!pages_.contains(*sid) || method->starts_with("Browser.") ||
+                (method->starts_with("Target.") && *method!="Target.getTargetInfo" &&
+                 *method!="Target.setAutoAttach" && *method!="Target.detachFromTarget")){
+        return false;
+      }
+      if(input_command){
+        if(!pages_.contains(proof))return false;
+        if(*method!="Input.dispatchMouseEvent" && *method!="Input.insertText" &&
+           *method!="Input.dispatchKeyEvent")return false;
+        const auto* grant = client_.Get(proof);
+        if (!grant || grant->progress->revoked || grant->progress->failed ||
+            grant->expires <= base::TimeTicks::Now()) return false;
+        // Page navigation keys only. Never forward a shortcut, edit command or text.
+        if (*method == "Input.dispatchKeyEvent") {
+          const auto* key = msg.FindStringByDottedPath("params.key");
+          const auto* code = msg.FindStringByDottedPath("params.code");
+          const auto* phase = msg.FindStringByDottedPath("params.type");
+          if (grant->gesture != "key" || !key || !code || !phase ||
+              *key != grant->text || *key != *code ||
+              (*phase != "rawKeyDown" && *phase != "keyUp") ||
+              msg.FindIntByDottedPath("params.modifiers").value_or(-1) != 0)
+            return false;
+        }
+      }
+      auto json=base::WriteJson(msg);
+      if(!json)return false;
+      root_->DispatchProtocolMessage(this,base::as_byte_span(*json));
+      if(failed_)return false;
+    }
+    result.Set("batch",std::move(messages_));
+    messages_=base::ListValue();bytes_=0;
+    return true;
+  }
+ private:
+  content::workpage_input::Client client_{this};
+  base::OneShotTimer grant_expiry_;
+  std::string id_,epoch_;
+  std::set<std::string> browser_sessions_, pages_;
+  content::WeakDocumentPtr document_;
+  std::string target_;
+  scoped_refptr<content::DevToolsAgentHost> root_;
+  base::ListValue messages_;
+  size_t bytes_=0;
+  bool failed_=false;
+};
+
 struct AssistantBrowserBroker::NavigationBinding {
   ~NavigationBinding();
+  std::unique_ptr<PrivateWorkpage> private_page;
   void FinishStarting(base::WeakPtr<AssistantBrowserBroker> owner,
                       std::string context_id);
   enum class SourceScriptPhase {
@@ -285,10 +471,22 @@ struct AssistantBrowserBroker::NavigationBinding {
   bool workspace_stop_pending = false;
   bool workspace_stop_confirmed = false;
   bool workspace_control_paused = false;
+  std::shared_ptr<content::workpage_input::Progress> playwright_input;
+  std::string playwright_proof;
+  base::ScopedClosureRunner playwright_watch;
+  std::shared_ptr<base::ListValue> playwright_alerts;
   std::string workspace_control_phase = "assistant";
   std::string workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
   bool workspace_control_input_stopped = false;
   bool workspace_takeover_navigation_pending = false;
+  // One observation opportunity after an owned navigation. Never a grant:
+  // the old stamp can only yield a refusal with a current page descriptor.
+  struct FirstRead {
+    std::string original, current, epoch;
+    content::WeakDocumentPtr document;
+    GURL url;
+  };
+  std::map<std::string, FirstRead> first_reads;
   struct WorkspaceUiProjection {base::WeakPtr<tabs::TabInterface> tab; std::string epoch;};
   std::map<std::string, WorkspaceUiProjection> workspace_ui_epochs;
   // Original pages involved in this RID's actual work. Display association
@@ -306,6 +504,7 @@ struct AssistantBrowserBroker::NavigationBinding {
   GURL pending_source_url;
   content::WeakDocumentPtr committed_document;
   int committed_entry = 0;
+  int committed_net_error = net::OK;
   bool dispatched = false;
   bool created = false;
   bool starting = false;
@@ -612,6 +811,7 @@ class AssistantBrowserBroker::NavigationObserver : public content::WebContentsOb
   void DidFinishNavigation(content::NavigationHandle* handle) override {
     if (!handle->IsInPrimaryMainFrame() || handle->GetNavigationId() != navigation_id_) return;
     if (auto binding = binding_.lock(); binding && handle->HasCommitted()) {
+      binding->committed_net_error = handle->GetNetErrorCode();
       if (auto* frame = handle->GetRenderFrameHost())
         binding->committed_document = frame->GetWeakDocumentPtr();
       if (const auto* entry = web_contents()->GetController().GetLastCommittedEntry())
@@ -715,7 +915,11 @@ class AssistantBrowserBroker::WindowObserver : public TabStripModelObserver {
   const std::string id_;
 };
 struct AssistantBrowserBroker::ReadRequest {
-  struct Workspace {std::weak_ptr<NavigationBinding> owner; std::string stamp;};
+  struct Workspace {
+    std::weak_ptr<NavigationBinding> owner;
+    std::string stamp;
+    std::string control_epoch;
+  };
   std::optional<Workspace> workspace;
   struct LinkedOrigin {
     std::string context_id, surface_id, tab_id, stamp;
@@ -1082,7 +1286,7 @@ bool AssistantBrowserBroker::OpenSurface(
       .Set("requestOwnerVersion", 1)
       .Set("workspaceVersion", 1)
       .Set("workspaceDownloadsVersion", 1)
-      .Set("workspaceActionsVersion", 1)
+      .Set("workspaceActionsVersion", 2)
       .Set("workspaceHoverVersion", 1)
       .Set("workspaceClickTabCreationVersion", 1)
       .Set("workspaceScreenshotVersion", 1)
@@ -1475,7 +1679,26 @@ void AssistantBrowserBroker::InvalidateTab(const std::string& id,
         if (binding->CanRetainPendingSourceScript(*this, context, tab_id, *source_navigation))
           script_leases.push_back(binding);
     }
-    tab->second->linked_read_stamp = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    const auto controller = context.workspace_control_owner.lock();
+    const auto next_stamp = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    if (controller) {
+      auto& pending = controller->first_reads;
+      const auto it = pending.find(tab_id);
+      if (it != pending.end()) {
+        auto& first = it->second;
+        if (script_route && same_document_navigation && source_navigation &&
+            first.document.AsRenderFrameHostIfValid() == source_navigation->GetRenderFrameHost() &&
+            first.url == source_navigation->GetURL() &&
+            first.current == tab->second->linked_read_stamp &&
+            first.epoch == controller->workspace_control_epoch &&
+            controller->workspace_control_phase == "assistant") {
+          first.current = next_stamp;
+        } else {
+          pending.erase(it);
+        }
+      }
+    }
+    tab->second->linked_read_stamp = next_stamp;
     // Full old-stamp ownership was checked above. Transfer only this rotation,
     // before any invalidation callback can stop/revoke or change the owner.
     // Later callbacks still win; no stamp is written back after they run.
@@ -2712,15 +2935,24 @@ void AssistantBrowserBroker::HandleNavigationBind(
           context.selection_stamp == *current_source->FindString("expectedSelectionStamp") &&
           row->second->linked_read_stamp == *current_source->FindString("sourceStamp")) {
         const auto url = page->GetLastCommittedURL();
+        const auto visible_url = page->GetVisibleURL();
         if (!metadata->workspace_owner().empty() && metadata->workspace_owner() != *session) {
           view.current_source_fact.Set("reason", "scope-mismatch");
-        } else if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) {
+        } else if (!visible_url.is_valid() || !visible_url.SchemeIsHTTPOrHTTPS() ||
+                   visible_url.has_username() || visible_url.has_password() || visible_url.spec().size() > 4096) {
           view.current_source_fact.Set("reason", "unsupported-page");
-        } else if (page->GetController().GetPendingEntry() || !page->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
-          view.current_source_fact.Set("reason", "page-loading");
         } else {
           auto info = WorkspacePageInfo(context, id);
-          if (!info.FindString("documentId")) {
+          // The selected tab's checked identity is independent of readable
+          // document authority. Keep HTTP loading/error metadata, but never
+          // mint a CurrentSourceWitness or expose a document through it.
+          auto identity = info.Clone();
+          identity.Set("documentId", base::Value());
+          view.current_source_fact.Set("page", std::move(identity));
+          if (page->GetController().GetPendingEntry() || !page->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
+            view.current_source_fact.Set("reason", "page-loading");
+          } else if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password() ||
+                     !info.FindString("documentId")) {
             view.current_source_fact.Set("reason", "unsupported-page");
           } else {
             view.current_source = NavigationBinding::CurrentSourceWitness{id,
@@ -2842,10 +3074,19 @@ void AssistantBrowserBroker::HandleTabCommand(
       !Identifier(token) || !operation) {
     std::move(reply).Run({}, "protocol-error"); return;
   }
+  // Only this distinct close route accepts a conversation lease. Never
+  // reinterpret a view as permission to use source-bound commands.
+  const bool workspace_close = IsWorkspaceClose(payload);
+  const auto current = [&](const NavigationBinding& owner) {
+    if (!workspace_close) return NavigationOwnerCurrent(context, owner);
+    return !owner.IsSourceBound() && RequestOwnerCurrent(context, owner) &&
+        owner.workspace_control_phase == "assistant" && !owner.workspace_control_paused &&
+        !owner.workspace_stop_pending;
+  };
   const auto lease = context.navigations.find(*request);
   if (lease == context.navigations.end() || lease->second->session != *session ||
       lease->second->surface != *surface || lease->second->token != *token ||
-      !lease->second->rpc.empty() || !NavigationOwnerCurrent(context, *lease->second)) {
+      !lease->second->rpc.empty() || !current(*lease->second)) {
     std::move(reply).Run({}, "scope-mismatch"); return;
   }
   const auto binding = lease->second;
@@ -2868,7 +3109,11 @@ void AssistantBrowserBroker::HandleTabCommand(
     const auto* data = AssistantTabData::FromWebContents(contents);
     const auto grant = context.grants.find(*session);
     const auto& url = contents->GetLastCommittedURL();
-    if (tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
+    if (workspace_close) {
+      if (!closing || !OwnedWorkspacePage(context, *session, id, stamp) ||
+          contents->GetController().GetPendingEntry() || !url.SchemeIsHTTPOrHTTPS() ||
+          url.has_username() || url.has_password()) return nullptr;
+    } else if (tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
         !data || !data->shared().contains(*session) || grant == context.grants.end() ||
         !grant->second.pins.contains(id) || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) return nullptr;
     if (!closing) return tab;
@@ -2890,7 +3135,7 @@ void AssistantBrowserBroker::HandleTabCommand(
   // Closing changes the Actor's tab set. Passive DownloadManager IO does not
   // send physical input and does not retire an otherwise valid CU task.
   const auto physical = actions_.find(context.window_id);
-  if (*operation == "prepare-close") {
+  if (*operation == "prepare-close" || *operation == "prepare-workspace-close") {
     if (physical != actions_.end() && !physical->second.runner->idle()) {std::move(reply).Run({}, "unavailable"); return;}
     const auto* call = payload.FindString("callId");
     const auto* list = payload.FindList("targets");
@@ -2916,20 +3161,26 @@ void AssistantBrowserBroker::HandleTabCommand(
       previews.Append(base::DictValue().Set("title", base::UTF16ToUTF8(title))
           .Set("origin", url::Origin::Create(tab->GetContents()->GetLastCommittedURL()).Serialize()));
     }
-    // Switching to an exact retained page is part of this approved close,
-    // never permission to activate an unrelated conversation or create a tab.
-    for (const auto& [id, row] : context.tabs) {
-      if (ids.contains(id)) continue;
-      auto* tab = target(id, row->linked_read_stamp, false);
-      const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
-      if (data && data->binding() == *session) {plan.survivor = {id, row->linked_read_stamp}; break;}
+    if (workspace_close) {
+      if (static_cast<size_t>(context.window->GetTabStripModel()->count()) <= ids.size()) {
+        std::move(reply).Run({}, "tab-close-last-page"); return;
+      }
+    } else {
+      // Switching to an exact retained page is part of this approved close,
+      // never permission to activate an unrelated conversation or create a tab.
+      for (const auto& [id, row] : context.tabs) {
+        if (ids.contains(id)) continue;
+        auto* tab = target(id, row->linked_read_stamp, false);
+        const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
+        if (data && data->binding() == *session) {plan.survivor = {id, row->linked_read_stamp}; break;}
+      }
+      if (plan.survivor.first.empty()) {std::move(reply).Run({}, "tab-close-no-survivor"); return;}
     }
-    if (plan.survivor.first.empty()) {std::move(reply).Run({}, "tab-close-no-survivor"); return;}
     auto result = base::DictValue().Set("challenge", plan.challenge).Set("targets", std::move(targets))
         .Set("preview", base::DictValue().Set("tabs", std::move(previews)));
     binding->close_plan = std::move(plan); std::move(reply).Run(std::move(result), {}); return;
   }
-  if (*operation == "close" || *operation == "discard-close") {
+  if (workspace_close || *operation == "close" || *operation == "discard-close") {
     const auto* challenge = payload.FindString("challenge");
     const auto* call = payload.FindString("callId");
     if (!exact_operation({"challenge", "callId"}) || !Identifier(challenge) || !Identifier(call) || !binding->close_plan ||
@@ -2937,24 +3188,30 @@ void AssistantBrowserBroker::HandleTabCommand(
       std::move(reply).Run({}, "tab-close-expired"); return;
     }
     const auto plan = std::move(*binding->close_plan); binding->close_plan.reset();
-    if (*operation == "discard-close") {std::move(reply).Run(base::DictValue().Set("discarded", true), {}); return;}
+    if (*operation == "discard-close" || *operation == "discard-workspace-close") {std::move(reply).Run(base::DictValue().Set("discarded", true), {}); return;}
     if (physical != actions_.end() && !physical->second.runner->idle()) {std::move(reply).Run({}, "unavailable"); return;}
     for (const auto& [id, stamp] : plan.targets) {
       if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
     }
-    const auto survivor = [&]() -> tabs::TabInterface* {
-      auto* tab = target(plan.survivor.first, plan.survivor.second, false);
-      const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
-      return data && data->binding() == *session ? tab : nullptr;
-    };
-    auto* retained = survivor();
-    if (!retained) {std::move(reply).Run({}, "tab-close-expired"); return;}
-    const auto selection_owner = weak_factory_.GetWeakPtr();
-    if (!SelectNavigationTarget(context, binding, *retained)) {std::move(reply).Run({}, "tab-close-expired"); return;}
-    if (!selection_owner || !context.window || context.window->IsDeleteScheduled() || !survivor() ||
-        !NavigationOwnerCurrent(context, *binding)) {std::move(reply).Run({}, "tab-close-expired"); return;}
-    for (const auto& [id, stamp] : plan.targets) {
-      if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+    if (workspace_close) {
+      if (static_cast<size_t>(context.window->GetTabStripModel()->count()) <= plan.targets.size()) {
+        std::move(reply).Run({}, "tab-close-last-page"); return;
+      }
+    } else {
+      const auto survivor = [&]() -> tabs::TabInterface* {
+        auto* tab = target(plan.survivor.first, plan.survivor.second, false);
+        const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
+        return data && data->binding() == *session ? tab : nullptr;
+      };
+      auto* retained = survivor();
+      if (!retained) {std::move(reply).Run({}, "tab-close-expired"); return;}
+      const auto selection_owner = weak_factory_.GetWeakPtr();
+      if (!SelectNavigationTarget(context, binding, *retained)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+      if (!selection_owner || !context.window || context.window->IsDeleteScheduled() || !survivor() ||
+          !NavigationOwnerCurrent(context, *binding)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+      for (const auto& [id, stamp] : plan.targets) {
+        if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+      }
     }
     base::ListValue results; const auto weak = weak_factory_.GetWeakPtr();
     const auto window = context.window; const auto context_id = context.id;
@@ -2963,7 +3220,7 @@ void AssistantBrowserBroker::HandleTabCommand(
     // Closing the request's original source retires this lease, even after
     // another tab was activated. Perform that exact target last; retain the
     // caller's original order in the receipt.
-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    if (!workspace_close) std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
       return (plan.targets[a].first == binding->Source().source_id) < (plan.targets[b].first == binding->Source().source_id);
     });
     std::vector<std::string> outcomes(plan.targets.size(), "not-closed");
@@ -2973,7 +3230,7 @@ void AssistantBrowserBroker::HandleTabCommand(
       const char* outcome = "not-closed";
       const auto live = weak ? weak->contexts_.find(context_id) : decltype(contexts_.find(context_id)){};
       if (continuing && weak && live != weak->contexts_.end() && live->second.get() == &context && window &&
-          !window->IsDeleteScheduled() && NavigationOwnerCurrent(context, *binding)) {
+          !window->IsDeleteScheduled() && current(*binding)) {
         auto* tab = target(id, stamp, true);
         if (tab) {
           auto closing = tab->GetContents()->GetWeakPtr();
@@ -2981,7 +3238,7 @@ void AssistantBrowserBroker::HandleTabCommand(
           // registered lifecycle handler alone does not imply a dialog. Seal
           // the source's old mutation lease before dispatch, even if the
           // renderer later cancels closing; a new request must bind afresh.
-          if (id == binding->Source().source_id) binding->ended = true;
+          if (!workspace_close && id == binding->Source().source_id) binding->ended = true;
           window->GetTabStripModel()->CloseWebContents(closing.get(), TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
           outcome = !closing ? "closed" : "close-requested";
         }
@@ -3212,6 +3469,7 @@ void AssistantBrowserBroker::HandleNavigation(
   binding->dispatched = false; binding->created = false; binding->target.reset();
   binding->target_contents.reset(); binding->target_id.clear();
   binding->committed_document = {}; binding->committed_entry = 0;
+  binding->committed_net_error = net::OK;
   binding->pending_source_document = {}; binding->pending_source_url = GURL();
   binding->candidate_navigation = 0; binding->navigation_id = 0;
   binding->reply = std::move(reply);
@@ -3512,6 +3770,10 @@ void AssistantBrowserBroker::ChangeWorkspaceControl(
   }
   if (binding->workspace_control_phase != "assistant") return;
   // Seal every later input/Load boundary before Actor/UI callbacks can run.
+  binding->first_reads.clear();
+  if (binding->private_page) binding->private_page->Revoke();
+  if (binding->playwright_input) binding->playwright_input->revoked = true;
+  binding->playwright_watch.RunAndReset();
   binding->workspace_control_phase = "taking";
   binding->workspace_control_paused = true;
   binding->workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
@@ -3556,6 +3818,12 @@ void AssistantBrowserBroker::FinishWorkspaceTakeover(
       !RequestOwnerCurrent(*found->second, *binding) || binding->workspace_control_phase != "taking" ||
       !binding->workspace_control_input_stopped || binding->workspace_takeover_navigation_pending ||
       binding->starting || !binding->rpc.empty()) return;
+  if(binding->playwright_input && !binding->playwright_input->Done()){
+    if(base::TimeTicks::Now()>=binding->playwright_input->expires) return;
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
+        base::BindOnce(&AssistantBrowserBroker::FinishWorkspaceTakeover,weak_factory_.GetWeakPtr(),context_id,binding),base::Milliseconds(20));
+    return;
+  }
   binding->workspace_control_phase = "human";
   UpdateWorkspaceControl(context_id, binding);
 }
@@ -3606,6 +3874,20 @@ void AssistantBrowserBroker::FlushWorkspaceEnds(
 void AssistantBrowserBroker::StopWorkspaceActor(
     const std::string& context_id, const std::shared_ptr<NavigationBinding>& binding,
     base::OnceCallback<void(bool)> stopped) {
+  if(binding->playwright_input){
+    if (binding->private_page) binding->private_page->Revoke();
+    binding->playwright_input->revoked = true;
+    binding->playwright_watch.RunAndReset();
+    if(!binding->playwright_input->Done()){
+      if(base::TimeTicks::Now()>=binding->playwright_input->expires){
+        if(stopped)std::move(stopped).Run(false);
+        return;
+      }
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
+         base::BindOnce(&AssistantBrowserBroker::StopWorkspaceActor,weak_factory_.GetWeakPtr(),context_id,binding,std::move(stopped)),base::Milliseconds(20));
+      return;
+    }
+  }
   if (binding->workspace_stop_pending) return;  // Existing exact End owns its ACK.
   const auto runner = binding->workspace_actions;
   if (!runner || ((binding->workspace_stop_confirmed || runner->StoppedFor(binding->session, binding->request)) &&
@@ -3722,6 +4004,14 @@ void AssistantBrowserBroker::CheckWorkspaceScreenshot(const std::string& context
   if (reason.empty() && shot.capture && !shot.capture->GeometryCurrent()) reason = "viewport-changed";
   if (!reason.empty()) CancelWorkspaceScreenshot(context_id, id, reason);
 }
+namespace {
+bool PageDialogOpen(content::WebContents* contents) {
+  const auto* manager =
+      javascript_dialogs::TabModalDialogManager::FromWebContents(contents);
+  return manager && manager->HasBlockingDialog();
+}
+}  // namespace
+
 void AssistantBrowserBroker::HandleWorkspaceScreenshot(
     WindowContext& context, const std::string& rpc, const std::string& method,
     const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
@@ -3795,6 +4085,9 @@ void AssistantBrowserBroker::HandleWorkspaceScreenshot(
   }
   std::string reason; auto document = TabDocument(context, *target, reason);
   if (!document) {std::move(reply).Run({}, reason); return;}
+  if (PageDialogOpen(document->tab->GetContents())) {
+    std::move(reply).Run({}, "page-dialog-open"); return;
+  }
   auto shot = std::make_unique<WindowContext::WorkspaceScreenshot>();
   shot->id = base::Uuid::GenerateRandomV4().AsLowercaseString(); shot->begin_rpc = rpc;
   shot->surface = *surface; shot->session = *session; shot->request = *request; shot->token = *token;
@@ -3841,9 +4134,31 @@ void AssistantBrowserBroker::HandleWorkspaceScreenshot(
   context.workspace_screenshot->capture->Start();
   std::move(reply).Run(base::DictValue().Set("captureId", id), {});
 }
+
+// Link reuse is a user navigation only. It never adds a preview, read or action grant.
+bool AssistantBrowserBroker::CanShowConversationLink(
+    const WindowContext& context, const std::string& session,
+    const std::string& tab_id, const std::string& stamp, const GURL& url) const {
+  const auto row = context.tabs.find(tab_id);
+  auto* tab = row == context.tabs.end() ? nullptr : row->second->tab.get();
+  if (!tab || tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
+      row->second->linked_read_stamp != stamp) return false;
+  auto* contents = tab->GetContents();
+  if (!contents || contents->GetLastCommittedURL() != url || contents->GetVisibleURL() != url ||
+      contents->GetController().GetPendingEntry() || contents->IsCrashed()) return false;
+  if (AssociatedWorkspacePage(context, session, tab_id, stamp)) return true;
+  const auto grant = context.grants.find(session);
+  const auto* data = AssistantTabData::FromWebContents(contents);
+  return grant != context.grants.end() && grant->second.pins.contains(tab_id) &&
+      data && data->creation().kind == "user-link" && data->creation().user_initiated &&
+      data->creation().source_session_id == session && data->workspace_owner().empty() &&
+      data->workspace_source_session().empty();
+}
+
 void AssistantBrowserBroker::HandleWorkspacePreview(
     WindowContext& context, const std::string& rpc,
-    const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
+    const base::DictValue& payload, AssistantNativeChannel::Reply reply,
+    const GURL* clicked_link) {
   const auto* surface = payload.FindString("surfaceId");
   const auto* session = payload.FindString("sessionId");
   const auto* view_stamp = payload.FindString("viewStamp");
@@ -3869,7 +4184,9 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
     std::move(reply).Run(base::DictValue().Set("version", 1).Set("operation", "list")
         .Set("selectionStamp", context.selection_stamp).Set("pages", std::move(pages)), {}); return;
   }
-  if (!AssociatedWorkspacePage(context, *session, *target_id, *stamp)) {
+  if (clicked_link ? (*operation != "show" ||
+          !CanShowConversationLink(context, *session, *target_id, *stamp, *clicked_link))
+      : !AssociatedWorkspacePage(context, *session, *target_id, *stamp)) {
     std::move(reply).Run({}, "stale-document"); return;
   }
   const std::string cid = context.id, sid = *session, surface_id = *surface,
@@ -3883,15 +4200,16 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
          std::string surface, std::string session, std::string epoch,
          std::string id, std::string stamp,
          base::WeakPtr<tabs::TabInterface> tab,
-         base::WeakPtr<content::WebContents> contents, content::WeakDocumentPtr document) {
+         base::WeakPtr<content::WebContents> contents, content::WeakDocumentPtr document, GURL link) {
         if (!owner || !tab || !contents || tab->GetContents() != contents.get() ||
             document.AsRenderFrameHostIfValid() != contents->GetPrimaryMainFrame()) return false;
         const auto found = owner->contexts_.find(cid);
         return found != owner->contexts_.end() &&
             owner->WorkspaceViewCurrent(*found->second, surface, session, epoch) &&
-            owner->AssociatedWorkspacePage(*found->second, session, id, stamp) &&
+            (link.is_empty() ? owner->AssociatedWorkspacePage(*found->second, session, id, stamp)
+                             : owner->CanShowConversationLink(*found->second, session, id, stamp, link)) &&
             found->second->tabs.at(id)->tab.get() == tab.get();
-      }, owner, cid, surface_id, sid, epoch, id, target_stamp, tab, contents, document);
+      }, owner, cid, surface_id, sid, epoch, id, target_stamp, tab, contents, document, clicked_link ? *clicked_link : GURL());
   if (*operation == "show") {
     auto* physical = PrepareActionRunner(context, false, true);
     const bool own_actor = physical && std::ranges::any_of(context.navigations, [&](const auto& row) {
@@ -3920,13 +4238,20 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
     auto window = context.window;
     const int index = window->GetTabStripModel()->GetIndexOfWebContents(contents.get());
     if (index < 0) {std::move(reply).Run({}, "stale-document"); return;}
-    window->GetTabStripModel()->ActivateTabAt(index);
+    if (!clicked_link || window->GetActiveTabInterface() != tab.get())
+      window->GetTabStripModel()->ActivateTabAt(index);
     if (!current.Run() || !window || window->GetActiveTabInterface() != tab.get()) {
       std::move(reply).Run({}, "stale-document"); return;
     }
+    if (clicked_link) HighlightLinkTab(window.get(), tab.get());
     std::move(reply).Run(base::DictValue().Set("targetId", id).Set("targetStamp", target_stamp), {}); return;
   }
   if (CapturePending(context) || ActiveCaptureCount() >= 4) {std::move(reply).Run({}, "unavailable"); return;}
+  // A modal dialog blocks renderer capture. Keep "show" available so the
+  // user can open the tab and respond; only decline the image request.
+  if (PageDialogOpen(contents.get())) {
+    std::move(reply).Run({}, "page-dialog-open"); return;
+  }
   context.workspace_preview_rpc = rpc;
   context.workspace_preview = std::make_unique<WorkspacePagePreview>(tab, document, current,
       base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string cid,
@@ -4016,7 +4341,7 @@ void AssistantBrowserBroker::CommitWorkspaceClickChild(
       binding->workspace_stop_pending || !binding->workspace_actions ||
       physical == actions_.end() || physical->second.runner != binding->workspace_actions ||
       !binding->workspace_actions->Owns(binding->session, binding->request) ||
-      !binding->workspace_actions->CanUseCreatedDocument(tab_id, *tab) ||
+      !binding->workspace_actions->MatchesCreatedDocument(tab_id, *tab) ||
       WorkspaceCreationSlots(context, *binding, tab_id) >= kMaxWorkspaceTabs) return;
   // All identities were proved from the physical runner and its first exact
   // document. This one-shot metadata commit may synchronously destroy owners;
@@ -4173,6 +4498,23 @@ void AssistantBrowserBroker::AdoptCurrentWorkspacePage(
       .Set("page", WorkspacePageInfo(*live->second, witness.tab_id)), {});
 }
 
+namespace {
+// Report only a current browser error surface. Never expose its DOM or grant
+// a document capability. A URL suffix alone is not an HTTP status.
+void AppendBrowserError(content::WebContents& contents, base::DictValue& fact) {
+  auto* frame = contents.GetPrimaryMainFrame();
+  const auto* entry = contents.GetController().GetLastCommittedEntry();
+  if (!frame || !frame->IsActive() || !frame->IsErrorDocument() || !entry ||
+      contents.GetController().GetPendingEntry() ||
+      contents.GetVisibleURL() != entry->GetURL())
+    return;
+  fact.Set("browserErrorPage", true);
+  const int status = entry->GetHttpStatusCode();
+  if (status >= 400 && status <= 599)
+    fact.Set("httpStatus", status);
+}
+}  // namespace
+
 base::DictValue AssistantBrowserBroker::WorkspacePageInfo(
     WindowContext& context, const std::string& tab_id) {
   const auto& row = *context.tabs.at(tab_id);
@@ -4185,10 +4527,15 @@ base::DictValue AssistantBrowserBroker::WorkspacePageInfo(
       contents->GetPrimaryMainFrame()->IsDOMContentLoaded();
   std::string title = base::UTF16ToUTF8(contents->GetTitle());
   title.resize(base::TruncateUTF8ToByteSize(title, 512).size());
-  return base::DictValue().Set("targetId", tab_id).Set("targetStamp", row.linked_read_stamp)
-      .Set("url", url.spec().size() <= 4096 ? url.spec() : std::string())
-      .Set("title", title)
-      .Set("documentId", ready ? base::Value(*document->value.FindString("documentId")) : base::Value());
+  base::DictValue page;
+  if (!document && contents->GetBrowserContext() == profile_)
+    AppendBrowserError(*contents, page);
+  page.Set("targetId", tab_id);
+  page.Set("targetStamp", row.linked_read_stamp);
+  page.Set("url", url.spec().size() <= 4096 ? url.spec() : std::string());
+  page.Set("title", title);
+  page.Set("documentId", ready ? base::Value(*document->value.FindString("documentId")) : base::Value());
+  return page;
 }
 
 void AssistantBrowserBroker::FinishWorkspaceOperation(
@@ -4207,6 +4554,35 @@ void AssistantBrowserBroker::FinishWorkspaceOperation(
     const char* presentation = !binding->dispatched ? "not-shown" : !actual ? "unknown"
         : context->second->window->GetActiveTabInterface() == binding->target.get() ? "shown" : "background";
     result = NavigationResult(*context->second, *binding, navigation, presentation, url);
+    if (actual && std::string_view(navigation) == "committed" &&
+        result.FindString("targetStamp") && context->second->workspace_control_owner.lock() == binding &&
+        binding->workspace_control_phase == "assistant" &&
+        OwnedWorkspacePage(*context->second, binding->session, binding->target_id)) {
+      const auto& stamp = *result.FindString("targetStamp");
+      if (binding->first_reads.size() < kMaxWorkspaceTabs) {
+        binding->first_reads.insert_or_assign(binding->target_id, NavigationBinding::FirstRead{
+            stamp, stamp, binding->workspace_control_epoch, binding->committed_document, GURL(url)});
+      }
+    }
+    if (actual && std::string_view(navigation) == "error" && result.contains("targetId")) {
+      auto* contents = binding->target_contents.get();
+      const auto* entry = contents->GetController().GetLastCommittedEntry();
+      if (entry && entry->GetUniqueID() == binding->committed_entry &&
+          binding->committed_document.AsRenderFrameHostIfValid() == contents->GetPrimaryMainFrame()) {
+        auto& fact = *result.FindDict("navigation");
+        AppendBrowserError(*contents, fact);
+        // This is the address shown for a failed document, never a successful
+        // navigation URL. Do not expose a pending or credential-bearing URL.
+        const GURL visible = contents->GetVisibleURL();
+        if (fact.contains("browserErrorPage") && visible.is_valid() &&
+            visible.SchemeIsHTTPOrHTTPS() && !visible.has_username() &&
+            !visible.has_password() && visible.spec().size() <= 4096) {
+          fact.Set("errorPageUrl", visible.spec());
+          if (binding->committed_net_error < net::OK)
+            fact.Set("netError", net::ErrorToShortString(binding->committed_net_error));
+        }
+      }
+    }
   }
   if (!binding->ended && binding->workspace_control_phase == "taking" && binding->workspace_takeover_navigation_pending) {
     auto done = std::move(binding->reply);
@@ -4222,6 +4598,7 @@ void AssistantBrowserBroker::FinishWorkspaceOperation(
   binding->target_id.clear(); binding->pending_source_document = {}; binding->pending_source_url = GURL();
   binding->workspace_target_stamp.clear();
   binding->committed_document = {}; binding->committed_entry = 0;
+  binding->committed_net_error = net::OK;
   binding->dispatched = false; binding->created = false;
   CancelOwnedNavigation(std::move(handle));
   if (done) base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
@@ -4276,6 +4653,9 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
   auto* contents = document->tab->GetContents();
   if (contents->GetController().GetPendingEntry() || !contents->GetPrimaryMainFrame()->IsDOMContentLoaded()) {
     std::move(reply).Run({}, "page-loading"); return;
+  }
+  if (PageDialogOpen(contents)) {
+    std::move(reply).Run({}, "page-dialog-open"); return;
   }
   const bool observing = query.FindString("operation") && *query.FindString("operation") == "observe";
   auto prior = actions_.find(context.window_id);
@@ -4373,13 +4753,84 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
   }
   // Keep the Actor argument independent of the callback-owned readback. C++
   // may construct BindOnce (moving initial) before evaluating Run's arguments.
+  // Modal alerts block the renderer before normal post-click observation.
+  // Only the current, dispatched, controlled input may release a notification.
+  // No page text from an adopted user tab crosses this boundary.
+  auto alerts = std::make_shared<base::ListValue>();
+  base::ScopedClosureRunner watch;
+  if (ordinary_click && !control_epoch.empty() &&
+      context.workspace_control_owner.lock() == binding) {
+    watch = javascript_dialogs::TabModalDialogManager::WatchInputAlerts(
+        contents, base::BindRepeating(
+            [](base::WeakPtr<AssistantBrowserBroker> owner, const std::string& cid,
+               const std::string& rpc, const std::string& tab_id, const std::string& stamp,
+               content::WeakDocumentPtr native_document, const std::string& control_epoch,
+               std::weak_ptr<NavigationBinding> lease, std::shared_ptr<base::ListValue> alerts,
+               content::RenderFrameHost* frame, content::JavaScriptDialogType type,
+               const std::u16string& text) {
+              const auto live = lease.lock();
+              const bool playwright=live && live->playwright_input &&
+                  live->playwright_alerts==alerts && !live->playwright_input->revoked &&
+                  live->playwright_input->clicks && base::TimeTicks::Now()<live->playwright_input->expires;
+              if (!owner || !live || live->ended || (!playwright && live->rpc != rpc) ||
+                  live->workspace_control_epoch != control_epoch ||
+                  live->workspace_control_phase != "assistant" ||
+                  live->workspace_control_paused || live->workspace_stop_pending ||
+                  !live->workspace_actions ||
+                  (!playwright && !live->workspace_actions->DispatchingInput(rpc)) ||
+                  native_document.AsRenderFrameHostIfValid() != frame ||
+                  alerts->size() >= 2)
+                return false;
+              const auto ctx = owner->contexts_.find(cid);
+              if (ctx == owner->contexts_.end() ||
+                  ctx->second->workspace_control_owner.lock() != live ||
+                  !owner->WorkspaceControlTargetCurrent(*ctx->second, *live, tab_id, stamp) ||
+                  !owner->RequestOwnerCurrent(*ctx->second, *live))
+                return false;
+              const bool dismiss = type == content::JAVASCRIPT_DIALOG_TYPE_ALERT &&
+                  owner->OwnedWorkspacePage(*ctx->second, live->session, tab_id, stamp);
+              auto alert = base::DictValue().Set("type",
+                  type == content::JAVASCRIPT_DIALOG_TYPE_ALERT ? "alert" :
+                  type == content::JAVASCRIPT_DIALOG_TYPE_CONFIRM ? "confirm" : "prompt");
+              alert.Set("disposition", dismiss ? "dismissed" : "requires-user");
+              if (dismiss) {
+                alert.Set("untrustedPageText", text.substr(0, 256));
+              } else {
+                // The renderer is blocked. Stop only this RPC after the dialog
+                // callback unwinds. Stop returns unknown, never a no-op claim.
+                base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+                    FROM_HERE, base::BindOnce(
+                        [](std::weak_ptr<NavigationBinding> lease, std::string rpc,
+                           std::string epoch, content::WeakDocumentPtr doc) {
+                          const auto item = lease.lock();
+                          auto* frame = doc.AsRenderFrameHostIfValid();
+                          if (item && frame && item->rpc == rpc && item->workspace_actions &&
+                              item->workspace_control_epoch == epoch &&
+                              item->workspace_control_phase == "assistant" &&
+                              PageDialogOpen(content::WebContents::FromRenderFrameHost(frame)))
+                            item->workspace_actions->CancelRequest(rpc);
+                        }, lease, rpc, control_epoch, native_document));
+              }
+              alerts->Append(std::move(alert));
+              return dismiss;
+            }, owner, cid, rpc, tab_id, stamp, native_document, control_epoch,
+            std::weak_ptr<NavigationBinding>(binding), alerts));
+  }
   auto action_document = initial.Clone();
   runner->Run(rpc, *action_tab, std::move(action_document), query,
       base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string cid,
           std::string window_id, std::string generation, std::string rpc,
           std::shared_ptr<NavigationBinding> binding, std::string tab_id, std::string stamp,
           content::WeakDocumentPtr native_document, base::DictValue initial,
+          std::string epoch, std::shared_ptr<base::ListValue> alerts,
+          base::ScopedClosureRunner watch,
           AssistantNativeChannel::Reply reply, base::DictValue action, std::string error) {
+        if(action.FindInt("playwrightNode") && !action.contains("expectedValue") &&
+           binding->rpc==rpc && binding->workspace_control_epoch==epoch && !binding->ended){
+          binding->playwright_watch=std::move(watch);
+          binding->playwright_alerts=alerts;
+        }
+        watch.RunAndReset();
         const bool matching = binding->rpc == rpc && binding->operation == "action";
         if (matching && owner) {
           const auto physical = owner->actions_.find(window_id);
@@ -4411,10 +4862,19 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
         }
         auto result = base::DictValue().Set("version", 1).Set("operation", "action")
             .Set("actorGeneration", generation).Set("document", std::move(initial)).Set("action", std::move(action));
+        if (!alerts->empty() && owned &&
+            binding->workspace_control_phase == "assistant" &&
+            binding->workspace_control_epoch == epoch &&
+            context->second->workspace_control_owner.lock() == binding &&
+            owner->WorkspaceControlTargetCurrent(*context->second, *binding, tab_id, stamp) &&
+            native_document.AsRenderFrameHostIfValid() ==
+                context->second->tabs.at(tab_id)->tab->GetContents()->GetPrimaryMainFrame()) {
+          result.Set("pageAlerts", std::move(*alerts));
+        }
         if (owned) result.Set("page", owner->WorkspacePageInfo(*context->second, tab_id));
         std::move(reply).Run(std::move(result), {});
       }, owner, cid, window_id, generation, rpc, binding, tab_id, stamp, native_document,
-      std::move(initial), std::move(reply)),
+      std::move(initial), control_epoch, alerts, std::move(watch), std::move(reply)),
       /*background_value_control=*/query.FindString("operation") && *query.FindString("operation") == "fill",
       may_open_child, /*observed_shared_activation=*/false,
       /*workspace_hover=*/true, control_epoch);
@@ -4423,7 +4883,7 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
         base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner, std::string rpc,
             std::shared_ptr<NavigationBinding> binding, std::shared_ptr<AssistantPageActions> runner) {
           if (owner && binding->rpc == rpc && binding->workspace_actions == runner) runner->CancelRequest(rpc);
-        }, owner, rpc, binding, runner), base::Seconds(15));
+        }, owner, rpc, binding, runner), kWorkspaceActionBudget);
 }
 
 void AssistantBrowserBroker::HandleWorkspace(
@@ -4441,16 +4901,24 @@ void AssistantBrowserBroker::HandleWorkspace(
   const auto* query = payload.FindDict("query");
   const auto* control_epoch = payload.FindString("controlEpoch");
   const auto* guid = payload.FindString("guid");
+  const auto* action = query ? query->FindString("operation") : nullptr;
+  const bool click = operation && *operation == "action" && action && *action == "click";
+  // A sequential sender waits for the press acknowledgement before sending
+  // the release. Reject it before creating an input grant for paired clicks.
   if (!Identifier(surface) || !Identifier(session) || !Identifier(request) || !Identifier(token) || !operation ||
+      (click ? payload.FindInt("clickProtocol") != 1 : payload.contains("clickProtocol")) ||
       (payload.contains("controlEpoch") && !Identifier(control_epoch)) ||
-      ((*operation == "list" || *operation == "control" || *operation == "adopt_current") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation"}, {"controlEpoch"})
+      (*operation=="workpage-pipe" ? !Exact(payload,{"contextId","surfaceId","sessionId","requestId","token","operation","targetId","targetStamp","controlEpoch","query"})
+      : *operation=="finish-input" ? !Exact(payload,{"contextId","surfaceId","sessionId","requestId","token","operation","playwrightSession","controlEpoch"})
+      : (*operation == "list" || *operation == "control" || *operation == "adopt_current") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation"}, {"controlEpoch"})
       : *operation == "open" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "url"}, {"controlEpoch"})
       : *operation == "download_status" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "guid"}, {"controlEpoch"})
       : *operation == "download" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp"}, {"controlEpoch", "url"})
       : *operation == "navigate" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "url"}, {"controlEpoch"})
-      : (*operation == "read" || *operation == "action") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "query"}, {"controlEpoch"})
+      : *operation == "workpage-gesture" ? !Exact(payload, {"contextId","surfaceId","sessionId","requestId","token","operation","targetId","targetStamp","controlEpoch","query","playwrightSession"})
+      : (*operation == "read" || *operation == "action") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "query"}, {"controlEpoch", "playwrightSession", "clickProtocol"})
       : *operation == "show" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "expectedSelectionStamp"}, {"controlEpoch"}) : true) ||
-      (*operation != "list" && *operation != "control" && *operation != "adopt_current" && *operation != "open" && *operation != "download_status" && (!Identifier(target_id) || !Identifier(stamp))) ||
+      (*operation != "finish-input" && *operation != "list" && *operation != "control" && *operation != "adopt_current" && *operation != "open" && *operation != "download_status" && (!Identifier(target_id) || !Identifier(stamp))) ||
       (*operation == "download_status" && !Identifier(guid)) ||
       (*operation == "download" && payload.contains("url") && !url) ||
       (*operation == "read" && (!query || !ValidPageTextQuery(*query))) ||
@@ -4465,6 +4933,26 @@ void AssistantBrowserBroker::HandleWorkspace(
   const auto controller = context.workspace_control_owner.lock();
   if (controller && controller != binding && RequestOwnerCurrent(context, *controller)) {
     std::move(reply).Run({}, "unavailable"); return;
+  }
+  if (*operation=="finish-input") {
+    const auto* proof=payload.FindString("playwrightSession");
+    if(!proof || *proof!=binding->playwright_proof || !binding->playwright_input ||
+       controller!=binding || !control_epoch || *control_epoch!=binding->workspace_control_epoch) {
+      std::move(reply).Run({},"control-changed");return;
+    }
+    auto& progress=*binding->playwright_input;
+    progress.revoked=true;
+    if (binding->private_page) binding->private_page->Revoke();
+    binding->playwright_watch.RunAndReset();
+    const bool stopped = progress.Done();
+    const bool acknowledged = stopped && !progress.failed &&
+        (progress.expected_clicks > 0 ? progress.upAck == progress.expected_clicks
+                                      : progress.imeAck);
+    auto receipt=base::DictValue().Set("inputStopped",stopped).Set("acknowledged",acknowledged);
+    if(binding->playwright_alerts && !binding->playwright_alerts->empty())
+      receipt.Set("pageAlerts",binding->playwright_alerts->Clone());
+    std::move(reply).Run(std::move(receipt),{});
+    return;
   }
   if (*operation == "control") {
     if (control_epoch || !ClaimWorkspaceControl(context, binding)) {std::move(reply).Run({}, "unavailable"); return;}
@@ -4484,6 +4972,41 @@ void AssistantBrowserBroker::HandleWorkspace(
   }
   if (control_epoch && (controller != binding || *control_epoch != binding->workspace_control_epoch)) {
     std::move(reply).Run({}, "control-changed"); return;
+  }
+
+  if (*operation=="workpage-pipe") {
+    const auto* id=query?query->FindString("id"):nullptr;
+    const auto* batch=query?query->FindList("batch"):nullptr;
+    if (!Identifier(id) || !batch || !control_epoch || controller!=binding ||
+        binding->workspace_stop_pending || binding->workspace_control_paused ||
+        !WorkspaceTargetCurrent(context,*binding,*target_id,*stamp) ||
+        !WorkspaceControlTargetCurrent(context,*binding,*target_id,*stamp)) {
+      std::move(reply).Run({},"scope-mismatch"); return;
+    }
+    auto* contents=context.tabs.at(*target_id)->tab->GetContents();
+    auto& pipe=binding->private_page;
+    if(query->FindBool("begin").value_or(false)){
+      if(pipe && binding->playwright_input && !binding->playwright_input->Done()){
+        std::move(reply).Run({},"unavailable");return;
+      }
+      pipe=std::make_unique<PrivateWorkpage>(*id,*control_epoch,contents);
+    }
+    if(!pipe || !pipe->Matches(*id,*control_epoch,contents)){
+      std::move(reply).Run({},"stale-document");return;
+    }
+    base::DictValue result;
+    if(query->FindBool("end").value_or(false)) pipe.reset();
+    else if(!pipe->Exchange(*batch,result,binding->playwright_proof)){
+      pipe.reset();std::move(reply).Run({},"unavailable");return;
+    }
+    std::move(reply).Run(std::move(result),{});return;
+  }
+  // Each tab consumes only its own proof. A second open must not overwrite
+  // the first page while the model is gathering several sources.
+  std::optional<NavigationBinding::FirstRead> first;
+  if (target_id) {
+    auto node = binding->first_reads.extract(*target_id);
+    if (!node.empty()) first.emplace(std::move(node.mapped()));
   }
   if (*operation == "download" || *operation == "download_status") {
     // Readback grants no page access; item ownership survives the old page/RID.
@@ -4522,6 +5045,28 @@ void AssistantBrowserBroker::HandleWorkspace(
     AdoptCurrentWorkspacePage(context, binding, std::move(reply)); return;
   }
   if (*operation != "open" && !WorkspaceTargetCurrent(context, *binding, *target_id, *stamp)) {
+    // An initial, unversioned read may request fresh coordinates once.
+    // Validate the new stamp independently. Extraction still requires a new
+    // RPC and passes the ordinary document, lease and control checks.
+    if (*operation == "read" && first && controller == binding && control_epoch &&
+        *control_epoch == first->epoch &&
+        *stamp == first->original && first->current != *stamp &&
+        query->FindInt("offset") == 0 && !query->contains("contentVersion") &&
+        !query->contains("sectionIndex") && !BrowserMutationPending(context) &&
+        !binding->workspace_control_paused && !binding->workspace_stop_pending &&
+        OwnedWorkspacePage(context, *session, *target_id, first->current)) {
+      auto* contents = context.tabs.at(*target_id)->tab->GetContents();
+      if (first->document.AsRenderFrameHostIfValid() == contents->GetPrimaryMainFrame() &&
+          contents->GetLastCommittedURL() == first->url && contents->GetVisibleURL() == first->url) {
+        auto page = WorkspacePageInfo(context, *target_id);
+        if (page.FindString("documentId")) {
+          std::move(reply).Run(base::DictValue().Set("version", 1).Set("operation", "read")
+              .Set("dispatch", "not-dispatched").Set("failureCode", "stale-document")
+              .Set("targetStamp", *stamp).Set("page", std::move(page)), {});
+          return;
+        }
+      }
+    }
     if (*operation == "action" && *query->FindString("operation") != "observe") {
       // This target preflight precedes HandleWorkspaceAction and Actor::Run.
       // Do not generalize this fact to a later Actor error or cancellation.
@@ -4531,7 +5076,83 @@ void AssistantBrowserBroker::HandleWorkspace(
     }
     std::move(reply).Run({}, "stale-document"); return;
   }
-  if (*operation == "action") {
+  if (*operation == "action" || *operation == "workpage-gesture") {
+    if (!query) {std::move(reply).Run({},"protocol-error");return;}
+    if(binding->playwright_input && (!binding->playwright_input->revoked || !binding->playwright_input->Done())){
+      std::move(reply).Run({},"unavailable");return;
+    }
+    const auto* op=query->FindString("operation");
+    const bool gesture = *operation == "workpage-gesture";
+    if (gesture && (!op || (*op!="move" && *op!="wheel" && *op!="key") ||
+        !Exact(*query,{"operation"},{"key"}) || (*op=="key")!=query->contains("key") ||
+        !WorkspaceControlTargetCurrent(context,*binding,*target_id,*stamp) ||
+        binding->workspace_stop_pending || binding->workspace_control_paused)) {
+      std::move(reply).Run({}, "scope-mismatch"); return;
+    }
+    if (op && (gesture || *op=="click" || *op=="fill" || *op=="drag")) {
+      const auto* proof=payload.FindString("playwrightSession");
+      if (!proof || proof->size()!=32 || !control_epoch || controller!=binding) {
+        std::move(reply).Run({}, "scope-mismatch");return;
+      }
+      auto* wc=context.tabs.at(*target_id)->tab->GetContents();
+      auto guard=base::BindRepeating([](base::WeakPtr<AssistantBrowserBroker> owner,
+          std::weak_ptr<NavigationBinding> lease, std::string cid,std::string id,std::string stamp,
+          std::string epoch,content::WeakDocumentPtr document,GURL url,content::RenderWidgetHost* widget){
+        auto live=lease.lock();
+        auto* frame=document.AsRenderFrameHostIfValid();
+        if(!owner || !live || !frame || live->workspace_control_epoch!=epoch ||
+           live->workspace_control_phase!="assistant" || live->workspace_stop_pending ||
+           live->workspace_control_paused || frame->GetRenderWidgetHost()!=widget ||
+           frame->GetLastCommittedURL()!=url)return false;
+        auto it=owner->contexts_.find(cid);
+        if(it==owner->contexts_.end())return false;
+        auto& ctx=*it->second;
+        return ctx.workspace_control_owner.lock()==live &&
+            owner->WorkspaceTargetCurrent(ctx,*live,id,stamp) &&
+            owner->WorkspaceControlTargetCurrent(ctx,*live,id,stamp) &&
+            ctx.tabs.at(id)->tab->GetContents()->GetPrimaryMainFrame()==frame;
+      },weak_factory_.GetWeakPtr(),std::weak_ptr<NavigationBinding>(binding),context.id,*target_id,
+        *stamp,*control_epoch,wc->GetPrimaryMainFrame()->GetWeakDocumentPtr(),wc->GetLastCommittedURL());
+      if (gesture) {
+        const auto* key = query->FindString("key");
+        if (*op=="key" && (!key || (*key!="ArrowLeft" && *key!="ArrowRight" &&
+            *key!="ArrowUp" && *key!="ArrowDown" && *key!="Home" &&
+            *key!="End" && *key!="PageUp" && *key!="PageDown"))) {
+          std::move(reply).Run({},"invalid-target");return;
+        }
+        auto progress=std::make_shared<content::workpage_input::Progress>();
+        if (!binding->private_page || !binding->private_page->Arm(*proof,
+            content::workpage_input::Authorization{base::TimeTicks::Now()+base::Seconds(6),
+            std::move(guard),false,0,0,false,key?*key:"",progress,*op})) {
+          std::move(reply).Run({},"unavailable");return;
+        }
+        binding->playwright_input=std::move(progress);
+        binding->playwright_proof=*proof;
+        std::move(reply).Run(base::DictValue().Set("armed",true),{});return;
+      }
+      reply=base::BindOnce([](AssistantNativeChannel::Reply next, std::shared_ptr<NavigationBinding> lease,std::string proof,
+            content::workpage_input::Authorization grant,base::DictValue result,std::string error){
+          auto* target=result.FindDict("action");
+          if(error.empty() && target && target->FindInt("playwrightNode")) {
+            grant.node = *target->FindInt("playwrightNode");
+            auto progress = grant.progress;
+            const bool typing = grant.typing;
+            if (!lease->private_page ||
+                !lease->private_page->Arm(proof, std::move(grant))) {
+              std::move(next).Run({}, "unavailable");
+              return;
+            }
+            if (typing) lease->playwright_alerts.reset();
+            lease->playwright_input = std::move(progress);
+            lease->playwright_proof = proof;
+          }
+          std::move(next).Run(std::move(result),std::move(error));
+        },std::move(reply),binding,*proof,content::workpage_input::Authorization{
+          base::TimeTicks::Now()+base::Seconds(6),std::move(guard),*op=="fill",0,query->FindInt("clickCount").value_or(1),
+          query->FindString("button")&&*query->FindString("button")=="right",
+          query->FindString("text")?*query->FindString("text"):"",
+          std::make_shared<content::workpage_input::Progress>(),*op=="drag"?"drag":""});
+    }
     HandleWorkspaceAction(context, rpc, binding, *target_id, *stamp, *query, std::move(reply)); return;
   }
   if (*operation == "read") {
@@ -4543,7 +5164,8 @@ void AssistantBrowserBroker::HandleWorkspace(
       std::move(reply).Run({}, "page-loading"); return;
     }
     auto read = std::make_unique<ReadRequest>(); read->context_id = context.id;
-    read->session_id = *session; read->request_id = *request; read->workspace = ReadRequest::Workspace{binding, *stamp};
+    read->session_id = *session; read->request_id = *request; read->workspace =
+        ReadRequest::Workspace{binding, *stamp, control_epoch ? *control_epoch : std::string()};
     read->document = std::move(document); read->query = query->Clone(); read->reply = std::move(reply);
     reads_.emplace(rpc, std::move(read)); StartReadExtraction(rpc, contents); return;
   }
@@ -4745,6 +5367,9 @@ void AssistantBrowserBroker::StartWorkspaceOperation(
   binding->deadline = base::TimeTicks::Now() + base::Seconds(8); binding->dispatched = true;
   content::NavigationController::LoadURLParams params(destination);
   params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  // Workspace open/navigate carries no user gesture to save a file. Keep
+  // attachment responses (including redirects) on the explicit download path.
+  params.download_policy.SetDisallowed(blink::NavigationDownloadType::kNoGesture);
   auto handle = contents->GetController().LoadURLWithParams(params);
   live = current();
   if (!live || !contents || !binding->target || !handle || handle->GetWebContents() != contents.get() ||
@@ -4957,7 +5582,7 @@ void AssistantBrowserBroker::OpenUserLink(
         if (found != owner->actions_.end() && found->second.runner == runner)
           found->second.ui_showing = false;
       }, owner, window_id, runner));
-  AssistantTabData::CreationScope creation_scope;
+  AssistantTabData::CreationScope creation_scope(window.get());
   auto* inserted = chrome::AddAndReturnTabAt(window.get(), url, -1, true);
   // Tab insertion/activation and metadata notification can synchronously close
   // windows, change the selected conversation or destroy this Broker.
@@ -4984,6 +5609,10 @@ void AssistantBrowserBroker::OpenUserLink(
   if (data->creation().kind != "pending") {std::move(reply).Run({}, "unavailable"); return;}
   AssistantTabData::Creation creation;
   creation.kind = "user-link"; creation.user_initiated = true;
+  // Use the chat at click time. A tab activation may run a nested UI loop.
+  const auto& snapshot = creation_scope.conversation_snapshot();
+  if (snapshot && snapshot->context_id == cid && snapshot->session_id == sid)
+    creation.conversation_snapshot = snapshot;
   // The entry point proves the chat; Native records the real physical opener.
   // A conversation View may be A while the active browsing page belongs to B.
   creation.source_tab_id = source_id; creation.source_session_id = sid;
@@ -5017,6 +5646,9 @@ void AssistantBrowserBroker::HandleRequest(
     HandleConversationView(context, payload, std::move(reply)); return;
   }
   if (method == "context/workspace") {
+    if (IsWorkspaceClose(payload)) {
+      HandleTabCommand(context, payload, std::move(reply)); return;
+    }
     HandleWorkspace(context, id, payload, std::move(reply)); return;
   }
   if (method == "context/workspace-preview") {
@@ -5619,13 +6251,14 @@ void AssistantBrowserBroker::HandleRequest(
     std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
   }
   if (method == "context/open-link") {
-    // Explicit product click: show an already-owned work page. URL selects a
+    // Explicit product click: reuse a conversation page. URL selects a
     // candidate only; Native View, ownership and exact live identity authorize.
     if (payload.contains("viewStamp")) {
       const auto* surface_id = payload.FindString("surfaceId");
       const auto* stamp = payload.FindString("viewStamp");
       const auto* text = payload.FindString("url");
-      if (!Exact(payload, {"contextId", "surfaceId", "sessionId", "viewStamp", "url"}) ||
+      if (!Exact(payload, {"contextId", "surfaceId", "sessionId", "viewStamp", "url"}, {"newTab"}) ||
+          (payload.contains("newTab") && !payload.FindBool("newTab").has_value()) ||
           !Identifier(surface_id) || !Identifier(stamp) || !text || text->empty() || text->size() > 4096 ||
           std::ranges::any_of(*text, [](unsigned char c) {return c <= 0x1f || c == 0x7f;})) {
         std::move(reply).Run({}, "protocol-error"); return;
@@ -5638,9 +6271,17 @@ void AssistantBrowserBroker::HandleRequest(
         std::move(reply).Run({}, "scope-mismatch"); return;
       }
       std::string target_id, target_stamp;
-      for (const auto& [candidate_id, row] : context.tabs) if (AssociatedWorkspacePage(context, *session, candidate_id) &&
-          row->tab->GetContents()->GetLastCommittedURL() == url) {
-        target_id = candidate_id; target_stamp = row->linked_read_stamp; break;
+      if (!payload.FindBool("newTab").value_or(false)) {
+        for (const auto& [candidate_id, row] : context.tabs) {
+          if (!CanShowConversationLink(context, *session, candidate_id, row->linked_read_stamp, url))
+            continue;
+          const bool active = context.window->GetActiveTabInterface() == row->tab.get();
+          if (target_id.empty() || active) {
+            target_id = candidate_id;
+            target_stamp = row->linked_read_stamp;
+          }
+          if (active) break;
+        }
       }
       if (target_id.empty()) {
         auto current = base::BindRepeating(
@@ -5659,7 +6300,7 @@ void AssistantBrowserBroker::HandleRequest(
           base::BindOnce([](AssistantNativeChannel::Reply done, base::DictValue result, std::string error) {
             const auto* tab = result.FindString("targetId");
             std::move(done).Run(tab ? base::DictValue().Set("tabId", *tab) : base::DictValue(), error);
-          }, std::move(reply)));
+          }, std::move(reply)), &url);
       return;
     }
     const auto* source_tab_id = payload.FindString("sourceTabId");
@@ -6244,6 +6885,9 @@ void AssistantBrowserBroker::HandleRequest(
 void AssistantBrowserBroker::StartReadExtraction(const std::string& id, content::WebContents* contents) {
   const auto read = reads_.find(id);
   if (read == reads_.end()) return;
+  if (PageDialogOpen(contents)) {
+    FinishRead(id, {}, false, "page-dialog-open"); return;
+  }
   auto options = optimization_guide::DefaultAIPageContentOptions(true);
   options->main_frame_only = true; options->exclude_form_and_editable_content = true;
   options->require_complete_traversal = true;
@@ -6328,6 +6972,15 @@ void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
     const auto owner = read->workspace->owner.lock();
     if (!owner || !WorkspaceTargetCurrent(*context->second, *owner, tab_id, read->workspace->stamp)) {
       std::move(read->reply).Run({}, "canceled"); return;
+    }
+    // Content extraction is asynchronous. Handoff (even with immediate
+    // return) invalidates snapshots admitted by the previous controller.
+    if (!read->workspace->control_epoch.empty() &&
+        (owner != context->second->workspace_control_owner.lock() ||
+         owner->workspace_control_phase != "assistant" ||
+         owner->workspace_control_epoch != read->workspace->control_epoch)) {
+      std::move(read->reply).Run({}, "control-changed");
+      return;
     }
   } else if (!read->retired_request.empty()) {
     const auto surface = surfaces_.find(read->retired_surface);

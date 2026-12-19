@@ -23,6 +23,7 @@ const same = (a: BrowserDocument, b: BrowserDocument) => a.profileId === b.profi
 
 /** Real v2 framed bytes with synthetic native facts. No browser/Profile/model access. */
 export function createNativeFixture(options: { timeoutMs?: number; selectionSupported?: boolean;
+  showWorkspaceLink?: (payload: Record<string, unknown>) => {tabId:string};
   onPreparationFact?: BrowserPreparationObserver;
   pageReadVersion?: number | null;
   linkedReadSupported?: boolean;
@@ -298,6 +299,7 @@ export function createNativeFixture(options: { timeoutMs?: number; selectionSupp
       changed(context); return history ? { tabId: tab.record.tabId } : { sessionId: sid };
     }
     if (packet.method === 'context/open-link') {
+      if ('viewStamp' in packet.payload && options.showWorkspaceLink) return options.showWorkspaceLink(packet.payload);
       assert.deepEqual(Object.keys(packet.payload).sort(), ['contextId', 'sessionId', 'sourceTabId', 'url']);
       const source = context.tabs.get(String(packet.payload.sourceTabId));
       assert.ok(source); assert.equal(context.activeTabId, source.record.tabId);
@@ -480,7 +482,7 @@ export function createNativeFixture(options: { timeoutMs?: number; selectionSupp
         }).then(result => send({ version: 2, kind: 'response', id: packet.id, ok: true, result }),
           error => {
             send({ version: 2, kind: 'response', id: packet.id, ok: false,
-              error: error instanceof Error && ['no-selection', 'selection-too-large', 'busy', 'timeout', 'canceled', 'unsupported-page', 'page-loading', 'protocol-error',
+              error: error instanceof Error && ['unavailable', 'no-selection', 'selection-too-large', 'busy', 'timeout', 'canceled', 'unsupported-page', 'page-loading', 'protocol-error',
                 'observation-required', 'control-changed', 'invalid-target', 'foreground-required', 'range-exhausted', 'scope-mismatch',
                 'submission-unavailable', 'tab-close-requires-background', 'quote-sharing-retired'].includes(error.message) ? error.message : 'stale-document' });
             if (packet.method === 'context/read') options.onReadFailure?.(packet.payload);

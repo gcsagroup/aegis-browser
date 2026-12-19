@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import { createHash } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
@@ -20,7 +21,8 @@ const metadata = ({ text, title, url, ...receipt }: Excerpt) => ({ ...receipt, t
  * An arbitrary shadowed event (e.g. an edited-away branch) grants no access.
  * All input events must come from one official same-session observation.
  */
-export function browserHistory(events: readonly SessionEvent[], roots: readonly number[]): BrowserHistory {
+export function browserHistory(events: readonly SessionEvent[], roots: readonly number[],
+  onUserMessage?: (event: Extract<SessionEvent, {type: 'user/message'}>) => void): BrowserHistory {
   const bySeq = new Map(events.map(event => [Number(event.seq), event]));
   const pending = [...roots].sort((a, b) => a - b), visited = new Set<number>(), excerpts: Excerpt[] = [];
   let complete = true;
@@ -29,6 +31,7 @@ export function browserHistory(events: readonly SessionEvent[], roots: readonly 
     if (visited.has(seq)) continue;
     visited.add(seq); const event = bySeq.get(seq);
     if (!event || event.type !== 'user/message') continue;
+    onUserMessage?.(event);
     const source = event.data.source;
     if (source.kind === 'compact-checkpoint') {
       const summary = (event.sourceEventSeqs ?? []).map(parent => bySeq.get(Number(parent))).find(parent => parent?.type === 'compaction/summary'
@@ -123,7 +126,7 @@ async function observeHistory(ctx: Context, agent: Agent, signal: AbortSignal) {
 
 export function installBrowserHistory(ctx: Context): void {
   ctx.inject(['tools', 'sessionQuery'], scoped => {
-    scoped.tools.register(defineTool({ name: 'read_history_source',
+    registerConditionalTool(scoped, defineTool({ name: 'read_history_source',
       description: '取回本会话以前已提供的网页节选。list列来源及ref；read用ref分段读取；find在指定节选中按query字面查找。after接列表next，offset接nextOffset。不会重新打开网页或跨会话搜索；不是当前页面，也不承诺原网页完整。',
       parameters: { operation: { type: 'string', enum: ['list', 'read', 'find'] }, ref: { type: 'string' }, after: { type: 'string' },
         offset: { type: 'integer' }, query: { type: 'string' } },

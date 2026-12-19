@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment';
@@ -31,7 +32,7 @@ export function installFileTools(ctx: Context, research?: DocumentResearchConfig
       return proposed?.hasFiles === true && boundary?.type === 'turn/start' && boundary.data.turn === proposed.turn;
     };
     if (research) registerDocumentResearch(ctx, agent, research, files, available);
-    agent.ctx.tools.register(defineTool({ name: 'read_document',
+    registerConditionalTool(agent.ctx, defineTool({ name: 'read_document',
       description: `读取本会话用户上传或已生成的文件，支持PDF/DOCX/PPTX/XLSX/CSV/TXT/MD/JSON/HTML/RTF/ODF及${CODE_TEXT_FORMATS.join('/')}代码文本。list列出本会话文件和file_handle；file用于其他操作，可传file_handle、精确文件名或原生上传提示中的只读路径；不接受其他本地路径。同名文件会列候选句柄。read返回最多12000字符与next_offset；find字面定位query；outline列页/幻灯片/工作表/段落位置。list/outline的offset是条目序号，read/find是字符位置。按实际范围引用，不能把解析成功当作模型已读完整文件。扫描图、图表、动画与复杂排版可能未提取；不会执行代码、宏、公式、HTML脚本或OCR。`,
       parameters: { file: { type: 'string' }, operation: { type: 'string', enum: ['list', 'read', 'find', 'outline'] },
         query: { type: 'string' }, offset: { type: 'integer' } },

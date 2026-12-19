@@ -63,14 +63,16 @@ test('official Host/Client: chat, idempotent receipt, detach, stop and journal r
 
   const stopSubmission = binding.session.beginSubmission({ mode: 'queue', text: 'hold-for-stop', attachments: [] });
   await binding.session.prompt([{ type: 'text', text: 'hold-for-stop' }], 'queue', undefined, stopSubmission.requestId);
-  await waitFor(binding.session, state => state.running && fixture.calls.length === 3, 'model waiting for stop');
+  // Stream deltas update the event source independently of the session state.
+  await waitFor(binding.eventSource, () => binding.session.getSnapshot().running && fixture.calls.length === 3, 'model waiting for stop');
+  assert.equal(fixture.calls.length, 3);
   assert.equal((await binding.session.cancel()).ok, true);
   await waitFor(binding.session, state => !state.running, 'stopped model turn');
   assert.equal(fixture.cancellations, 1);
 
   const background = binding.session.beginSubmission({ mode: 'queue', text: 'hold-for-stop', attachments: [] });
   await binding.session.prompt([{ type: 'text', text: 'hold-for-stop' }], 'queue', undefined, background.requestId);
-  await waitFor(binding.session, state => state.running && fixture.calls.length === 4, 'background model turn');
+  await waitFor(binding.eventSource, () => binding.session.getSnapshot().running && fixture.calls.length === 4, 'background model turn');
   reference.release();
   await setImmediate();
   assert.equal(fixture.calls[3]!.signal?.aborted, false, 'releasing a view must not cancel the Host turn');

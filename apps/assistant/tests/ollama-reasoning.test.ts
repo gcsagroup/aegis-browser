@@ -61,6 +61,11 @@ test('saved Ollama metadata drives native defaults, explicit effort, wire encodi
     }
   }
   await assert.rejects(host.llm.prepareCall({provider, model: 'hy4', reasoningEffort: ReasoningEffortId('high')}), {code: 'UNSUPPORTED_REASONING_EFFORT'});
+  const revision = () => host.settings.describe().find(row => row.ns === 'model-providers')!.revision;
+  await host.settings.mutate('model-providers', [{op:'set',path:['providers',provider,'reasoning'],value:'off'}], revision());
+  assert.equal((await host.llm.prepareCall({provider, model: 'hy4'})).config.reasoningEffort, 'off');
+  await host.settings.mutate('model-providers', [{op:'unset',path:['providers',provider,'reasoning']}], revision());
+  assert.equal((await host.llm.prepareCall({provider, model: 'hy4'})).config.reasoningEffort, 'medium');
   const patchPath = host.settings.documentPath;
   await host.fiber.dispose();
   const oldPatch = (await readFile(patchPath, 'utf8')).replaceAll('@gcsa-aegis/assistant/model-providers', '@deepseek-ai/dsh-llm-pi-ai');

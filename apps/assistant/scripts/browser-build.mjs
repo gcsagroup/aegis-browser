@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 
 const require = createRequire(new URL('../package.json', import.meta.url));
 const loaderImporter = require.resolve('@deepseek-ai/cordis-plugin-loader').replaceAll('\\', '/');
-export const PINNED_LOADER_SHA256 = '4f0a93a1ef5bb09bd6e1c64b30df11be25efd46c316b9505c5ddf308974367a6';
+export const PINNED_LOADER_SHA256 = '7d434738dbbe5b12db22aba93aa7542a5a0031d1c5340a6e55f8a5547ad8178e';
 const expressionBackend = [
   'const evaluate = new Function("ctx", "expr", `',
   '  with (ctx) {',
@@ -30,14 +30,14 @@ export function browserBuildOptions() {
     // Same backend-discovery constants as the official web build.
     define: {
       'process.env.NODE_ENV': '"production"', 'process.versions.node': '"0.0.0"',
-      'process.execArgv': '[]', 'process.env.CORDIS_SHARED': 'undefined',
+      'process.platform': '"browser"', 'process.execArgv': '[]', 'process.env.CORDIS_SHARED': 'undefined',
     },
     plugins: [{ name: 'browser-has-no-node-backend', setup(builder) {
       builder.onLoad({ filter: /\.js$/, namespace: 'file' }, async args => {
         if (args.path.replaceAll('\\', '/') !== loaderImporter) return;
         return { contents: restrictBrowserLoader(await readFile(args.path, 'utf8')), loader: 'js', resolveDir: dirname(args.path) };
       });
-      const known = new Set(['node:module', 'node:fs', 'node:fs/promises', 'node:path', 'node:url']);
+      const known = new Set(['node:module', 'node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:timers/promises']);
       builder.onResolve({ filter: /^node:/ }, args => {
         if (!known.has(args.path) || args.importer.replaceAll('\\', '/') !== loaderImporter) {
           throw new Error(`Review browser Node dependency: ${args.path} from ${args.importer}`);

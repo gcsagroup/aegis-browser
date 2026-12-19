@@ -33,7 +33,7 @@ test('real Host graph loads official Client services without Function/eval code 
   let browser: Awaited<ReturnType<typeof createBrowserTestClient>> | undefined;
   t.after(async () => { await browser?.dispose(); await dispose(); });
   const ids = host.clientModules.graph().entries.map(row => row.id);
-  for (const id of ['@gcsa-aegis/assistant', '@deepseek-ai/dsh-client-modules', '@deepseek-ai/dsh-client-ui-renderer']) {
+  for (const id of ['@gcsa-aegis/assistant', '@deepseek-ai/dsh-client-modules', '@deepseek-ai/dsh-client-ui-renderer', '@deepseek-ai/dsh-client-ui-slots']) {
     assert.ok(ids.includes(id), `real Host graph is missing ${id}: ${ids.join(', ')}`);
   }
   browser = await createBrowserTestClient(host, { forbidCodeGeneration: true });

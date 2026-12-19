@@ -7,7 +7,7 @@ import type {BrowserContextPreparation} from '../src/host/browser-context.ts';
 // are controlled. These are not Chromium or real-model acceptance tests.
 async function setup(t: TestContext) {
   const text = 'REFERENCE-BIND-RACE-READABLE';
-  const n = conversationNative({workspaceVersion: 1, workspaceActionsVersion: 1,
+  const n = conversationNative({workspaceVersion: 1, workspaceActionsVersion: 2,
     workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
     linkedReadSupported: true, linkedViewReadVersion: 2,
     pageReply() {

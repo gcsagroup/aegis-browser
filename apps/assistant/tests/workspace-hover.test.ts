@@ -19,7 +19,7 @@ const action = (status = 'applied') => ({sourceId:page.targetId,documentId:page.
 const envelope = () => ({version:1,operation:'action',actorGeneration:generation,document,action:action(),page});
 
 async function setup(t:TestContext, version:number|undefined, reply:(payload:Record<string,any>)=>unknown=()=>envelope(), controlVersion:number|undefined=1) {
-  const h=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceHoverVersion:version,
+  const h=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceHoverVersion:version,
     workspaceControlVersion:controlVersion,workspaceReply:reply});
   t.after(()=>h.native.close());
   h.native.browser.configureSessions({async createSession(){throw Error('No session creation');},async verifySession(){}});

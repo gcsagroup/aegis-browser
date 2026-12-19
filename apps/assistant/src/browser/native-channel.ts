@@ -7,6 +7,9 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // Keep the Host deadline after the Native watchdog for navigation-capable input.
 // Actor may spend 10s observing a navigation before it can acknowledge input.
 const ACTOR_INPUT_REQUEST_TIMEOUT_MS = 16_000;
+// Workspace execution has its own 15s stop watchdog. The browser waits 1s
+// for its acknowledgement, then the host allows 1s for the transport.
+const WORKSPACE_ACTION_REQUEST_TIMEOUT_MS = 17_000;
 const METHODS = new Set(['surface/open', 'context/catalog', 'context/bind', 'context/rebind', 'context/pins', 'context/read', 'context/selection', 'context/ack-selection', 'context/open-session', 'context/open-link', 'context/capture-begin', 'context/capture-status', 'context/capture-read', 'context/capture-release', 'context/capture-seal', 'context/action-permission', 'context/action-begin', 'context/action', 'context/action-end']);
 for (const method of ['context/screenshot-begin','context/screenshot-status','context/screenshot-read','context/screenshot-release']) METHODS.add(method);
 for (const method of ['context/workspace-screenshot-begin','context/workspace-screenshot-status','context/workspace-screenshot-read','context/workspace-screenshot-release']) METHODS.add(method);
@@ -18,7 +21,7 @@ METHODS.add('context/download-status');
 METHODS.add('context/conversation-view');
 METHODS.add('context/workspace');
 METHODS.add('context/workspace-preview');
-const ERRORS = new Set(['unavailable', 'not-found', 'unsupported-page', 'no-current-page', 'page-loading', 'stale-document', 'observation-required', 'control-changed', 'invalid-target', 'range-exhausted', 'not-shared',
+const ERRORS = new Set(['unavailable', 'not-found', 'unsupported-page', 'no-current-page', 'page-loading', 'page-dialog-open', 'stale-document', 'observation-required', 'control-changed', 'invalid-target', 'range-exhausted', 'not-shared',
   'scope-mismatch', 'foreground-required', 'busy', 'canceled', 'timeout', 'protocol-error', 'service-lost', 'no-selection', 'selection-too-large', 'capture-too-large', 'viewport-changed',
   'submission-expired', 'submission-unavailable', 'tab-close-expired', 'tab-close-requires-user',
   'tab-close-requires-background', 'tab-close-last-page', 'tab-close-no-survivor', 'tab-close-protected', 'tab-activation-expired', 'quote-sharing-retired']);
@@ -41,6 +44,13 @@ export class NativeChannelError extends Error {
       : code === 'tab-close-requires-background' ? '任务标签仍在前台，本次未关闭。先切回发起页，再申请关闭此标签。'
       : `Native browser channel: ${code}`);
     this.name = 'NativeChannelError';
+  }
+}
+
+/** Only raised before the download command can reach the browser. */
+export class DownloadNotApproved extends NativeChannelError {
+  constructor(readonly approvalOutcome: 'unavailable' | 'cancelled' | 'rejected') {
+    super('download-approval-' + approvalOutcome, 'not-dispatched');
   }
 }
 
@@ -96,9 +106,10 @@ export class NativeChannel {
     const operation = method === 'context/action' && object(payload) && object(payload.query)
       ? payload.query.operation : undefined;
     const workspaceInput = method === 'context/workspace' && object(payload) && payload.operation === 'action';
-    const timeout = this.options.timeoutMs === undefined && (operation === 'click' || operation === 'approved-submit'
-      || workspaceInput || method === 'context/navigation-end')
-      ? ACTOR_INPUT_REQUEST_TIMEOUT_MS : this.timeout;
+    const timeout = this.options.timeoutMs !== undefined ? this.timeout
+      : workspaceInput ? WORKSPACE_ACTION_REQUEST_TIMEOUT_MS
+      : operation === 'click' || operation === 'approved-submit' || method === 'context/navigation-end'
+        ? ACTOR_INPUT_REQUEST_TIMEOUT_MS : this.timeout;
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const finish = (error: unknown) => {
@@ -233,4 +244,13 @@ export class NativeChannel {
   }
 
   async close(): Promise<void> { this.fail(); await this.writeTail; }
+}
+
+/** A verified refusal before mouse movement or input, after the ticket was retired. */
+export class WorkpageInputRefusal extends NativeChannelError {
+  constructor(readonly inputReason: 'center-obscured'|'no-visible-point'|'detached'|'identity-mismatch'|'restricted-target'|'input-state-changed',
+    readonly blocker?:{readonly hit:string; readonly layer:string; readonly position:string;
+      readonly bounds:readonly number[]; readonly point:readonly number[]}) {
+    super('invalid-target','refused');
+  }
 }

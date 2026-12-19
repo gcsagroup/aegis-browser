@@ -1,9 +1,11 @@
+import {workspaceFindAlternative} from './workspace-recovery-feedback.ts';
+import { registerConditionalTool } from './tool-step.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { setTimeout as delay } from 'node:timers/promises';
 import { waitForAbort } from '../abort.ts';
 import { NativeChannelError } from '../browser/native-channel.ts';
-import { parseBrowserPageReference, parseBrowserPageView, type BrowserPageQuery, type BrowserPageReference, type BrowserPageSection } from '../browser/page-read.ts';
+import { pageReadMeta, parseBrowserPageReference, parseBrowserPageView, type BrowserPageQuery, type BrowserPageReference, type BrowserPageSection } from '../browser/page-read.ts';
 import {browserSourceReferences, type BrowserTurnPayload} from '../browser/turn-context.ts';
 import type { BrowserContextPreparation, BrowserContextProvider } from './browser-context.ts';
 import {parseSourceDirectoryItem} from '../browser/source-directory.ts';
@@ -61,7 +63,8 @@ function sectionCitation(sourceUrl: string, anchor: BrowserPageSection['anchor']
 }
 
 /** Stateless selectors; Native reauthorizes and checks the snapshot on every call. */
-export function installPageTools(ctx: Context, provider: BrowserContextProvider | undefined, current: () => BrowserTurnPayload) {
+export function installPageTools(ctx: Context, provider: BrowserContextProvider | undefined, current: () => BrowserTurnPayload,
+  workspaceEpoch?: (requestId: string) => string | undefined) {
   if (!provider?.read) return;
   const read = async (sourceId: string, query: BrowserPageQuery, ref: BrowserPageReference | undefined, signal: AbortSignal,
     sessionId?: BrowserContextPreparation['sessionId'], expectedScope?: BrowserTurnPayload) => {
@@ -80,7 +83,19 @@ export function installPageTools(ctx: Context, provider: BrowserContextProvider 
     if (resolved !== undefined && (!directorySource || directorySource.id !== sourceId)) throw denied();
     const source = preview ?? directorySource ?? await provider.resolveCreatedReadDocument?.(request, sourceId);
     signal.throwIfAborted();
-    if (!source || current() !== scope) throw denied();
+    if (current() !== scope) throw denied();
+    if (!source) {
+      const error = denied();
+      const epoch = workspaceEpoch?.(requestId);
+      if (epoch && !ref && !expectedScope && query.kind === 'find') {
+        const recovery = await workspaceFindAlternative(provider, {...request, workspaceControlEpoch: epoch}, sourceId, query,
+          () => current() === scope && workspaceEpoch?.(requestId) === epoch);
+        signal.throwIfAborted();
+        if (recovery && current() === scope && workspaceEpoch?.(requestId) === epoch)
+          error.message += '\n' + JSON.stringify(recovery);
+      }
+      throw error;
+    }
     if (query.kind === 'read' && !ref && !linked && !directorySource) throw new Error('请使用定位工具实际返回的网页引用。');
     if (ref && ref.documentId !== source.documentId) throw new Error('引用属于其他文档，请对当前来源重新定位。');
     if (query.kind === 'find' && (!query.text?.trim() || Buffer.byteLength(query.text, 'utf8') > 200)
@@ -141,14 +156,10 @@ export function installPageTools(ctx: Context, provider: BrowserContextProvider 
   };
   const output = (operation: 'find' | 'read') => ({ schema: resultSchema,
     render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }],
-    presentationMeta: (_args: unknown, value: Awaited<ReturnType<typeof read>>) => ({ kind: 'aegis-page-read.v1', operation, matchCount: value.view.matchCount,
-      sourceId: value.sourceId, documentId: value.documentId, title: value.title, url: value.url, capturedAt: value.capturedAt,
-      offset: value.view.offset, endOffset: value.view.endOffset, contentVersion: value.view.contentVersion,
-      scanTruncated: value.view.scanTruncated,
-      snippet: Array.from(value.view.text || value.view.sections[0]?.title || value.view.matches[0]?.text || '').slice(0, 240).join('') }),
+    presentationMeta: (_args: unknown, value: Awaited<ReturnType<typeof read>>) => pageReadMeta(value, operation),
   });
   const admission = { when: ({ agent }: { agent: { id: string } }) => provider.pageToolsAvailable?.(agent.id) ?? true };
-  ctx.tools.register(defineTool({ name: 'find_in_page',
+  registerConditionalTool(ctx, defineTool({ name: 'find_in_page',
     description: '定位本轮可读来源的已加载 HTML，包括支持正文读取的本轮新建标签，不搜索外网。传query做字面搜索（英文大小写、连续Unicode空白等价）；省略query列出真实标题结构。headings_only只搜真实标题。返回可直接交给read_page的ref；nextRef用于相同查询续查。空结果仍提供pageRef从正文起点读取。headingPreviews独立列出最多20个真实匹配标题，以sectionIndex关联sections的ref；headingPreviewsTruncated表示还有标题被额度省略，不代表正文已读。sections报告标题层级、范围及未知边界；scanTruncated表示扫描不完整。已共享页预计出现指定内容时可传wait_ms，在同一文档等待文字。waitStatus=matched表示找到文字，超时报告timeout；操作控件请另行观察。',
     parameters: { source_id: { type: 'string', required: true, description: '本轮来源 id，或本轮开页回执中的 createdTabId。' },
       query: { type: 'string', description: '单个字面字符串，最多200 UTF-8字节；省略则列标题。' },
@@ -168,7 +179,7 @@ export function installPageTools(ctx: Context, provider: BrowserContextProvider 
       return read(args.source_id, query, ref, exec.signal, exec.agent?.id);
     },
   }), admission);
-  ctx.tools.register(defineTool({ name: 'read_page',
+  registerConditionalTool(ctx, defineTool({ name: 'read_page',
     description: '读取定位结果中的ref或pageRef，单次最多12000 UTF-8字节。标题ref读取该真实章节（含下级标题），nextRef非空则继续分段读取。引用绑定文档和内容快照；旧裸offset不可用。status只描述本次范围：complete不代表整网站或累计阅读完成；partial/未知边界不能声称读全，truncated需继续或报告限制。contextBefore可能在所选章节之外，不计正文覆盖。sections.citation可提供原文跳转URL：heading指向标题，containing-section只指向较粗的上级章节；null表示未确认深链接，可用来源url配章节名。链接不证明已读或答案正确。PDF、跨域iframe和未加载内容不在完整性承诺内。',
     parameters: { source_id: { type: 'string', required: true, description: '定位工具返回的来源 id。' },
       ref: { ...referenceSchema, description: '工具实际返回的引用，原样传回。仅本轮冻结来源目录或linkedSources的首次读取可省略，从正文开头开始。' } }, output: output('read'),

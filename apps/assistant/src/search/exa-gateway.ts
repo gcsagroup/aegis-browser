@@ -1,10 +1,14 @@
 import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { waitForAbort } from '../abort.ts';
+import {searchTails} from './excerpt-recovery.ts';
 import { normalizeSearchRequest, normalizeSearchSources, SEARCH_MAX_RESPONSE_BYTES, SearchProviderError,
   type SearchProvider, type SearchRequest, type SearchResult } from './types.ts';
 
 export const EXA_GATEWAY_ENDPOINT = 'https://mcp.exa.ai/mcp?tools=web_search_advanced_exa';
 const TOOL = 'web_search_advanced_exa';
+const FETCH_TOOL = 'web_fetch_exa';
+const FETCH_LIMIT = 6000;
+type Call = {query: string; maxResults: number} | {url: string};
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => new SearchProviderError('invalid-response');
 const exact = (value: unknown, required: readonly string[], optional: readonly string[] = []): value is Record<string, unknown> => object(value)
@@ -14,6 +18,9 @@ const rpcId = (value: unknown) => Number.isSafeInteger(value) && Number(value) >
 
 /** Validate the SDK's outgoing wire, not remote tool metadata or executable schemas. */
 export function validateExaGatewayPost(raw: unknown, expected: { query: string; maxResults: number }): string {
+  return validatePost(raw, {query:expected.query, maxResults:expected.maxResults});
+}
+function validatePost(raw: unknown, expected: Call): string {
   if (typeof raw !== 'string' || raw.length > 16_384) throw new SearchProviderError('invalid-request');
   let message: unknown;
   try { message = JSON.parse(raw); } catch { throw new SearchProviderError('invalid-request'); }
@@ -32,7 +39,12 @@ export function validateExaGatewayPost(raw: unknown, expected: { query: string; 
     // only the request identity and a fixed cancellation reason.
     message = { ...message, params: { requestId: message.params.requestId, reason: 'Search canceled' } };
   } else if (message.method === 'tools/call') {
-    if (!rpcId(message.id) || !exact(message.params, ['name', 'arguments']) || message.params.name !== TOOL
+    if (!rpcId(message.id) || !exact(message.params, ['name', 'arguments'])) throw new SearchProviderError('invalid-request');
+    if ('url' in expected) {
+      const args = message.params.arguments;
+      if (message.params.name !== FETCH_TOOL || !exact(args, ['urls','maxCharacters']) || args.maxCharacters !== FETCH_LIMIT
+        || !Array.isArray(args.urls) || args.urls.length !== 1 || args.urls[0] !== expected.url) throw new SearchProviderError('invalid-request');
+    } else if (message.params.name !== TOOL
       || !exact(message.params.arguments, ['query', 'numResults', 'type', 'enableHighlights', 'enableSummary'])
       || message.params.arguments.query !== expected.query || message.params.arguments.numResults !== expected.maxResults
       || message.params.arguments.type !== 'lite' || message.params.arguments.enableHighlights !== true
@@ -55,13 +67,24 @@ function parseResult(result: unknown, maxResults: number) {
     notices: Object.freeze(notices) };
 }
 
-/** One fixed anonymous search gateway, not a model-visible MCP registry or general MCP bridge. */
-export function createExaGateway(options: { fetch?: typeof globalThis.fetch; timeoutMs?: number } = {}): SearchProvider {
+function publicCopy(result: unknown, url: string): string | undefined {
+  if (!object(result) || result.isError || !Array.isArray(result.content) || result.content.length !== 1) return;
+  const block = result.content[0];
+  if (!object(block) || block.type !== 'text' || typeof block.text !== 'string') return;
+  const lines = block.text.split(/\r?\n/);
+  if (!lines[0]?.startsWith('# ') || lines[1] !== 'URL: '+url) return;
+  const text = lines.slice(2).join('\n').trim();
+  if (!text || text.length > FETCH_LIMIT + 512) return;
+  return text.slice(0, /[\uD800-\uDBFF]/.test(text[FETCH_LIMIT - 1] ?? '') ? FETCH_LIMIT - 1 : FETCH_LIMIT);
+}
+
+/** Anonymous search, with separately opted-in retrieval of a search hit. */
+export function createExaGateway(options: { fetch?: typeof globalThis.fetch; timeoutMs?: number; recoverPublicResults?: boolean } = {}): SearchProvider {
   const timeoutMs = options.timeoutMs ?? 15_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw new SearchProviderError('invalid-request');
   const networkFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-  return Object.freeze({ id: 'exa-mcp' as const, async search(request: SearchRequest, caller?: AbortSignal): Promise<SearchResult> {
-    const accepted = normalizeSearchRequest(request, 5);
+  async function call(accepted: Call, caller?: AbortSignal) {
+    const endpoint = 'url' in accepted ? 'https://mcp.exa.ai/mcp?tools=web_fetch_exa' : EXA_GATEWAY_ENDPOINT;
     if (caller?.aborted) throw new SearchProviderError('canceled');
     const deadline = new AbortController(); const lifetime = new AbortController();
     const active = AbortSignal.any([deadline.signal, lifetime.signal, ...(caller ? [caller] : [])]);
@@ -94,15 +117,15 @@ export function createExaGateway(options: { fetch?: typeof globalThis.fetch; tim
         const target = new URL(input instanceof Request ? input.url : String(input));
         const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-        if (target.href !== EXA_GATEWAY_ENDPOINT || !['POST', 'GET'].includes(method)
+        if (target.href !== endpoint || !['POST', 'GET'].includes(method)
           || ['authorization', 'x-api-key', 'cookie'].some(name => headers.has(name))) throw new SearchProviderError('invalid-request');
-        const requestBody = method === 'POST' ? validateExaGatewayPost(init?.body, accepted) : undefined;
+        const requestBody = method === 'POST' ? validatePost(init?.body, accepted) : undefined;
         if (method === 'GET' && init?.body !== undefined && init.body !== null) throw new SearchProviderError('invalid-request');
         const signal = AbortSignal.any([active, ...(init?.signal ? [init.signal] : [])]);
         signal.throwIfAborted();
         response = await networkFetch(target, { ...init, method, body: requestBody, headers, redirect: 'error', credentials: 'omit', cache: 'no-store', signal });
         signal.throwIfAborted();
-        if (response.redirected || response.url && response.url !== EXA_GATEWAY_ENDPOINT) throw invalid();
+        if (response.redirected || response.url && response.url !== endpoint) throw invalid();
         if (method === 'GET' && response.status === 405) { await response.body?.cancel().catch(() => {}); return new Response(null, { status: 405 }); }
         if (!response.ok) {
           const status = response.status;
@@ -146,7 +169,7 @@ export function createExaGateway(options: { fetch?: typeof globalThis.fetch; tim
         throw failed(error instanceof SearchProviderError ? error : new SearchProviderError('network'));
       } finally { if (!handedOff) done.resolve(); }
     };
-    transport = new Transport(new URL(EXA_GATEWAY_ENDPOINT), {
+    transport = new Transport(new URL(endpoint), {
       fetch: fixedFetch, requestInit: { redirect: 'error', credentials: 'omit' }, redirectPolicy: 'same-origin',
       reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 1000, maxReconnectionDelay: 1000, reconnectionDelayGrowFactor: 1 },
     });
@@ -159,12 +182,12 @@ export function createExaGateway(options: { fetch?: typeof globalThis.fetch; tim
       await client.connect(transport, rpcOptions); active.throwIfAborted();
       // This is a known fixed tool. Discovery would let the SDK compile remote
       // outputSchema and install metadata we neither need nor trust.
-      const result = await client.callTool({ name: TOOL, arguments: { query: accepted.query, numResults: accepted.maxResults,
+      const result = await client.callTool('url' in accepted ? {name:FETCH_TOOL, arguments:{urls:[accepted.url],maxCharacters:FETCH_LIMIT}}
+        : { name: TOOL, arguments: { query: accepted.query, numResults: accepted.maxResults,
         type: 'lite', enableHighlights: true, enableSummary: false } }, undefined, rpcOptions);
       active.throwIfAborted();
       if (firstFailure) throw firstFailure;
-      const mapped = parseResult(result, accepted.maxResults);
-      return Object.freeze({ provider: 'exa-mcp', query: accepted.query, retrievedAt: new Date().toISOString(), ...mapped });
+      return result;
     } catch (error) {
       if (caller?.aborted) throw new SearchProviderError('canceled');
       if (deadline.signal.aborted) throw new SearchProviderError('timeout');
@@ -176,5 +199,18 @@ export function createExaGateway(options: { fetch?: typeof globalThis.fetch; tim
       // to quiesce before the owning DSH tool may report its final outcome.
       while (operations.size) await Promise.all([...operations]);
     }
+  }
+  return Object.freeze({ id: 'exa-mcp' as const, async search(request: SearchRequest, caller?: AbortSignal): Promise<SearchResult> {
+    const accepted = normalizeSearchRequest(request, 5);
+    const result = await call(accepted, caller);
+    if (caller?.aborted) throw new SearchProviderError('canceled');
+    const mapped = parseResult(result, accepted.maxResults);
+    const tails = searchTails.getStore();
+    if (options.recoverPublicResults === true && tails) for (const {url} of mapped.sources) {
+      const entry = tails.get(url);
+      if (!entry || url.length > 1024 || !/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[^?#]*$/i.test(url)) continue;
+      entry.readPublicCopy = async signal => publicCopy(await call({url}, signal), url);
+    }
+    return Object.freeze({ provider: 'exa-mcp', query: accepted.query, retrievedAt: new Date().toISOString(), ...mapped });
   } });
 }

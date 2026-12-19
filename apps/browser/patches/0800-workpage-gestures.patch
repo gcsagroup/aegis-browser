@@ -1,0 +1,185 @@
+From 874bea35546fd5253f6de4522a5b09b6328acf14 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:30 +0800
+Subject: [PATCH] Aegis: workpage gestures
+
+---
+ .../devtools/protocol/input_handler.cc        | 77 +++++++++++++++----
+ content/public/browser/aegis_workpage_input.h |  1 +
+ 2 files changed, 65 insertions(+), 13 deletions(-)
+
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index 14e8c68..9e18c50 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -68,6 +68,8 @@ struct Press {
+   std::shared_ptr<Progress> grant;
+   std::unique_ptr<blink::WebMouseEvent> event;
+   std::unique_ptr<protocol::Input::Backend::DispatchMouseEventCallback> reply;
++  std::unique_ptr<blink::WebMouseEvent> move = nullptr;
++  std::unique_ptr<protocol::Input::Backend::DispatchMouseEventCallback> move_reply = nullptr;
+ };
+ struct Connection {
+   raw_ptr<Client> client;
+@@ -89,7 +91,7 @@ Client::~Client() {
+ }
+ 
+ bool Client::Arm(std::string proof, Authorization grant) {
+-  if (!proof_.empty() || proof.empty() || !grant.progress || grant.node <= 0)
++  if (!proof_.empty() || proof.empty() || !grant.progress || (grant.node <= 0 && grant.gesture.empty()))
+     return false;
+   proof_ = std::move(proof);
+   grant_ = std::move(grant);
+@@ -801,7 +803,20 @@ class InputHandler::InputInjector
+       return;
+     }
+ 
+-    widget_host_->Focus();
++    const bool scoped = WorkpageClient(owner_->session()) != nullptr;
++    auto live=base::BindRepeating([](base::WeakPtr<InputHandler> handler,
++         base::WeakPtr<RenderWidgetHostImpl> widget){
++       return handler && widget && CanDispatchWorkpage(handler->session(),widget.get(),false);
++    },owner_->weak_factory_.GetWeakPtr(),widget_host_);
++    if (scoped) {
++      const auto* grant = WorkpageGrant(owner_->session());
++      if (!grant || grant->gesture!="wheel" || !live.Run() || grant->progress->wrote) {
++        callback->sendFailure(Response::InternalError());return;
++      }
++      grant->progress->wrote=true;
++    } else widget_host_->Focus();
++    base::AutoReset<const void*> projection(&workpage_input::event,wheel_event);
++    base::AutoReset<base::RepeatingCallback<bool()>*> authority(&workpage_input::current,scoped?&live:nullptr);
+     input_queued_ = false;
+     pending_mouse_callbacks_.push_back(std::move(callback));
+     // This may destroy the injector if the events get discarded.
+@@ -873,7 +888,7 @@ class InputHandler::InputInjector
+     base::AutoReset<std::shared_ptr<workpage_input::Progress>*> track(&workpage_input::tracking,scoped?&progress:nullptr);
+     auto alive=weak_ptr_factory_.GetWeakPtr();
+     if (scoped && !live.Run()) {callback->sendFailure(Response::InternalError());return;}
+-    widget_host_->Focus();
++    if (!scoped) widget_host_->Focus();
+     if (!alive || (scoped && !live.Run())) {callback->sendFailure(Response::InternalError());return;}
+     base::AutoReset<const void*> projection(&workpage_input::event,&mouse_event);
+     base::AutoReset<base::RepeatingCallback<bool()>*> authority(&workpage_input::current,scoped?&live:nullptr);
+@@ -903,8 +918,26 @@ class InputHandler::InputInjector
+     }
+ 
+     // Text insertion is scoped separately. A fill never grants keyboard shortcuts.
+-    if (WorkpageClient(owner_->session())) {callback->sendFailure(Response::InternalError());return;}
+-    widget_host_->Focus();
++    const bool scoped=WorkpageClient(owner_->session())!=nullptr;
++    auto live=base::BindRepeating([](base::WeakPtr<InputHandler> handler,
++         base::WeakPtr<RenderWidgetHostImpl> widget){
++       return handler && widget && CanDispatchWorkpage(handler->session(),widget.get(),false);
++    },owner_->weak_factory_.GetWeakPtr(),widget_host_);
++    if (scoped) {
++      const auto* grant=WorkpageGrant(owner_->session());
++      const bool down=keyboard_event.GetType()==blink::WebInputEvent::Type::kRawKeyDown;
++      const int vk=keyboard_event.windows_key_code;
++      if (!grant || grant->gesture!="key" || !live.Run() || vk<33 || vk>40 ||
++          keyboard_event.text[0] || keyboard_event.unmodified_text[0] ||
++          (commands && !commands->empty()) || !keyboard_event.skip_if_unhandled ||
++          grant->progress->wrote!=!down || grant->progress->imeAck) {
++        callback->sendFailure(Response::InternalError());return;
++      }
++      grant->progress->wrote=true;
++      grant->progress->imeAck=!down;
++    } else widget_host_->Focus();
++    base::AutoReset<const void*> projection(&workpage_input::event,&keyboard_event);
++    base::AutoReset<base::RepeatingCallback<bool()>*> authority(&workpage_input::current,scoped?&live:nullptr);
+     input_queued_ = false;
+     pending_key_callbacks_.push_back(std::move(callback));
+     ui::LatencyInfo latency;
+@@ -1400,7 +1433,7 @@ void InputHandler::DispatchKeyEvent(
+ 
+   // We do not pass events to browser if there is no native key event
+   // due to Mac needing the actual os_event.
+-  if (event.native_key_code && allow_sending_input_to_browser_)
++  if (!WorkpageClient(session()) && event.native_key_code && allow_sending_input_to_browser_)
+     event.os_event = NativeInputEventBuilder::CreateEvent(event);
+   else
+     event.skip_if_unhandled = true;
+@@ -1429,7 +1462,7 @@ void InputHandler::InsertText(const std::string& text,
+   auto alive=weak_factory_.GetWeakPtr();
+   auto widget=widget_host->GetWeakPtr();
+   if (scoped && !CanDispatchWorkpage(session(),widget_host,true)) {callback->sendFailure(Response::InternalError());return;}
+-  widget_host->Focus();
++  if (!scoped) widget_host->Focus();
+   if (!alive || !widget || (scoped && !CanDispatchWorkpage(session(),widget_host,true))) {
+     callback->sendFailure(Response::InternalError());return;
+   }
+@@ -1536,8 +1569,9 @@ void InputHandler::DispatchMouseEvent(
+   }
+ 
+   if (WorkpageClient(session()) &&
+-      (event_type == Input::DispatchMouseEvent::TypeEnum::MouseWheel ||
+-       !WorkpageGrant(session()))) {
++      (!WorkpageGrant(session()) ||
++       (event_type == Input::DispatchMouseEvent::TypeEnum::MouseWheel &&
++        WorkpageGrant(session())->gesture!="wheel"))) {
+     callback->sendFailure(Response::InternalError());
+     return;
+   }
+@@ -1564,7 +1598,9 @@ void InputHandler::HandleMouseEvent(
+   if (WorkpageClient(session())) {
+     using Type = blink::WebInputEvent::Type;
+     const auto* auth = WorkpageGrant(session());
+-    if (!auth || !CanDispatchWorkpage(session(), widget_host, false)) {
++    if (!auth || !CanDispatchWorkpage(session(), widget_host, false) ||
++        auth->gesture=="key" || (!auth->gesture.empty() && auth->gesture!="drag" &&
++          (event->GetType()!=Type::kMouseMove && !is_wheel_event))) {
+       callback->sendFailure(Response::InternalError());
+       return;
+     }
+@@ -1580,12 +1616,22 @@ void InputHandler::HandleMouseEvent(
+           weak_factory_.GetWeakPtr(),progress,std::move(event),std::move(callback));
+       return;
+     }
++    if (auth->gesture=="drag" && slot && slot->grant==progress &&
++        slot->handler.get()==this && type==Type::kMouseMove && !slot->move &&
++        (event->GetModifiers() & blink::WebInputEvent::kLeftButtonDown)) {
++      slot->move=std::move(event);
++      slot->move_reply=std::move(callback);
++      return;
++    }
+     press = std::move(slot);
+-    if (press || type != Type::kMouseMove) {
++    if (press || (type != Type::kMouseMove && !is_wheel_event)) {
+       if (!press || press->handler.get() != this || press->grant != progress ||
+           type != Type::kMouseUp || event->button != press->event->button ||
+           event->pointer_type != press->event->pointer_type ||
+-          event->PositionInWidget() != press->event->PositionInWidget() ||
++          (auth->gesture=="drag" ? (!press->move ||
++              press->move->PositionInWidget()!=event->PositionInWidget() ||
++              event->PositionInWidget()==press->event->PositionInWidget()) :
++              event->PositionInWidget()!=press->event->PositionInWidget()) ||
+           event->click_count != press->event->click_count) {
+         progress->failed = true;
+         if (press) press->reply->sendFailure(Response::InternalError());
+@@ -1627,8 +1673,13 @@ void InputHandler::HandleMouseEvent(
+                           reply->sendFailure(Response::InternalError());
+                           return;
+                         }
++                        const auto start=*location+(pair->event->PositionInWidget()-last->PositionInWidget());
+                         handler->OnWidgetForDispatchMouseEvent(
+-                            std::move(pair->reply), std::move(pair->event), view, location);
++                            std::move(pair->reply), std::move(pair->event), view, start);
++                        if (pair->move && authorized()) {
++                          handler->OnWidgetForDispatchMouseEvent(std::move(pair->move_reply),
++                              std::move(pair->move),view,location);
++                        }
+                         if (!authorized()) {
+                           pair->grant->failed = true;
+                           reply->sendFailure(Response::InternalError());
+diff --git a/content/public/browser/aegis_workpage_input.h b/content/public/browser/aegis_workpage_input.h
+index 99e9908..5f5615a 100644
+--- a/content/public/browser/aegis_workpage_input.h
++++ b/content/public/browser/aegis_workpage_input.h
+@@ -35,6 +35,7 @@ struct Authorization {
+   bool right;
+   std::string text;
+   std::shared_ptr<Progress> progress;
++  std::string gesture = {};
+ };
+ // One root per private workpage input. Presence and permission are separate:
+ // losing a proof never turns this into an unrestricted DevTools connection.

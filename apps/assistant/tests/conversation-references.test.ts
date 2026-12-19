@@ -4,7 +4,7 @@ import {conversationNative} from './support/conversation-native.ts';
 import type {BrowserContextPreparation} from '../src/host/browser-context.ts';
 
 async function setup(t:TestContext){
-  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     linkedReadSupported:true,linkedViewReadVersion:1,pageReply(){const text='REMOTE-REFERENCE-EVIDENCE';return {text,page:{contentVersion:'a'.repeat(64),
       totalBytes:text.length,scanTruncated:false,offset:0,endOffset:text.length,nextOffset:null,text,matchCount:0,matches:[],sections:[],nextSectionIndex:null,status:'complete'}};}});
   t.after(()=>n.native.close());

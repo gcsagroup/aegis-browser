@@ -129,8 +129,9 @@ export class NativeBrowserNavigation<Owner extends NativeRequestOwner = NativeNa
         : !exact(raw, ['token', 'sourceId', 'sourceStamp']) || raw.sourceId !== owner.sourceId || raw.sourceStamp !== owner.sourceStamp)) throw failure();
       if (owner.purpose === 'conversation-view' && owner.currentSource) {
         const source = parseWorkspaceCurrentSource(raw.currentSource);
-        if (!source || source.status === 'ready' && (source.page.targetId !== owner.currentSource.sourceId
-          || source.page.targetStamp !== owner.currentSource.sourceStamp)) throw failure();
+        const page=source && 'page' in source ? source.page : undefined;
+        if (!source || page && (page.targetId !== owner.currentSource.sourceId
+          || page.targetStamp !== owner.currentSource.sourceStamp)) throw failure();
         this.frozenCurrentSource = source;
       }
       this.token = raw.token;

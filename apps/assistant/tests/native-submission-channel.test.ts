@@ -39,6 +39,25 @@ test('click and approved submit can receive navigation replies after the ordinar
   assert.equal(packets.filter(packet => packet.kind === 'request').length, 3);
 });
 
+test('workspace action has reply slack after runner stop without extending read and list',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const input=new PassThrough(),output=new PassThrough();
+  const packets:{id:string;kind:string;method:string;payload:{id:string}}[]=[];
+  output.on('data',data=>packets.push(JSON.parse(data.subarray(4).toString('utf8'))));
+  const channel=new NativeChannel({input,output,onRequest:()=>({}),onEvent:()=>{}});
+  t.after(()=>channel.close());
+  const send=(operation:string)=>channel.request('context/workspace',{operation,query:{operation:'click'}});
+  const click=send('action'),read=assert.rejects(send('read'),{code:'timeout'});
+  await tick();t.mock.timers.tick(10001);await read;
+  t.mock.timers.tick(6100);await tick();
+  assert.deepEqual(packets.filter(p=>p.method==='request/cancel').map(p=>p.payload.id),[packets[1].id]);
+  input.write(frame({version:2,kind:'response',id:packets[0].id,ok:true,result:{status:'unknown'}}));
+  assert.deepEqual(await click,{status:'unknown'});
+  const next=assert.rejects(send('read'),{code:'page-dialog-open'});
+  await tick();input.write(frame({version:2,kind:'response',id:packets.at(-1)!.id,ok:false,error:'page-dialog-open'}));
+  await next;assert.equal(channel.available,true);
+});
+
 for (const cause of ['timeout', 'canceled'] as const) {
   test(`an approved submit with ${cause} cancels once without replay and ignores a late reply`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
