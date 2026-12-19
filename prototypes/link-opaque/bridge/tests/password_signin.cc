@@ -14,15 +14,37 @@ constexpr auto kPassword = "correct horse battery staple";
 constexpr auto kEmail = "vault-sync@example.test";
 constexpr auto kSecret = "synthetic password only";
 
-std::string Command(int action) {
+// 对应版本 1 的两次确认，后一次刻意沿用旧版本，不能回滚已经更新的条目。
+std::string Command(int action, bool stale = false) {
   std::string cmd(1, static_cast<char>(action));
+  if (action == 7) {
+    cmd.append(7, '\0');
+    cmd.push_back(1);
+  }
   cmd.append("https://fixture.invalid/").push_back(0);
   cmd.append("synthetic user").push_back(0);
   if (action != 4)
     cmd.append(kSecret);
-  if (action == 3)
+  if (action == 7 && !stale)
     cmd.append(" updated");
   return cmd;
+}
+
+// 使用与浏览器完全相同的只读 ABI，在投递前和重启后均可识别重复登录。
+bool CheckPrompt(VaultJob* job, uint64_t revision) {
+  const auto compare = [&](std::string_view user, std::string_view password,
+                           uint64_t expected, bool same) {
+    const VaultBytes fields[] = {VaultBytes::From("https://fixture.invalid/"),
+                                 VaultBytes::From(user),
+                                 VaultBytes::From(password)};
+    uint64_t version = 99;
+    return aegis_vault_compare(job, fields, &version) == same &&
+           version == expected;
+  };
+  return compare("synthetic user", kSecret, revision, revision == 1) &&
+         compare("synthetic user", std::string(kSecret) + " updated", revision,
+                 revision == 2) &&
+         compare("Synthetic user", kSecret, 0, false);
 }
 
 // 只传来源，不提供网站用户名，模拟 Chromium 刚解析出另一个设备的登录表单。
@@ -48,6 +70,8 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
       aegis_vault_start(mode, fields),
       aegis_vault_drop);
   if (!job)
+    return false;
+  if (!CheckPrompt(job.get(), 0))
     return false;
   bool bound = !login, ready = false, filled = false, dropped = false;
   int step = 0;
@@ -87,6 +111,8 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
     } else if (event == VaultEvent::kReady) {
       if (login || !bound || ready || !data.empty())
         return false;
+      if (!CheckPrompt(job.get(), slot ? 2 : 0))
+        return false;
       ready = true;
       reply = slot ? Suggestions("https://other.invalid/") : Command(2);
     } else if (event == VaultEvent::kSynced) {
@@ -101,9 +127,12 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
         reply =
             step == 1 ? Suggestions("https://fixture.invalid/") : Command(4);
       } else {
-        if (step == 2)
+        if (!CheckPrompt(job.get(), step == 0 ? 1 : 2))
+          return false;
+        if (step == 3)
           return dropped;
-        reply = step++ == 0 ? Command(3) : std::string(1, 1);
+        reply = step == 2 ? std::string(1, 1) : Command(7, step == 1);
+        ++step;
       }
     } else if (event == VaultEvent::kDelivered) {
       if (!slot || !ready || filled)
@@ -118,6 +147,9 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
       filled = true;
       reply.assign(1, 5);
     } else {
+      // 旧版本在本地拒绝，不能另行向服务端请求写入。
+      if (!slot && step == 2)
+        return false;
       if (data.find(kSecret) != std::string::npos ||
           data.find("fixture.invalid") != std::string::npos ||
           (event != (paused ? VaultEvent::kAccountLogin : VaultEvent::kLegacy) &&
@@ -130,7 +162,7 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
         return false;
       // 模拟服务端已提交续期但响应丢失。只能重新申请挑战，重放旧 step
       // 会被拒绝。
-      if (!slot && step == 2 && !dropped && event == VaultEvent::kStep) {
+      if (!slot && step == 3 && !dropped && event == VaultEvent::kStep) {
         dropped = true;
         reply.assign(1, 0);
       }

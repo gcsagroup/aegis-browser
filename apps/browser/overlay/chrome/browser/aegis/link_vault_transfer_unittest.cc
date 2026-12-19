@@ -43,6 +43,8 @@ class TestClient final : public pm::StubPasswordManagerClient {
     ON_CALL(*store, GetError())
         .WillByDefault(Return(pm::ActionableError::kNoError));
   }
+  bool IsCommittedMainFrameSecure() const override { return secure; }
+  bool secure = true;
   PrefService* GetPrefs() const override { return prefs_; }
   pm::PasswordStoreInterface* GetProfilePasswordStore() const override {
     return store.get();
@@ -116,11 +118,20 @@ TEST_F(LinkVaultTransferTest, RecoveryRequiresExactSecureAccountPage) {
   EXPECT_FALSE(IsRecoveryPage(*web_contents()));
 }
 
-// 只有登录后的明确保存动作可以交给当前会话。测试替身只记录次数，不读口令。
+// 只有登录后的明确保存动作可以交给当前会话。替身仅认识合成账号。
 class TestLive final : public LiveVault {
  public:
   bool active() const override { return true; }
-  void Save(const pm::PasswordForm&, bool update) override {
+  VaultMatch Compare(const pm::PasswordForm& form) const override {
+    ++comparisons;
+    if (!revision || form.signon_realm != Site().spec() ||
+        form.username_value != u"fixture") {
+      return {};
+    }
+    return {revision, form.password_value == Synthetic(false).password_value};
+  }
+  void Save(const pm::PasswordForm&, bool update, uint64_t version) override {
+    expected_version = version;
     ++calls;
     updated = update;
   }
@@ -128,6 +139,9 @@ class TestLive final : public LiveVault {
     ADD_FAILURE();
   }
   void Suggestions(std::string_view, Delivery) override { ADD_FAILURE(); }
+  uint64_t revision = 0;
+  uint64_t expected_version = 0;
+  mutable int comparisons = 0;
   int calls = 0;
   bool updated = false;
 };
@@ -149,26 +163,26 @@ TEST_F(LinkVaultTransferTest, FirstSaveRequiresExplicitConsent) {
   form.username_value = u"fixture";
   form.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
   form.action = GURL("https://different.example.test/");
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
   form.action = Site();
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   auto offer = ConfirmVaultSave(*web_contents(), client, form);
   ASSERT_TRUE(offer);
   ASSERT_TRUE(offer->saved);
   EXPECT_EQ(offer->saved->username_value, form.username_value);
   EXPECT_FALSE(offer->signed_out);
   EXPECT_FALSE(binding->SyncEnabled());
-  BeginVaultSave(*web_contents(), true);
+  BeginVaultSave(*web_contents(), client, &form, true);
   EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
   ClearVaultProfile(profile());
   EXPECT_FALSE(offer->session);
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   auto anonymous = ConfirmVaultSave(*web_contents(), client, form);
   ASSERT_TRUE(anonymous);
   EXPECT_TRUE(anonymous->signed_out);
   EXPECT_FALSE(anonymous->saved);
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
 }
 
@@ -210,6 +224,110 @@ TEST_F(LinkVaultTransferTest, AutofillNeedsLiveVault) {
   EXPECT_FALSE(VaultPasswords::ForAutofill(profile()));
 }
 
+// 原生保存和更新入口共用判定。提交时不依赖是否由自动填充产生，不接受隐式保存。
+TEST_F(LinkVaultTransferTest, SyncedLoginOnlyPromptsForChangedPassword) {
+  TestClient client(profile()->GetPrefs());
+  auto live = std::make_unique<TestLive>();
+  auto* current = live.get();
+  current->revision = 12;
+  binding->Adopt(std::move(live));
+  pm::PasswordForm form;
+  form.url = Site();
+  form.signon_realm = Site().spec();
+  form.username_value = u"fixture";
+  form.password_value = Synthetic(false).password_value;
+  auto begin = [&](bool update) {
+    return BeginVaultSave(*web_contents(), client, &form, update);
+  };
+  for (bool update : {false, true}) {
+    EXPECT_EQ(begin(update), VaultSaveDisposition::kUnchanged);
+    EXPECT_FALSE(ConfirmVaultSave(*web_contents(), client, form));
+  }
+  EXPECT_EQ(current->calls, 0);
+  form.username_value = u"Fixture";
+  EXPECT_EQ(begin(false), VaultSaveDisposition::kNative);
+  form.username_value = u"fixture";
+  form.password_value = pm::PasswordString(std::u16string(u"changed"));
+  EXPECT_EQ(begin(false), VaultSaveDisposition::kUpdate);
+  EXPECT_EQ(current->calls, 0);
+  ConfirmVaultSave(*web_contents(), client, form);
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 1);
+  EXPECT_TRUE(current->updated);
+  EXPECT_EQ(current->expected_version, 12u);
+}
+
+// 确认不跨账号、版本和解锁会话。编辑回原密码也不应写入。
+TEST_F(LinkVaultTransferTest, UpdateCannotFollowReplacedCredential) {
+  TestClient client(profile()->GetPrefs());
+  auto live = std::make_unique<TestLive>();
+  auto* current = live.get();
+  current->revision = 3;
+  binding->Adopt(std::move(live));
+  pm::PasswordForm form;
+  form.url = Site();
+  form.signon_realm = Site().spec();
+  auto begin = [&] {
+    form.username_value = u"fixture";
+    form.password_value = pm::PasswordString(std::u16string(u"changed"));
+    EXPECT_EQ(BeginVaultSave(*web_contents(), client, &form, false),
+              VaultSaveDisposition::kUpdate);
+  };
+  begin();
+  form.username_value = u"other";
+  ConfirmVaultSave(*web_contents(), client, form);
+  begin();
+  form.password_value = Synthetic(false).password_value;
+  ConfirmVaultSave(*web_contents(), client, form);
+  begin();
+  ++current->revision;
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 0);
+  begin();
+  auto next = std::make_unique<TestLive>();
+  next->revision = current->revision;
+  current = next.get();
+  binding->Adopt(std::move(next));
+  ConfirmVaultSave(*web_contents(), client, form);
+  EXPECT_EQ(current->calls, 0);
+}
+
+// 证书、来源、可见性或锁屏条件不满足时，不得查询同步目录或改变原生提示。
+TEST_F(LinkVaultTransferTest, UntrustedSubmissionCannotQueryVault) {
+  TestClient client(profile()->GetPrefs());
+  auto live = std::make_unique<TestLive>();
+  auto* current = live.get();
+  current->revision = 1;
+  binding->Adopt(std::move(live));
+  pm::PasswordForm form;
+  form.url = Site();
+  form.signon_realm = Site().spec();
+  form.username_value = u"fixture";
+  form.password_value = Synthetic(false).password_value;
+  auto reject = [&] {
+    EXPECT_EQ(BeginVaultSave(*web_contents(), client, &form, false),
+              VaultSaveDisposition::kNative);
+    ConfirmVaultSave(*web_contents(), client, form);
+  };
+  client.secure = false;
+  reject();
+  client.secure = true;
+  form.action = GURL("https://shop.example.test:9443/");
+  reject();
+  form.action = Site();
+  form.blocked_by_user = true;
+  reject();
+  form.blocked_by_user = false;
+  {
+    ui::ScopedSetIdleState locked(ui::IDLE_STATE_LOCKED);
+    reject();
+  }
+  web_contents()->WasHidden();
+  reject();
+  EXPECT_EQ(current->comparisons, 0);
+  EXPECT_EQ(current->calls, 0);
+}
+
 TEST_F(LinkVaultTransferTest, ExplicitSaveAndSessionIsolation) {
   TestClient client(profile()->GetPrefs());
   pm::PasswordForm form;
@@ -218,23 +336,23 @@ TEST_F(LinkVaultTransferTest, ExplicitSaveAndSessionIsolation) {
   form.username_value = u"fixture";
   form.password_value = pm::PasswordString(std::u16string(u"fixture-only"));
   // 仅有会话绑定，没有原生口令证明时不能创建待同步任务。
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   auto first = std::make_unique<TestLive>();
   auto* current = first.get();
   binding->Adopt(std::move(first));
   ConfirmVaultSave(*web_contents(), client, form);
   EXPECT_EQ(current->calls, 0);
-  BeginVaultSave(*web_contents(), true);
+  BeginVaultSave(*web_contents(), client, &form, true);
   ConfirmVaultSave(*web_contents(), client, form);
   ConfirmVaultSave(*web_contents(), client, form);
   EXPECT_EQ(current->calls, 1);
   EXPECT_TRUE(current->updated);
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   form.action = GURL("https://other.example.test/");
   ConfirmVaultSave(*web_contents(), client, form);
   EXPECT_EQ(current->calls, 1);
   form.action = Site();
-  BeginVaultSave(*web_contents(), false);
+  BeginVaultSave(*web_contents(), client, &form, false);
   lease.RunAndReset();
   BindVaultProfile(profile(), "changed", "next");
   EXPECT_FALSE(binding);

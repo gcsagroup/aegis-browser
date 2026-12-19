@@ -238,8 +238,10 @@ class Binding final : public base::SupportsUserData::Data,
       OnSuspend();
   }
   void Adopt(std::unique_ptr<LiveVault> live) override {
-    if (busy_ && SyncEnabled() && CanUseUnlockedProfile(profile_.get()))
+    if (busy_ && SyncEnabled() && CanUseUnlockedProfile(profile_.get())) {
+      ++generation_;
       live_ = std::move(live);
+    }
   }
   LiveVault* Current() override {
     return SyncEnabled() && live_ && live_->active() &&
@@ -322,6 +324,8 @@ class Binding final : public base::SupportsUserData::Data,
         tab, profile_.get(), store, std::move(candidate), std::move(result));
     transfer_->Start();
   }
+  // 同一账号在原会话内再次解锁也不能继承上一把密钥下的保存确认。
+  uint64_t generation() const { return generation_; }
   base::WeakPtr<Binding> ForSave() { return weak_.GetWeakPtr(); }
 
  private:
@@ -331,6 +335,7 @@ class Binding final : public base::SupportsUserData::Data,
   const std::string account_;
   const std::string choice_ = ChoiceKey(account_);
   const SessionHash session_;
+  uint64_t generation_ = 0;
   bool busy_ = false;
   VaultTransport transport_;
   std::unique_ptr<Transfer> transfer_;
@@ -343,47 +348,22 @@ struct Prompt final : base::SupportsUserData::Data {
   bool signed_out = false;
   bool offer = false;
   bool update = false;
+  uint64_t generation = 0;
+  uint64_t version = 0;
+  std::string realm;
+  std::u16string username;
 };
-}  // namespace
 
-void BeginVaultSave(content::WebContents& tab, bool update) {
-  tab.RemoveUserData(kPrompt);
-  auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
-  if (!CanUseUnlockedProfile(profile))
-    return;
-  auto* binding = Binding::Get(profile);
-  const auto key = binding ? binding->choice() : ChoiceKey({});
-  const bool offer = !profile->GetPrefs()->GetDict(kVaultDevices).contains(key);
-  if (!offer && (!binding || !binding->Current()))
-    return;
-  auto prompt = std::make_unique<Prompt>();
-  prompt->signed_out = !binding;
-  prompt->offer = offer;
-  if (binding)
-    prompt->binding = binding->ForSave();
-  prompt->update = update;
-  tab.SetUserData(kPrompt, std::move(prompt));
-}
-
-std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
-    content::WebContents& tab,
-    pm::PasswordManagerClient& client,
-    const pm::PasswordForm& form) {
-  auto* prompt = static_cast<Prompt*>(tab.GetUserData(kPrompt));
-  if (!prompt)
-    return nullptr;
-  auto binding = prompt->binding;
-  const bool update = prompt->update;
-  const bool offer = prompt->offer;
-  const bool signed_out = prompt->signed_out;
-  tab.RemoveUserData(kPrompt);
+// 判定和确认时使用相同的安全边界，页面和会话均可能在气泡显示期间变化。
+bool CanSyncForm(content::WebContents& tab,
+                 pm::PasswordManagerClient& client,
+                 const Form& form) {
   auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
   const auto origin = tab.GetPrimaryMainFrame()->GetLastCommittedOrigin();
   // 禁止 Link 自身、非安全来源、跨站提交、关联站点、共享或联合登录及后台标签。
-  if (!CanUseUnlockedProfile(profile) || (!signed_out && !binding) ||
-      Binding::Get(profile) != binding.get() ||
+  if (!CanUseUnlockedProfile(profile) ||
       tab.GetVisibility() != content::Visibility::VISIBLE || origin.opaque() ||
-      origin.scheme() != "https" ||
+      origin.scheme() != "https" || !client.IsCommittedMainFrameSecure() ||
       origin.GetURL().DomainIs(GURL(AEGIS_LINK_PORTAL_ORIGIN).host()) ||
       client.GetPrefs() != profile->GetPrefs() ||
       client.GetLastCommittedOrigin() != origin ||
@@ -395,11 +375,79 @@ std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
       form.blocked_by_user || form.federation_origin.IsValid() ||
       !form.affiliated_web_realm.empty() ||
       form.type == Form::Type::kReceivedViaSharing ||
-      form.username_value.empty() || form.password_value.empty())
+      form.username_value.empty() || form.password_value.empty()) {
+    return false;
+  }
+  return true;
+}
+}  // namespace
+
+VaultSaveDisposition BeginVaultSave(content::WebContents& tab,
+                                    pm::PasswordManagerClient& client,
+                                    const Form* form,
+                                    bool update) {
+  tab.RemoveUserData(kPrompt);
+  if (!form || !CanSyncForm(tab, client, *form)) {
+    return VaultSaveDisposition::kNative;
+  }
+  auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
+  auto* binding = Binding::Get(profile);
+  const auto key = binding ? binding->choice() : ChoiceKey({});
+  const bool offer = !profile->GetPrefs()->GetDict(kVaultDevices).contains(key);
+  auto* live = binding ? binding->Current() : nullptr;
+  if (!offer && !live) {
+    return VaultSaveDisposition::kNative;
+  }
+
+  const VaultMatch match = live ? live->Compare(*form) : VaultMatch{};
+  if (match.version && match.same) {
+    return VaultSaveDisposition::kUnchanged;
+  }
+
+  auto prompt = std::make_unique<Prompt>();
+  prompt->signed_out = !binding;
+  prompt->offer = offer;
+  if (binding) {
+    prompt->binding = binding->ForSave();
+    prompt->generation = binding->generation();
+  }
+  prompt->update = update || match.version != 0;
+  prompt->version = match.version;
+  prompt->realm = form->signon_realm;
+  prompt->username = form->username_value;
+  tab.SetUserData(kPrompt, std::move(prompt));
+  return match.version ? VaultSaveDisposition::kUpdate
+                       : VaultSaveDisposition::kNative;
+}
+
+std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
+    content::WebContents& tab,
+    pm::PasswordManagerClient& client,
+    const pm::PasswordForm& form) {
+  auto data = tab.TakeUserData(kPrompt);
+  auto* prompt = static_cast<Prompt*>(data.get());
+  if (!prompt || !CanSyncForm(tab, client, form) ||
+      prompt->realm != form.signon_realm) {
     return nullptr;
-  if (!offer) {
-    if (auto* live = binding ? binding->Current() : nullptr)
-      live->Save(form, update);
+  }
+  auto* profile = Profile::FromBrowserContext(tab.GetBrowserContext());
+  auto binding = prompt->binding;
+  const bool update = prompt->update;
+  const bool signed_out = prompt->signed_out;
+  if ((!signed_out && !binding) || Binding::Get(profile) != binding.get() ||
+      (binding && binding->generation() != prompt->generation)) {
+    return nullptr;
+  }
+
+  if (!prompt->offer) {
+    auto* live = binding ? binding->Current() : nullptr;
+    if (!live || (prompt->version && prompt->username != form.username_value)) {
+      return nullptr;
+    }
+    // 不把用户中途改回的原密码再次同步，也不把旧确认套到异机的新版本上。
+    const auto current = live->Compare(form);
+    if (!current.same && current.version == prompt->version)
+      live->Save(form, update, prompt->version);
     return nullptr;
   }
   // 多个标签可能同时出现首次保存气泡。确认时重新检查，关闭邀请亦视为仅保存在本机。

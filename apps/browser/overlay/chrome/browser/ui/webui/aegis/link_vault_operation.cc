@@ -3,6 +3,7 @@
 #include <array>
 
 #include "base/functional/bind.h"
+#include "base/numerics/byte_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_autofill.h"
@@ -14,6 +15,18 @@ namespace aegis::link {
 namespace {
 void Wipe(std::string& text) {
   crypto::SecureZeroBuffer(base::as_writable_byte_span(text));
+}
+// 比对与提交使用相同的严格编码。拒绝无效代理项，避免替换字符造成误匹配。
+// 调用方只临时持有 UTF-8 口令，包括转换失败的分支也必须清零。
+bool EncodeLogin(const password_manager::PasswordForm& form,
+                 std::string& user,
+                 std::string& password) {
+  const auto& name = form.username_value;
+  auto secret = form.password_value.secure_value();
+  return !name.empty() && name.size() <= 1024 && !secret.empty() &&
+         secret.size() <= 4096 &&
+         base::UTF16ToUTF8(name.data(), name.size(), &user) &&
+         base::UTF16ToUTF8(secret.data(), secret.size(), &password);
 }
 }  // namespace
 struct VaultOperation::Command {
@@ -30,9 +43,10 @@ struct VaultOperation::Command {
            std::string_view password) {
     if (realm.size() > 2048 || user.empty() || user.size() > 1024 ||
         password.size() > 4096 || realm.contains('\0') || user.contains('\0') ||
-        password.contains('\0'))
+        password.contains('\0')) {
       return false;
-    data.reserve(3 + realm.size() + user.size() + password.size());
+    }
+    data.reserve(data.size() + 2 + realm.size() + user.size() + password.size());
     data.append(realm).push_back('\0');
     data.append(user).push_back('\0');
     data.append(password);
@@ -211,16 +225,39 @@ void VaultOperation::Refresh() {
   queue_.push_back(std::make_unique<Command>(1));
   Pump();
 }
+VaultMatch VaultOperation::Compare(
+    const password_manager::PasswordForm& form) const {
+  VaultMatch match;
+  if (!active()) {
+    return match;
+  }
+  std::string user;
+  std::string password;
+  if (EncodeLogin(form, user, password)) {
+    const VaultBytes fields[] = {VaultBytes::From(form.signon_realm),
+                                 VaultBytes::From(user),
+                                 VaultBytes::From(password)};
+    match.same = aegis_vault_compare(job_.get(), fields, &match.version);
+  }
+  Wipe(password);
+  return match;
+}
 void VaultOperation::Save(const password_manager::PasswordForm& form,
-                          bool update) {
-  if (!active() || queue_.size() >= 15)
+                          bool update,
+                          uint64_t expected_version) {
+  if (!active() || queue_.size() >= 15) {
     return;
-  auto cmd = std::make_unique<Command>(update ? 3 : 2);
-  auto secret = form.password_value.secure_value();
-  auto password =
-      base::UTF16ToUTF8(std::u16string_view(secret.data(), secret.size()));
-  bool valid = cmd->Set(form.signon_realm,
-                        base::UTF16ToUTF8(form.username_value), password);
+  }
+  // 命令 7 的大端版本头只在进程内传送。由 Rust 在执行队列中再次核对。
+  auto cmd = std::make_unique<Command>(expected_version ? 7 : (update ? 3 : 2));
+  if (expected_version) {
+    const auto bytes = base::U64ToBigEndian(expected_version);
+    cmd->data.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  }
+  std::string user;
+  std::string password;
+  const bool valid = EncodeLogin(form, user, password) &&
+                     cmd->Set(form.signon_realm, user, password);
   Wipe(password);
   if (!valid)
     return;

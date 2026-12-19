@@ -2,6 +2,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 mod account;
 mod job;
+mod matching;
 mod sync;
 use job::{Bytes, Event, Input, Job};
 use std::{ptr, slice, sync::mpsc::TryRecvError};
@@ -103,6 +104,39 @@ pub unsafe extern "C" fn aegis_vault_reply(job: *mut Job, reply: View) -> bool {
     j.output = Bytes::default();
     j.waiting = false;
     j.replies.try_send(data).is_ok()
+}
+
+/// 仅供原生保存提示查询。返回值表示完全相同，版本为零表示没有可靠匹配。
+/// # Safety
+/// 句柄由 UI 序列独占。三个输入视图在调用期间有效，版本输出独立可写。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aegis_vault_compare(
+    job: *const Job,
+    fields: *const View,
+    version: *mut u64,
+) -> bool {
+    // SAFETY: 不保留调用方的地址，按协议上限复制到离开作用域时清零的缓冲区。
+    let Some(version) = (unsafe { version.as_mut() }) else {
+        return false;
+    };
+    *version = 0;
+    let Some(job) = (unsafe { job.as_ref() }) else {
+        return false;
+    };
+    if fields.is_null() {
+        return false;
+    }
+    // SAFETY: 同一 UI 序列不会同时调用 poll、reply 或 drop。工作线程只共享受锁保护的索引。
+    let matched = (|| unsafe {
+        let v = slice::from_raw_parts(fields, 3);
+        job.matches
+            .compare(&v[0].copy(2048)?, &v[1].copy(1024)?, &v[2].copy(4096)?)
+    })();
+    if let Some((revision, same)) = matched {
+        *version = revision;
+        return same;
+    }
+    false
 }
 
 /// 取消流程，立即撤回队列中未交付的操作。

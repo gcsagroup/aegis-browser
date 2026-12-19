@@ -1,4 +1,4 @@
-//! 登录期间只保留版本、带密钥的来源标签和加密用户名。填充重新取得服务端授权和同源密文，
+//! 登录期间用版本、加密用户名和会话内标签判断填充候选及重复提交。填充重新取得服务端授权和同源密文，
 //! 不向 Chromium 磁盘库导入远端密码，也不把浏览过的网址交给 Link。
 use super::job::{Bytes, Channel, Event, Input, utf8};
 use aegis_link_opaque::{
@@ -83,7 +83,33 @@ pub(super) fn checked(vault: &Unlocked<'_>, id: [u8; 32], record: &[u8]) -> Resu
     Ok(Bytes::new(password.to_vec()))
 }
 
+// 命令 7 只用于对已经比对过的条目确认更新。版本头不进入密文，不能退化为无条件写入。
+fn update_record(record: &[u8]) -> Result<(u64, &[u8]), Error> {
+    let (bytes, data) = record.split_first_chunk::<8>().ok_or(Error)?;
+    let version = u64::from_be_bytes(*bytes);
+    if version == 0 {
+        return Err(Error);
+    }
+    Ok((version, data))
+}
+
 impl Channel {
+    // 完整校验身份后同时更新填充目录和提示索引，避免只刷新了其中一个。
+    fn remember(
+        &self,
+        vault: &Unlocked<'_>,
+        known: &mut Index,
+        id: Id,
+        version: u64,
+        data: &[u8],
+    ) -> Result<(), Error> {
+        let (realm, user, secret) = fields(data)?;
+        known.remember(vault, id, version, realm, user)?;
+        self.matches
+            .upgrade()
+            .ok_or(Error)?
+            .remember(realm, user, secret, version)
+    }
     fn refresh(
         &mut self,
         vault: &Unlocked<'_>,
@@ -105,14 +131,14 @@ impl Channel {
                 if version > old {
                     let (actual, data) = vault.load(self, id, version)?;
                     checked(vault, id, &data)?;
-                    let (realm, user, _) = fields(&data)?;
-                    known.remember(vault, id, actual, realm, user)?;
+                    self.remember(vault, known, id, actual, &data)?;
                 }
                 after = Some(id);
             }
             // 目录每页最多 100 条。空页绝不能删除已验证的版本下限。
             if rows.len() < 100 {
                 known.refreshed = Some(Instant::now());
+                self.matches.upgrade().ok_or(Error)?.refreshed()?;
                 return Ok(());
             }
         }
@@ -164,6 +190,11 @@ impl Channel {
                 self.suggestions(vault, known, utf8(record)?)?,
             ));
         }
+        let (expected, record) = if *kind == 7 {
+            update_record(record)?
+        } else {
+            (0, record)
+        };
         let (realm, user, secret) = fields(record)?;
         let id = vault.login_id(realm, user)?;
         let old = known.version(&id);
@@ -171,10 +202,14 @@ impl Channel {
             4 if secret.is_empty() => {
                 let (version, data) = vault.load(self, id, old.max(1))?;
                 let password = checked(vault, id, &data)?;
-                known.remember(vault, id, version, realm, user)?;
+                self.remember(vault, known, id, version, &data)?;
                 Ok((Event::Delivered, password))
             }
-            2 | 3 if !secret.is_empty() => {
+            2 | 3 | 7 if !secret.is_empty() => {
+                // 用户确认后仍可能排在一次刷新之后。已观察到冲突时不再写入，保留较新版本。
+                if *kind == 7 && expected != old {
+                    return Ok(synced);
+                }
                 // 新增不能覆盖异机已有记录。更新仅从本次会话成功验证的版本递增。
                 let version = if *kind == 2 {
                     1
@@ -182,7 +217,7 @@ impl Channel {
                     old.checked_add(1).ok_or(Error)?
                 };
                 vault.save(self, id, version, record)?;
-                known.remember(vault, id, version, realm, user)?;
+                self.remember(vault, known, id, version, record)?;
                 Ok(synced)
             }
             _ => Err(Error),
@@ -269,9 +304,10 @@ impl Channel {
             Unlocked::sign_in(self, &device, owner, &input.password)?
         };
         input.password.zeroize();
+        self.matches.upgrade().ok_or(Error)?.unlock()?;
         let mut known = Index::default();
         self.refresh(&vault, &mut known, false)?;
-        // 登录和首次同意均不得将密钥交给 UI。仅设置中的备份动作能触发 Backup。
+        // 登录和首次同意均不得将密钥交给 UI。仅用户中心主动备份时能触发 Backup。
         let mut next = (Event::Ready, Bytes::default());
         loop {
             self.deadline = Instant::now() + Duration::from_secs(330);
@@ -329,6 +365,15 @@ mod tests {
         }
         assert_eq!(idx.matches([2; 32]).count(), 0);
         assert_eq!(idx.matches([1; 32]).count(), 19);
+    }
+    // 更新必须带原提示中的非零版本，不允许截断版本或把版本混入记录。
+    #[test]
+    fn update_is_bound_to_version() {
+        assert!(update_record(&[1; 7]).is_err());
+        assert!(update_record(&[0; 8]).is_err());
+        let (version, data) = update_record(b"\0\0\0\0\0\0\x01\x02entry").unwrap();
+        assert_eq!(version, 258);
+        assert_eq!(data, b"entry");
     }
     // 缺字段、内嵌分隔符和非 UTF-8 一律拒绝，避免跨来源或截断解析。
     #[test]

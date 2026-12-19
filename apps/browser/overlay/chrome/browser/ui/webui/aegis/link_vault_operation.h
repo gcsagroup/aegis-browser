@@ -31,7 +31,10 @@ class VaultOperation final : public LiveVault {
   // 移交后不再引用窗口，按授权有效期主动同步。
   void Activate();
   bool active() const override;
-  void Save(const password_manager::PasswordForm& form, bool update) override;
+  VaultMatch Compare(const password_manager::PasswordForm& form) const override;
+  void Save(const password_manager::PasswordForm& form,
+            bool update,
+            uint64_t expected_version) override;
   void Fill(std::string_view realm,
             std::string_view user,
             Delivery result) override;

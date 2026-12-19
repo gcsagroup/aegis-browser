@@ -63,6 +63,10 @@ extern "C" {
 VaultJob* aegis_vault_start(VaultMode mode, const VaultBytes fields[6]);
 VaultEvent aegis_vault_poll(VaultJob* job, VaultBytes* output);
 bool aegis_vault_reply(VaultJob* job, VaultBytes input);
+// 只在当前已解锁的会话中比对来源、用户名和密码。无可靠记录时版本为零。
+bool aegis_vault_compare(const VaultJob* job,
+                         const VaultBytes fields[3],
+                         uint64_t* version);
 void aegis_vault_drop(VaultJob* job);
 }
 }  // namespace aegis::link

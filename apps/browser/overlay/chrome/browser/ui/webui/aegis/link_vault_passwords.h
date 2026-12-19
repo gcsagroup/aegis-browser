@@ -3,6 +3,7 @@
 #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_VAULT_PASSWORDS_H_
 #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_VAULT_PASSWORDS_H_
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -32,9 +33,15 @@ void BindVaultProfile(Profile* profile,
                       std::string_view csrf);
 void ClearVaultProfile(Profile* profile);
 
-// 保存提示出现时捕获会话，只有同一会话内的原生保存确认才同步本次提交。
-// 不枚举既有本地密码，不订阅其他密码存储的增删。
-void BeginVaultSave(content::WebContents& tab, bool update);
+// 只有同一来源、同一账号的已验证条目才能改变原生保存提示。
+enum class VaultSaveDisposition { kNative, kUnchanged, kUpdate };
+
+// 仅在原生 UI 内决定是否提示，绝不写入密码。传空表单只撤销旧提示的授权。
+VaultSaveDisposition BeginVaultSave(
+    content::WebContents& tab,
+    password_manager::PasswordManagerClient& client,
+    const password_manager::PasswordForm* form,
+    bool update);
 
 class VaultPasswords;
 // 首次保存邀请仅在原生 UI 内移动。未登录时不传网站凭据，登录后也不回扫本机库。
@@ -50,6 +57,12 @@ std::unique_ptr<VaultSyncOffer> ConfirmVaultSave(
     password_manager::PasswordManagerClient& client,
     const password_manager::PasswordForm& form);
 
+// 零版本表示未找到可信条目，不能据此抑制提示或推断密码有变化。
+struct VaultMatch {
+  uint64_t version = 0;
+  bool same = false;
+};
+
 // 登录后只由绑定的 Profile 持有。销毁即取消所有网络、填充回调及 Rust 工作线程。
 class LiveVault {
  public:
@@ -57,8 +70,13 @@ class LiveVault {
   virtual bool active() const = 0;
   // 结果仅在回调期间有效。自动填充使用同一 HTTPS 来源的有限候选，绝不跨站。
   using Delivery = base::OnceCallback<void(std::string_view)>;
+  // 仅本次会话内的只读查询，不访问网络，不向页面暴露结果。
+  virtual VaultMatch Compare(
+      const password_manager::PasswordForm& form) const = 0;
+  // 确认更新时绑定提示中的版本，防止覆盖等待确认期间的其他设备修改。
   virtual void Save(const password_manager::PasswordForm& form,
-                    bool update) = 0;
+                    bool update,
+                    uint64_t expected_version = 0) = 0;
   virtual void Fill(std::string_view realm,
                     std::string_view user,
                     Delivery result) = 0;

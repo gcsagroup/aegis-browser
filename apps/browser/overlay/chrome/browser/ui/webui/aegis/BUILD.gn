@@ -171,6 +171,7 @@ if (aegis_build_vault) {
       "$aegis_link_vault_root/bridge/src/account.rs",
       "$aegis_link_vault_root/bridge/src/sync.rs",
       "$aegis_link_vault_root/bridge/src/job.rs",
+      "$aegis_link_vault_root/bridge/src/matching.rs",
       "$aegis_link_vault_root/bridge/src/lib.rs",
       "$aegis_link_vault_root/src/lib.rs",
       "$aegis_link_vault_root/src/native/keys.rs",

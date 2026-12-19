@@ -16,3 +16,5 @@ zeroize = "1.8"
 base64 = "0.22"
 rand = { version = "0.10", features = ["sys_rng"], default-features = false }
 sha2 = "0.11"
+# 只给本次已解锁会话生成比对标签，清理 MAC 内部状态，不改变服务端协议。
+hmac = { version = "0.13", features = ["zeroize"] }

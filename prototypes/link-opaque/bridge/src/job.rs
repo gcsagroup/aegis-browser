@@ -1,11 +1,13 @@
 //! 一个工作线程只处理一次操作或一个绑定会话，和 Chromium UI 通过有界消息握手。
 //! 账号请求和密码库请求使用独立的固定端点。网站口令明文绝不进入网络。
+use super::matching::Matches;
 use aegis_link_opaque::{
     Error,
     native::{Action, Backup, Device, Host, Recovery, Unlocked, account_binding, change_password},
 };
 use serde_json::Value;
 use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -46,12 +48,15 @@ pub enum Event {
     AccountOnly = 21,
 }
 pub struct Job {
+    pub(super) matches: Arc<Matches>,
     pub events: Receiver<(Event, Bytes)>,
     pub replies: SyncSender<Bytes>,
     pub waiting: bool,
     pub output: Bytes,
 }
 pub(super) struct Channel {
+    // 工作线程等待网络或回执时不延长比对密钥的生命周期。
+    pub(super) matches: Weak<Matches>,
     events: SyncSender<(Event, Bytes)>,
     replies: Receiver<Bytes>,
     pub(super) deadline: Instant,
@@ -197,11 +202,14 @@ pub fn launch(input: Input) -> Result<Job, Error> {
     let slot = Slot;
     let (events, out) = mpsc::sync_channel(1);
     let (tx, replies) = mpsc::sync_channel(1);
+    let matches = Arc::new(Matches::default());
+    let writer = Arc::downgrade(&matches);
     std::thread::Builder::new()
         .name("LinkVault".into())
         .spawn(move || {
             let _guard = slot;
             let mut host = Channel {
+                matches: writer,
                 events,
                 replies,
                 transient: false,
@@ -214,6 +222,7 @@ pub fn launch(input: Input) -> Result<Job, Error> {
         })
         .map_err(|_| Error)?;
     Ok(Job {
+        matches,
         events: out,
         replies: tx,
         waiting: false,
