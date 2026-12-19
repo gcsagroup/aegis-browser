@@ -198,7 +198,8 @@ async function scopedInput(input:Input,send:()=>Promise<void>){
     input.method==='pressKey'?await win.pressKey(input.key):
     input.method==='scroll'?await win.scroll({x:input.x,y:input.y,deltaLinesX:input.dx,deltaLinesY:input.dy}):
     input.method==='typeText'?await win.typeText(input.text):input.method==='click'?await win.click([input.x,input.y]):await win.mouseMove([input.x,input.y]);
-  if(!wasUsed()||!confirmedDispatch(ack))throw Error('No CU dispatch');
+  if(wasUsed() && confirmedDispatch(ack))return;
+  throw new Error('No CU dispatch');
 }
 export function cuaType(target:string,text:string,send:(text:string)=>Promise<void>){
   return scopedInput({method:'typeText',target,text},()=>send(text));

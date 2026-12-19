@@ -2,6 +2,7 @@ import {currentPoint} from './workpage-cu.ts';
 import type {Page,ElementHandle} from 'playwright-core';
 import type {WorkspaceActionQuery,WorkspaceDialog} from './workspace.ts';
 import {NativeChannelError,WorkpageInputRefusal} from './native-channel.ts';
+function sampledPoint(value:unknown){return !!value && typeof value==='object';}
 function invalid():never {throw new NativeChannelError('invalid-target','not-dispatched')}
 
 // Resolve in a private world. The selector is only a lookup hint. Compare the
@@ -121,7 +122,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
       if(button?.form&&button.type==='submit')return {reason:'restricted-target' as const};
       return {x,y};
     });
-      if(typeof sampled!=='object' || sampled===null)invalid();
+      if(!sampledPoint(sampled))invalid();
       return sampled;
     };
     const initial=q.operation==='click'||q.operation==='drag'?await point():undefined;

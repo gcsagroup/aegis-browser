@@ -65,8 +65,8 @@ export async function observeWorkspaceTarget(provider:BrowserContextProvider,req
 async function otherPagesAfterUncertainClick(provider:BrowserContextProvider,request:BrowserContextPreparation,
   parent:WorkspaceActionResult,current:()=>boolean) {
   const live=()=>current()&&!request.signal.aborted;
+  if (!live() || !request.workspaceControlEpoch || !provider.workspaceControl || !provider.workspace) return;
   try {
-    if (!live() || !request.workspaceControlEpoch || !provider.workspaceControl || !provider.workspace) return;
     const list=parseWorkspaceList(await provider.workspace(request,{operation:'list'}));
     if (!live()) return 'request-ended';
     const control=await provider.workspaceControl(request);

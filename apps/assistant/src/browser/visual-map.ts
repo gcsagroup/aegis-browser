@@ -51,7 +51,8 @@ export function align(rows:Candidate[],a:Frame,b:Frame,m:WorkspaceScreenshotMani
 // same coordinates is not identity when a page replaces a control.
 function samePage(page:Page,url:string,signal:AbortSignal){return !signal.aborted && page.url()===url;}
 async function matchHits(page:Page,rows:Candidate[],url:string,frame:NonNullable<Frame>,signal:AbortSignal){
-  const session=await page.context().newCDPSession(page);
+  const session=await page.context().newCDPSession(page).catch(()=>null);
+  if(!session)return null;
   try{
     if(!samePage(page,url,signal))return null;
     const boxes=await Promise.all(frame.boxes.map(async (box,i)=>{
