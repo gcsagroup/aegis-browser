@@ -39,7 +39,7 @@ export async function sampleFrame(page:Page,source:Source,signal:AbortSignal,poi
   const current=()=>!signal.aborted&&page.url()===source.url;
   if(!current())return;
   const session=await page.context().newCDPSession(page);
-  const readFrame=async ():Promise<Frame|undefined>=>{
+  try{
     const {frameTree:{frame}}=await session.send('Page.getFrameTree');
     const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frame.id});
     const handles=await Promise.all(source.ids.map(async id=>{
@@ -118,8 +118,10 @@ export async function sampleFrame(page:Page,source:Source,signal:AbortSignal,poi
       [{id,rect:row.rect,points:row.points,digest:createHash('sha256').update(row.identity).digest('hex')}]:[];
     });
     if(current())return {view,boxes};
-  };
-  return readFrame().finally(()=>session.detach().catch(()=>{}));
+  }catch(error){
+    if(signal.aborted)return;
+    throw error;
+  }finally{await session.detach().catch(()=>{});}
 }
 export function paired(a:Frame|undefined,b:Frame|undefined,width:number,height:number){
   if(!a||!b||JSON.stringify(a.view)!==JSON.stringify(b.view)||Math.abs(a.view.w*a.view.dpr-width)>2||
