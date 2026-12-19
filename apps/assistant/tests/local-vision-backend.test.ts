@@ -237,6 +237,8 @@ test('reinstalling a missing previously enabled package stays off until a new ex
  const reopened=await serviceHarness(t,root,async()=> 'new explicit call only');await reopened.install();
  assert.equal(reopened.service.state().enabled,false);assert.equal(reopened.service.available(),false);assert.equal(reopened.calls(),0);
  await assert.rejects(reopened.service.observe({image,goal:'No implicit opt-in',signal:signal()}),error('CANCELLED'));
+ // The installed state precedes backup cleanup. Drain the job before the first home teardown hook.
+ await reopened.service.dispose();
 });
 
 test('a failed owned-runtime cleanup does not undo the durable user choice to disable',{timeout:30000},async t=>{
