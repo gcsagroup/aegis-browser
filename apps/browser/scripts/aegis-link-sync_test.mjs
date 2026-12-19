@@ -705,9 +705,9 @@ test("密码同步各入口统一显示 Aegis Link 全称", async () => {
   const root = new URL("../overlay/chrome/browser/", import.meta.url);
   const sources = [
     ["ui/toolbar/app_menu_model.cc", ["Aegis Link 密码库", "Aegis Link 密碼庫", "Aegis Link password vault"]],
-    ["ui/webui/aegis/link_vault_consent.cc", ["用 Aegis Link 同步密码？", "用 Aegis Link 同步密碼？", "Sync passwords with Aegis Link?"]],
+    ["ui/webui/aegis/link_vault_consent.cc", ["Aegis Link 密码同步", "Aegis Link 密碼同步", "Aegis Link password sync"]],
     ["ui/webui/aegis/link_vault_dialog.cc", ["修改 Aegis Link 密码", "變更 Aegis Link 密碼", "Change Aegis Link password"]],
-    ["resources/aegis/account.js", ["同步到 Aegis Link", "同步至 Aegis Link", "copies already in Aegis Link"]],
+    ["resources/aegis/account.js", ["登录 Aegis Link", "登入 Aegis Link", "Sign in to Aegis Link"]],
   ];
   for (const [path, expected] of sources) {
     const source = await readFile(new URL(path, root), "utf8");
@@ -717,6 +717,24 @@ test("密码同步各入口统一显示 Aegis Link 全称", async () => {
       assert.doesNotMatch(literal, /(?<!Aegis )\bLink\b|Aegis Aegis Link/, path);
     }
   }
+});
+
+// 设置只管理同步选择，移除可见按钮的同时必须撤回旧父页桥接和原生消息权限。
+test("浏览器同步页只保留密码开关，不能发起备份、恢复或重建", async () => {
+  const root = new URL("../overlay/chrome/browser/", import.meta.url);
+  for (const path of [
+    "resources/aegis/account.html",
+    "resources/aegis/account.css",
+    "resources/aegis/account.js",
+    "resources/settings/aegis_page/aegis_page.ts",
+    "ui/webui/aegis/link_account_handler.cc",
+  ]) {
+    const source = await readFile(new URL(path, root), "utf8");
+    assert.doesNotMatch(source, /recoveryOptions|recoveryHelp|backupKey|passwordRecovery|ShowVaultSetting|passwordNote/, path);
+    if (!path.endsWith(".css")) assert.match(source, /passwordSync/, path);
+  }
+  const dialog = await readFile(new URL("ui/webui/aegis/link_vault_dialog.cc", root), "utf8");
+  assert.doesNotMatch(dialog, /VaultMode::kRecover\b|用恢复密钥恢复/);
 });
 
 test("欢迎页、工具栏、菜单和同步资料在原生补丁中交付", async () => {

@@ -316,7 +316,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     try {
       if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
           Array.isArray(data.input) ||
-          !['session', 'openSignout', 'requestSync', 'passwordSync', 'passwordRecovery'].includes(data.action)) {
+          !['session', 'openSignout', 'requestSync', 'passwordSync'].includes(data.action)) {
         throw Error('unavailable');
       }
       const result = await sendWithPromise('aegisLinkAccount', data.action, data.input);

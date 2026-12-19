@@ -17,9 +17,11 @@
 #include "chrome/browser/ui/webui/aegis/link_session.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_fill.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_operation.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_recovery.h"
 #include "components/constrained_window/constrained_window_views.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/secure_util.h"
@@ -48,8 +50,9 @@ std::u16string Text(const char16_t* zh,
                     const char16_t* tw,
                     const char16_t* en) {
   const auto locale = g_browser_process->GetApplicationLocale();
-  if (locale == "zh-TW" || locale == "zh-HK")
+  if (locale == "zh-TW" || locale == "zh-HK") {
     return tw;
+  }
   return locale.starts_with("zh") ? zh : en;
 }
 void Wipe(std::string& value) {
@@ -97,8 +100,6 @@ class VaultDialog final : public views::DialogDelegate,
         Text(u"自动填充当前网站", u"自動填入目前網站", u"Autofill this site"));
     choices.emplace_back(Text(u"修改 Aegis Link 密码", u"變更 Aegis Link 密碼",
                               u"Change Aegis Link password"));
-    choices.emplace_back(Text(u"用恢复密钥恢复", u"使用復原金鑰復原",
-                              u"Recover with a recovery key"));
     action_ = panel->AddChildView(std::make_unique<views::Combobox>(
         std::make_unique<ui::SimpleComboboxModel>(std::move(choices))));
     action_->GetViewAccessibility().SetName(Text(u"操作", u"操作", u"Action"));
@@ -107,8 +108,9 @@ class VaultDialog final : public views::DialogDelegate,
       auto* box = panel->AddChildView(std::make_unique<views::Textfield>());
       box->GetViewAccessibility().SetName(name);
       box->SetPlaceholderText(name);
-      if (secret)
+      if (secret) {
         box->SetTextInputType(ui::TEXT_INPUT_TYPE_PASSWORD);
+      }
       return box;
     };
     site_ = label(base::UTF8ToUTF16(origin_.Serialize()));
@@ -131,17 +133,18 @@ class VaultDialog final : public views::DialogDelegate,
     widget_.reset();
   }
   bool active() const { return !stopped_; }
-  // 锁定提示和设置窗口都不接收页面提供的口令或密钥。
+  // 锁定提示和恢复窗口都不接收页面提供的口令或密钥。
   void LockedNotice(base::OnceClosure closed) {
     closed_ = std::move(closed);
-    End(
-        Text(u"账号已登录，密码同步暂未恢复。请检查网络。若刚重置密码，请在原设"
-             u"备上用新密码重新登录，或在「账号与同步」里使用恢复密钥。",
-             u"帳號已登入，密碼同步暫未恢復。請檢查網路。若剛重設密碼，請在原裝"
-             u"置上用新密碼重新登入，或在「帳號與同步」裡使用復原金鑰。",
-             u"Signed in, but passwords are locked. Check your connection. "
-             u"After a reset, sign in on your original device or use a "
-             u"recovery key in Account and sync."));
+    End(Text(
+        u"账号已登录，密码同步暂未恢复。请检查网络。若刚重置密码，请在原设"
+        u"备上用新密码重新登录，或前往用户中心的「账号安全 › 密码同步」。",
+        u"帳號已登入，密碼同步暫未恢復。請檢查網路。若剛重設密碼，請在原裝"
+        u"置上用新密碼重新登入，或前往使用者中心的「帳號安全 › 密碼同步」。",
+        u"Signed in, but passwords are locked. Check your connection. "
+        u"After a reset, sign in on your original device or use a "
+        u"recovery key in the user center under Account security › Password "
+        u"sync."));
     action_->SetVisible(false);
     site_->SetVisible(false);
     account_->SetVisible(false);
@@ -158,7 +161,10 @@ class VaultDialog final : public views::DialogDelegate,
     csrf_ = csrf;
     setting_ = setting;
     action_->SetVisible(false);
+    // 网页的回车不能直接确认生成或重建，凭据输入只在会话复核通过后开放。
+    SetDefaultButton(static_cast<int>(Button::kNone));
     Choose();
+    ClearFields();
     Show();
   }
   void Show() {
@@ -168,8 +174,9 @@ class VaultDialog final : public views::DialogDelegate,
         base::BindRepeating(&VaultDialog::Locked, weak_.GetWeakPtr()));
     lifetime_.Start(FROM_HERE, base::Minutes(3),
                     base::BindOnce(&VaultDialog::Shutdown, weak_.GetWeakPtr()));
-    if (!finished_)
+    if (!finished_) {
       Lookup(std::nullopt);
+    }
   }
 
  private:
@@ -203,7 +210,7 @@ class VaultDialog final : public views::DialogDelegate,
   }
   void Choose() {
     const auto index = action_->GetSelectedIndex().value_or(0);
-    mode_ = static_cast<VaultMode>(index + 3);
+    mode_ = index == 0 ? VaultMode::kFill : VaultMode::kChange;
     if (setting_) {
       mode_ = *setting_ == VaultSetting::kBackup    ? VaultMode::kBackup
               : *setting_ == VaultSetting::kRecover ? VaultMode::kRestoreBackup
@@ -215,7 +222,6 @@ class VaultDialog final : public views::DialogDelegate,
     password_->SetVisible(mode_ != VaultMode::kBackup &&
                           (!fill || !session_ || !session_->Current()));
     extra_->SetVisible(mode_ == VaultMode::kChange ||
-                       mode_ == VaultMode::kRecover ||
                        mode_ == VaultMode::kRestoreBackup);
     confirm_->SetVisible(mode_ == VaultMode::kChange ||
                          mode_ == VaultMode::kRestart);
@@ -263,12 +269,12 @@ class VaultDialog final : public views::DialogDelegate,
       SetButtonLabel(Button::kOk, Text(u"恢复并开启同步", u"復原並開啟同步",
                                        u"Recover and sync"));
       status_->SetText(
-          Text(u"请输入当前密码和备份的恢复密钥。成功后此密钥失效，可在设置中重"
-               u"新备份。",
-               u"請輸入目前密碼和備份的復原金鑰。成功後此金鑰失效，可在設定中重"
-               u"新備份。",
+          Text(u"请输入当前密码和备份的恢复密钥。成功后此密钥失效，可在用户中心"
+               u"重新备份。",
+               u"請輸入目前密碼和備份的復原金鑰。成功後此金鑰失效，可在使用者中"
+               u"心重新備份。",
                u"Enter your current password and recovery key. After recovery, "
-               u"back up a new key in Settings."));
+               u"back up a new key in the user center."));
     } else if (fill && session_ && !session_->SyncEnabled()) {
       user_->SetVisible(false);
       password_->SetVisible(false);
@@ -289,8 +295,9 @@ class VaultDialog final : public views::DialogDelegate,
     Resize();
   }
   void Resize() {
-    if (widget_ && !stopped_)
+    if (widget_ && !stopped_) {
       widget_->SetSize(widget_->GetContentsView()->GetPreferredSize({}));
+    }
   }
   void Session(std::optional<Credential> candidate,
                std::optional<std::string> body) {
@@ -318,7 +325,9 @@ class VaultDialog final : public views::DialogDelegate,
       Fill(*candidate);
       return;
     }
-    if (!authenticated || (setting_ && (*id != owner_ || *csrf != csrf_)) ||
+    if (!authenticated ||
+        (setting_ && (!IsRecoveryPage(*web_contents()) || *id != owner_ ||
+                      *csrf != csrf_)) ||
         !(session_ = VaultPasswords::ForAccount(profile(), *id, *csrf)) ||
         (mode_ == VaultMode::kBackup && !session_->SyncEnabled()) ||
         !(lease_ = session_->Acquire())) {
@@ -341,6 +350,7 @@ class VaultDialog final : public views::DialogDelegate,
   // 只允许当前文档。页面、Profile、Cookie 绑定和终端锁定状态在交付时再次检查。
   bool Valid() const {
     return !stopped_ && session_ && web_contents() &&
+           (!setting_ || IsRecoveryPage(*web_contents())) &&
            !web_contents()->IsBeingDestroyed() &&
            web_contents()->GetVisibility() == content::Visibility::VISIBLE &&
            !ui::CheckIdleStateIsLocked() &&
@@ -348,16 +358,20 @@ class VaultDialog final : public views::DialogDelegate,
                origin_;
   }
   void CheckSession() {
-    if (!Valid())
+    if (!Valid()) {
       Shutdown();
+    }
   }
   bool Submit() {
-    if (finished_)
+    if (finished_) {
       return true;
-    if (!Valid())
+    }
+    if (!Valid()) {
       return true;
-    if (mode_ == VaultMode::kFill && !session_->SyncEnabled())
+    }
+    if (mode_ == VaultMode::kFill && !session_->SyncEnabled()) {
       return true;
+    }
     if (confirming_) {
       auto value = base::UTF16ToUTF8(extra_->GetText());
       backup_->SetText(u"");
@@ -369,8 +383,9 @@ class VaultDialog final : public views::DialogDelegate,
       Wipe(value);
       return false;
     }
-    if (busy_)
+    if (busy_) {
       return false;
+    }
     if ((password_->GetVisible() && password_->GetText().empty()) ||
         password_->GetText().size() > 512 ||
         (mode_ == VaultMode::kChange &&
@@ -378,7 +393,7 @@ class VaultDialog final : public views::DialogDelegate,
           extra_->GetText().size() < 15)) ||
         (mode_ == VaultMode::kRestart &&
          password_->GetText() != confirm_->GetText()) ||
-        ((mode_ == VaultMode::kRecover || mode_ == VaultMode::kRestoreBackup) &&
+        (mode_ == VaultMode::kRestoreBackup &&
          extra_->GetText().size() != 80)) {
       status_->SetText(
           Text(u"请检查密码、确认输入或恢复密钥。",
@@ -435,8 +450,9 @@ class VaultDialog final : public views::DialogDelegate,
     if (!Valid() || !encryptor ||
         !session_->WithDevice(
             *encryptor, mode_ != VaultMode::kBackup,
-            base::BindOnce(&VaultDialog::Launch, weak_.GetWeakPtr())))
+            base::BindOnce(&VaultDialog::Launch, weak_.GetWeakPtr()))) {
       Failed();
+    }
   }
   void Launch(base::span<const uint8_t, 32> seed) {
     if (!Valid()) {
@@ -448,8 +464,7 @@ class VaultDialog final : public views::DialogDelegate,
         base::BindRepeating(&VaultDialog::Output, weak_.GetWeakPtr()));
     auto password = base::UTF16ToUTF8(password_->GetText());
     std::string extra;
-    if (mode_ == VaultMode::kRecover || mode_ == VaultMode::kChange ||
-        mode_ == VaultMode::kRestoreBackup) {
+    if (mode_ == VaultMode::kChange || mode_ == VaultMode::kRestoreBackup) {
       extra = base::UTF16ToUTF8(extra_->GetText());
     }
     auto user = base::UTF16ToUTF8(user_->GetText());
@@ -477,7 +492,7 @@ class VaultDialog final : public views::DialogDelegate,
       return;
     }
     if (event == VaultEvent::kBackup && value.size() == 80 &&
-        (mode_ == VaultMode::kBackup || mode_ == VaultMode::kRecover)) {
+        mode_ == VaultMode::kBackup) {
       auto secret = base::UTF8ToUTF16(value);
       backup_->SetText(secret);
       crypto::SecureZeroBuffer(base::as_writable_byte_span(secret));
@@ -585,8 +600,9 @@ class VaultDialog final : public views::DialogDelegate,
              u"password."));
   }
   void End(std::u16string message) {
-    if (stopped_ || finished_)
+    if (stopped_ || finished_) {
       return;
+    }
     finished_ = true;
     ClearFields();
     operation_.reset();
@@ -601,25 +617,37 @@ class VaultDialog final : public views::DialogDelegate,
     Resize();
   }
   void Locked(bool locked) {
-    if (locked)
+    if (locked) {
       Shutdown();
+    }
   }
   void WebContentsDestroyed() override { Shutdown(); }
   void PrimaryPageChanged(content::Page&) override { Shutdown(); }
-  void OnVisibilityChanged(content::Visibility v) override {
-    if (v != content::Visibility::VISIBLE)
+  // 单页路由切换不会触发 PrimaryPageChanged，离开密码同步页同样撤销本次操作。
+  void DidFinishNavigation(content::NavigationHandle* nav) override {
+    if (setting_ && nav->IsInPrimaryMainFrame() && nav->HasCommitted() &&
+        !IsRecoveryPage(*web_contents())) {
       Shutdown();
+    }
+  }
+  void OnVisibilityChanged(content::Visibility v) override {
+    if (v != content::Visibility::VISIBLE) {
+      Shutdown();
+    }
   }
   void Shutdown() {
-    if (stopped_)
+    if (stopped_) {
       return;
+    }
     Stop();
-    if (widget_)
+    if (widget_) {
       widget_->Close();
+    }
   }
   void Stop() {
-    if (stopped_)
+    if (stopped_) {
       return;
+    }
     stopped_ = true;
     weak_.InvalidateWeakPtrs();
     Observe(nullptr);
@@ -634,9 +662,10 @@ class VaultDialog final : public views::DialogDelegate,
     action_ = nullptr;
     account_ = site_ = backup_ = status_ = nullptr;
     user_ = password_ = extra_ = confirm_ = nullptr;
-    if (closed_)
+    if (closed_) {
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE, std::move(closed_));
+    }
   }
 
   std::optional<VaultSetting> setting_;
@@ -673,8 +702,8 @@ void ShowVaultSetting(content::WebContents& tab,
                       base::OnceClosure closed) {
   auto* previous = static_cast<VaultDialog*>(tab.GetUserData(kDialog));
   if ((previous && previous->active()) || tab.IsBeingDestroyed() ||
-      owner.empty() || csrf.empty() ||
-      !GURL(AEGIS_LINK_PORTAL_ORIGIN).SchemeIs("https") ||
+      owner.empty() || csrf.empty() || !IsRecoveryPage(tab) ||
+      tab.GetVisibility() != content::Visibility::VISIBLE ||
       ui::CheckIdleStateIsLocked()) {
     std::move(closed).Run();
     return;
@@ -686,15 +715,18 @@ void ShowVaultSetting(content::WebContents& tab,
 }
 void ShowVaultDialog(content::WebContents* tab) {
   if (!tab || tab->IsBeingDestroyed() ||
-      !GURL(AEGIS_LINK_PORTAL_ORIGIN).SchemeIs("https"))
+      !GURL(AEGIS_LINK_PORTAL_ORIGIN).SchemeIs("https")) {
     return;
+  }
   auto* profile = Profile::FromBrowserContext(tab->GetBrowserContext());
   if (!profile->IsRegularProfile() || profile->IsGuestSession() ||
-      profile->IsOffTheRecord())
+      profile->IsOffTheRecord()) {
     return;
+  }
   auto* previous = static_cast<VaultDialog*>(tab->GetUserData(kDialog));
-  if (previous && previous->active())
+  if (previous && previous->active()) {
     return;
+  }
   auto dialog = std::make_unique<VaultDialog>(tab);
   auto* current = dialog.get();
   tab->SetUserData(kDialog, std::move(dialog));

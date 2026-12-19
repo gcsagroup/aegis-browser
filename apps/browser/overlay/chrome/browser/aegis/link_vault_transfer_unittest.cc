@@ -6,6 +6,7 @@
 #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_portal.h"
+#include "chrome/browser/ui/webui/aegis/link_vault_recovery.h"
 #include "chrome/test/base/chrome_render_view_host_test_harness.h"
 #include "components/password_manager/core/browser/password_store/mock_password_store_interface.h"
 #include "components/password_manager/core/browser/password_store/password_store_consumer.h"
@@ -98,6 +99,21 @@ TEST_F(LinkVaultTransferTest, BrowserSignInIsScopedToPortalEntry) {
   EXPECT_FALSE(IsBrowserLoginCredential(web_contents(), login));
   PrepareVaultPortal(web_contents());
   EXPECT_FALSE(IsBrowserLoginCredential(web_contents(), login));
+}
+
+// 只有固定账号安全详情地址能获得通道。地址相同但没有经过验证的证书也不能唤起窗口。
+TEST_F(LinkVaultTransferTest, RecoveryRequiresExactSecureAccountPage) {
+  const GURL portal(AEGIS_LINK_PORTAL_ORIGIN);
+  const auto entry = portal.Resolve("/profile/password-sync");
+  EXPECT_TRUE(IsRecoveryURL(entry));
+  for (const auto* path : {"/profile", "/profile/password-sync/",
+                           "/profile/password-sync?backup",
+                           "/profile/password-sync#restart", "/login/browser"})
+    EXPECT_FALSE(IsRecoveryURL(portal.Resolve(path)));
+  EXPECT_FALSE(IsRecoveryURL(Site().Resolve("/profile/password-sync")));
+  AttachVaultRecovery(*web_contents());
+  NavigateAndCommit(entry);
+  EXPECT_FALSE(IsRecoveryPage(*web_contents()));
 }
 
 // 只有登录后的明确保存动作可以交给当前会话。测试替身只记录次数，不读口令。

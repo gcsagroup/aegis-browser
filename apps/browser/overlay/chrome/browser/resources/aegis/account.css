@@ -370,10 +370,7 @@ main:has(#sync:not([hidden])) {
   padding: 6px 8px;
   cursor: pointer;
 }
-/* 条目复用同步列表的图标、分隔线与开关，说明允许窄窗口自然折行。 */
-#types #passwordRow { padding-block: 14px; }
-#types #passwordRow svg { stroke: light-dark(#1669cc, #91c8ff); }
-#passwordTitle { font-weight: 600; }
+/* 密码与其他项目共用行高和开关，仅保留加密标识。 */
 #passwordPrivacy {
   display: inline-block;
   margin-inline-start: 6px;
@@ -384,32 +381,6 @@ main:has(#sync:not([hidden])) {
   color: light-dark(#006d59, #8ce7cf);
   background: light-dark(#e1f6f0, #153e39);
 }
-#passwordNote {
-  display: block;
-  margin-block-start: 4px;
-  color: var(--muted, light-dark(#506479, #b7cada));
-  font-size: 13px;
-  line-height: 1.5;
-}
-/* 备份是次要操作。恢复和重新开始收在说明里，避免误触相邻的同步开关。 */
-#recoveryOptions { margin: -4px 0 14px 34px; font-size: 13px; line-height: 1.6; }
-#recoveryOptions button, #recoveryOptions summary {
-  cursor: pointer;
-  font: inherit;
-  color: light-dark(#155db0, #99caff);
-  background: transparent;
-  border: none;
-  border-radius: 5px;
-  min-height: 28px;
-  padding: 3px 5px;
-  margin-inline: -5px 14px;
-  width: fit-content;
-  text-align: start;
-}
-#recoveryOptions :is(button, summary):hover { background: light-dark(#edf5ff, #283d56); }
-#recoveryOptions #startOver { color: light-dark(#a53926, #ffa997); }
-#recoveryOptions p { margin: 4px 12px 6px 0; color: var(--muted); }
-#recoveryOptions:not([hidden]) + label,
 #types label:not([hidden]) + label {
   border-top: 1px solid var(--line);
 }

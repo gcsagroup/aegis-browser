@@ -209,6 +209,8 @@ if (aegis_build_vault) {
       "link_vault_operation.h",
       "link_vault_portal.cc",
       "link_vault_portal.h",
+      "link_vault_recovery.cc",
+      "link_vault_recovery.h",
       "link_vault_resume.cc",
       "link_vault_resume.h",
     ]

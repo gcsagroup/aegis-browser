@@ -29,7 +29,7 @@ enum class VaultMode : uint32_t {
   kResume,
   // 已登录的原生用户明确同意后，仅对当前账号执行密码库验证，不再次登录账号。
   kEnable,
-  // 仅设置页的原生窗口可备份或在确认放弃旧库后重新开始。
+  // 仅用户中心唤起的原生窗口可备份或在确认放弃旧库后重新开始。
   kBackup,
   kRestart,
   kRestoreBackup

@@ -90,8 +90,8 @@ class Consent final : public views::DialogDelegate,
     SetButtonStyle(Button::kCancel, ui::ButtonStyle::kText);
     // 窗口的无障碍名称与可见标题共用同一份本地化文案。
     const auto title =
-        Text(u"用 Aegis Link 同步密码？", u"用 Aegis Link 同步密碼？",
-             u"Sync passwords with Aegis Link?");
+        Text(u"Aegis Link 密码同步", u"Aegis Link 密碼同步",
+             u"Aegis Link password sync");
     SetTitle(title);
     SetDefaultButton(static_cast<int>(Button::kNone));
     SetButtonLabel(Button::kCancel, offer_->saved || offer_->signed_out
@@ -124,28 +124,29 @@ class Consent final : public views::DialogDelegate,
       account->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
       account->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     }
+    // 说明以自动填充为主。只有本次保存时开启同步，才包含刚保存的这一条。
     auto* description = Paragraph(
         panel,
         offer_->signed_out
-            ? Text(u"这条密码已保存在本机。登录 Aegis Link 并开启同步后，\n"
-                   u"新保存的密码就能在其他设备上自动填充。",
-                   u"這筆密碼已儲存在本機。登入 Aegis Link 並開啟同步後，\n"
-                   u"新儲存的密碼就能在其他裝置上自動填入。",
-                   u"Saved on this device. Sign in to Aegis Link and turn on "
-                   u"sync to autofill future passwords on your other devices.")
+            ? Text(u"这条密码已保存在本机。登录并开启同步后，\n"
+                   u"新保存的密码也能在其他设备上自动填充。",
+                   u"這筆密碼已儲存在本機。登入並開啟同步後，\n"
+                   u"新儲存的密碼也能在其他裝置上自動填入。",
+                   u"This password is saved on this device. Sign in and turn "
+                   u"on sync to autofill new passwords on your other devices.")
         : offer_->saved
             ? Text(u"这条密码和今后保存或更新的密码，\n"
-                   u"都能在其他已开启同步的设备上自动填充。",
+                   u"在开启同步的设备上都能自动填充。",
                    u"這筆密碼和日後儲存或更新的密碼，\n"
-                   u"都能在其他已開啟同步的裝置上自動填入。",
+                   u"在開啟同步的裝置上都能自動填入。",
                    u"Autofill this password and future saves or updates on "
                    u"your other devices with sync turned on.")
-            : Text(u"在这台设备上自动填充 Aegis Link 中的密码，\n"
-                   u"并同步今后保存或更新的密码。",
-                   u"在這台裝置上自動填入 Aegis Link 中的密碼，\n"
-                   u"並同步日後儲存或更新的密碼。",
-                   u"Autofill your Aegis Link passwords here and sync "
-                   u"passwords you save or update from now on."),
+            : Text(u"今后保存或更新的密码，\n"
+                   u"在开启同步的设备上都能自动填充。",
+                   u"日後儲存或更新的密碼，\n"
+                   u"在開啟同步的裝置上都能自動填入。",
+                   u"Autofill passwords you save or update from now on "
+                   u"across devices with sync turned on."),
         416);
     description->SetLineHeight(22);
     description->SetFontList(description->font_list().DeriveWithSizeDelta(1));
@@ -165,20 +166,16 @@ class Consent final : public views::DialogDelegate,
         std::make_unique<Box>(Box::Orientation::kVertical, gfx::Insets(), 4));
     layout->SetFlexForView(copy, 1);
     auto* caption = Paragraph(
-        copy, Text(u"端到端加密", u"端對端加密", u"End-to-end encryption"),
+        copy, Text(u"密码受端到端加密保护", u"密碼受端對端加密保護",
+                   u"Your passwords are end-to-end encrypted"),
         352);
     caption->SetFontList(
         caption->font_list().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
     caption->SetEnabledColor(ui::kColorSysPrimary);
     auto* privacy = Paragraph(
-        copy,
-        Text(u"密码先在本机加密，Aegis Link 无法读取明文。\n"
-             u"不会批量上传已有密码，随时可在设置中关闭。",
-             u"密碼先在本機加密，Aegis Link 無法讀取明文。\n"
-             u"不會批次上傳已有密碼，隨時可在設定中關閉。",
-             u"Passwords are encrypted here before upload. Aegis Link "
-             u"can’t read them. No bulk uploads. Turn sync off anytime "
-             u"in Settings."),
+        copy, Text(u"你可以随时在设置中关闭同步。",
+                   u"你可以隨時在設定中關閉同步。",
+                   u"You can turn off sync anytime in Settings."),
         352);
     privacy->SetEnabledColor(ui::kColorSysOnSurfaceSubtle);
     privacy->SetLineHeight(20);
@@ -353,7 +350,7 @@ class Consent final : public views::DialogDelegate,
     }
     offer_->saved.reset();
     lease_.RunAndReset();
-    // 只有设置页可发起备份。首次同意后直接返回原页面。
+    // 首次同意只开启同步。离线备份由用户在账号安全页另行选择。
     Shutdown();
   }
   void Failed() {

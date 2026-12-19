@@ -22,7 +22,6 @@
 #include "chrome/common/aegis/link_vault_buildflags.h"
 #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
 #include "chrome/browser/ui/webui/aegis/link_vault_consent.h"
-#include "chrome/browser/ui/webui/aegis/link_vault_dialog.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
 #include "chrome/browser/ui/webui/aegis/link_vault_resume.h"
 #endif
@@ -102,7 +101,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   // 设置页仅管理账号和开关。密钥与集合读写不再经由设置页转发，退出窗仍独立核验扩展清单。
   if (settings_account && action != "session" && action != "login" &&
       action != "requestSync" && action != "openSignout" &&
-      action != "passwordSync" && action != "passwordRecovery") {
+      action != "passwordSync") {
     RejectJavascriptCallback(callback, base::Value("unavailable"));
     return;
   }
@@ -169,36 +168,6 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     return;
   }
 #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
-  if (action == "passwordRecovery") {
-    using Setting = aegis::link::VaultSetting;
-    const auto kind = Field(input, "kind");
-    auto session =
-        aegis::link::VaultPasswords::ForAccount(profile, user_id_, csrf_);
-    // 仅前台设置页的本次点击可以打开原生确认。账号和会话必须与本机一致。
-    if (!settings_account || !session || user_id_.empty() || csrf_.empty() ||
-        Field(input, "account") != user_id_ ||
-        (kind != "backup" && kind != "recover" && kind != "restart") ||
-        (kind == "backup" && !session->SyncEnabled()) ||
-        contents->GetVisibility() != content::Visibility::VISIBLE ||
-        !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
-      RejectJavascriptCallback(callback, base::Value("unavailable"));
-      return;
-    }
-    const auto setting = kind == "backup"    ? Setting::kBackup
-                         : kind == "recover" ? Setting::kRecover
-                                             : Setting::kRestart;
-    aegis::link::ShowVaultSetting(
-        *contents, setting, user_id_, csrf_,
-        base::BindOnce(
-            [](base::WeakPtr<LinkAccountHandler> handler,
-               std::string callback) {
-              if (handler && handler->IsJavascriptAllowed())
-                handler->ResolveJavascriptCallback(base::Value(callback),
-                                                   base::Value(true));
-            },
-            weak_.GetWeakPtr(), callback.GetString()));
-    return;
-  }
   if (action == "passwordSync") {
     // 只接受前台设置页的真实点击。WebUI
     // 只能关闭或请求原生确认，不能授权、传入口令或条目。

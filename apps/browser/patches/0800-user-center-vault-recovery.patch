@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
+index a57a6588e29257042cb6982d69a0b0168bba5c77..e7dd114d02466c81adbb6f77f2511348ff0af95e 100644
+--- a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
++++ b/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc
+@@ -9,6 +9,7 @@
+ #include "chrome/browser/ui/webui/aegis/link_vault_autofill.h"
+ #include "chrome/browser/ui/webui/aegis/link_vault_consent.h"
+ #include "chrome/browser/ui/webui/aegis/link_vault_passwords.h"
++#include "chrome/browser/ui/webui/aegis/link_vault_recovery.h"
+ #endif
+ 
+ #include <algorithm>
+@@ -214,6 +215,8 @@
+   // 与原生密码管理器共用解析结果和驱动，不将远端凭据导入本机数据库。
+   aegis::link::AttachVaultAutofill(
+       *web_contents, ChromePasswordManagerClient::FromWebContents(web_contents));
++  // 用户中心在独立的顶层文档通道申请恢复，不能借用登录表单的输入端口。
++  aegis::link::AttachVaultRecovery(*web_contents);
+ #endif
+   password_manager::PasswordStoreInterface* profile_password_store =
+       GetProfilePasswordStore(web_contents);
