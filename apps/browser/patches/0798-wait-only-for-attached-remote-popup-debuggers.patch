@@ -12,7 +12,7 @@ Subject: [PATCH] Aegis: wait only for attached remote popup debuggers
  5 files changed, 19 insertions(+), 8 deletions(-)
 
 diff --git a/content/browser/devtools/devtools_instrumentation.cc b/content/browser/devtools/devtools_instrumentation.cc
-index e098b09..16cb830 100644
+index e098b09a70aa9fe8cb1603b6007b00724e04a049..16cb83026a319be6883f33086dc8fc2f21bbcfc0 100644
 --- a/content/browser/devtools/devtools_instrumentation.cc
 +++ b/content/browser/devtools/devtools_instrumentation.cc
 @@ -1647,11 +1647,11 @@ void ThrottleWorkerMainScriptFetch(
@@ -30,7 +30,7 @@ index e098b09..16cb830 100644
        }
      }
 diff --git a/content/browser/devtools/devtools_instrumentation.h b/content/browser/devtools/devtools_instrumentation.h
-index 2d540b7..7433945 100644
+index 2d540b7ada3e045364ebb3218d059c12bba3a786..7433945152edca108735ffeadf46f4f28034ec59 100644
 --- a/content/browser/devtools/devtools_instrumentation.h
 +++ b/content/browser/devtools/devtools_instrumentation.h
 @@ -470,7 +470,7 @@ void ThrottleWorkerMainScriptFetch(
@@ -43,7 +43,7 @@ index 2d540b7..7433945 100644
  void WillStartDragging(FrameTreeNode* main_frame_tree_node,
                         const DropData& drop_data,
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index d7b5f7d..e253d93 100644
+index d7b5f7d4f699e5a8c6146844edd2d68eb2b80cb6..e253d93704ceb3022b6260ce4323b46d4f0c0373 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -1227,8 +1227,16 @@ bool TargetHandler::ShouldWaitForDebuggerOnStart(
@@ -66,7 +66,7 @@ index d7b5f7d..e253d93 100644
  
  void TargetHandler::DisableAutoAttachOfServiceWorkers() {
 diff --git a/content/browser/devtools/protocol/target_handler.h b/content/browser/devtools/protocol/target_handler.h
-index 6c64cfa..be5d256 100644
+index 6c64cfa8990cb95d9fefaa7d66ab9c7d1c9ca8dc..be5d256655aba2687aced87463dd95c0225c789b 100644
 --- a/content/browser/devtools/protocol/target_handler.h
 +++ b/content/browser/devtools/protocol/target_handler.h
 @@ -24,6 +24,7 @@
@@ -87,7 +87,7 @@ index 6c64cfa..be5d256 100644
    // This is to support legacy protocol, where an autoattacher on service worker
    // targets would not auto-attach service workers.
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index b4b94a6..b1eb71e 100644
+index b4b94a65067c7e2711b521a9eb9ca2ee7e9c9acf..b1eb71e5fab85b6f63dfe98577b536aaee151f81 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
 @@ -11062,8 +11062,8 @@ void RenderFrameHostImpl::CreateNewWindow(

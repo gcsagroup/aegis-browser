@@ -8,7 +8,7 @@ Subject: [PATCH] Aegis: recheck main page auto attach after commit
  1 file changed, 22 insertions(+)
 
 diff --git a/content/browser/devtools/browser_devtools_agent_host.cc b/content/browser/devtools/browser_devtools_agent_host.cc
-index 639deec..a12d542 100644
+index 639deec455d9db1bd63803a8d3316d51ff8aac54..a12d5427b159c5afafd222186801be80f459a1e9 100644
 --- a/content/browser/devtools/browser_devtools_agent_host.cc
 +++ b/content/browser/devtools/browser_devtools_agent_host.cc
 @@ -148,6 +148,7 @@ class BrowserDevToolsAgentHost::BrowserAutoAttacher final

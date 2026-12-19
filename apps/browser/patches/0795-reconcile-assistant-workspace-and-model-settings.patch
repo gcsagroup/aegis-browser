@@ -25,7 +25,7 @@ Subject: [PATCH] Aegis: reconcile assistant workspace and model settings
  18 files changed, 1221 insertions(+), 78 deletions(-)
 
 diff --git a/chrome/browser/actor/actor_navigation_throttle.cc b/chrome/browser/actor/actor_navigation_throttle.cc
-index 5c97e7c..6a6d354 100644
+index 5c97e7c8655b6019f2159a0307473f0d8782cd23..6a6d354777f7d075e11dceb1ad1ba0d05d0b3807 100644
 --- a/chrome/browser/actor/actor_navigation_throttle.cc
 +++ b/chrome/browser/actor/actor_navigation_throttle.cc
 @@ -14,6 +14,7 @@
@@ -78,7 +78,7 @@ index 5c97e7c..6a6d354 100644
        base::PassKey<ActorNavigationThrottle>(), registry, *task));
  }
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 10da947..7bd6197 100644
+index 10da9478f9fde771e2b4629d084dbb9dafee8c6d..7bd61975010a4ae2eb7379647c981ebea3016415 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -994,7 +994,10 @@ void ActorTask::DidTabEnterActorControl(
@@ -94,7 +94,7 @@ index 10da947..7bd6197 100644
    state->actuation_runner = contents->IncrementCapturerCount(
        gfx::Size(), /*stay_hidden=*/source_info_.preserve_page_visibility,
 diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.cc b/chrome/browser/actor/ui/actor_overlay_web_view.cc
-index 70b74b7..adfc6ab 100644
+index 70b74b7e0f23253d9f6e8a1f240cc8abab41995f..adfc6ab9e19149c2ff9065dd7db17eccf61d395c 100644
 --- a/chrome/browser/actor/ui/actor_overlay_web_view.cc
 +++ b/chrome/browser/actor/ui/actor_overlay_web_view.cc
 @@ -4,7 +4,18 @@
@@ -236,7 +236,7 @@ index 70b74b7..adfc6ab 100644
  }
  
 diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.h b/chrome/browser/actor/ui/actor_overlay_web_view.h
-index da7b7a4..e5984c7 100644
+index da7b7a4cb81ee15ddf1211736ec81289a8b06df3..e5984c7756487c15205f8aa5445b4b299ab1e9e8 100644
 --- a/chrome/browser/actor/ui/actor_overlay_web_view.h
 +++ b/chrome/browser/actor/ui/actor_overlay_web_view.h
 @@ -5,6 +5,7 @@
@@ -266,7 +266,7 @@ index da7b7a4..e5984c7 100644
  
    // Callbacks to pass to ActorOverlayUI once the WebUI controller is ready. We
 diff --git a/chrome/browser/actor/ui/actor_ui_window_controller.cc b/chrome/browser/actor/ui/actor_ui_window_controller.cc
-index 28c242b..ebf272d 100644
+index 28c242b0746d7ec02621db32bc6abd10ef44716a..ebf272d4b400675730980db9a71e5d1932d79390 100644
 --- a/chrome/browser/actor/ui/actor_ui_window_controller.cc
 +++ b/chrome/browser/actor/ui/actor_ui_window_controller.cc
 @@ -357,7 +357,10 @@ void ActorUiContentsContainerController::ApplyOverlayState(
@@ -282,7 +282,7 @@ index 28c242b..ebf272d 100644
      // Workspace input uses the existing native paint-only cursor and must not
      // depend on a decorative WebUI animation completing before the next tool.
 diff --git a/chrome/browser/aegis/agent/agent_observation.cc b/chrome/browser/aegis/agent/agent_observation.cc
-index ca6173c..21e3936 100644
+index ca6173c78e1c4bcf093882a59d63f69054f76773..21e39367343640c2fd48ce3e40780678fa0bab3b 100644
 --- a/chrome/browser/aegis/agent/agent_observation.cc
 +++ b/chrome/browser/aegis/agent/agent_observation.cc
 @@ -697,9 +697,11 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
@@ -366,7 +366,7 @@ index ca6173c..21e3936 100644
        if (a.has_anchor_data()) {
          const int id = a.common_ancestor_dom_node_id();
 diff --git a/chrome/browser/aegis/agent/agent_observation_unittest.cc b/chrome/browser/aegis/agent/agent_observation_unittest.cc
-index a5a1ea5..f6a53d3 100644
+index a5a1ea50be64d97b9954758dc0776f8943033c71..f6a53d3eec16ac2808bccda5e895f4ae7fa6fedf 100644
 --- a/chrome/browser/aegis/agent/agent_observation_unittest.cc
 +++ b/chrome/browser/aegis/agent/agent_observation_unittest.cc
 @@ -606,6 +606,42 @@ TEST(AgentViewportObservationTest, ExistingOutputNodeAndTextBudgetsStillApply) {
@@ -413,7 +413,7 @@ index a5a1ea5..f6a53d3 100644
    proto::ContentNode root;
    SetViewportVisibility(AddText(&root, 1, "early visible"), true);
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index d3eedff..f36b4f8 100644
+index d3eedffee6a8c0987560180736021ebf1bc1125d..f36b4f882b615855d2d437f4284e1e65e41e50bd 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 @@ -111,7 +111,7 @@
@@ -436,7 +436,7 @@ index d3eedff..f36b4f8 100644
        <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
        <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
 diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
-index d78624c..ece8ae4 100644
+index d78624c32fe9fa5c6634b68a3ec053bcc6d9fb54..ece8ae4706d432cf39e770f273860916098e2897 100644
 --- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 +++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 @@ -71,7 +71,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
@@ -508,7 +508,7 @@ index d78624c..ece8ae4 100644
    on(candidateToggle, 'click', () => {
      const current = chooser;
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 053814e..1d09507 100644
+index 053814e13f9e01e0f55ce8d32785dd735266f11b..1d095073fd5d57589cb36a6f1d56f2c9f7eb350b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -195,6 +195,14 @@ source_set("impl") {
@@ -527,7 +527,7 @@ index 053814e..1d09507 100644
      deps += [ "//chrome/browser/ui/webui:theme_source" ]
    }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 50af471..2afac45 100644
+index 50af471020d8ae10cac0860a4a2c520097544c46..2afac4570a8cff002e22bcad901afeef1f944872 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -34,6 +34,12 @@
@@ -1162,7 +1162,7 @@ index 50af471..2afac45 100644
      const auto surface = surfaces_.find(read->retired_surface);
      if (grant == context->second->grants.end() || grant->second.revision != read->revision ||
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
-index 7d4b658..0b11e7a 100644
+index 7d4b658b09d5be4a6617db550768bc9039e8dbee..0b11e7a5a653730203640d20e267ae1d9e1c1a24 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -138,8 +138,12 @@ class AssistantBrowserBroker : public ProfileObserver {
@@ -1180,7 +1180,7 @@ index 7d4b658..0b11e7a 100644
        const std::string& method, const base::DictValue& payload,
        AssistantNativeChannel::Reply reply);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
-index a77b755..cc591b9 100644
+index a77b755701eb70345a943af9053649e1f32ba473..cc591b91aa1007fa9ef5988588ffe68eee379d97 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 @@ -37,7 +37,74 @@
@@ -1271,7 +1271,7 @@ index a77b755..cc591b9 100644
      flow_->StartForAssistantSelection(
          base::BindRepeating(&AssistantCapture::AddRegion, weak_factory_.GetWeakPtr()),
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
-index 79d5f55..0205699 100644
+index 79d5f558c5091192da21bff3057588dc42833264..02056994d9954acc52c5550edcacbcdd39c5a535 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 @@ -142,10 +142,11 @@ bool ExactQuery(const base::DictValue& query, const std::string& operation) {
@@ -1384,7 +1384,7 @@ index 79d5f55..0205699 100644
    std::set<int> retained;
    for (const auto& item : nodes_)
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
-index 6a9e252..803c7cc 100644
+index 6a9e2520b5f6cc91c39489bc5ffc5109258ca2b8..803c7cc3e86c45f1c8919c8011e01e2d32ce590c 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 @@ -85,6 +85,9 @@ class AssistantPageActions {
@@ -1398,7 +1398,7 @@ index 6a9e252..803c7cc 100644
                               const tabs::TabInterface& tab) const;
    bool HasApprovedForeground(const tabs::TabInterface& tab) const;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
-index a0a5066..6d25f03 100644
+index a0a50661c92a68248708a15dc8f570518f49f866..6d25f03666902b5e573aa36538705040781328fa 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
 @@ -6099,6 +6099,43 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
@@ -1522,7 +1522,7 @@ index a0a5066..6d25f03 100644
    EXPECT_TRUE(created->workspace_owner().empty());
    ASSERT_TRUE(source);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
-index 64d71e7..a77ce5c 100644
+index 64d71e7462e64e57499765d6b59eb7483eaa8318..a77ce5c4d4456a916bb500e7456b03c5bfd7015f 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 @@ -10,6 +10,9 @@
@@ -2088,7 +2088,7 @@ index 64d71e7..a77ce5c 100644
    // The first full gesture must not be forwarded to the underlying page.
    content::SimulateMouseClickAt(overlay, 0, blink::WebMouseEvent::Button::kLeft, gfx::Point(25, 25));
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 5d5af61..6be15ff 100644
+index 5d5af61313c19864622b1a68190e297e11ce75fc..6be15ff8974106cf5d34b3de0248ee48df9e0788 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -287,6 +287,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

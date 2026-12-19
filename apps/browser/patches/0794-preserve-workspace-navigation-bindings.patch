@@ -9,7 +9,7 @@ Subject: [PATCH] Aegis: preserve workspace navigation bindings
  2 files changed, 66 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index d364ee2..50af471 100644
+index d364ee2c54a25c0db09585a42e049dcc1ef82f9a..50af471020d8ae10cac0860a4a2c520097544c46 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -2712,15 +2712,24 @@ void AssistantBrowserBroker::HandleNavigationBind(
@@ -42,7 +42,7 @@ index d364ee2..50af471 100644
            } else {
              view.current_source = NavigationBinding::CurrentSourceWitness{id,
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
-index 39d8d75..64d71e7 100644
+index 39d8d75501eddcce126dadc3eb483dd46bcd6777..64d71e7462e64e57499765d6b59eb7483eaa8318 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 @@ -1256,6 +1256,58 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, CurrentSourceAdoptionKeeps

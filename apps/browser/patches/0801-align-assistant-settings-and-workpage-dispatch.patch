@@ -12,7 +12,7 @@ Subject: [PATCH] Aegis: align model field errors and workpage input validation
  4 files changed, 139 insertions(+), 19 deletions(-)
 
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index f36b4f8..0bcddfc 100644
+index f36b4f882b615855d2d437f4284e1e65e41e50bd..0bcddfc1f7d598668b7da20854d1a8562b4b5507 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 @@ -111,7 +111,7 @@
@@ -50,7 +50,7 @@ index f36b4f8..0bcddfc 100644
        <button id="assistant-add-model" type="button">＋ 添加模型</button>
        <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
 diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
-index ece8ae4..a056292 100644
+index ece8ae4706d432cf39e770f273860916098e2897..a056292aeda5366577d53b5e25d45e5dc4e7e4fa 100644
 --- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 +++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 @@ -75,26 +75,56 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
@@ -228,7 +228,7 @@ index ece8ae4..a056292 100644
    on(form, 'submit', async event => {
      event.preventDefault(); if (!form.reportValidity()) return;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 10f94ec..814a5b3 100644
+index 10f94ec1b4186ea8779ac5a0b76e309dae0f1933..814a5b32aa592d22ffdc62d0ef42cc00039051b7 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -375,10 +375,22 @@ class PrivateWorkpage final : public content::DevToolsAgentHostClient {
@@ -320,7 +320,7 @@ index 10f94ec..814a5b3 100644
      HandleWorkspaceAction(context, rpc, binding, *target_id, *stamp, *query, std::move(reply)); return;
    }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
-index 8679b60..c8f7ab5 100644
+index 8679b60b301db2fa53921c3f7587196c05b5956d..c8f7ab5f1a8956ba7606fc79a6b2ce083bf81bee 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 @@ -341,7 +341,7 @@ bool AssistantPageActions::TargetsTab(const tabs::TabInterface& tab) const {

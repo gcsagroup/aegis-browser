@@ -11,7 +11,7 @@ Playwright MCP passes SYSTEMROOT. Keep the existing list and compare only comple
  2 files changed, 13 insertions(+), 1 deletion(-)
 
 diff --git a/sandbox/win/src/win_utils.cc b/sandbox/win/src/win_utils.cc
-index fc425d2365..df1f9ad87a 100644
+index fc425d23651e5c2300f897c539e9912904ffe2b0..df1f9ad87a449e8414545937bdace75f42a81e11 100644
 --- a/sandbox/win/src/win_utils.cc
 +++ b/sandbox/win/src/win_utils.cc
 @@ -11,6 +11,7 @@
@@ -36,7 +36,7 @@ index fc425d2365..df1f9ad87a 100644
      }
      UNSAFE_BUFFERS(env += curr.size() + 1);
 diff --git a/sandbox/win/src/win_utils_unittest.cc b/sandbox/win/src/win_utils_unittest.cc
-index 3396bd4644..2c3e3af8a7 100644
+index 3396bd4644286b21dacb6e09d8dfc9fb078c072f..2c3e3af8a7d37676ffe533e93f19ddee6d136778 100644
 --- a/sandbox/win/src/win_utils_unittest.cc
 +++ b/sandbox/win/src/win_utils_unittest.cc
 @@ -176,6 +176,13 @@ TEST(WinUtils, FilterEnvironment) {

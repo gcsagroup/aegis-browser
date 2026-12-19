@@ -9,7 +9,7 @@ Subject: [PATCH] Aegis: workpage gestures
  2 files changed, 65 insertions(+), 13 deletions(-)
 
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index 14e8c68..9e18c50 100644
+index 14e8c6857ba7162f41aa0b24eb7bca5714aa5bc6..9e18c506a5568bbc9b832c12d5eea9e30256c7a3 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
 @@ -68,6 +68,8 @@ struct Press {
@@ -172,7 +172,7 @@ index 14e8c68..9e18c50 100644
                            pair->grant->failed = true;
                            reply->sendFailure(Response::InternalError());
 diff --git a/content/public/browser/aegis_workpage_input.h b/content/public/browser/aegis_workpage_input.h
-index 99e9908..5f5615a 100644
+index 99e990843e91be8a296b1031caf5d13dc63cec94..5f5615a3719fb1a5ae54b6859ab679693828d753 100644
 --- a/content/public/browser/aegis_workpage_input.h
 +++ b/content/public/browser/aegis_workpage_input.h
 @@ -35,6 +35,7 @@ struct Authorization {

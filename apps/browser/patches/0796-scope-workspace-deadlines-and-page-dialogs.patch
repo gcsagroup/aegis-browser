@@ -14,7 +14,7 @@ Subject: [PATCH] Aegis: scope workspace deadlines and page dialogs
  7 files changed, 170 insertions(+), 6 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 1d09507..314c7be 100644
+index 1d095073fd5d57589cb36a6f1d56f2c9f7eb350b..314c7beaa7d2d00443a7324a5c21704239ad38e2 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -171,6 +171,7 @@ source_set("impl") {
@@ -26,7 +26,7 @@ index 1d09507..314c7be 100644
      "//components/viz/common",
      "//components/prefs",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 2afac45..2fca143 100644
+index 2afac4570a8cff002e22bcad901afeef1f944872..2fca14381c574040e4d51593d2071de4e81aa4c1 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -48,6 +48,7 @@
@@ -202,7 +202,7 @@ index 2afac45..2fca143 100644
    options->main_frame_only = true; options->exclude_form_and_editable_content = true;
    options->require_complete_traversal = true;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index 0c5e7c6..e31532e 100644
+index 0c5e7c63623a2c2d3a99956f47fc2770e60a76bf..e31532ee02c41abfb5221ed760c39d2898e9e653 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -54,7 +54,7 @@ bool Exact(const base::DictValue& dict,
@@ -233,7 +233,7 @@ index 0c5e7c6..e31532e 100644
        &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), *id, false));
    inbound_.emplace(*id, std::move(timer));
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
-index d3623de..24c15c9 100644
+index d3623dee9f64adf95a62dce0100493fff3aefde2..24c15c975afdc374b7a8d91ad99b6f46c2204d95 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
 @@ -11,10 +11,13 @@
@@ -251,7 +251,7 @@ index d3623de..24c15c9 100644
  // all three standard handles must be explicitly inherited by that child alone.
  struct AssistantStdioPipes {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
-index 803c7cc..96bac52 100644
+index 803c7cc3e86c45f1c8919c8011e01e2d32ce590c..96bac520a582e76c8869b3ecf21e0ce28a9f6cc6 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 @@ -73,6 +73,10 @@ class AssistantPageActions {
@@ -266,7 +266,7 @@ index 803c7cc..96bac52 100644
    bool ControlPauseRequested() const { return control_pause_requested_; }
    // Workspace control transfer retains this SID/RID and the real ActorTask.
 diff --git a/components/javascript_dialogs/tab_modal_dialog_manager.cc b/components/javascript_dialogs/tab_modal_dialog_manager.cc
-index bffeb73..d849d95 100644
+index bffeb732ae2c825efe9b7968d54537cd275a05bd..d849d9526c2b2292bf1cfeb3fcd24a1efea4aca2 100644
 --- a/components/javascript_dialogs/tab_modal_dialog_manager.cc
 +++ b/components/javascript_dialogs/tab_modal_dialog_manager.cc
 @@ -7,6 +7,8 @@
@@ -359,7 +359,7 @@ index bffeb73..d849d95 100644
      std::move(dialog_shown_).Run();
  }
 diff --git a/components/javascript_dialogs/tab_modal_dialog_manager.h b/components/javascript_dialogs/tab_modal_dialog_manager.h
-index 0931c0c..cfa3442 100644
+index 0931c0c66f6954a2d3d3af5750f3e626233ccf11..cfa34421f0542ec7f10ed29da1ff6658883c8f10 100644
 --- a/components/javascript_dialogs/tab_modal_dialog_manager.h
 +++ b/components/javascript_dialogs/tab_modal_dialog_manager.h
 @@ -7,7 +7,8 @@

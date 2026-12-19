@@ -16,7 +16,7 @@ Subject: [PATCH] Aegis: pair playwright workpage input
  create mode 100644 content/public/browser/aegis_workpage_input.h
 
 diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.cc b/chrome/browser/actor/ui/actor_overlay_web_view.cc
-index adfc6ab..f968b07 100644
+index adfc6ab9e19149c2ff9065dd7db17eccf61d395c..f968b07dc0dbb9b50d1305b24f536781e01ba925 100644
 --- a/chrome/browser/actor/ui/actor_overlay_web_view.cc
 +++ b/chrome/browser/actor/ui/actor_overlay_web_view.cc
 @@ -1,3 +1,4 @@
@@ -33,7 +33,7 @@ index adfc6ab..f968b07 100644
        const auto type = event.GetType();
        if (type == Type::kMouseWheel) return sending;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 2fca143..10f94ec 100644
+index 2fca14381c574040e4d51593d2071de4e81aa4c1..10f94ec1b4186ea8779ac5a0b76e309dae0f1933 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -1,3 +1,7 @@
@@ -427,7 +427,7 @@ index 2fca143..10f94ec 100644
    }
    if (*operation == "read") {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
-index 0205699..8679b60 100644
+index 02056994d9954acc52c5550edcacbcdd39c5a535..8679b60b301db2fa53921c3f7587196c05b5956d 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 @@ -1481,6 +1481,7 @@ void AssistantPageActions::Run(const std::string& rpc,
@@ -502,7 +502,7 @@ index 0205699..8679b60 100644
    std::set<int> retained;
    for (const auto& item : nodes_)
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
-index a77ce5c..960af77 100644
+index a77ce5c4d4456a916bb500e7456b03c5bfd7015f..960af77b00e3bad879af36a29ec09fbbc3b802e9 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 @@ -227,7 +227,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
@@ -515,7 +515,7 @@ index a77ce5c..960af77 100644
      context_ = *registration_.FindString("contextId");
      ASSERT_TRUE(broker_->ConfirmSurface(kSurface));
 diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
-index b2e8d01..14e8c68 100644
+index b2e8d01379c654a74d36c193a46114fcb69ef745..14e8c6857ba7162f41aa0b24eb7bca5714aa5bc6 100644
 --- a/content/browser/devtools/protocol/input_handler.cc
 +++ b/content/browser/devtools/protocol/input_handler.cc
 @@ -1,3 +1,4 @@
@@ -827,7 +827,7 @@ index b2e8d01..14e8c68 100644
      (*injectors_.begin())->Cleanup();
    // TODO(dgozman): cleanup touch callbacks as well?
 diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
-index b5e7bca..2e50b1e 100644
+index b5e7bcaf53e1835b8a939dbb6113f229de8687a9..2e50b1e3ecd1e7269d163840b6b6f79f885bcd42 100644
 --- a/content/browser/renderer_host/render_widget_host_impl.cc
 +++ b/content/browser/renderer_host/render_widget_host_impl.cc
 @@ -1,3 +1,4 @@
@@ -884,7 +884,7 @@ index b5e7bca..2e50b1e 100644
        key_event_with_latency.event, &key_event_with_latency.latency,
        &key_event_with_latency.event.GetModifiableEventLatencyMetadata());
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 9e03347..456d7fd 100644
+index 9e033471a7e6d5868fa29e6b07c7a4a4fbbef068..456d7fd1a2b0837ad56a959d7616667ba22423c7 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -29,6 +29,7 @@ source_set("browser_sources") {
@@ -897,7 +897,7 @@ index 9e03347..456d7fd 100644
      "anchor_element_preconnect_delegate.h",
 diff --git a/content/public/browser/aegis_workpage_input.h b/content/public/browser/aegis_workpage_input.h
 new file mode 100644
-index 0000000..99e9908
+index 0000000000000000000000000000000000000000..99e990843e91be8a296b1031caf5d13dc63cec94
 --- /dev/null
 +++ b/content/public/browser/aegis_workpage_input.h
 @@ -0,0 +1,66 @@
