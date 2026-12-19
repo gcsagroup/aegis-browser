@@ -822,3 +822,4 @@
 0822-win-proxy-menu-test-colors.patch
 0823-integrate-link-password-sync.patch
 0824-harden-link-sync-boundaries.patch
+0825-windows-access-owner-and-language-tests.patch
