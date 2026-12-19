@@ -369,6 +369,28 @@ test('unshared, unavailable native capability and invented sources never reach t
   }
 });
 
+test('a workspace tab used as a Source remains denied but the model receives a separate lookup', {timeout:20_000}, async t=>{
+  let reads=0;
+  const calls:string[]=[];
+  const model=new PageModel();model.sourceId='tab-10';
+  const p=provider(async request=>{reads++;return answer(request);});
+  p.workspaceAvailable=()=>true;
+  p.workspaceControl=async()=>({version:1,operation:'control',epoch:'one',phase:'assistant'});
+  p.workspace=async(_,q)=>{
+    calls.push(q.operation);
+    return {version:1,operation:'list',selectionStamp:'active',pages:[
+      {targetId:'tab-10',targetStamp:'page-stamp',documentId:'doc',title:'Product',url:'https://example.test/product'}]};
+  };
+  const h=await setup(t,p,model),{binding}=await h.session();await send(binding);
+  const receipt=model.calls[1]!.messages.findLast(m=>m.role==='tool');
+  assert.ok(receipt?.role==='tool'&&receipt.isError);
+  const text=receipt.content.find(b=>b.type==='text')?.text;
+  assert.ok(text);
+  assert.deepEqual(JSON.parse(text.split('\n').at(-1)!),{readCompleted:false,alternative:{tool:'browser_workspace',
+    arguments:{operation:'read',target_id:'tab-10',target_stamp:'page-stamp',query:{kind:'find',offset:0,text:'Verified',headingsOnly:true}}}});
+  assert.equal(reads,0);assert.deepEqual(calls,['list']);
+});
+
 test('official cancellation aborts supplementary I/O and does not resume generation', { timeout: 15_000 }, async t => {
   const entered = Promise.withResolvers<void>(); let aborted = false;
   const h = await setup(t, provider(async request => {

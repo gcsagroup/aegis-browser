@@ -2,7 +2,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm';
 
 // Retain the fixed SDK's existing reserve; this is space, not an output cap.
 const CONTEXT_RESERVE = 4096;
-const failure = () => new LlmError('无法核对完整输入的 Token 数，本次未发送生成请求，请稍后重试。', 'TOKEN_COUNT_UNAVAILABLE');
+const failure = () => LlmError.fromFailure({message: '无法核对完整输入的 Token 数，本次未发送生成请求，请稍后重试。', code: 'TOKEN_COUNT_UNAVAILABLE'});
 const integer = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
 
 export const BUDGET_STAGES = ['payload', 'before-counter', 'fetch', 'status', 'decode', 'validate', 'post-count', 'budget'] as const;
@@ -98,11 +98,11 @@ export async function budgetPayload(payload: unknown, route: { baseURL: string; 
         const code=response.status===401||response.status===403?'AUTH':response.status===429?'RATE_LIMIT':response.status>=500?'SERVER':'TOKEN_COUNT_UNAVAILABLE';
         const retryAfter=response.headers.get('retry-after');
         const delay=retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:retryAfter?Date.parse(retryAfter)-Date.now():NaN;
-        throw new LlmError(code==='AUTH'?'输入计数服务拒绝了访问，本次未发送生成请求，请检查服务配置。'
+        throw LlmError.fromFailure({message:code==='AUTH'?'输入计数服务拒绝了访问，本次未发送生成请求，请检查服务配置。'
           :code==='RATE_LIMIT'?'输入计数服务暂时限流，本次未发送生成请求。'
           :code==='SERVER'?'输入计数服务暂时不可用，本次未发送生成请求。'
           :'无法核对完整输入的 Token 数，本次未发送生成请求，请检查计数服务。',code,
-          {status:response.status,...Number.isSafeInteger(delay)&&delay>0?{providerRetryAfterMs:delay}:{}});
+          status:response.status,...Number.isSafeInteger(delay)&&delay>0?{providerRetryAfterMs:delay}:{}});
       }
       if (diagnostic) diagnostic.stage = 'decode';
       const value: unknown = await response.json();

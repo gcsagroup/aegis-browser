@@ -15,7 +15,7 @@ export function hasViewableEvidence(evidence: TurnEvidence): boolean {
 }
 
 /** Source metadata stays with its official turn; the native dialog supplies modal focus handling. */
-export function createTurnEvidence(document: Document, openLink: (url: string) => void, favicon: (url: string) => string | undefined = () => undefined) {
+export function createTurnEvidence(document: Document, openLink: (url: string, newTab?: boolean) => void, favicon: (url: string) => string | undefined = () => undefined) {
   const element = document.createElement('div'); element.className = 'answer-sources'; element.hidden = true;
   const status = document.createElement('span'); status.className = 'search-status'; status.hidden = true; status.setAttribute('role', 'status');
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'source-toggle'; toggle.setAttribute('aria-haspopup', 'dialog');
@@ -47,7 +47,7 @@ export function createTurnEvidence(document: Document, openLink: (url: string) =
     const tag = document.createElement('small'); tag.textContent = kind; site.append(hostname, tag);
     if (kindDescription) tag.title = kindDescription;
     const link = document.createElement('a'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.title = url; link.textContent = title || hostname.textContent;
-    const activate = (event: MouseEvent) => { event.preventDefault(); if (!disposed && link.isConnected && dialog.open && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) openLink(url); };
+    const activate = (event: MouseEvent) => { event.preventDefault(); if (!disposed && link.isConnected && dialog.open && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) openLink(url, event.ctrlKey || event.metaKey || event.button === 1); };
     link.addEventListener('click', activate); link.addEventListener('auxclick', activate);
     article.append(site, link);
     snippet = snippet ? pageSnippet(snippet) : undefined;
@@ -55,7 +55,7 @@ export function createTurnEvidence(document: Document, openLink: (url: string) =
     if (timestamp) article.title = timestamp;
     return article;
   };
-  return { element, refreshIcons, dispose() { disposed = true; if (dialog.open) dialog.close(); }, update(evidence: TurnEvidence, processScope = false, processSearchKeys?: ReadonlySet<string>) {
+  return { element, refreshIcons, dispose() { disposed = true; if (dialog.open) dialog.close(); }, update(evidence: TurnEvidence, processScope = false, processSearchKeys?: ReadonlySet<string>, answered = false) {
     const pages = evidence.browser?.pages ?? [];
     const reads = evidence.reads ?? [];
     const extraReads = reads.filter(read => !pages.some(page => page.sourceId === read.sourceId && page.documentId === read.documentId))
@@ -66,7 +66,7 @@ export function createTurnEvidence(document: Document, openLink: (url: string) =
     const failures = evidence.searches.filter(item => item.display.error && !canceledSearch.has(item.display.error));
     const covered = failures.length > 0 && failures.every(item => processSearchKeys?.has(item.key));
     const searchProblem = failures.length > 0 && !covered;
-    const problem = !material && (searchProblem || evidence.pageReadFailed === true);
+    const problem = !answered && !material && (searchProblem || evidence.pageReadFailed === true);
     const feedback = !problem ? '' : searchProblem ? uiText('search.error') : uiText('sources.readError');
     if (status.textContent !== feedback) status.textContent = feedback;
     status.hidden = !problem; toggle.hidden = !material; element.hidden = !material && !problem;

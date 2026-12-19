@@ -1,6 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { isAbsolute } from 'node:path';
-import { installCompanyProviders } from './company-provider.ts';
 import type { AssistantHostOptions } from './host.ts';
 import { parseSearchProviderConfig } from '../search/config.ts';
 import { createSearchProvider } from '../search/providers.ts';
@@ -116,6 +115,7 @@ export function companyHostOptions(dataRoot: string, config: CompanyModelConfig)
         maxTokens: Math.max(1, Math.floor(route.contextWindow / 16)) })) },
     ...assistantServiceOptions(config),
     async prepare(ctx: Context, onBudgetFact?: BudgetObserver) {
+      const {installCompanyProviders} = await import('./company-provider.ts');
       installCompanyProviders(ctx, routes, onBudgetFact, true);
     },
   };

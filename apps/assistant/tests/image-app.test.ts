@@ -109,6 +109,7 @@ for (const operation of ['send','edit','retry'] as const) test('image UI: Stop r
     assert.equal(imageCount(page),1);assert.equal(page.input.value,'看下这张图');
     assert.match(page.element('status').textContent!,/已停止等待/);
     assert.match(page.element('status').textContent!,/是否已接收/,'local cancellation cannot claim the Host never accepted the input');
+    assert.equal(page.element('status').classList.contains('error'),false,'a user Stop keeps the receipt warning visible without presenting a service failure');
   }
   else if(operation==='edit')assert.ok(page.element('messages').querySelector('.message-editor'),'the canceled edit remains editable');
 });

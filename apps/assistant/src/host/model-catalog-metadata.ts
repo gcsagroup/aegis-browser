@@ -1,5 +1,5 @@
 import type {Context} from '@deepseek-ai/cordis';
-import type {ModelCatalog,ModelCatalogModel} from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types';
 import {ReasoningEffortId} from '@deepseek-ai/dsh-llm';
 import type {PiAiProviderProfile} from '@deepseek-ai/dsh-llm-pi-ai';
 import {credentialRef} from '@deepseek-ai/dsh-credentials';
@@ -40,7 +40,7 @@ export function createModelCatalogMetadata(host:Context){
           signal.throwIfAborted();if(disposed)return catalog;
           // A later configuration wins; do not publish old provider facts under
           // its replacement's route or credentials.
-          if(host.settings.describe().find(row=>row.ns==='model-providers')?.revision!==descriptor.revision)return await host.sessionController.modelCatalog();
+          if(host.settings.describe().find(row=>row.ns==='model-providers')?.revision!==descriptor.revision)return await host.modelController.catalog();
           for(const model of missing){
             const detail=result.models.find(row=>row.id===model.id),mapped=detail?.thinking&&ollamaReasoning(detail.thinking);
             const reasoning=mapped&&mapped.reasoningEfforts?{efforts:Object.keys(mapped.reasoningEfforts).map(id=>({id:ReasoningEffortId(id),name:id})),
@@ -51,7 +51,7 @@ export function createModelCatalogMetadata(host:Context){
           }
         }catch{signal.throwIfAborted();} // Unknown metadata does not remove a saved model.
       }
-      if(host.settings.describe().find(row=>row.ns==='model-providers')?.revision!==descriptor.revision)return await host.sessionController.modelCatalog();
+      if(host.settings.describe().find(row=>row.ns==='model-providers')?.revision!==descriptor.revision)return await host.modelController.catalog();
       return {...catalog,groups:catalog.groups.map(group=>({...group,models:group.models.map(model=>{
         const route=providers[group.id];if(model.reasoning||!route||route.models?.find(row=>row.id===model.id)?.reasoningEfforts!==undefined)return model;
         const row=cache.get(JSON.stringify([group.id,model.id]));

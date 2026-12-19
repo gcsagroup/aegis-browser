@@ -103,7 +103,7 @@ interface LiveStream {
   close(): Promise<void>;
 }
 interface View { readonly compactBrowserState: boolean; readonly id: string; readonly approvals: ActionApprovalInbox; peer: PeerScope; sessions: Set<string>; streams: Map<string, LiveStream>; timer: ReturnType<typeof setTimeout>; readonly surfaceId: string | undefined; readonly lifetime: AbortController; watching: boolean;
-  wakeStreamRead?: () => void;
+  wakeStreamRead?: (packetReady?: boolean) => void;
   streamReadCursor: number;
   earlyStreamCancels: Map<string, number>;
   picker?: NativeRegionPicker; openingPicker?: boolean }
@@ -227,7 +227,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
   function validate(view: View, endpoint: string, payload: unknown, stream: boolean): Dict {
     requireThat(exact(payload, ['args']) && object(payload.args), 'Invalid official arguments');
     const args = payload.args;
-    if (!stream && endpoint === 'session/modelCatalog') {
+    if (!stream && endpoint === 'models/catalog') {
       requireThat(exact(args, []), 'Empty model catalog arguments required'); return args;
     }
     if (!stream && endpoint === 'session/selectModel') {
@@ -423,7 +423,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
           || owner.inbox.nextStep.length || !current()) throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.answerRunning']);
       };
       check();
-      const catalog = await host.sessionController.modelCatalog(); check();
+      const catalog = await host.modelController.catalog(); check();
       if (!catalog.groups.some(group => group.id === selection.provider && group.models.some(model => model.id === selection.model)))
         throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.modelUnavailable']);
       const metadata = await refreshSelectedModelMetadata(host, selection, signal); check();
@@ -434,9 +434,9 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
       if (selection.reasoningEffort !== undefined && !info.reasoning?.efforts.some(effort => effort.id === selection.reasoningEffort))
         throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.reasoningUnsupported']);
     };
-    if (endpoint === 'session/modelCatalog') {
+    if (endpoint === 'models/catalog') {
       const response = await dispatch();
-      const frame = await response.json() as {result?: {ok?: boolean;value?: import('@deepseek-ai/dsh-api-session-controller/types').ModelCatalog}};
+      const frame = await response.json() as {result?: {ok?: boolean;value?: import('@deepseek-ai/dsh-api-settings-controller/types').ModelCatalog}};
       if (!frame.result?.ok || !frame.result.value) return json(frame,response.status);
       const catalog = await modelMetadata.enrich(frame.result.value,signal);
       return json({...frame,result:{...frame.result,value:catalog}},response.status);
@@ -499,7 +499,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
           if (promptModel && (owner.inbox.nextTurn.length || owner.inbox.nextStep.length))
             throw new SelectionAdmissionError('session/agent-busy', sendRefusals['send.pendingBeforeSwitch']);
           if (promptModel) {
-            const catalog = await host.sessionController.modelCatalog(); signal.throwIfAborted();
+            const catalog = await host.modelController.catalog(); signal.throwIfAborted();
             if (!catalog.groups.some(group => group.id === promptModel.provider && group.models.some(model => model.id === promptModel.model)))
               throw new SelectionAdmissionError('session/model-unavailable', sendRefusals['send.modelUnavailable']);
           }
@@ -629,7 +629,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
           pulling = undefined;
           if (closed) return;
           stream.packet = packet;
-          view.wakeStreamRead?.();
+          view.wakeStreamRead?.(true);
         });
         pulling = pending;
         return pending;
@@ -675,8 +675,10 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
         const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve(); };
         const timer = setTimeout(finish, STREAM_READ_MS);
         // Also reserves this view throughout the later async drain; concurrent reads cannot consume it.
-        view.wakeStreamRead = () => {
-          if (ids.some(id => !view.streams.has(id) || view.streams.get(id)!.packet !== undefined)) finish();
+        view.wakeStreamRead = (packetReady = false) => {
+          // A new subscription can receive data while an older batch owns the only read.
+          // Wake once on arrival. The drain below still consumes only the requested IDs.
+          if (packetReady || ids.some(id => !view.streams.has(id) || view.streams.get(id)!.packet !== undefined)) finish();
         };
         signal.addEventListener('abort', finish, { once: true });
         for (const id of ids) { const stream = view.streams.get(id); stream?.renew(); void stream?.demand(); }
@@ -1119,11 +1121,12 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
             'x-aegis-capture-title': encodeURIComponent(capture.manifest.document.title), 'x-aegis-captured-at': capture.manifest.capturedAt } });
         }
         if (url.pathname === '/bridge/browser/workspace-link') {
-          requireThat(exact(value, ['sessionId', 'stamp', 'url']) && options.browser && view.surfaceId, 'Invalid workspace link');
+          requireThat(exact(value, ['sessionId', 'stamp', 'url', 'newTab'], ['sessionId', 'stamp', 'url']) &&
+            (value.newTab === undefined || value.newTab === true) && options.browser && view.surfaceId, 'Invalid workspace link');
           scoped(view, value.sessionId);
           requireThat(conversationViewStamp(value.stamp) && typeof value.url === 'string', 'Invalid workspace link');
           await options.browser.showWorkspaceLink(view.surfaceId, value.sessionId as string, value.stamp as string, value.url,
-            AbortSignal.any([request.signal, view.lifetime.signal]));
+            AbortSignal.any([request.signal, view.lifetime.signal]), value.newTab === true);
           return json({ok: true});
         }
         if (url.pathname === '/bridge/browser/workspace-preview') {

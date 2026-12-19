@@ -131,7 +131,22 @@ index a1f4354d..86db5068 100644
        _addRendererListeners() {
          this._eventListeners.push(...[
            eventsHelper.addEventListener(this._client, "Log.entryAdded", (event) => this._onLogEntryAdded(event)),
-@@ -37804,7 +37852,7 @@ var init_crPage = __esm({
+@@ -37565,6 +37613,14 @@ var init_crPage = __esm({
+             if (this._isMainFrame()) {
+               this._handleFrameTree(frameTree);
+               this._addRendererListeners();
++            } else if (frameTree.frame.id === this._targetId && frameTree.frame.loaderId && frameTree.frame.url) {
++              // A committed-only CDP attachment may have missed frameNavigated.
++              // Seed only an existing, still-empty frame on this exact session.
++              const frame = this._page.frameManager.frame(this._targetId);
++              if (frame && !frame.url() && this._crPage._sessions.get(this._targetId) === this &&
++                  frame.parentFrame()?._id === frameTree.frame.parentId) {
++                this._onFrameNavigated(frameTree.frame, true);
++              }
+             }
+             const attachedToTargetEvents = this._bufferedAttachedToTargetEvents || [];
+             this._bufferedAttachedToTargetEvents = void 0;
+@@ -37804,7 +37860,7 @@ var init_crPage = __esm({
          else
            worker.workerScriptLoaded();
          session2._sendMayFail("Runtime.enable");
@@ -140,7 +155,7 @@ index a1f4354d..86db5068 100644
          });
          session2._sendMayFail("Runtime.runIfWaitingForDebugger");
          session2._sendMayFail("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-@@ -37864,7 +37912,7 @@ var init_crPage = __esm({
+@@ -37864,7 +37920,7 @@ var init_crPage = __esm({
          }
        }
        _onDialog(event) {
@@ -149,7 +164,7 @@ index a1f4354d..86db5068 100644
            return;
          this._page.browserContext.dialogManager.dialogDidOpen(new Dialog(
            this._page,
-@@ -38092,7 +38140,7 @@ var init_crPage = __esm({
+@@ -38092,7 +38148,7 @@ var init_crPage = __esm({
          return { x: x + position.x, y: y + position.y, width, height };
        }
        async _framePosition() {
@@ -158,7 +173,7 @@ index a1f4354d..86db5068 100644
          if (!frame)
            return null;
          if (frame === this._page.mainFrame())
-@@ -64222,7 +64270,7 @@ function defineTabTool(tool) {
+@@ -64222,7 +64278,7 @@ function defineTabTool(tool) {
    return {
      ...tool,
      handle: async (context, params2, response2, signal) => {
@@ -167,7 +182,7 @@ index a1f4354d..86db5068 100644
        const modalStates = tab2.modalStates().map((state) => state.type);
        if (tool.clearsModalState && !modalStates.includes(tool.clearsModalState))
          response2.addError(`Error: The tool "${tool.schema.name}" can only be used when there is related modal state present.`);
-@@ -64330,13 +64378,15 @@ var init_snapshot = __esm({
+@@ -64330,13 +64386,15 @@ var init_snapshot = __esm({
          inputSchema: clickSchema,
          type: "input"
        },
@@ -185,7 +200,7 @@ index a1f4354d..86db5068 100644
          };
          response2.addAction({
            name: "click",
-@@ -64388,11 +64438,12 @@ var init_snapshot = __esm({
+@@ -64388,11 +64446,12 @@ var init_snapshot = __esm({
          inputSchema: elementSchema,
          type: "input"
        },
@@ -200,7 +215,7 @@ index a1f4354d..86db5068 100644
        }
      });
      selectOptionSchema = elementSchema.extend({
-@@ -64407,11 +64458,12 @@ var init_snapshot = __esm({
+@@ -64407,11 +64466,12 @@ var init_snapshot = __esm({
          inputSchema: selectOptionSchema,
          type: "input"
        },
@@ -215,7 +230,7 @@ index a1f4354d..86db5068 100644
        }
      });
      generateLocator = defineTabTool({
-@@ -64836,7 +64888,7 @@ var init_tab = __esm({
+@@ -64836,7 +64896,7 @@ var init_tab = __esm({
          await this._initializedPromise;
          await this.page.waitForLoadState(state, options).catch((e) => debug6("pw:tools:error")(e));
        }
@@ -224,7 +239,7 @@ index a1f4354d..86db5068 100644
          try {
            new URL(url3);
          } catch (e) {
-@@ -64846,17 +64898,21 @@ var init_tab = __esm({
+@@ -64846,17 +64906,21 @@ var init_tab = __esm({
              url3 = "https://" + url3;
          }
          this.context.checkUrlAllowed(url3);
@@ -249,7 +264,7 @@ index a1f4354d..86db5068 100644
            const e = _e;
            if (!e.message.includes("Download is starting")) {
              abortDownloadEvent();
-@@ -64866,9 +64922,24 @@ var init_tab = __esm({
+@@ -64866,9 +64930,24 @@ var init_tab = __esm({
            if (!download)
              throw e;
            await new Promise((resolve) => setTimeout(resolve, 500));
@@ -275,7 +290,21 @@ index a1f4354d..86db5068 100644
        }
        async consoleMessageCount() {
          await this._initializedPromise;
-@@ -65127,22 +65198,29 @@ var init_context = __esm({
+@@ -65004,12 +65083,7 @@ var init_tab = __esm({
+         }));
+       }
+       async waitForTimeout(time) {
+-        if (this._javaScriptBlocked()) {
+-          await new Promise((f) => setTimeout(f, time));
+-          return;
+-        }
+-        await this.page.evaluate((ms) => new Promise((f) => setTimeout(f, ms)), time).catch(() => {
+-        });
++        await new Promise((f) => setTimeout(f, time));
+       }
+     };
+     consoleMessageLevels = ["error", "warning", "info", "debug"];
+@@ -65127,22 +65201,29 @@ var init_context = __esm({
            throw new Error("No open pages available.");
          return this._currentTab;
        }
@@ -308,7 +337,7 @@ index a1f4354d..86db5068 100644
          const crashed = this._currentTab?.crashed;
          if (crashed) {
            await this._currentTab.page.close().catch(() => {
-@@ -65150,10 +65228,11 @@ var init_context = __esm({
+@@ -65150,10 +65231,11 @@ var init_context = __esm({
            this._currentTab = void 0;
          }
          if (!this._currentTab)
@@ -321,7 +350,7 @@ index a1f4354d..86db5068 100644
          return this._currentTab;
        }
        async closeTab(index) {
-@@ -65762,6 +65841,9 @@ var init_browserBackend = __esm({
+@@ -65762,6 +65844,9 @@ var init_browserBackend = __esm({
      "use strict";
      import_events29 = require("events");
      init_context();
@@ -331,7 +360,7 @@ index a1f4354d..86db5068 100644
      init_response();
      init_sessionLog();
      z4 = require("./utilsBundle").z;
-@@ -65773,6 +65855,9 @@ var init_browserBackend = __esm({
+@@ -65773,6 +65858,9 @@ var init_browserBackend = __esm({
          this._disconnected = false;
          this._disposed = false;
          this._config = config;
@@ -341,7 +370,7 @@ index a1f4354d..86db5068 100644
          this._tools = tools;
          this._browserContext = browserContext;
          this._disposeCallback = disposeCallback;
-@@ -65791,7 +65876,8 @@ var init_browserBackend = __esm({
+@@ -65791,7 +65879,8 @@ var init_browserBackend = __esm({
          this._context = new Context(this._browserContext, {
            config: this._config,
            sessionLog: this._sessionLog,
@@ -351,7 +380,7 @@ index a1f4354d..86db5068 100644
          });
        }
        async dispose() {
-@@ -65808,12 +65894,51 @@ var init_browserBackend = __esm({
+@@ -65808,12 +65897,51 @@ var init_browserBackend = __esm({
          }
        }
        async callTool(name, rawArguments = {}, signal) {
@@ -403,7 +432,7 @@ index a1f4354d..86db5068 100644
          const tool = this._tools.find((tool2) => tool2.schema.name === name);
          if (!tool)
            return formatError(`Tool "${name}" not found`);
-@@ -65833,6 +65958,7 @@ ${z4.prettifyError(error)}`);
+@@ -65833,6 +65961,7 @@ ${z4.prettifyError(error)}`);
          context.setRunningTool(name);
          let responseObject;
          try {
@@ -411,7 +440,7 @@ index a1f4354d..86db5068 100644
            await tool.handle(context, parsedArguments, response2, signal);
            for (const reason of context.drainPendingUnhandledRejections())
              response2.addError(formatRejectionReason(reason));
-@@ -66491,18 +66617,20 @@ var init_form = __esm({
+@@ -66491,18 +66620,20 @@ var init_form = __esm({
          }),
          type: "input"
        },
@@ -436,7 +465,7 @@ index a1f4354d..86db5068 100644
              response2.addAction({ name: "select", selector, options: [field.value] });
            }
          }
-@@ -66534,16 +66662,18 @@ var init_keyboard = __esm({
+@@ -66534,16 +66665,18 @@ var init_keyboard = __esm({
          }),
          type: "input"
        },
@@ -460,7 +489,7 @@ index a1f4354d..86db5068 100644
          }
        }
      });
-@@ -66587,22 +66717,26 @@ var init_keyboard = __esm({
+@@ -66587,22 +66720,26 @@ var init_keyboard = __esm({
          inputSchema: typeSchema,
          type: "input"
        },
@@ -491,7 +520,7 @@ index a1f4354d..86db5068 100644
            }
          };
          if (params2.submit || params2.slowly)
-@@ -66752,7 +66886,7 @@ var init_mouse = __esm({
+@@ -66752,7 +66889,7 @@ var init_mouse = __esm({
          }),
          type: "input"
        },
@@ -500,7 +529,7 @@ index a1f4354d..86db5068 100644
          response2.setIncludeSnapshot();
          const options = {
            button: params2.button,
-@@ -66764,6 +66898,7 @@ var init_mouse = __esm({
+@@ -66764,6 +66901,7 @@ var init_mouse = __esm({
          response2.addCode(`// Click mouse at coordinates (${params2.x}, ${params2.y})`);
          response2.addCode(`await page.mouse.click(${params2.x}, ${params2.y}${optionsArg});`);
          await tab2.waitForCompletion(async () => {
@@ -508,7 +537,7 @@ index a1f4354d..86db5068 100644
            await tab2.page.mouse.click(params2.x, params2.y, options);
          });
        }
-@@ -66782,7 +66917,7 @@ var init_mouse = __esm({
+@@ -66782,7 +66920,7 @@ var init_mouse = __esm({
          }),
          type: "input"
        },
@@ -517,7 +546,7 @@ index a1f4354d..86db5068 100644
          response2.setIncludeSnapshot();
          response2.addCode(`// Drag mouse from (${params2.startX}, ${params2.startY}) to (${params2.endX}, ${params2.endY})`);
          response2.addCode(`await page.mouse.move(${params2.startX}, ${params2.startY});`);
-@@ -66790,10 +66925,16 @@ var init_mouse = __esm({
+@@ -66790,10 +66928,16 @@ var init_mouse = __esm({
          response2.addCode(`await page.mouse.move(${params2.endX}, ${params2.endY});`);
          response2.addCode(`await page.mouse.up();`);
          await tab2.waitForCompletion(async () => {
@@ -537,7 +566,7 @@ index a1f4354d..86db5068 100644
          });
        }
      });
-@@ -66826,9 +66967,9 @@ var init_navigate = __esm({
+@@ -66826,9 +66970,9 @@ var init_navigate = __esm({
          }),
          type: "action"
        },
@@ -550,7 +579,7 @@ index a1f4354d..86db5068 100644
          response2.setIncludeSnapshot();
          response2.addAction({ name: "navigate", url: url3 });
        }
-@@ -66842,8 +66983,9 @@ var init_navigate = __esm({
+@@ -66842,8 +66986,9 @@ var init_navigate = __esm({
          inputSchema: z15.object({}),
          type: "action"
        },
@@ -562,7 +591,7 @@ index a1f4354d..86db5068 100644
          response2.setIncludeSnapshot();
          response2.addCode(`await page.goBack();`);
        }
-@@ -67447,7 +67589,7 @@ var init_screenshot = __esm({
+@@ -67447,7 +67592,7 @@ var init_screenshot = __esm({
        schema: {
          name: "browser_take_screenshot",
          title: "Take a screenshot",
@@ -571,7 +600,7 @@ index a1f4354d..86db5068 100644
          inputSchema: screenshotSchema,
          type: "readOnly"
        },
-@@ -67557,16 +67699,17 @@ var init_tabs = __esm({
+@@ -67557,16 +67702,17 @@ var init_tabs = __esm({
          }),
          type: "action"
        },
@@ -593,7 +622,7 @@ index a1f4354d..86db5068 100644
                response2.setIncludeSnapshot();
                response2.addAction({ name: "navigate", url: url3 });
              }
-@@ -67579,10 +67722,11 @@ var init_tabs = __esm({
+@@ -67579,10 +67725,11 @@ var init_tabs = __esm({
            case "select": {
              if (params2.index === void 0)
                throw new Error("Tab index is required");

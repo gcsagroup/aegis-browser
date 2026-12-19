@@ -1,7 +1,7 @@
 diff --git a/lib/index.js b/lib/index.js
 --- a/lib/index.js
 +++ b/lib/index.js
-@@ -516,6 +516,8 @@
+@@ -552,6 +552,8 @@
  	model;
  	inbox;
  	phase;
@@ -10,7 +10,7 @@ diff --git a/lib/index.js b/lib/index.js
  	activityDone = Promise.resolve();
  	/** The agent-scoped registration boundary; the lifecycle owner unwinds it after the driver exits. */
  	scope;
-@@ -571,7 +573,13 @@
+@@ -606,7 +608,13 @@
  		this.send(input, "next-turn", true);
  	}
  	steer(input) {
@@ -24,7 +24,31 @@ diff --git a/lib/index.js b/lib/index.js
  	}
  	inject(input) {
  		this.send(input, "next-step", false);
-@@ -739,6 +747,9 @@
+@@ -709,7 +717,12 @@
+ 		const claimed = this.inbox.claim(target, position.turn);
+ 		const selection = this.model.current();
+ 		if (selection === void 0) throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`);
+-		const toolStep = ToolStep.capture(this.loopCtx.tools, this);
++		const definitions = this.loopCtx.tools.getAll(this);
++		const prepare = this[Symbol.for("aegis.tool-step.v1")];
++		const policy = prepare && await prepare({ agent: this, signal, modelSelection: selection, definitions });
++		signal.throwIfAborted();
++		const declared = definitions.filter(entry => policy ? policy.allowed.has(entry) : !entry[Symbol.for("aegis.conditional.v1")]);
++		const toolStep = ToolStep.capture({ getAll: () => declared }, this);
+ 		const assembly = await this.loopCtx.systemPrompt.assemble({
+ 			...assembleContextFor(this, signal),
+ 			modelSelection: selection,
+@@ -733,7 +746,8 @@
+ 		if (decision.kind === "reject") return decision;
+ 		return {
+ 			...decision,
+-			assembly,
++			policy,
++			assembly: policy?.project ? { ...assembly, tools: assembly.tools.map(schema => ({ ...policy.project(schema), name: schema.name })) } : assembly,
+ 			selection,
+ 			toolStep
+ 		};
+@@ -757,6 +771,9 @@
  			while (true) {
  				signal.throwIfAborted();
  				const step = phase.step + 1;
@@ -34,7 +58,7 @@ diff --git a/lib/index.js b/lib/index.js
  				const decision = await this.preStep(target, {
  					turn,
  					step
-@@ -796,6 +807,9 @@
+@@ -810,6 +827,9 @@
  				}
  				if (turnEnds && this.inbox.nextStep.length === 0) break;
  				target = "next-step";
@@ -44,7 +68,19 @@ diff --git a/lib/index.js b/lib/index.js
  			}
  		} catch (error) {
  			const cause = abortedCancelCause(signal);
-@@ -834,11 +848,14 @@
+@@ -824,7 +844,10 @@
+ 				reason: cause
+ 			};
+ 			try {
+-				this.inbox.returnClaims();
++				// Aegis has already reported the claimed request as stopped or
++				// failed. Keep later queued messages, never auto-retry that request.
++				// Interrupted process recovery remains owned by restoreInterrupted.
++				if (!this[Symbol.for("aegis.tool-step.v1")]?.settleFailedClaims) this.inbox.returnClaims();
+ 			} catch (returnError) {
+ 				this.throwError(returnError);
+ 			}
+@@ -850,10 +873,13 @@
  		/* v8 ignore next -- private callers establish the running phase before executing a step */
  		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": step outside running phase`);
  		const { turn, step, abort: { signal } } = this.phase;
@@ -52,14 +88,13 @@ diff --git a/lib/index.js b/lib/index.js
 +		const samplingSignal = AbortSignal.any([signal, preparationSignal]);
  		signal.throwIfAborted();
  		const { assembly } = decision;
- 		const renderedPrompt = renderPrompt(assembly);
  		let firstAttempt = true;
  		while (true) {
 +			if (!firstAttempt && preparationSignal.aborted && !signal.aborted) return null;
  			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal);
  			const sections = renderContextSections(this.loopCtx.systemPrompt.refreshContext(assembly, {
  				...assembleContextFor(this, signal),
-@@ -865,28 +882,32 @@
+@@ -876,28 +902,32 @@
  			} else this.session.append("user/message", message, { surfaceOp: "append" });
  			if (context !== void 0 && !contextAdmitted) this.session.append("user/message", context, { surfaceOp: "append" });
  			firstAttempt = false;
@@ -98,7 +133,7 @@ diff --git a/lib/index.js b/lib/index.js
  						const content = live.interruptedBlocks();
  						if (content.length > 0) live.settle("assistant/message", () => this.session.append("assistant/message", {
  							turn,
-@@ -916,6 +937,7 @@
+@@ -927,6 +957,7 @@
  				} catch (settlementError) {
  					throw new AggregateError([error, settlementError], "Assistant stream failed and its durable settlement was rejected", { cause: error });
  				}
@@ -106,7 +141,7 @@ diff --git a/lib/index.js b/lib/index.js
  				throw error;
  			}
  			try {
-@@ -926,14 +948,17 @@
+@@ -937,14 +968,17 @@
  						step,
  						stream: live.stream
  					}).seq);
@@ -130,20 +165,41 @@ diff --git a/lib/index.js b/lib/index.js
 +					}
 +					if (!signal.aborted && preparationSignal.aborted) return null;
  					signal.throwIfAborted();
- 					if (action?.kind !== "retry") throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
+ 					if (action?.kind !== "retry") throw LlmError.fromFailure(finish.failure);
  					continue;
-@@ -961,6 +986,7 @@
- 					const result = await this.loopCtx.tools.execute({
+@@ -969,17 +1003,25 @@
+ 				if (toolCalls.length === 0) return { kind: "completed" };
+ 				const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get();
+ 				try {
+-					const result = await this.loopCtx.tools.execute({
++					const batch = {
  						calls: toolCalls,
  						signal,
 +						preparationSignal,
  						agent: this,
  						log: {
  							turn,
+ 							step
+ 						},
+-						maxParallelToolCalls,
++						maxParallelToolCalls: decision.policy?.serial ? 1 : maxParallelToolCalls,
+ 						toolStep: decision.toolStep
+-					});
++					};
++					let dispatched = false;
++					const next = () => {
++						if (dispatched) throw new Error("Tool batch already dispatched");
++						dispatched = true;
++						return this.loopCtx.tools.execute(batch);
++					};
++					const result = decision.policy ? await decision.policy.execute(batch, next) : await next();
+ 					for (const context of result.additionalContexts) this.inbox.splice("next-step", this.inbox.nextStep.length, 0, [context]);
+ 					return result.concluded ? { kind: "completed" } : null;
+ 				} catch (error) {
 diff --git a/lib/types/agent.d.ts b/lib/types/agent.d.ts
 --- a/lib/types/agent.d.ts
 +++ b/lib/types/agent.d.ts
-@@ -25,6 +25,8 @@
+@@ -26,6 +26,8 @@
      readonly model: AgentModel;
      readonly inbox: ReactLoopInbox;
      private phase;

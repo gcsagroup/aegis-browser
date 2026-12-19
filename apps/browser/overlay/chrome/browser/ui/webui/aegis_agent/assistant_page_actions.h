@@ -73,6 +73,10 @@ class AssistantPageActions {
   // Physical identity survives tab moves; this is not a document/input grant.
   bool TargetsTab(const tabs::TabInterface& tab) const;
   bool HasPendingNavigation() const { return navigation_.has_value(); }
+  bool DispatchingInput(const std::string& rpc) const {
+    return rpc_ == rpc && busy_ && mutation_in_flight_ && !stopping_ &&
+           !pending_user_yield_ && !user_stop_requested_ && !control_pause_requested_;
+  }
   bool UserStopRequested() const { return user_stop_requested_; }
   bool ControlPauseRequested() const { return control_pause_requested_; }
   // Workspace control transfer retains this SID/RID and the real ActorTask.
@@ -85,6 +89,9 @@ class AssistantPageActions {
   bool HasUnfinishedWorkOutsideActiveTab() const;
   bool MatchesObservedTab(const tabs::TabInterface& tab,
                           const base::DictValue& document) const;
+  // Identifies the exact first document. Never authorizes foreground input.
+  bool MatchesCreatedDocument(const std::string& tab_id,
+                              const tabs::TabInterface& tab) const;
   bool CanUseCreatedDocument(const std::string& tab_id,
                              const tabs::TabInterface& tab) const;
   bool HasApprovedForeground(const tabs::TabInterface& tab) const;

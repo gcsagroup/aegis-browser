@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
@@ -34,7 +35,7 @@ export async function checkedDownloadLocation(path: unknown) {
  * https://playwright.dev/docs/downloads
  */
 export function installPlaywrightLinkSaver(ctx: Context, agent: Agent): void {
-  ctx.tools.register(defineTool({
+  registerConditionalTool(ctx, defineTool({
     name: prefix + saveLinkTool,
     description: '把当前快照中的文件链接下载为原文件，成功后会话提供下载卡片。target 只接受快照 ref（如 e12、f2e7）。适用于 HTTP(S) 附件链接和会打开预览的 PDF 链接；不接受普通按钮、网址或本地路径。最多20 MiB。此操作需单次批准；正文读取不是原文件交付。',
     parameters: { target: { type: 'string', required: true } },

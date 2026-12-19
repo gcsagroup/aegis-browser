@@ -17,7 +17,7 @@ import {openAppTestPage} from './support/app-page.ts';
  * capacity tests. Synthetic 32-member rows are not Native capacity evidence. */
 async function setup(t:TestContext,{count=32,directory=true,readable=true}:{count?:number;directory?:boolean;readable?:boolean}={}){
   const n=conversationNative({conversationLifecycleVersion:1,quoteSharingVersion:1,
-    linkedReadSupported:true,linkedViewReadVersion:3,workspaceVersion:1,workspaceActionsVersion:1,
+    linkedReadSupported:true,linkedViewReadVersion:3,workspaceVersion:1,workspaceActionsVersion:2,
     workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     bindReply(reply,payload){return payload.currentSource?{...reply,currentSource:{status:'ready',page:{
       targetId:payload.currentSource.sourceId,targetStamp:payload.currentSource.sourceStamp,

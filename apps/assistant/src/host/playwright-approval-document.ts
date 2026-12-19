@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
-import { defineTool, type ResolvedToolSet, type ToolExecution, type ToolExecutor } from '@deepseek-ai/dsh-tools';
+import { ToolExecutionPipeline, executeToolBatch } from '@deepseek-ai/dsh-tools/pipeline';
+import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools';
 import { PLAYWRIGHT_WORKSPACE_TOOL_PREFIX as prefix } from '../browser/actions.ts';
 import { readPlaywrightResult } from './playwright-checked-read.ts';
 
@@ -25,7 +26,7 @@ export function workspaceDocumentLabel(document: WorkspaceDocument): string {
 }
 
 /** The probe is admitted by a private DSH tool set, never registered in the model catalog. */
-export function createPlaywrightApprovalDocumentProbe(ctx: Context, agent: Agent, executor: Pick<ToolExecutor, 'execute'>) {
+export function createPlaywrightApprovalDocumentProbe(ctx: Context, agent: Agent) {
   const probe = defineTool({
     name: prefix + 'browser_approval_document',
     description: 'Read Chromium identity for the current Playwright approval.',
@@ -101,17 +102,18 @@ export function createPlaywrightApprovalDocumentProbe(ctx: Context, agent: Agent
       return document as WorkspaceDocument;
     },
   });
-  const tools = new Map([[probe.name, probe]]);
-  const toolSet: ResolvedToolSet = { view: () => tools, dispose() {} };
+  const pipeline = new ToolExecutionPipeline(ctx, {
+    get: (name, scope) => scope === agent && name === probe.name ? probe : undefined,
+  });
   return {
     owns(exec: ToolExecution) {
-      return exec.agent === agent && exec.toolSet === toolSet && exec.name === probe.name;
+      return exec.agent === agent && exec.definition === probe && exec.name === probe.name;
     },
     async read(signal: AbortSignal, index?: number, viewport = false): Promise<WorkspaceDocument | undefined> {
-      const { results } = await executor.execute({ agent, signal, toolSet, calls: [{
+      const { results } = await executeToolBatch({ agent, signal, maxParallelToolCalls: 1, calls: [{
         type: 'tool-call', id: ToolCallId(randomUUID()), name: probe.name,
         arguments: JSON.stringify({ index, viewport }),
-      }] });
+      }] }, pipeline);
       const result = results[0]?.result;
       return result && !result.isError ? result.value as WorkspaceDocument : undefined;
     },

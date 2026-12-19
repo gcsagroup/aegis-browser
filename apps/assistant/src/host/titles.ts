@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { SessionTitleProviderId, normalizeSessionTitle } from '@deepseek-ai/dsh-session-title';
 import type { Session } from '@deepseek-ai/dsh-session';
 import { BROWSER_TURN_SCHEMA, BROWSER_TURN_SECTION } from '../browser/turn-context.ts';
+import {decodeBrowserModelContext} from '../browser/model-context.ts';
 import { BlockAssembler } from '@deepseek-ai/dsh-llm';
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -34,9 +35,9 @@ export function installContextualTitles(ctx: Context, locale?: UiLocale): void {
           if (source.kind === 'runtime-context' && source.form === 'snapshot') {
             const section = source.sections?.find(section => section.name === BROWSER_TURN_SECTION);
             if (section && section.text.length <= 262144) try {
-              const value = JSON.parse(section.text);
-              if (value.schema === BROWSER_TURN_SCHEMA && Array.isArray(value.sources) && value.sources.length <= 10) return { ...state,
-                pages: value.sources.flatMap((page: { title?: unknown }) => typeof page?.title === 'string' ? [clip(page.title, 120)] : []) };
+              const value = decodeBrowserModelContext(JSON.parse(section.text));
+              if (value?.schema === BROWSER_TURN_SCHEMA && Array.isArray(value.sources) && value.sources.length <= 10) return { ...state,
+                pages: value.sources.flatMap(page => page && typeof page==='object' && 'title' in page && typeof page.title==='string' ? [clip(page.title, 120)] : []) };
             } catch { /* Invalid context cannot become title input. */ }
           }
         }

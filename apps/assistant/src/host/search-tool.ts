@@ -1,5 +1,18 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import { ToolArgsError, validateJsonSchemaValue, type ToolDefinition } from '@deepseek-ai/dsh-tools';
+
+// Annotate only the model-facing rendering. Citation cards and replay metadata
+// keep the exact sources, including entries with no excerpt.
+function searchEvidence(value: Parameters<ToolDefinition['output']['render']>[1]) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.sources)) return value;
+  return { ...value, sources: value.sources.map(source => {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return source;
+    const excerpt = source.summary || source.snippet;
+    return { ...source, summary: typeof excerpt === 'string' && excerpt.trim()
+      ? '【索引摘要】' + excerpt : '【仅索引条目】' };
+  }) };
+}
 
 /** The product permits one query per call; express that directly in the schema. */
 export function singleQuerySearch(official: ToolDefinition): ToolDefinition {
@@ -14,7 +27,7 @@ export function singleQuerySearch(official: ToolDefinition): ToolDefinition {
       return official.execute(mapped(args), exec);
     },
     output: { ...official.output,
-      render: (args, value) => official.output.render(mapped(args), value),
+      render: (args, value) => official.output.render(mapped(args), searchEvidence(value)),
       ...official.output.presentationMeta ? { presentationMeta: (args, value) => official.output.presentationMeta!(mapped(args), value) } : {} },
     ...official.presentCall ? { presentCall: args => official.presentCall!(mapped(args)) } : {},
     ...official.presentResult ? { presentResult: (args, result) => official.presentResult!(mapped(args), result) } : {},
@@ -26,7 +39,7 @@ export function installSingleQuerySearch(ctx: Context, agentCtx: Context): void 
   const official = ctx.tools.get('web_search');
   if (!official) throw new Error('Official search tool is unavailable');
   const tool = singleQuerySearch(official);
-  agentCtx.tools.register({ ...tool,
+  registerConditionalTool(agentCtx, { ...tool,
     async execute(args, exec) {
       if (ctx.tools.get('web_search') !== official) throw new Error('搜索工具配置已变更，请重试。');
       return tool.execute(args, exec);

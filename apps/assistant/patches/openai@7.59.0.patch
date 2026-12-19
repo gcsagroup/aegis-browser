@@ -1,0 +1,122 @@
+diff --git a/core/streaming.mjs b/core/streaming.mjs
+--- a/core/streaming.mjs
++++ b/core/streaming.mjs
+@@ -86,7 +86,7 @@
+             consumed = true;
+             let done = false;
+             let receivedCompletionSentinel = false;
+-            const messages = _iterSSEMessages(response, controller);
++            const messages = _iterSSEMessages(response, controller, () => receivedCompletionSentinel);
+             const closeMessages = messages.return.bind(messages);
+             messages.return = (value) => {
+                 // Abort before nested iterator cleanup can wait on the response body's cancellation.
+@@ -342,7 +342,7 @@
+         await Reflect.apply(returnMethod, iterator, []);
+     }
+ };
+-function createAbortableSSESource(body, signal) {
++function createAbortableSSESource(body, signal, completed) {
+     const reader = typeof body.getReader === 'function' ? body.getReader() : undefined;
+     const source = reader
+         ? {
+@@ -408,6 +408,21 @@
+             }
+         },
+         async return() {
++            // [DONE] may precede HTTP EOF. Allow one bounded read for EOF only.
++            // Extra bytes are never decoded. Abort and early exits still cancel.
++            if (reader && !closed && !canceled && !signal.aborted && completed?.()) {
++                let timer;
++                try {
++                    const eof = await Promise.race([
++                        reader.read(),
++                        new Promise(resolve => { timer = setTimeout(resolve, 65); }),
++                    ]);
++                    if (eof?.done) closed = true;
++                }
++                finally {
++                    clearTimeout(timer);
++                }
++            }
+             const pending = cancel();
+             if (pending && !signal.aborted) {
+                 const aborted = waitForAbort();
+@@ -473,7 +488,7 @@
+  *
+  * @yields {ServerSentEvent} Each decoded server-sent event in wire order.
+  */
+-export async function* _iterSSEMessages(response, controller) {
++export async function* _iterSSEMessages(response, controller, completed) {
+     if (!response.body) {
+         controller.abort();
+         // SAFETY: navigator is optional across SDK runtimes; this compatibility branch checks its presence before identifying React Native.
+@@ -486,7 +501,7 @@
+     const sseDecoder = new SSEDecoder();
+     const lineDecoder = new LineDecoder();
+     const { signal } = controller;
+-    const source = createAbortableSSESource(response.body, signal);
++    const source = createAbortableSSESource(response.body, signal, completed);
+     let failed = false;
+     try {
+         source.start();
+diff --git a/core/streaming.js b/core/streaming.js
+--- a/core/streaming.js
++++ b/core/streaming.js
+@@ -90,7 +90,7 @@
+             consumed = true;
+             let done = false;
+             let receivedCompletionSentinel = false;
+-            const messages = _iterSSEMessages(response, controller);
++            const messages = _iterSSEMessages(response, controller, () => receivedCompletionSentinel);
+             const closeMessages = messages.return.bind(messages);
+             messages.return = (value) => {
+                 // Abort before nested iterator cleanup can wait on the response body's cancellation.
+@@ -347,7 +347,7 @@
+         await Reflect.apply(returnMethod, iterator, []);
+     }
+ };
+-function createAbortableSSESource(body, signal) {
++function createAbortableSSESource(body, signal, completed) {
+     const reader = typeof body.getReader === 'function' ? body.getReader() : undefined;
+     const source = reader
+         ? {
+@@ -413,6 +413,21 @@
+             }
+         },
+         async return() {
++            // [DONE] may precede HTTP EOF. Allow one bounded read for EOF only.
++            // Extra bytes are never decoded. Abort and early exits still cancel.
++            if (reader && !closed && !canceled && !signal.aborted && completed?.()) {
++                let timer;
++                try {
++                    const eof = await Promise.race([
++                        reader.read(),
++                        new Promise(resolve => { timer = setTimeout(resolve, 65); }),
++                    ]);
++                    if (eof?.done) closed = true;
++                }
++                finally {
++                    clearTimeout(timer);
++                }
++            }
+             const pending = cancel();
+             if (pending && !signal.aborted) {
+                 const aborted = waitForAbort();
+@@ -478,7 +493,7 @@
+  *
+  * @yields {ServerSentEvent} Each decoded server-sent event in wire order.
+  */
+-async function* _iterSSEMessages(response, controller) {
++async function* _iterSSEMessages(response, controller, completed) {
+     if (!response.body) {
+         controller.abort();
+         // SAFETY: navigator is optional across SDK runtimes; this compatibility branch checks its presence before identifying React Native.
+@@ -491,7 +506,7 @@
+     const sseDecoder = new SSEDecoder();
+     const lineDecoder = new line_1.LineDecoder();
+     const { signal } = controller;
+-    const source = createAbortableSSESource(response.body, signal);
++    const source = createAbortableSSESource(response.body, signal, completed);
+     let failed = false;
+     try {
+         source.start();

@@ -6,6 +6,9 @@ export function parseSearchProviderConfig(value: unknown): SearchProviderConfig 
   if (typeof value !== 'object' || Array.isArray(value)) throw new SearchProviderError('invalid-request');
   const row = value as Record<string, unknown>;
   if (row.provider === 'exa-mcp') {
+    if (Object.hasOwn(row, 'provider') && Object.hasOwn(row, 'recoverPublicResults')
+        && typeof row.recoverPublicResults === 'boolean' && Object.keys(row).length === 2)
+      return Object.freeze({provider: 'exa-mcp', recoverPublicResults: row.recoverPublicResults});
     if (Object.keys(row).length !== 1 || !Object.hasOwn(row, 'provider')) throw new SearchProviderError('invalid-request');
     return Object.freeze({ provider: 'exa-mcp' });
   }

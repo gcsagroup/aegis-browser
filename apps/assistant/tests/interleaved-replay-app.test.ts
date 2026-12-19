@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {decodeBrowserModelContext} from '../src/browser/model-context.ts';
 import {test} from 'node:test';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
@@ -63,7 +64,7 @@ function browserFacts(events: readonly SessionEvent[]): BrowserTurnPayload[] {
     if (event.type !== 'user/message') return [];
     const source = event.data.source as {kind: string; form?: string; sections?: readonly {name: string; text: string}[]};
     return source.kind === 'runtime-context' && source.form === 'snapshot' ? (source.sections ?? [])
-      .filter(section => section.name === 'aegis.browser-turn-context').map(section => JSON.parse(section.text) as BrowserTurnPayload) : [];
+      .filter(section => section.name === 'aegis.browser-turn-context').map(section => decodeBrowserModelContext(JSON.parse(section.text)) as unknown as BrowserTurnPayload) : [];
   });
 }
 

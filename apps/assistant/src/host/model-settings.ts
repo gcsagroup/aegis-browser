@@ -8,7 +8,8 @@ import { supportedProtocols, type PiAiProviderProfile, type PiAiModelProfile } f
 import type { AssistantDiscoveredModel, AssistantModelSettings, AssistantProviderDraft, AssistantProviderView, ModelSettingsRequest, ModelSettingsResponse } from '../model-settings.ts';
 import { ModelProbeError, probeModel } from './model-probe.ts';
 import {discoverCloudCapacities} from './model-capacity.ts';
-import {catalogReasoning} from './catalog-reasoning.ts';
+import {uiText} from '../ui-locale.ts';
+import {catalogModel, catalogReasoning} from './catalog-reasoning.ts';
 import {ollamaReasoning} from './ollama-thinking.ts';
 import type {Defaults} from './model-defaults.ts';
 import AssistantDefaultModel, { ModelConfigurationBusy } from './model-selection.ts';
@@ -30,6 +31,7 @@ function discoveryError(error: Record<string, unknown>): SettingsError {
   if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) {
     if (status === 401 || status === 403)
       return new SettingsError('AUTH', '服务拒绝了模型列表请求。请核对 API Key 和模型列表访问权限。');
+    if (status === 402) return new SettingsError('PAYMENT_REQUIRED', uiText('answer.balance'));
     if (status === 429)
       return new SettingsError('RATE_LIMIT', '获取模型列表过于频繁，请稍后重试。');
     if (status >= 500)
@@ -69,7 +71,7 @@ function serviceReasoning(thinking: AssistantDiscoveredModel['thinking'], previo
 function publicProvider(id: string, row: PiAiProviderProfile, keyConfigured: boolean): AssistantProviderView {
   return { id, name: row.displayName ?? id, api: row.api ?? '', baseURL: row.baseURL ?? '', auth: row.apiKeyEnv ? 'key' : 'none', keyConfigured,
     models: (row.models ?? []).map(model => ({ id: model.id, ...model.name ? { name: model.name } : {},
-      contextWindow: model.contextWindow ?? row.defaultContextWindow ?? 32768,
+      contextWindow: model.contextWindow ?? row.defaultContextWindow ?? 131072,
       maxTokens: model.maxTokens ?? row.defaultMaxTokens ?? 4096, images: model.input?.includes('image') ?? false })) };
 }
 function stateResult(state: AssistantModelSettings, notice?: string): ModelSettingsResponse {
@@ -146,6 +148,10 @@ function draftOf(value: unknown, purpose: 'save'|'test'|'discover'): AssistantPr
     || !['key', 'none'].includes(String(value.auth)) || value.id !== undefined && !routePattern.test(String(value.id))
     || value.apiKey !== undefined && (typeof value.apiKey !== 'string' || value.apiKey.length > 8192 || value.apiKey !== '' && !value.apiKey.trim() || /[\r\n\x00]/.test(value.apiKey))
     || !Array.isArray(value.models) || purpose !== 'discover' && !value.models.length) throw invalid();
+  const baseURL = endpoint(value.baseURL);
+  const target = new URL(baseURL);
+  if (target.protocol === 'http:' && target.hostname.replace(/\.$/, '') === 'ollama.com')
+    throw new SettingsError('HTTPS_REQUIRED', uiText('settings.secureCloud'));
   const seen = new Set<string>();
   const models = value.models.map(model => {
     if (!object(model) || !text(model.id, 512) || seen.has(model.id) || model.name !== undefined && !text(model.name, 128)
@@ -157,7 +163,7 @@ function draftOf(value: unknown, purpose: 'save'|'test'|'discover'): AssistantPr
       contextWindow: Number(model.contextWindow), maxTokens: Number(model.maxTokens), images: model.images };
   });
   return { ...value.id === undefined ? {} : { id: String(value.id) }, name: value.name, api: String(value.api),
-    baseURL: endpoint(value.baseURL), auth: value.auth as 'key' | 'none',
+    baseURL, auth: value.auth as 'key' | 'none',
     ...value.apiKey ? { apiKey: String(value.apiKey) } : {}, models };
 }
 
@@ -334,7 +340,7 @@ export function createModelSettings(host: Context) {
       const draft = draftOf(request.draft, request.op), apiKey = await draftKey(draft);
       if (request.op === 'test') {
         const model = draft.models.find(model => model.id === request.model); if (!model) throw invalid();
-        const result = await probeModel({ api: draft.api, baseURL: draft.baseURL, apiKey, model: model.id, contextWindow: model.contextWindow }, signal);
+        const result = await probeModel({ checkTools: true, api: draft.api, baseURL: draft.baseURL, apiKey, model: model.id, contextWindow: model.contextWindow }, signal);
         return { ok: true, ...result };
       }
       const deadline = AbortSignal.timeout(15_000), active = AbortSignal.any([deadline, ...signal ? [signal] : []]);
@@ -343,8 +349,12 @@ export function createModelSettings(host: Context) {
         // catalog shortcut, saved headers or hidden credential fallback.
         const models = await host.llm.discoverModels(ns, { api: draft.api, baseURL: draft.baseURL, ...apiKey === undefined ? {} : { apiKey } }, active);
         const unique = new Map<string, AssistantDiscoveredModel>();
-        for (const model of models) {
-          if (!text(model.id, 512) || unique.has(model.id)) continue;
+        for (const listed of models) {
+          if (!text(listed.id, 512) || unique.has(listed.id)) continue;
+          const builtin = catalogModel(draft.api, draft.baseURL, listed.id);
+          // Preserve served limits. Discovery never adds an unlisted model.
+          const model = {...listed, contextWindow: listed.contextWindow ?? builtin?.contextWindow,
+            maxTokens: listed.maxTokens ?? builtin?.maxTokens, inputModalities: listed.inputModalities ?? builtin?.input};
           unique.set(model.id, { id: model.id,
           ...text(model.name, 128) ? { name: model.name } : {},
           ...Number.isSafeInteger(model.contextWindow) && model.contextWindow! >= 256 && model.contextWindow! <= 2_000_000 ? { contextWindow: model.contextWindow } : {},
@@ -355,22 +365,18 @@ export function createModelSettings(host: Context) {
           });
           if (unique.size > MAX_MODELS) throw tooLarge();
         }
-        let candidates = [...unique.values()], unconfirmed = 0;
+        let candidates = [...unique.values()];
         try {
           const details = await discoverCloudCapacities(candidates, draft.baseURL, apiKey, active);
-          candidates = details.models; unconfirmed = details.unconfirmed;
+          candidates = details.models;
         } catch (error) {
           signal?.throwIfAborted();
           // Optional metadata reaching the shared deadline cannot erase the
           // already-confirmed /models directory or authorize a fabricated cap.
           if (!deadline.aborted) throw error;
-          unconfirmed = candidates.filter(model => model.contextWindow === undefined).length;
         }
-        const notices = [
-          ...unconfirmed ? ['部分模型的上下文容量未获取，仍使用配置预算。'] : [],
-          ...candidates.some(model => model.inputModalities === undefined) ? ['部分模型的图片能力未获取，已有配置保持不变。'] : [],
-        ];
-        const result: ModelSettingsResponse = {ok: true, models: candidates, ...notices.length ? {notice: notices.join('')} : {}};
+        // Missing optional modalities do not indicate a disabled vision service.
+        const result: ModelSettingsResponse = {ok: true, models: candidates};
         if (bytes(result) > MAX_RESPONSE_BYTES) throw tooLarge();
         return result;
       } catch (error) {

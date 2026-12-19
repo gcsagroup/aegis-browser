@@ -5,6 +5,7 @@ import * as Gateway from '@deepseek-ai/dsh-api-gateway/client';
 import { installConnection, type ClientTransportHooks } from '@deepseek-ai/dsh-client-connection/client';
 import type * as FileUpload from '@deepseek-ai/dsh-client-file-upload/client';
 import type * as SessionController from '@deepseek-ai/dsh-api-session-controller/client';
+import settingsRemote from '@deepseek-ai/dsh-api-settings-controller/remote';
 import sessionRemote from '@deepseek-ai/dsh-api-session-controller/remote';
 import commandsRemote from '@deepseek-ai/dsh-commands/remote';
 import subagentsRemote from '@deepseek-ai/dsh-subagent/remote';
@@ -40,7 +41,7 @@ export async function createTestClient(transport: ClientTransportHooks, modules:
     installConnection(context, { interactions: 'answer', transport });
     await context.plugin(TypertRegistry);
     await context.plugin(Gateway);
-    for (const remote of [sessionRemote, commandsRemote, subagentsRemote, fileUploadsRemote]) {
+    for (const remote of [sessionRemote, settingsRemote, commandsRemote, subagentsRemote, fileUploadsRemote]) {
       const release = await context.remote.$mount(remote);
       context.effect(() => release, 'test: official Remote descriptor');
     }
@@ -49,7 +50,7 @@ export async function createTestClient(transport: ClientTransportHooks, modules:
     await context.plugin(AssistantClientPlugin);
     const services = context.get('assistantClient');
     if (services === undefined) throw new Error('Product Client plugin did not activate');
-    return { context, connection: services.connection, sessions: services.sessions, fileUpload: services.fileUpload,
+    return { context, catalog: services.catalog, connection: services.connection, sessions: services.sessions, fileUpload: services.fileUpload,
       dispose: () => context.fiber.dispose() };
   } catch (error) {
     await context.fiber.dispose();

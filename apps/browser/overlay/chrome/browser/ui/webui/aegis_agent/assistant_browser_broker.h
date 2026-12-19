@@ -138,8 +138,12 @@ class AssistantBrowserBroker : public ProfileObserver {
   bool WorkspaceViewCurrent(const WindowContext& context,
       const std::string& surface, const std::string& session,
       const std::string& stamp) const;
+  bool CanShowConversationLink(const WindowContext& context,
+      const std::string& session, const std::string& tab_id,
+      const std::string& stamp, const GURL& url) const;
   void HandleWorkspacePreview(WindowContext& context, const std::string& rpc,
-      const base::DictValue& payload, AssistantNativeChannel::Reply reply);
+      const base::DictValue& payload, AssistantNativeChannel::Reply reply,
+      const GURL* clicked_link = nullptr);
   void HandleWorkspaceScreenshot(WindowContext& context, const std::string& rpc,
       const std::string& method, const base::DictValue& payload,
       AssistantNativeChannel::Reply reply);

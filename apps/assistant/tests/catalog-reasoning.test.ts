@@ -76,3 +76,53 @@ test('normal saved user route exposes official efforts and uses their real DSH w
   assert.equal(after.providers[provider]!.models[0]!.compat.supportsStore, true);
   assert.equal(after.providers[provider]!.models[0]!.compat.requiresReasoningContentOnAssistantMessages, true);
 });
+
+test('custom routes keep native DSH levels across protocols and discovery keeps served limits', async t => {
+  const base = fileURLToPath(new URL('../.artifacts/catalog-reasoning/', import.meta.url)); await mkdir(base, {recursive: true});
+  const dataRoot = await mkdtemp(join(base, 'profile-'));
+  const host = await startAssistantHost({dataRoot, skills: false, contextualTitles: false});
+  t.after(async () => {await host.fiber.dispose(); await rm(dataRoot, {recursive: true, force: true});});
+  const settings = createModelSettings(host);
+  for (const [api, baseURL, id, native] of [
+    ['openai-responses', 'https://api.openai.com/v1', 'gpt-5-mini', 'openai'],
+    ['anthropic-messages', 'https://api.anthropic.com', 'claude-sonnet-4-6', 'anthropic'],
+    ['google-generative-ai', 'https://generativelanguage.googleapis.com/v1beta', 'gemini-2.5-flash', 'google'],
+  ] as const) {
+    const draft = {api, baseURL, name: native, auth: 'key' as const, apiKey: 'TEST_ONLY', models: []};
+    const discovery = t.mock.method(host.llm, 'discoverModels', async () => [{id, contextWindow: 65536}, {id: 'unknown'}]);
+    const found = await settings.handle({op: 'discover', draft});
+    discovery.mock.restore();
+    assert.ok(found.ok && found.models);
+    assert.equal(found.models[0]?.contextWindow, 65536);
+    assert.deepEqual(found.models[0]?.inputModalities, ['text', 'image']);
+    assert.deepEqual(found.models[1], {id: 'unknown'});
+    const state = await settings.handle({op: 'state'}); assert.ok(state.ok && state.state);
+    const saved = await settings.handle({op: 'save', revision: state.state.revision, draft: {...draft,
+      models: [{id, contextWindow: 65536, maxTokens: 4096, images: true}]}});
+    assert.ok(saved.ok && saved.state, JSON.stringify(saved));
+    const route = saved.state.providers.find(row => row.baseURL === baseURL)!.id;
+    const info = await host.llm.resolveModelInfo(route, id);
+    const descriptor = host.settings.describe().find(row => row.ns === 'model-providers');
+    assert.ok(descriptor);
+    await host.settings.mutate('model-providers', [{op: 'set', path: ['providers', native], value: {api, baseURL, apiKeyEnv: (descriptor.value as {providers: Record<string, {apiKeyEnv: string}>}).providers[route]!.apiKeyEnv, models: [{id}]}}], descriptor.revision);
+    const expected = await host.llm.resolveModelInfo(native, id);
+    assert.ok(expected.reasoning?.efforts.length);
+    assert.deepEqual(info.reasoning?.efforts, expected.reasoning.efforts);
+    assert.equal(info.context?.contextWindow, 65536);
+    const sent: Record<string, unknown>[] = [];
+    const transport = t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response('data: [DONE]\n\n', {headers: {'content-type': 'text/event-stream'}});
+    });
+    try {
+      for (const provider of [native, route]) {
+        const call = await host.llm.prepareCall({provider, model: id, maxTokens: 8192, reasoningEffort: ReasoningEffortId('high')});
+        for await (const _ of call.stream({...call.config, messages: [createUserMessage({source: {kind: 'user'}, content: [{type: 'text', text: 'OK'}]})]})) { /* capture encoder output only */ }
+      }
+    } finally {transport.mock.restore();}
+    assert.equal(sent.length, 2);
+    const options = (body: Record<string, unknown>) => body.reasoning ?? body.thinking ?? (body.generationConfig as Record<string, unknown>)?.thinkingConfig;
+    assert.ok(options(sent[0]!), api);
+    assert.deepEqual(options(sent[1]!), options(sent[0]!), api);
+  }
+});

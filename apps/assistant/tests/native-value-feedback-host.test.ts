@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
+import SessionData from '@deepseek-ai/dsh-session-data-persisted';
+import SessionProjections from '@deepseek-ai/dsh-session-projection';
+import * as NativeRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { ToolsService, type ToolRunContext } from '@deepseek-ai/dsh-tools';
 import { installActionTools } from '../src/host/action-tools.ts';
@@ -55,8 +58,11 @@ async function fixture(t: TestContext, handler: Handler, nativeValueFeedback?: b
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   // Actual installed services and defineTool validation, not a replacement registry.
-  await ctx.plugin(SystemPrompt);
-  await ctx.plugin(ToolsService);
+  await ctx.plugin(SessionData).await();
+  await ctx.plugin(SessionProjections).await();
+  await ctx.plugin(SystemPrompt).await();
+  await ctx.plugin(ToolsService).await();
+  await ctx.plugin(NativeRegistry).await();
   let scope: BrowserTurnPayload = {
     schema: BROWSER_TURN_SCHEMA, status: 'ready', requestId: 'controlled-request',
     sources: [{ id: SOURCE, documentId: DOCUMENT, url: URL, title: 'Controlled fixture',

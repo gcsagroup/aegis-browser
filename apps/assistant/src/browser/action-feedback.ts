@@ -20,7 +20,7 @@ export type FillVerification = {readonly node_id: number; readonly status: 'unav
 
 /** A read-back at this instant, never an input retry or proof of saving/submission. */
 export function verifyFilledText(before: {sourceId: string; documentId: string; url: string; nodeId: number; controlType?: number},
-  expected: string, observed?: BrowserActionResult): FillVerification {
+  expected: string, observed?: Pick<BrowserActionResult, 'sourceId' | 'documentId' | 'url' | 'status' | 'inputStopped' | 'nodes'>): FillVerification {
   const unavailable = {node_id: before.nodeId, status: 'unavailable'} as const;
   if (!observed || observed.status !== 'observed' || !observed.inputStopped
     || observed.sourceId !== before.sourceId || observed.documentId !== before.documentId || observed.url !== before.url) return unavailable;
@@ -81,8 +81,8 @@ const policies: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [NATIVE_ACTION_APPROVAL_POLICY.control, new Set([...BROWSER_ACTION_TOOLS, 'web_search'])],
   [NATIVE_ACTION_APPROVAL_POLICY.linkedControl, new Set(['browser_observe', 'browser_action'])],
   [NATIVE_ACTION_APPROVAL_POLICY.closeTab, new Set(['browser_close_tab'])],
-  [NATIVE_ACTION_APPROVAL_POLICY.closeTabs,new Set(['browser_close_tabs'])],
-  [NATIVE_ACTION_APPROVAL_POLICY.submit, new Set(['browser_action', 'browser_press_enter'])],
+  [NATIVE_ACTION_APPROVAL_POLICY.closeTabs,new Set(['browser_close_tabs', 'browser_workspace_close'])],
+  [NATIVE_ACTION_APPROVAL_POLICY.submit, new Set(['browser_action', 'browser_press_enter', 'browser_workspace_action'])],
 ]);
 export function toolApprovalMatchesCall(policy: string, tool: string): boolean {
   const known = policies.get(policy);

@@ -31,7 +31,7 @@ const png = (() => {
 async function setup(t: TestContext, workspace = false, modern = false) {
   const root = fileURLToPath(new URL('../.artifacts/conversation-request-http/', import.meta.url));
   await mkdir(root, {recursive: true}); const dataRoot = await mkdtemp(join(root, 'profile-'));
-  const n = conversationNative({...workspace ? {workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n = conversationNative({...workspace ? {workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     workspaceReply(payload) {assert.equal(payload.operation,'control'); return {version:1,operation:'control',epoch:'prepared-control',phase:'assistant'};}} : {},
     ...modern ? {conversationLifecycleVersion:1} : {}}), fixture = new FixtureModel();
   fixture.listModels = async provider => [{provider, id: 'fixture', name: 'CONTROLLED ONLY', inputModalities: ['text', 'image']}];
@@ -123,7 +123,7 @@ test('workspace preparation: release ends only an unaccepted exact request', {ti
   await h.carrier.releaseWorkspacePreparation(h.sid,pending.requestId);pending.abandon();
   assert.equal(h.leases.get(pending.requestId)?.ended,true);
   const running=h.submit('hold-for-stop');assert.equal((await running.reply).ok,true);
-  await waitFor(h.bound.session,state=>state.running&&h.fixture.calls.length===1);
+  await waitFor(h.bound.eventSource, () => h.bound.session.getSnapshot().running && h.fixture.calls.length===1);
   await h.carrier.releaseWorkspacePreparation(h.sid,running.requestId);
   assert.equal(h.leases.get(running.requestId)?.ended,false,'official admission keeps the real background task alive');
   assert.equal((await h.bound.session.cancel()).ok,true);await h.settled(1);
@@ -148,7 +148,7 @@ test('conversation request HTTP: official Client multi-turn, user browsing, stop
   h.native.closeTab('user-B'); await delay(10);
   const next = h.submit('如果下雨呢？'); assert.equal((await next.reply).ok, true); await h.settled(2);
   const hold = h.submit('hold-for-stop'); assert.equal((await hold.reply).ok, true);
-  await waitFor(h.bound.session, state => state.running && h.fixture.calls.length === 3);
+  await waitFor(h.bound.eventSource, () => h.bound.session.getSnapshot().running && h.fixture.calls.length === 3);
   assert.equal((await h.bound.session.cancel()).ok, true); await h.settled(3);
   const last = h.submit('换个话题，解释一下彩虹。'); assert.equal((await last.reply).ok, true); await h.settled(4);
   const events = (await h.host.sessionQuery.readSession(h.sid)).events;
@@ -230,7 +230,7 @@ test('conversation request HTTP: source ambiguity and carrier purpose changes ar
 test('conversation request HTTP: closing a physical HTTP view does not cancel an already accepted Host run', {timeout: 30_000}, async t => {
   const h = await setup(t), pending = h.submit('hold-for-stop');
   assert.equal((await pending.reply).ok, true);
-  await waitFor(h.bound.session, state => state.running && h.fixture.calls.length === 1);
+  await waitFor(h.bound.eventSource, () => h.bound.session.getSnapshot().running && h.fixture.calls.length === 1);
   await h.client.dispose(); await h.carrier.dispose();
   assert.equal(h.fixture.calls[0]?.signal?.aborted, false);
   assert.equal(h.leases.get(pending.requestId)?.ended, false);

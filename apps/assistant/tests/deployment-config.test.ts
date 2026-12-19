@@ -184,7 +184,7 @@ test('fresh service-only Host configures a real user route through settings and 
   host = await open(); let settings = createModelSettings(host);
   const initial = await settings.handle({op: 'state'}); assert.ok(initial.ok && initial.state);
   assert.deepEqual(initial.state.default, {provider: '', model: ''}); assert.deepEqual(initial.state.providers, []); assert.deepEqual(initial.state.deployment, []);
-  assert.deepEqual((await host.sessionController.modelCatalog()).groups, []);
+  assert.deepEqual((await host.modelController.catalog()).groups, []);
   const binding = await attach(host), sid = binding.sessionId;
   assert.equal(binding.session.getSnapshot().running, false); assert.equal(provider.requests.length, 0);
   const saved = await settings.handle({op: 'save', revision: initial.state.revision, draft: draftFor(provider.baseURL)});
@@ -225,11 +225,11 @@ test('service-only preserves a stale saved company selection until the user expl
   await host.fiber.dispose(); host = undefined; host = await open();
   const settings = createModelSettings(host), initial = await settings.handle({op: 'state'}); assert.ok(initial.ok && initial.state);
   assert.deepEqual(initial.state.default, {provider: 'aegis-company', model: 'retired-controlled-company'});
-  assert.deepEqual(initial.state.deployment, []); assert.deepEqual((await host.sessionController.modelCatalog()).groups, []);
+  assert.deepEqual(initial.state.deployment, []); assert.deepEqual((await host.modelController.catalog()).groups, []);
   const saved = await settings.handle({op: 'save', revision: initial.state.revision, draft: draftFor(provider.baseURL)});
   assert.ok(saved.ok && saved.state); const id = saved.state.providers[0]!.id;
   assert.equal(saved.state.default.provider, 'aegis-company', 'saving a healthy route must not silently rebase the old nonempty default');
-  const catalog = await host.sessionController.modelCatalog();
+  const catalog = await host.modelController.catalog();
   assert.equal(catalog.groups.some(group => group.id === id), true);
   assert.equal(host.llm.listProviders().some(row => row.id === 'aegis-company'), false);
   const selected = await settings.handle({op: 'default', id, model: 'fixture-model', revision: saved.state.revision});

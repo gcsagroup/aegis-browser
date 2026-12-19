@@ -116,7 +116,7 @@ export interface AssistantHttpTransport {
   acknowledgeBrowserSelection(sessionId: string, selectionKey: string, intentId: string, signal?: AbortSignal): Promise<void>;
   openBrowserHistory(sessionId: string, selectionKey: string, fromSharedOffer?: boolean): Promise<void>;
   openBrowserLink(sessionId: string, url: string, selectionKey: string): Promise<void>;
-  showWorkspaceLink(sessionId: string, stamp: string, url: string): Promise<void>;
+  showWorkspaceLink(sessionId: string, stamp: string, url: string, newTab?: boolean): Promise<void>;
   workspacePreview(sessionId: string, stamp: string, query: WorkspacePreviewQuery, signal: AbortSignal): Promise<WorkspacePreviewResult>;
   openAssistantSettings(): Promise<void>;
   rememberSubmissionSelection(requestId: string, selectionKey: string, selectionOnly?: boolean,
@@ -796,10 +796,10 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
         throw new Error(uiText('link.checkTabs'));
       }
     },
-    async showWorkspaceLink(sessionId, stamp, url) {
+    async showWorkspaceLink(sessionId, stamp, url, newTab) {
       const target = normalizeBrowserLink(url);
       if (target === undefined) throw new Error(uiText('link.invalidScheme'));
-      const result = await browserCommand('/bridge/browser/workspace-link', {sessionId, stamp, url: target});
+      const result = await browserCommand('/bridge/browser/workspace-link', {sessionId, stamp, url: target, ...(newTab ? {newTab: true} : {})});
       if (typeof result !== 'object' || result === null || Object.keys(result).length !== 1 || !('ok' in result) || result.ok !== true)
         throw new Error(uiText('workspace.showUnconfirmed'));
     },
@@ -846,12 +846,20 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
     },
     async prepareWorkspaceRequest(sessionId, requestId, stamp, currentSourceKey, signal,linkedSources) {
       const active = AbortSignal.any([activeSignal, signal]);
-      const response = await post('/bridge/browser/workspace-request/prepare',
-        JSON.stringify({sessionId, requestId, stamp, currentSourceKey,...linkedSources?.length?{linkedSources}:{} }), active);
-      if (!response.ok) throw new Error(uiText('chat.connectionChanged'));
-      const value: unknown = await response.json(); active.throwIfAborted();
-      if (!value || typeof value !== 'object' || Object.keys(value).length !== 1 || !('prepared' in value) || value.prepared !== true)
-        throw new Error(uiText('workspace.requestUnconfirmed'));
+      try {
+        const response = await post('/bridge/browser/workspace-request/prepare',
+          JSON.stringify({sessionId, requestId, stamp, currentSourceKey,...linkedSources?.length?{linkedSources}:{} }), active);
+        active.throwIfAborted();
+        if (!response.ok) throw new AssistantUiError(response.status === 409 ? 'WORKSPACE_PREPARATION_CHANGED' : 'WORKSPACE_PREPARATION_UNAVAILABLE', {httpStatus:response.status});
+        let value: unknown;
+        try {value = await response.json();} catch {active.throwIfAborted();throw new AssistantUiError('WORKSPACE_PREPARATION_UNCONFIRMED');}
+        active.throwIfAborted();
+        if (!value || typeof value !== 'object' || Object.keys(value).length !== 1 || !('prepared' in value) || value.prepared !== true)
+          throw new AssistantUiError('WORKSPACE_PREPARATION_UNCONFIRMED');
+      } catch (error) {
+        active.throwIfAborted();
+        throw error instanceof AssistantUiError ? error : new AssistantUiError('WORKSPACE_PREPARATION_UNAVAILABLE');
+      }
     },
     async releaseWorkspacePreparation(sessionId, requestId) {
       const response = await post('/bridge/browser/workspace-request/release', JSON.stringify({sessionId, requestId}), activeSignal);

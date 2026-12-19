@@ -171,6 +171,7 @@ source_set("impl") {
     "//components/download/public/common:public",
     "//components/optimization_guide/content/browser",
     "//components/optimization_guide/proto:optimization_guide_proto",
+    "//components/javascript_dialogs",
     "//components/sessions",
     "//components/viz/common",
     "//components/prefs",
@@ -194,6 +195,14 @@ source_set("impl") {
   ]
   if (enable_pdf) {
     deps += [ "//components/pdf/browser" ]
+  }
+  if (is_win) {
+    deps += [
+      "//chrome/browser/actor/ui:actor_overlay_web_view",
+      "//chrome/browser/ui/views/frame:browser_view_header",
+      "//ui/aura",
+      "//ui/events",
+    ]
   }
   if (!is_android) {
     deps += [ "//chrome/browser/ui/webui:theme_source" ]

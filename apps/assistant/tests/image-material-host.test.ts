@@ -82,10 +82,11 @@ test('historical Inbox insertion does not authorize an image before formal admis
 
 test('official fork cut cannot borrow a later parent image but retains an actually inherited paired result',async t=>{
   const h=await setup(t),id=await h.create(),session=h.host.sessions.get(id)!,first=seed(session,h.reference);
-  const beforeResult=h.host.sessions.fork(session,first.human.seq),withResult=h.host.sessions.fork(session,first.result.seq);
+  const beforeResult=await h.host.sessionController.fork({sessionId:id,atSeq:first.human.seq});
+  const withResult=await h.host.sessionController.fork({sessionId:id,atSeq:first.result.seq});
   const [later]=await h.host.attachments.saveImages([{mediaType:'image/png',data:png(88)}]);assert.ok(later);assert.notEqual(later.attachmentId,h.reference.attachmentId);seed(session,later,2);
-  await h.authorize(beforeResult.id);await h.authorize(withResult.id);
-  assert.equal((await h.read(beforeResult.id,h.reference)).status,403,'fork before the actual tool result has no image membership');
-  assert.equal((await h.read(withResult.id,h.reference)).status,200,'the child legitimately inherits the paired result in its exact prefix');
-  assert.equal((await h.read(withResult.id,later)).status,403,'querying the child never reads a later parent tail');assert.equal((await h.read(id,later)).status,200);assert.equal(h.model.calls.length,0);
+  await h.authorize(beforeResult.sessionId);await h.authorize(withResult.sessionId);
+  assert.equal((await h.read(beforeResult.sessionId,h.reference)).status,403,'fork before the actual tool result has no image membership');
+  assert.equal((await h.read(withResult.sessionId,h.reference)).status,200,'the child legitimately inherits the paired result in its exact prefix');
+  assert.equal((await h.read(withResult.sessionId,later)).status,403,'querying the child never reads a later parent tail');assert.equal((await h.read(id,later)).status,200);assert.equal(h.model.calls.length,0);
 });

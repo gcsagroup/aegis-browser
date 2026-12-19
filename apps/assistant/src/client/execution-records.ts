@@ -1,6 +1,7 @@
+import type {FieldView,FieldStatus} from '../browser/workspace-field.ts';
 import {uiText, uiLocale} from '../ui-locale.ts';
 import type {TranscriptEvent} from './transcript.ts';
-import {shortLabel, toolProgressDetails, toolProgressCategory} from './task-progress.ts';
+import {isDownloadRequest, shortLabel, toolProgressDetails, toolProgressCategory} from './task-progress.ts';
 import {searchDisplay} from './search-results.ts';
 import {pageReadingDisplay} from './page-reading.ts';
 import {publicReadOutcome} from '../public-read.ts';
@@ -10,22 +11,25 @@ import {readBrowserNavigationReceipt} from '../browser/navigation.ts';
 import {readTaskTabReuseReceipt, toolApprovalMatchesCall, readFillVerification, readClickDocumentChange, readHistoryDocumentChange} from '../browser/action-feedback.ts';
 import {readPublicImages} from '../images/public-images.ts';
 import {parseBrowserDownloadReceipt,parseBrowserTabsCloseReceipt} from '../browser/tab-commands.ts';
-import {parseWorkspaceList,parseWorkspaceReceipt,parseWorkspacePage,parseWorkspaceAdoption,parseWorkspaceActionRefusal,validWorkspaceQuery} from '../browser/workspace.ts';
-import {parseBrowserPageView,type BrowserPageQuery} from '../browser/page-read.ts';
+import {workspaceInputPrevented,parseWorkspaceList,parseWorkspaceReceipt,parseWorkspacePage,parseWorkspaceAdoption,parseWorkspaceActionRefusal,validWorkspaceQuery,workspaceReadQuery} from '../browser/workspace.ts';
+import {parseBrowserPageView} from '../browser/page-read.ts';
 import {parseSourceDirectoryPage} from '../browser/source-directory.ts';
 import {readWorkspaceScreenshotPresentation} from '../browser/workspace-screenshot.ts';
+import {readWorkspaceOpenResult,isWorkspaceOpenMeta} from '../browser/workspace-open-result.ts';
 
 export type ExecutionIcon = 'search' | 'page' | 'edit' | 'click' | 'check' | 'download' | 'settings' | 'close' | 'retry';
 export type ExecutionState = 'running' | 'approval' | 'succeeded' | 'failed' | 'unknown' | 'stopped' | 'not-approved' | 'not-dispatched' | 'empty';
 /** Safe display data only. Arguments, results, reasoning and execution never live here. */
-export interface ExecutionRecord {key: string; turn: number; step: number; icon?: ExecutionIcon; label: string; state: ExecutionState; text: string; category?: 'search' | 'read'; subject?: string; readOnly?: boolean; settled?: boolean; resolved?: boolean}
+export interface ExecutionRecord {fieldAtObservation?:FieldStatus; key: string; turn: number; step: number; icon?: ExecutionIcon; label: string; state: ExecutionState; text: string; category?: 'search' | 'read'; subject?: string; readOnly?: boolean; settled?: boolean; resolved?: boolean}
 type ObjectValue = Record<string, unknown>;
-export function workspaceResultTargets(content: readonly {type: string; text?: string; attachment?:unknown}[]): string[] {
+export function workspaceResultTargets(content: readonly {type: string; text?: string; attachment?:unknown}[],meta?:unknown,open=false): string[] {
+  if(open){const receipt=readWorkspaceOpenResult(content,meta);return receipt?.targetId?[receipt.targetId]:[];}
+  if(isWorkspaceOpenMeta(meta))return [];
   const text = content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
   if (text.length > 120_000) return [];
   try {
     const value: unknown = JSON.parse(text), list = parseWorkspaceList(value);
-    const screenshot=readWorkspaceScreenshotPresentation(value,content);
+    const screenshot=readWorkspaceScreenshotPresentation(value,content,meta);
     if(screenshot)return [screenshot.targetId];
     if (list) return list.pages.map(page => page.targetId);
     const adopted = parseWorkspaceAdoption(value);
@@ -33,7 +37,14 @@ export function workspaceResultTargets(content: readonly {type: string; text?: s
     if (object(value) && value.operation === 'action') {
       const page = parseWorkspacePage(value.page);
       if (page && value.targetId === page.targetId && object(value.action) && value.action.sourceId === page.targetId
-          && value.action.documentId === value.documentId) return [page.targetId];
+          && value.action.documentId === value.documentId) {
+        const child = value.action.createdTabId, next = value.nextObservation;
+        if (value.requestedOperation === 'click' && value.action.status === 'applied' && value.action.inputStopped === true
+          && typeof child === 'string' && child !== page.targetId && object(next) && next.targetId === child
+          && workspaceObservationProof({operation:'observe',target_id:child,target_stamp:next.targetStamp},next))
+          return [child];
+        return [page.targetId];
+      }
     }
     if (value && typeof value === 'object' && 'operation' in value && value.operation === 'read'
       && 'sourceId' in value && typeof value.sourceId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value.sourceId)
@@ -53,14 +64,25 @@ function argumentObject(raw: unknown): ObjectValue | undefined {
 }
 /** Only the current flat Native schema and its one lines:string[] field can match.
  * The key stays inside TrackedCall; it is never projected, persisted or rendered. */
-function canonicalCommand(name: string, args: ObjectValue | undefined): string | undefined {
-  if (name === 'browser_workspace_action') {
-    if (!args || args.operation !== 'fill'
-      || Object.keys(args).some(key => !['operation','target_id','target_stamp','ref','node_id','text'].includes(key))
-      || !validWorkspaceQuery({operation:'action',targetId:args.target_id,targetStamp:args.target_stamp,
-        query:{operation:'fill',ref:args.ref,nodeId:args.node_id,text:args.text}})) return;
+function canonicalCommand(name: string, args: ObjectValue | undefined, argumentRejected = false): string | undefined {
+  if (name === 'browser_workspace_action' || name === 'browser_workspace_hover') {
+    if (!args) return;
+    const operation=name==='browser_workspace_hover'?'hover':args.operation;
+    const fields=operation==='click'?['node_id','button']:operation==='fill'?['node_id','text']
+      :operation==='scroll'?['direction','amount']:['node_id'];
+    const allowed=['target_id','target_stamp','ref',...name==='browser_workspace_hover'?[]:['operation'],...fields];
+    // Projection only, after the SDK proved rejection before dispatch. Keep
+    // every required Native input; remove only fields that this operation
+    // cannot accept. Never repair arguments used by execution or history.
+    if(argumentRejected)args=Object.fromEntries(Object.entries(args).filter(([key])=>allowed.includes(key)));
+    if (!(name==='browser_workspace_hover'?operation==='hover':['click','fill','scroll'].includes(String(operation)))
+      ||Object.keys(args).some(key=>!allowed.includes(key))
+      ||!validWorkspaceQuery({operation:'action',targetId:args.target_id,targetStamp:args.target_stamp,query:{operation,
+        ...args.ref===undefined?{}:{ref:args.ref},...args.node_id===undefined?{}:{nodeId:args.node_id},
+        ...args.text===undefined?{}:{text:args.text},...args.direction===undefined?{}:{direction:args.direction},
+        ...args.amount===undefined?{}:{amount:args.amount},...args.button===undefined?{}:{button:args.button}}})) return;
     // A new observation can replace ref; it cannot replace the document,
-    // field or desired value of this exact, previously undispatched fill.
+    // field, button or requested value of this exact, undispatched input.
     const intent = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'ref'));
     const command = JSON.stringify(intent, Object.keys(intent).sort());
     return command.length <= 8192 ? command : undefined;
@@ -102,7 +124,37 @@ function workspaceObservationProof(args:ObjectValue,value:ObjectValue|undefined)
     || typeof value.actorGeneration!=='string' || !value.actorGeneration) return;
   return {documentId:value.documentId,ref:action.ref};
 }
+// A rejected action can still carry an independently observed page. This
+// only chooses a card. Native re-lists and validates the target before capture.
+export function returnedWorkspaceTargets(event:Extract<TranscriptEvent,{type:'tool/result'}>,rawArgs:string):string[]{
+  const {message,error}=event.data;
+  if(!message.isError||error?.code!=='control-changed'||error.name!=='WorkspaceControlDenied')return [];
+  const args=argumentObject(rawArgs);
+  const blocks=message.content;
+  if(!args||typeof args.target_id!=='string'||blocks?.length!==1||blocks[0]?.type!=='text')return [];
+  const text=blocks[0].text;
+  if(typeof text!=='string'||text.length>120000)return [];
+  try{
+    const result:unknown=JSON.parse(text.replace(/^Error: /,''));
+    if(!object(result)||result.dispatch!=='not-dispatched'||result.control!=='returned'||result.phase!=='assistant'
+      ||!object(result.nextObservation))return [];
+    const next=result.nextObservation;
+    return workspaceObservationProof({operation:'observe',target_id:args.target_id,target_stamp:next.targetStamp},next)
+      ?[args.target_id]:[];
+  }catch{return [];}
+}
 interface Descriptor {icon: ExecutionIcon; label: string; pending: string; done: string; readOnly: boolean; native: boolean; category?: 'search' | 'read'; subject?: string}
+/** Host feedback is separate from the unchanged, strict Native receipt. These
+ * display-only fields cannot remove an action/effect or manufacture dispatch. */
+function workspacePreflightReceipt(value:unknown,operation:unknown){
+  if(!object(value))return;
+  const {requestedOperation,feedback,nextObservation,observationError,...native}=value;
+  if(requestedOperation!==undefined&&requestedOperation!==operation
+    ||feedback!==undefined&&(typeof feedback!=='string'||feedback.length>2048)
+    ||nextObservation!==undefined&&!object(nextObservation)
+    ||observationError!==undefined&&(!object(observationError)||typeof observationError.code!=='string'))return;
+  return parseWorkspaceActionRefusal(native);
+}
 interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean; argumentPreflight?: boolean}
 /** Logical open address only, never a guess at missing or rejected targets. */
 function workspaceOpenAddress(args: ObjectValue): string|undefined {
@@ -185,20 +237,21 @@ function describe(name: string, args: ObjectValue): Descriptor {
 const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
 export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
 /** Only domain receipts supply success. A completed RPC and a created tab do not prove a loaded destination. */
-function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true; committedOpen?:true} {
+function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>, field?:FieldStatus): {state: ExecutionState; committedOpen?:true; fieldAtObservation?:FieldStatus; text?: string; confirmed?: true; workspaceInput?:true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true} {
   const {message, error, meta} = event.data;
   if (message.isError) {
     // These owned tool entry points validate arguments before Native dispatch.
     if (['browser_workspace','browser_workspace_action','browser_workspace_hover','browser_workspace_download'].includes(name)
       && error?.name === 'ToolArgsError' && error.code === 'INVALID_ARGS') return {state:'not-dispatched',argumentPreflight:true};
-    if (error?.code === 'ABORTED_BEFORE_DISPATCH') return {state:'not-dispatched'};
-    if (error?.name === 'WorkspaceControlDenied' && ['workspace-human-controlled','control-changed'].includes(error.code ?? ''))
-      return {state:'not-dispatched'};
+    if (workspaceInputPrevented(error)) return {state:'not-dispatched'};
     if (descriptor.native && error?.name === 'HarnessError' && error.code === 'observation-required') return {state: 'not-dispatched'};
+    if (['browser_workspace_action','browser_workspace_hover'].includes(name)
+      && error?.name === 'HarnessError' && error.code === 'invalid-target') return {state:'not-dispatched'};
     return {state: descriptor.readOnly ? cancellationCodes.has(String(error?.code)) ? 'stopped' : 'failed' : 'unknown'};
   }
   if (name === 'browser_workspace') {
-    const value = resultValue(event);
+    if(args.operation!=='open'&&isWorkspaceOpenMeta(event.data.meta))return {state:'unknown'};
+    const value = args.operation==='open'?readWorkspaceOpenResult(message.content,event.data.meta):resultValue(event);
     if (args.operation === 'list') return {state: parseWorkspaceList(value) ? 'succeeded' : 'unknown'};
     if (args.operation === 'adopt_current') return {state: parseWorkspaceAdoption(value) ? 'succeeded' : 'unknown'};
     if (args.operation === 'read') {
@@ -206,8 +259,13 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
         || typeof value.documentId !== 'string' || !value.documentId || typeof value.url !== 'string'
         || typeof value.capturedAt !== 'string' || !Number.isFinite(Date.parse(value.capturedAt))) return {state:'unknown'};
       try {
-        const view = parseBrowserPageView(value.view, (args.query ?? {kind:'read',offset:0}) as BrowserPageQuery);
-        return {state: view.endOffset === view.offset ? 'empty' : 'succeeded'};
+        const request = {operation:'read' as const, targetId:args.target_id, targetStamp:args.target_stamp,
+          query:workspaceReadQuery(args.query)};
+        if (!validWorkspaceQuery(request)) return {state:'unknown'};
+        const view = parseBrowserPageView(value.view, request.query);
+        // A search can scan the entire page without returning any matches.
+        const empty = request.query.kind === 'read' ? view.endOffset === view.offset : view.matchCount === 0;
+        return {state: empty ? 'empty' : 'succeeded'};
       } catch {return {state:'unknown'};}
     }
     if (args.operation !== 'open' && args.operation !== 'navigate' && args.operation !== 'show') return {state:'unknown'};
@@ -222,16 +280,21 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     return args.operation === 'open' ? {state:'succeeded', committedOpen:true} : {state:'succeeded'};
   }
   if(name==='browser_workspace_screenshot'){
-    const scope=readWorkspaceScreenshotPresentation(resultValue(event),message.content??[]);
+    const scope=readWorkspaceScreenshotPresentation(resultValue(event),message.content??[],event.data.meta);
     return {state:scope&&scope.targetId===args.target_id&&scope.targetStamp===args.target_stamp?'succeeded':'failed'};
   }
   if (name === 'browser_workspace_action' || name === 'browser_workspace_hover') {
     const operation = name === 'browser_workspace_hover' ? 'hover' : args.operation;
+    if (operation === 'fill' && field) {
+      if(field==='matched')return {fieldAtObservation:field,state:'succeeded',text:uiText('action.fillVerified'),confirmed:true,workspaceInput:true};
+      if(field==='mismatched')return {fieldAtObservation:field,state:'failed',text:uiText('action.fillMismatch'),workspaceInput:true};
+      return {fieldAtObservation:field,state:'unknown',workspaceInput:true};
+    }
     if (operation === 'hover' && (Object.keys(args).some(key=>!['target_id','target_stamp','ref','node_id'].includes(key))
       || !validWorkspaceQuery({operation:'action',targetId:args.target_id,targetStamp:args.target_stamp,
         query:{operation:'hover',ref:args.ref,nodeId:args.node_id}}))) return {state:'unknown'};
     const value = resultValue(event);
-    const refusal = parseWorkspaceActionRefusal(value);
+    const refusal = workspacePreflightReceipt(value,operation);
     if (refusal && ['click','fill','scroll','hover'].includes(String(operation)) && refusal.targetId === args.target_id && refusal.targetStamp === args.target_stamp)
       return {state:'not-dispatched',observationPreflight:true,...'documentId'in refusal?{preflightDocument:refusal.documentId}:{}};
     if (!object(value) || value.operation !== 'action' || value.targetId !== args.target_id
@@ -242,7 +305,7 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     // Navigation failure is known even while cancellation awaits its input ACK.
     // This describes only the navigation; the click's other effects stay unknown.
     if (action.status === 'unknown' && operation === 'click') {
-      if (action.failureCode === 'kNavigationNotCommitted') return {state:'unknown',text:uiText('action.navigationIncomplete')};
+      if (action.failureCode === 'kNavigationNotCommitted' || action.failureCode === 'kServerRedirectNotCommitted') return {state:'unknown',text:uiText('action.navigationIncomplete')};
       if (action.failureCode === 'kNavigationErrorPage') return {state:'unknown',text:uiText('action.loadFailed')};
     }
     if (action.inputStopped !== true) return {state:'unknown'};
@@ -250,11 +313,13 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
       && typeof value.actorGeneration === 'string' && value.actorGeneration)
       return {state:'succeeded', confirmed:true};
     if (action.status === 'document-changed' && args.operation === 'click'
-      && ['same-document','new-document'].includes(String(action.changeKind))) return {state:'succeeded',text:uiText('action.pageChanged')};
+      && ['same-document','new-document'].includes(String(action.changeKind))) return {state:'succeeded',text:uiText('action.pageChanged'),
+        ...typeof value.actorGeneration==='string'&&value.actorGeneration?{workspaceInput:true as const}:{}};
+    if(operation==='fill' && value.fieldAtObservation!==undefined) return {state:'unknown'};
     if (action.status === 'applied' && ['click','fill','scroll','hover'].includes(String(operation)))
       return operation === 'fill' || operation === 'hover'
-        ? typeof value.actorGeneration === 'string' && value.actorGeneration ? {state:'succeeded',confirmed:true} : {state:'unknown'}
-        : {state:'succeeded'};
+        ? typeof value.actorGeneration === 'string' && value.actorGeneration ? {state:'succeeded',confirmed:true,workspaceInput:true} : {state:'unknown'}
+        : {state:'succeeded',...typeof value.actorGeneration==='string'&&value.actorGeneration?{workspaceInput:true as const}:{}};
     if (action.status === 'not-applied') return {state:'failed'};
     if (action.status === 'requires-user') return {state:'not-approved',text:uiText('action.userRequired')};
     if (action.status === 'unknown' && operation === 'click' && action.failureCode === 'kNewTabDeniedByScope')
@@ -314,6 +379,10 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if(name==='browser_download'||name==='browser_download_status'||name==='browser_workspace_download'){
       try{
         const scoped=name==='browser_workspace_download',status=scoped?args.operation==='download_status':name==='browser_download_status';
+        if ((!scoped ? !status : args.operation === 'download') && value?.status === 'not-dispatched'
+          && Object.keys(value).length === 2 && typeof value.approvalOutcome === 'string'
+          && ['rejected','cancelled','unavailable'].includes(value.approvalOutcome))
+          return {state: value.approvalOutcome === 'rejected' ? 'not-approved' : 'not-dispatched'};
         if(scoped&&(!value||Object.keys(value).length!==2||value.operation!==args.operation||!['download','download_status'].includes(String(args.operation))))return {state:'unknown'};
         const download=parseBrowserDownloadReceipt(scoped?value!.download:value,status?undefined:scoped?args.target_id as string:args.source_id as string);
         if(status&&('guid' in download?download.guid!==args.guid:true))return {state:'unknown'};
@@ -399,14 +468,31 @@ function stateText(descriptor: Descriptor, state: ExecutionState): string {
     case 'unknown': return uiText('action.unconfirmed', {'0': descriptor.label});
   }
 }
+// These labels describe only material actually returned. Neither a click nor a
+// navigation commit proves that the requested content arrived.
+function returnedMaterial(call: TrackedCall) {
+  if (!call.result || call.record.state !== 'succeeded') return;
+  switch (call.name) {
+    case 'web_search': return 'progress.receivedSearch' as const;
+    case 'browser_workspace_screenshot': return 'progress.receivedScreen' as const;
+    case 'browser_workspace': return call.args.operation === 'read' ? 'progress.receivedPage' as const : undefined;
+    case 'read_page': return 'progress.receivedPage' as const;
+    case 'browser_workspace_action': return call.args.operation === 'observe' ? 'progress.receivedView' as const : undefined;
+    default: return undefined;
+  }
+}
+
 /** Rebuilt from the loaded formal window. Never starts, retries, replays or infers thoughts. */
-export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTurn?: number): {records: Map<number, ExecutionRecord[]>; pendingApprovalKeys: ReadonlySet<string>} {
+export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTurn?: number, fields?:FieldView, liveStep?:number): {
+  records: Map<number, ExecutionRecord[]>; pendingApprovalKeys: ReadonlySet<string>; received?: ReturnType<typeof returnedMaterial>
+} {
   const turns = new Map<number, ExecutionRecord[]>();
   const calls = new Map<string, TrackedCall>();
   const preconditions = new Map<number, TrackedCall[]>();
   const observations = new Map<string,{documentId:string;turn:number;inputEpoch:number}>();
   const ended = new Set<number>(), approvals = new Map<string, string>();
   let activeTurn: number | undefined;
+  const published=fields?.length ? new Map(fields.map(row=>[row[0],row])) : undefined;
   let inputEpoch = 0;
   const set = (call: TrackedCall, state: ExecutionState, text?: string) => {call.record.state = state; call.record.text = text ?? stateText(call.descriptor, state);};
   for (const event of events) {
@@ -415,11 +501,18 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
     if (event.type === 'user/message' && event.data.source?.kind === 'user') {inputEpoch++; preconditions.clear(); observations.clear();}
     if (event.type === 'turn/start') {activeTurn = event.data.turn;}
     else if (event.type === 'tool/call' && !ended.has(event.data.turn)) {
-      const {turn, step: callStep, callId, name} = event.data;
-      if (name === 'skill') continue;
+      const {turn, step: callStep, callId} = event.data;
+      if (event.data.name === 'skill') continue;
       const key = `${turn}:${callStep}:${callId}`;
       if (calls.has(key)) continue;
-      const parsed = argumentObject(event.data.arguments), args = parsed ?? {}, descriptor = describe(name, args);
+      const parsed = argumentObject(event.data.arguments);
+      // A dedicated read-only entry uses the same Native action/observe result.
+      // Normalize only this private projection, never the durable source event.
+      const observation=event.data.name==='browser_workspace_observe'&&!!parsed
+        &&Object.keys(parsed).every(key=>key==='target_id'||key==='target_stamp')
+        &&validWorkspaceQuery({operation:'action',targetId:parsed.target_id,targetStamp:parsed.target_stamp,query:{operation:'observe'}});
+      const name=observation?'browser_workspace_action':event.data.name;
+      const args=observation?{...parsed,operation:'observe'}:parsed??{},descriptor=describe(name,args);
       const proofKey = name==='browser_workspace_action'?observationKey(args.target_id,args.target_stamp,args.ref):undefined;
       const proof = proofKey ? observations.get(proofKey) : undefined;
       const state = activeTurn === turn ? 'running' : 'unknown';
@@ -435,8 +528,17 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
         const receipt = readBrowserNavigationReceipt(resultObject(event));
         if (receipt?.operation === 'navigate') call.command = canonicalCommand(call.name, {...call.args, source_id: receipt.sourceId});
       }
-      const result = outcome(call.name, call.args, call.descriptor, event); set(call, result.state, result.text);
+      const row=published?.get(Number(event.seq));
+      const field=row && row[1]===call.callSeq && call.inputEpoch===inputEpoch ? row[2] : undefined;
+      const result = outcome(call.name, call.args, call.descriptor, event,field);
+      // Download approval precedes dispatch. A generic abort adds no evidence about that decision.
+      if (call.record.state === 'not-approved' && event.data.message.isError && result.state === 'unknown'
+        && isDownloadRequest(call.name, call.args.operation)) continue;
+      set(call, result.state, result.text);
+      if(result.fieldAtObservation)call.record.fieldAtObservation=result.fieldAtObservation;
       call.argumentPreflight = result.argumentPreflight;
+      if(result.argumentPreflight&&['browser_workspace_action','browser_workspace_hover'].includes(call.name))
+        call.command??=canonicalCommand(call.name,call.args,true);
       call.observationPreflight = result.observationPreflight;
       if (result.preflightDocument) call.observedDocument = call.observedDocument && call.observedDocument!==result.preflightDocument
         ? undefined : result.preflightDocument;
@@ -469,9 +571,10 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
       }
       if (result.state === 'not-dispatched' && (call.command !== undefined || call.observationPreflight)) {
         const waiting = preconditions.get(call.record.turn) ?? []; waiting.push(call); preconditions.set(call.record.turn, waiting);
-      } else if (result.confirmed && call.inputEpoch === inputEpoch) {
+      } else if ((result.confirmed || result.workspaceInput) && call.inputEpoch === inputEpoch) {
         // A fresh same-document observation repairs the expired precondition,
-        // not the original input. Other refusals need their complete command.
+        // not the original input. A later real input can resolve a known
+        // no-dispatch refusal only for its complete same-target command.
         const waiting = preconditions.get(call.record.turn);
         for (const earlier of waiting ?? []) if (earlier.inputEpoch === call.inputEpoch
           && earlier.resultSeq !== undefined && earlier.resultSeq < call.callSeq
@@ -501,12 +604,19 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
   }
   // A loaded, unclosed tail is not proof of a running Host. Only the current binding can vouch for live ownership.
   const pendingApprovalKeys = new Set<string>();
+  const previous = new Set<ReturnType<typeof returnedMaterial>>();
   for (const [key, call] of calls) {
+    if (liveTurn !== undefined && liveTurn === activeTurn && call.record.turn === liveTurn && liveStep !== undefined) {
+      if (liveStep === call.record.step + 1) previous.add(call.inputEpoch === inputEpoch ? returnedMaterial(call) : undefined);
+      if (call.record.step >= liveStep) previous.add(undefined);
+    }
     if (call.approval && !call.result && call.record.turn === activeTurn && !ended.has(call.record.turn)) pendingApprovalKeys.add(key);
     if ((call.record.state === 'running' || call.record.state === 'approval')
       && (call.record.turn !== liveTurn || call.record.turn !== activeTurn)) set(call, 'unknown');
   }
-  return {records: turns, pendingApprovalKeys};
+  // A mixed batch cannot be summarized by whichever response arrived last.
+  const received = previous.size === 1 ? previous.values().next().value : undefined;
+  return {records: turns, pendingApprovalKeys, received};
 }
 /** Existing callers retain the same disposable Map projection API. */
 export function projectExecutionRecords(events: readonly TranscriptEvent[], liveTurn?: number): Map<number, ExecutionRecord[]> {

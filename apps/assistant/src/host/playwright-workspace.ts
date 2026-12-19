@@ -1,8 +1,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types';
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
-import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutor, type ToolExecution, type ToolExecutionFailure, type ToolExecutionResult } from '@deepseek-ai/dsh-tools';
+import { installToolPolicy, type ToolPolicy } from './tool-step.ts';
+import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolBatchResult, type ToolExecution, type ToolExecutionFailure, type ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 import { parseWorkspaceActionPreview } from '../browser/action-permission.ts';
 import { PLAYWRIGHT_WORKSPACE_TOOL_PREFIX as prefix } from '../browser/actions.ts';
 import type { BrowserContextProvider } from './browser-context.ts';
@@ -37,10 +37,18 @@ export function hasDeliveredSnapshotBoxes(content: ToolExecutionResult['content'
     && /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,\d+(?:\.\d+)?,\d+(?:\.\d+)?$/.test(node.attributes.box));
 }
 
+function sharedTargetFor(document: WorkspaceDocument | undefined, targets: readonly SharedPlaywrightTarget[],
+  approved?: SharedPlaywrightTarget): SharedPlaywrightTarget | undefined {
+  if (!document?.targetId) return;
+  return targets.find(target => target.targetId === document.targetId
+    && target.documentId.length > 0 && target.url === document.url
+    && (!approved || approved.tabId === target.tabId && approved.documentId === target.documentId
+      && approved.targetId === target.targetId && approved.url === target.url));
+}
+
 export function matchesSharedPlaywrightTarget(document: WorkspaceDocument | undefined,
-  targets: readonly SharedPlaywrightTarget[]): boolean {
-  return !!document?.targetId && targets.some(target => target.targetId === document.targetId
-    && target.documentId.length > 0 && target.url === document.url);
+  targets: readonly SharedPlaywrightTarget[], approved?: SharedPlaywrightTarget): boolean {
+  return !!sharedTargetFor(document, targets, approved);
 }
 const maxBrowserResultBytes = 12_000;
 const truncatedNotice = '网页工具回执已截断。可用 browser_find 查找关键词，或用 browser_snapshot 的 target 或 depth 缩小读取范围。';
@@ -69,6 +77,10 @@ const operations = new Map([
 
 export function actionOutcomeUncertain(error: ToolExecutionFailure['error']): boolean {
   const code = error.info?.code;
+  // DSH distinguishes a missing response from a settled server-side tool error.
+  // Never replay an action whose transport failed in flight.
+  if (code === 'MCP_TIMEOUT' || code === 'MCP_CONNECTION_CLOSED') return true;
+  if (code === 'MCP_SERVER_UNAVAILABLE') return false;
   if (code === TOOL_ABORTED_BEFORE_DISPATCH) return false;
   if (code === TOOL_ABORTED || code === 'TOOL_OUTCOME_UNKNOWN') return true;
   // MCP may flatten the exception into text. Inspect its leading diagnostic,
@@ -168,8 +180,7 @@ export function installPlaywrightWorkspacePolicy(agent: Agent, browser: BrowserC
 function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvider | undefined,
   requestId: () => SessionRequestId | undefined, offerTools: () => boolean, finalizer: ToolTurnFinalizer,
   sharedOnly: boolean, sharedUrls: () => readonly string[], sharedAvailable: () => boolean): void {
-  const executor = new NativeToolExecutor(ctx, () => 1);
-  const documentProbe = createPlaywrightApprovalDocumentProbe(ctx, agent, executor);
+  const documentProbe = createPlaywrightApprovalDocumentProbe(ctx, agent);
   installPlaywrightElementReader(ctx, agent);
   installPlaywrightPDFReader(ctx, agent, requestId);
   // Attached user browsers keep their own download policy; Playwright does not
@@ -201,11 +212,13 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
     for (const message of moved) agent.send(message, 'next-turn', true);
   };
 
-  const policyExecutor: ToolExecutor = {
-    describe(tools) {
-      const input = executor.describe(tools.filter(tool => !isWorkspaceTool(tool.name)
-        || canOffer() && tool.name.startsWith(prefix) && available(tool.name.slice(prefix.length))));
-      return { ...input, schemas: input.schemas.map(schema => {
+  const policyExecutor: ToolPolicy = {
+    serial: true,
+    select(tools) {
+      return tools.filter(tool => !isWorkspaceTool(tool.name)
+        || canOffer() && tool.name.startsWith(prefix) && available(tool.name.slice(prefix.length)));
+    },
+    project(schema) {
         if (coordinateTools.has(schema.name.slice(prefix.length))) return {
           ...schema,
           description: schema.description + ' 坐标为当前主视口左上角起的 CSS 像素。先调用 browser_take_screenshot 获取整视口 CSS 图，或 browser_snapshot({boxes:true}) 获取当前主文档位置，收到回执后再操作；滚动、切标签或操作后须重新观察。',
@@ -228,9 +241,8 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
           properties: Object.fromEntries(Object.entries(properties).filter(([key]) => key !== 'filename')),
           ...Array.isArray(schema.parameters.required)
             ? { required: schema.parameters.required.filter(key => key !== 'filename') } : {} } };
-      }) };
     },
-    async execute(input) {
+    async execute(input, next) {
       if (input.agent === agent) modelBatch++;
       const position = input.log;
       const id = requestId();
@@ -243,10 +255,10 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
       // DSH can claim the message as the next step of that same turn.
       const releaseSteering = signal && input.calls.some(call => call.name.startsWith(prefix) && available(call.name.slice(prefix.length)))
         ? ctx.on('agent/inbox/inserted', ({ message }) => { if (message.source.kind === 'user') steerInFlight(); }) : undefined;
-      let settled: Awaited<ReturnType<typeof executor.execute>>;
+      let settled: ToolBatchResult;
       try {
         if (releaseSteering) steerInFlight();
-        settled = await executor.execute(input);
+        settled = await next();
       } finally {
         releaseSteering?.();
       }
@@ -261,7 +273,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
   ctx.systemPrompt.context({ name: 'aegis.playwright-workspace', order: 212, required: true, interpolate: false,
     text: () => canOffer() ? (sharedOnly ? 'Playwright 工具使用当前 Aegis 共享标签页。只能读取和操作本轮共享的标签；列表中未共享的浏览器标签不能读取或操作。'
         : 'Playwright 工具使用助手的独立浏览器工作区。aegis.browser-turn-context 仅描述用户共享的 Aegis 标签。')
-      + '根据用户任务自主选择是否使用工具，无需 /browser-use 前缀。普通聊天、解释、翻译或处理已给文字可直接完成；已有正文或公开搜索足以回答时使用相应能力。需要实际网页交互或界面取证时使用 Playwright。带有点击、输入或导航的操作仍需要用户单独确认。'
+      + '根据用户任务自主选择是否使用工具，无需 /browser-use 前缀。普通聊天、解释、翻译或处理已给文字可直接完成；已有正文或公开搜索足以回答时使用相应能力。需要实际网页交互或界面取证时使用 Playwright。'
       + '用本轮浏览器返回的证据核实网页事实。用户拒绝、取消或操作结果未知时，停止相关操作并说明状态。' : '' });
 
   ctx.on('tools/pre-execute', async (exec, next) => {
@@ -277,6 +289,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
     if (sharedOnly && !sharedAvailable()) return denied(inactive);
     const args = exec.arguments as Record<string, unknown> | undefined;
     const listOnly = name === 'browser_tabs' && args?.action === 'list';
+    let sharedTarget: SharedPlaywrightTarget | undefined;
     if (sharedOnly && !listOnly) {
       const target = name === 'browser_tabs' && args?.action === 'new' ? undefined
         : await documentProbe.read(AbortSignal.any([exec.signal, signal]),
@@ -290,7 +303,8 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
           if (exec.signal.aborted || signal.aborted) return { kind: 'cancel' };
           return denied('无法核对当前 Playwright 标签是否属于本轮共享页面，已拒绝这一步操作。');
         }
-        if (!matchesSharedPlaywrightTarget(target, sharedTargets))
+        sharedTarget = sharedTargetFor(target, sharedTargets);
+        if (!sharedTarget)
           return denied('当前 Playwright 标签与本轮共享页面的浏览器身份不一致，已拒绝读取或操作。请先调用 browser_tabs(list) 选择共享标签；同网址的其他标签不能替代它。');
       } else if (!sharedUrls().some(url => url === target.url)) {
         return denied('当前 Playwright 标签尚未选中本轮共享页面。请先调用 browser_tabs(list) 查看标签，再调用 browser_tabs(select) 选择与共享页面网址对应的标签。');
@@ -337,34 +351,55 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
       const document = createsTab ? undefined : await documentProbe.read(pending, index, coordinate);
       if (pending.aborted) return { kind: 'cancel' };
       if (!createsTab && !document) return denied(identityUnavailable);
+      if (sharedOnly && (!sharedTarget || !matchesSharedPlaywrightTarget(document, [sharedTarget])))
+        return denied(inactive);
       if (coordinate && !sameWorkspaceViewport(evidence!.document, document)) return denied(staleCoordinates);
-      const detail = JSON.stringify(exec.arguments, null, 2);
-      const preview = parseWorkspaceActionPreview({ operation: operations.get(name),
-        detail: document ? `页面 ${workspaceDocumentLabel(document)}\n${detail}` : detail });
-      const remove = ctx.on('approval/request', async (prompt, delegate) => {
-        if (prompt.agent !== agent || prompt.toolName !== exec.name || prompt.callId !== exec.callId) return delegate();
-        return (await browser.requestActionApproval!({ sessionId: agent.id, requestId: id, signal: pending, workspaceAction: preview })).outcome;
-      }, { prepend: true });
-      try {
-        const outcome = await ctx.approval.request({ agent, toolName: exec.name, callId: exec.callId, signal: pending, reason: '确认独立浏览器的单次操作。' });
-        if (outcome !== 'allowed-once') {
-          refused = id;
-          if (outcome === 'cancelled') return { kind: 'cancel' };
-          return denied(outcome === 'unavailable'
-            ? '网页操作确认界面暂不可用，此操作未执行。已停止本轮独立浏览器操作。'
-            : '这一步未获批准，已停止本轮独立浏览器操作。');
-        }
-      } finally { remove(); }
+      const isolatedInteraction = !sharedOnly && name !== saveLinkTool && operations.has(name)
+        && browser.isolatedInteractionAllowed?.(agent.id, id) === true;
+      if (!isolatedInteraction) {
+        const detail = JSON.stringify(exec.arguments, null, 2);
+        const preview = parseWorkspaceActionPreview({ operation: operations.get(name),
+          detail: document ? `页面 ${workspaceDocumentLabel(document)}\n${detail}` : detail });
+        const remove = ctx.on('approval/request', async (prompt, delegate) => {
+          if (prompt.agent !== agent || prompt.toolName !== exec.name || prompt.callId !== exec.callId) return delegate();
+          return (await browser.requestActionApproval!({ sessionId: agent.id, requestId: id, signal: pending, workspaceAction: preview })).outcome;
+        }, { prepend: true });
+        try {
+          const outcome = await ctx.approval.request({ agent, toolName: exec.name, callId: exec.callId, signal: pending, reason: '确认独立浏览器的单次操作。' });
+          if (outcome !== 'allowed-once') {
+            refused = id;
+            if (outcome === 'cancelled') return { kind: 'cancel' };
+            return denied(outcome === 'unavailable'
+              ? '网页操作确认界面暂不可用，此操作未执行。已停止本轮独立浏览器操作。'
+              : '这一步未获批准，已停止本轮独立浏览器操作。');
+          }
+        } finally { remove(); }
+      }
       if (pending.aborted) return { kind: 'cancel' };
       if (document) {
+        // Sharing may change during approval without cancelling the request or changing the URL.
+        // Refresh native ownership first so the final browser probe follows the asynchronous lookup.
+        let latest: readonly SharedPlaywrightTarget[] = [];
+        if (sharedOnly) {
+          if (!sharedTarget || !browser.sharedPlaywrightTargets || !sharedAvailable()) return denied(inactive);
+          try {
+            latest = await browser.sharedPlaywrightTargets(agent.id, pending);
+          } catch {
+            return pending.aborted ? { kind: 'cancel' } : denied(inactive);
+          }
+          if (pending.aborted) return { kind: 'cancel' };
+        }
         const current = await documentProbe.read(pending, index, coordinate);
         if (pending.aborted) return { kind: 'cancel' };
         if (!current) return denied(identityUnavailable);
+        if (sharedOnly && (!sharedAvailable() || !matchesSharedPlaywrightTarget(current, latest, sharedTarget)))
+          return denied(inactive);
         if (!sameWorkspaceDocument(document, current))
           return denied('批准期间目标文档已变化，此操作未执行。请重新观察并申请新的批准。');
         if (coordinate && !sameWorkspaceViewport(document, current)) return denied(staleCoordinates);
       }
     }
+    if (signal.aborted || exec.signal.aborted || id !== requestId()) return { kind: 'cancel' };
     admitted.set(exec.token, { id, signal, startedAt:Date.now(), observation });
     return next();
   }, { prepend: true });
@@ -451,5 +486,5 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
     return undefined;
   });
   // Register once, after backend hooks, so the common final tool fence runs first.
-  ctx.tools.setExecutor(finalizer.wrap(policyExecutor, executor));
+  installToolPolicy(agent, finalizer.wrap(policyExecutor));
 }

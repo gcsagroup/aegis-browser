@@ -1,7 +1,9 @@
 ---
 name: browser-use
-description: 用户要求实际点击、拖放、滚动、切换或填写网页时使用，支持自然语言任务，无需输入命令。首次操作会确认任务或会话权限；加载此Skill本身不授予权限。普通聊天、只读网页和解释操作方法不需要使用。
+description: 用户要求实际点击、拖放、滚动、切换或填写网页时使用，支持自然语言任务，无需输入命令。按本轮工具目录选择独立工作页或共享网页通路，先观察再操作；具体范围以工具回执为准，加载此Skill本身不授予权限。普通聊天、只读网页和解释操作方法不需要使用。
 ---
+
+核对用户要的结果时，分清操作和页面现状。填写看原控件的 field_value，field_value_at_observation 为 mismatched 表示观察时值不符。候选项、标签或旧内容不能证明已填好。搜索看相符的结果区或明确空结果。独立工作页还在加载且知道要等的文字时，可用 read 的 find 查询并传 wait_for_match=true。检查命中位置，推荐栏也可能出现同样的词。未看到不等于没有。只打开了带条件的网址，就按看到的内容回答，别声称点过或填过。证据冲突时先核实，不能重复提交。
 
 先按本轮实际提供的工具选择通路。提供 browser_workspace / browser_workspace_action 时，它们负责本会话独立工作页：用 list 取得真实 target_id / target_stamp，再用 observe 观察；click、fill、scroll 使用同一页的最新 ref。共享来源的 capabilities.pageActions=false 不代表独立工作页不能操作，也不需要因为没有 browser_action 就声称没有点击能力。工具拒绝时按其真实原因处理，不能把某个链接被拒扩大成全部浏览器操作都不可用。
 

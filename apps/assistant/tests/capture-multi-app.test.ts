@@ -36,7 +36,7 @@ async function setup(t: TestContext, independentView = false) {
     }
     throw new Error('Unexpected capture method');
   };
-  const routing = independentView ? conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const routing = independentView ? conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     workspaceReply(p){assert.equal(p.operation,'control');return {version:1,operation:'control',epoch:'capture-test-control',phase:'assistant'};},
     captureReply, bindReply(reply,p){return p.currentSource ? {...reply,currentSource:{status:'ready',page:{targetId:p.currentSource.sourceId,
       targetStamp:p.currentSource.sourceStamp,url:'https://capture.test/current',title:'Current B',documentId:'document-B'}}} : reply;}}) : undefined;
@@ -57,6 +57,14 @@ async function setup(t: TestContext, independentView = false) {
     // 会话编号先于原生绑定写入。等用户真正能打开添加菜单再切换网页。
     await page.wait(() => !!page.sessionId && page.element('loading-state').hidden
       && !page.button('capture-region').hidden && !page.button('capture-region').disabled, 'native screenshot ready');
+    if (routing) {
+      // A provisional tab binding can render before the independent chat is confirmed.
+      const initial = page.sessionId;
+      await page.wait(() => !page.button('new').disabled && !!routing.fact(surfaceId).sessionId,
+        'independent conversation initialized');
+      assert.equal(routing.fact(surfaceId).sessionId, initial);
+      assert.equal(page.sessionId, initial);
+    }
     return page;
   };
   t.after(async () => { for (const page of pages) await page.close(); await app.dispose(); await host.fiber.dispose(); await native.close(); await rm(dataRoot, { recursive: true, force: true }); });

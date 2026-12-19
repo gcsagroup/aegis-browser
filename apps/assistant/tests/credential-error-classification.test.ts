@@ -68,12 +68,12 @@ test('a bad default catalog route stays isolated and an explicitly selected heal
  t.after(async()=>{await page?.close();await app?.dispose();await host.fiber.dispose();await removeRoot(root);});const settings=createModelSettings(host),initial=await settings.handle({op:'state'});assert.ok(initial.ok&&initial.state);
  const draft={name:'Bad credential route',api:'openai-completions',baseURL:server.baseURL,auth:'key'as const,apiKey:'TEST_ONLY_中文_KEY',models:[{id:'fixture',contextWindow:32768,maxTokens:128,images:false}]};
  const bad=await settings.handle({op:'save',draft,revision:initial.state.revision});assert.ok(bad.ok&&bad.state);const badId=bad.state.providers[0]!.id;
- const catalog=await host.sessionController.modelCatalog();assert.equal(catalog.groups.length,0);assert.equal(catalog.failures.length,1);assert.equal(catalog.failures[0]!.id,badId);assert.equal(server.count(),0);
+ const catalog=await host.modelController.catalog();assert.equal(catalog.groups.length,0);assert.equal(catalog.failures.length,1);assert.equal(catalog.failures[0]!.id,badId);assert.equal(server.count(),0);
  const token='7'.repeat(64);app=await listenAssistantApp(host,token);page=await openAppTestPage({origin:app.origin,token});const ui=page;
  await ui.wait(()=>!!ui.sessionId&&!ui.button('model-toggle').disabled,'failed catalog still has a usable picker');const sid=ui.sessionId;ui.edit('7加8呢');assert.equal(ui.button('send').disabled,true,'bad default is not advertised as usable');ui.button('model-toggle').click();
  const hint=ui.element('model-picker').querySelector('.model-picker-hint');assert.ok(hint);assert.equal(hint.textContent,'有模型连接暂不可用，请打开设置检查。');assert.doesNotMatch(ui.element('model-picker').textContent!,/尚未配置模型|TEST_ONLY|AEGIS_MODEL/);
  const fresh=await settings.handle({op:'state'});assert.ok(fresh.ok&&fresh.state);const good=await settings.handle({op:'save',draft:{...draft,name:'Healthy route',apiKey:'TEST_ONLY_VALID_KEY'},revision:fresh.state.revision});assert.ok(good.ok&&good.state);const goodId=good.state.providers.find(p=>p.id!==badId)!.id;
- const mixed=await host.sessionController.modelCatalog();assert.deepEqual(mixed.groups.map(g=>g.id),[goodId]);assert.deepEqual(mixed.failures.map(f=>f.id),[badId]);assert.equal(server.count(),0);
+ const mixed=await host.modelController.catalog();assert.deepEqual(mixed.groups.map(g=>g.id),[goodId]);assert.deepEqual(mixed.failures.map(f=>f.id),[badId]);assert.equal(server.count(),0);
  ui.dom.window.dispatchEvent(new ui.dom.window.Event('focus'));await ui.wait(()=>ui.element('model-picker').querySelectorAll('[role="menuitemradio"]').length===1,'healthy route is selectable despite the other failed catalog');
  const beforeChoice=await settings.handle({op:'state'});assert.ok(beforeChoice.ok&&beforeChoice.state);assert.equal(beforeChoice.state.default.provider,badId,'the healthy route must not silently replace the bad default');const healthyChoice=[...ui.element('model-picker').querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(button=>button.dataset.modelKey===goodId+'/fixture');assert.ok(healthyChoice,'select the exact healthy provider, not a same-named model');healthyChoice.click();await ui.wait(()=>!ui.button('send').disabled,'explicit healthy choice is formally confirmed');ui.button('send').click();
  await ui.wait(()=>ui.rows('assistant').some(text=>text?.includes('15'))&&ui.button('stop').hidden,'healthy route completes after explicit choice');assert.equal(ui.sessionId,sid);assert.equal(server.count(),1);assert.deepEqual(ui.errors,[]);
@@ -85,4 +85,12 @@ for(const [code,expected]of [['INVALID_CREDENTIAL',/Key.*格式/],['MISSING_CRED
  const root=await rootFor();t.after(()=>removeRoot(root));const sink=createModelRequestDiagnosticSink(root,root)!;await sink({phase:'model-finish',streamId:1,time:2,elapsedMs:1,finishKind:'error',code});await sink.flush();
  const lines=(await readFile(join(root,'runtime/model-request-facts.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));assert.equal(lines[0].code,code);
  const progress=taskProgress({searches:[],reads:[],tools:[],readCount:0,thinking:false,compacting:false,hasContext:false,modelRetry:{phase:'waiting',retry:1,maxRetries:1,code}});assert.match(progress,expected);assert.doesNotMatch(progress,/模型服务暂时不可用/);
+});
+test('billing failures are distinct from rate limits and never echo payloads', () => {
+  for (const message of ['402 Payment Required TEST_SECRET','HTTP 402','{"code":"insufficient_balance"}']) {
+    assert.match(modelFailureNotice('UNKNOWN',message),/余额不足/);
+    assert.doesNotMatch(modelFailureNotice('UNKNOWN',message),/TEST_SECRET/);
+  }
+  assert.equal(modelFailureNotice('RATE_LIMIT','429 request 402'),modelFailureNotice('RATE_LIMIT'));
+  assert.equal(modelFailureNotice('TRANSPORT','port 402'),modelFailureNotice('TRANSPORT'));
 });

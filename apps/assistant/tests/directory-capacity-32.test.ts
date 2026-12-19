@@ -26,7 +26,7 @@ const encode = (frame: Packet) => {
  * to test Native pins32. Production Native acceptance needs its own C++ tests. */
 function harness(t: TestContext, caps: Capabilities | null = {sharedDirectoryVersion: 1, sharedDirectoryLimit: 32}) {
   const n = conversationNative({conversationLifecycleVersion: 1, quoteSharingVersion: 1,
-    workspaceVersion: 1, workspaceActionsVersion: 1, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
+    workspaceVersion: 1, workspaceActionsVersion: 2, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
     linkedReadSupported: true, linkedViewReadVersion: 3,
     pageReply() {return {text, page: {contentVersion: 'd'.repeat(64), totalBytes: text.length,
       scanTruncated: false, offset: 0, endOffset: text.length, nextOffset: null,

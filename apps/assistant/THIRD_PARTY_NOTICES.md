@@ -99,4 +99,4 @@ SOFTWARE.
 - officeparser 8.7.1: MIT, https://github.com/harshankur/officeParser ; installed package LICENSE must accompany distributions.
 - pdf-lib 1.17.1 and @pdf-lib/fontkit 1.1.1: MIT; preserve installed package licenses.
 - Noto Sans SC: SIL Open Font License 1.1. Font asset and full license are under assets/fonts/. Source: https://github.com/google/fonts/tree/main/ofl/notosanssc .
-- DSH session-log-export 0.2.2-rc.1: MIT; fixed version and integrity are recorded in pnpm-lock.yaml.
+- DSH session-log-export 0.3.0-rc.2: MIT; fixed version and integrity are recorded in pnpm-lock.yaml.

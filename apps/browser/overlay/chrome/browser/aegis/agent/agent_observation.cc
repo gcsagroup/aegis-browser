@@ -697,9 +697,11 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
     bool keep;
     bool primary;
     bool can_hint;
+    size_t next_in_document = kNoParent;
   };
   struct Frame {
     size_t entry;
+    size_t depth = 1;
     int next_child = 0;
   };
 
@@ -717,7 +719,17 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
   std::vector<Frame> stack{{0}};
   size_t scanned = 1;
   bool scan_truncated = false;
-  while (!stack.empty()) {
+  // Spend the existing scan budget on the current viewport first. An
+  // offscreen parent can still have a visible child (e.g. positioned content),
+  // so defer its descendants without dropping them or resetting their depth.
+  std::vector<Frame> deferred;
+  size_t resume = 0;
+  size_t previous = 0;
+  while (!stack.empty() || resume < deferred.size()) {
+    if (stack.empty()) {
+      stack.push_back(deferred[resume++]);
+      previous = stack.back().entry;
+    }
     auto& frame = stack.back();
     const auto& entry = entries[frame.entry];
     const auto& attributes = entry.node->content_attributes();
@@ -727,7 +739,7 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
       stack.pop_back();
       continue;
     }
-    if (stack.size() >= kMaxViewportObservationDepth) {
+    if (frame.depth >= kMaxViewportObservationDepth) {
       scan_truncated = true;
       stack.pop_back();
       continue;
@@ -750,7 +762,19 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
                        IsKnownVisible(child->content_attributes()),
                        entry.can_hint &&
                            AllowsRootScrollHint(child->content_attributes())});
-    stack.push_back({entries.size() - 1});
+    // Splice delayed branches after their parent, preserving document order
+    // for both output and offscreen link text, independent of scan order.
+    const size_t index = entries.size() - 1;
+    entries[index].next_in_document = entries[previous].next_in_document;
+    entries[previous].next_in_document = index;
+    previous = index;
+    if (!child->children_nodes_size())
+      continue;
+    const Frame next{index, frame.depth + 1};
+    if (entries[index].keep)
+      stack.push_back(next);
+    else
+      deferred.push_back(next);
   }
   // Post-order propagation retains only the ancestors required by a selected
   // descendant. It never selects an offscreen ancestor's other descendants.
@@ -788,7 +812,7 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
   // Preserve DOM order within each phase: visible dialogs, other known-visible
   // nodes, then the existing unknown-geometry fallback. All caps stay intact.
   for (int phase = 0; phase < 3; ++phase) {
-    for (size_t i = 0; i < entries.size(); ++i) {
+    for (size_t i = 0; i != kNoParent; i = entries[i].next_in_document) {
       const auto& entry = entries[i];
       const int priority = dialog_priority[i] ? 0 : entry.primary ? 1 : 2;
       if (!entry.keep || priority != phase)
@@ -848,7 +872,8 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
       }
       return true;
     };
-    for (const auto& entry : entries) {
+    for (size_t i = 0; i != kNoParent; i = entries[i].next_in_document) {
+      const auto& entry = entries[i];
       const auto& a = entry.node->content_attributes();
       if (a.has_anchor_data()) {
         const int id = a.common_ancestor_dom_node_id();

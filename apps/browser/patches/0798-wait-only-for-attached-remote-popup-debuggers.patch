@@ -1,0 +1,112 @@
+From 31173110c9f6ffb13441f432d87773ec78393f30 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:29 +0800
+Subject: [PATCH] Aegis: wait only for attached remote popup debuggers
+
+---
+ content/browser/devtools/devtools_instrumentation.cc |  4 ++--
+ content/browser/devtools/devtools_instrumentation.h  |  2 +-
+ content/browser/devtools/protocol/target_handler.cc  | 12 ++++++++++--
+ content/browser/devtools/protocol/target_handler.h   |  3 ++-
+ .../browser/renderer_host/render_frame_host_impl.cc  |  6 ++++--
+ 5 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/content/browser/devtools/devtools_instrumentation.cc b/content/browser/devtools/devtools_instrumentation.cc
+index e098b09..16cb830 100644
+--- a/content/browser/devtools/devtools_instrumentation.cc
++++ b/content/browser/devtools/devtools_instrumentation.cc
+@@ -1647,11 +1647,11 @@ void ThrottleWorkerMainScriptFetch(
+   }
+ }
+ 
+-bool ShouldWaitForDebuggerInWindowOpen() {
++bool ShouldWaitForDebuggerInWindowOpen(WebContents* popup) {
+   for (auto* browser_agent_host : BrowserDevToolsAgentHost::Instances()) {
+     for (auto* target_handler :
+          protocol::TargetHandler::ForAgentHost(browser_agent_host)) {
+-      if (target_handler->ShouldThrottlePopups()) {
++      if (target_handler->ShouldThrottlePopups(popup)) {
+         return true;
+       }
+     }
+diff --git a/content/browser/devtools/devtools_instrumentation.h b/content/browser/devtools/devtools_instrumentation.h
+index 2d540b7..7433945 100644
+--- a/content/browser/devtools/devtools_instrumentation.h
++++ b/content/browser/devtools/devtools_instrumentation.h
+@@ -470,7 +470,7 @@ void ThrottleWorkerMainScriptFetch(
+     const GlobalRenderFrameHostId& ancestor_render_frame_host_id,
+     scoped_refptr<DevToolsThrottleHandle> throttle_handle);
+ 
+-bool ShouldWaitForDebuggerInWindowOpen();
++bool ShouldWaitForDebuggerInWindowOpen(WebContents* popup);
+ 
+ void WillStartDragging(FrameTreeNode* main_frame_tree_node,
+                        const DropData& drop_data,
+diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
+index d7b5f7d..e253d93 100644
+--- a/content/browser/devtools/protocol/target_handler.cc
++++ b/content/browser/devtools/protocol/target_handler.cc
+@@ -1227,8 +1227,16 @@ bool TargetHandler::ShouldWaitForDebuggerOnStart(
+   return it != auto_attach_related_targets_.end() && it->second;
+ }
+ 
+-bool TargetHandler::ShouldThrottlePopups() const {
+-  return auto_attach_;
++bool TargetHandler::ShouldThrottlePopups(WebContents* popup) const {
++  if (!auto_attach_ || !root_session_->GetClient()->IsRemoteDebuggingClient())
++    return auto_attach_;
++  if (!popup || !wait_for_debugger_on_start_)
++    return false;
++  for (const auto& [target, session] : auto_attached_sessions_) {
++    if (target->GetWebContents() == popup)
++      return true;
++  }
++  return false;
+ }
+ 
+ void TargetHandler::DisableAutoAttachOfServiceWorkers() {
+diff --git a/content/browser/devtools/protocol/target_handler.h b/content/browser/devtools/protocol/target_handler.h
+index 6c64cfa..be5d256 100644
+--- a/content/browser/devtools/protocol/target_handler.h
++++ b/content/browser/devtools/protocol/target_handler.h
+@@ -24,6 +24,7 @@
+ 
+ namespace content {
+ 
++class WebContents;
+ class DevToolsAgentHostImpl;
+ class DevToolsSession;
+ 
+@@ -59,7 +60,7 @@ class TargetHandler : public DevToolsDomainHandler,
+   void Wire(UberDispatcher* dispatcher) override;
+   Response Disable() override;
+ 
+-  bool ShouldThrottlePopups() const;
++  bool ShouldThrottlePopups(WebContents* popup) const;
+ 
+   // This is to support legacy protocol, where an autoattacher on service worker
+   // targets would not auto-attach service workers.
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index b4b94a6..b1eb71e 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -11062,8 +11062,8 @@ void RenderFrameHostImpl::CreateNewWindow(
+   new_rwh->BindFrameWidgetInterfaces(std::move(params->frame_widget_host),
+                                      std::move(params->frame_widget));
+ 
+-  bool wait_for_debugger =
+-      devtools_instrumentation::ShouldWaitForDebuggerInWindowOpen();
++  // The popup has not been shown to DevTools yet.
++  bool wait_for_debugger = false;
+ 
+   // NOTE: after the call to ShowCreatedWindow() below it's possible that
+   // new_frame_tree, new_main_rfh, and new_main_rwh will all have been destroyed
+@@ -11115,6 +11115,8 @@ void RenderFrameHostImpl::CreateNewWindow(
+       this, routing_id, params->disposition, *params->features,
+       params->consumes_user_activation);
+ 
++  reply->wait_for_debugger =
++      devtools_instrumentation::ShouldWaitForDebuggerInWindowOpen(shown_contents);
+   // Cannot populate window geometry until after ShowCreatedWindow().
+   if (shown_contents) {
+     if (auto* shown_rfh = shown_contents->GetPrimaryMainFrame()) {

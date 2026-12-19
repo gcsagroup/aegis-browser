@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
 import {conversationNative} from './support/conversation-native.ts';
+import {workspaceReadFeedback} from '../src/host/workspace-read-feedback.ts';
 import {parseWorkspaceList, parseWorkspaceReceipt, validWorkspaceQuery} from '../src/browser/workspace.ts';
 import type {BrowserContextPreparation} from '../src/host/browser-context.ts';
 
@@ -12,8 +13,8 @@ const receipt = (operation: 'open' | 'navigate' | 'show' = 'open') => ({version:
   navigation: operation === 'show' ? {status: 'not-requested'} : {status: 'committed', url: page.url},
   presentation: {status: operation === 'show' ? 'shown' : 'background'}});
 
-async function setup(t: TestContext, reply: (payload: Record<string, any>) => unknown, version = 1,previewVersion?:number) {
-  const h = conversationNative({workspaceVersion: version,workspacePreviewVersion:previewVersion, workspaceReply: reply});
+async function setup(t: TestContext, reply: (payload: Record<string, any>) => unknown, version = 1,previewVersion?:number, controlVersion?:number, close = false) {
+  const h = conversationNative({tabCommandReply: close ? () => assert.fail("source command") : undefined, workspaceVersion: version,workspacePreviewVersion:previewVersion, workspaceReply: reply,workspaceControlVersion:controlVersion});
   t.after(() => h.native.close());
   h.native.browser.configureSessions({async createSession() {throw Error('Unexpected session creation');}, async verifySession() {}});
   h.native.addTab({tabId: 'user-page', documentId: 'user-document', bindingSessionId: 'user-chat', sharedSessionIds: []});
@@ -23,6 +24,54 @@ async function setup(t: TestContext, reply: (payload: Record<string, any>) => un
   const signal = await h.native.browser.bindConversationRequest(surface.id, 'work-chat', 'work-request', view.stamp, 'http-owner');
   const request = {sessionId: 'work-chat', requestId: 'work-request', signal: AbortSignal.timeout(5000)} as BrowserContextPreparation;
   return {...h, surface, signal, request, work: h.native.browser.workspace.bind(h.native.browser, request)};
+}
+
+for (const mode of ['same', 'normal', 'wrong-tab', 'wrong-request', 'same-stamp', 'moved', 'reloaded',
+    'expired-again', 'no-epoch', 'offset', 'version', 'unready', 'unknown', 'wrong-reason', 'extra']) {
+  test('initial workspace read refresh / ' + mode, async t => {
+    const sent: Record<string, any>[] = [];
+    const next = {...page, targetStamp: 'stamp-B'};
+    const h = await setup(t, payload => {
+      sent.push(payload);
+      if (mode !== 'normal' && (sent.length === 1 || mode === 'expired-again')) {
+        return {version:1, operation:'read', dispatch:mode === 'unknown' ? 'unknown' : 'not-dispatched',
+          failureCode:mode === 'wrong-reason' ? 'scope-mismatch' : 'stale-document',
+          targetStamp:mode === 'wrong-request' ? 'bad' : payload.targetStamp,
+          ...mode === 'extra' ? {text:'unverified'} : {},
+          page:{...next, ...mode === 'wrong-tab' ? {targetId:'different'} : {},
+            ...mode === 'same-stamp' ? {targetStamp:page.targetStamp} : {},
+            ...mode === 'unready' ? {documentId:null} : {}}};
+      }
+      const text = 'Live';
+      return {version:1, sessionId:payload.sessionId, tabId:page.targetId, profileId:'fixture-profile',
+        windowId:'fixture-window', url:mode === 'moved' ? 'https://example.test/changed' : page.url,
+        title:page.title, documentId:mode === 'reloaded' ? 'document-B' : page.documentId,
+        capturedAt:new Date().toISOString(), text, truncated:false,
+        page:{contentVersion:'a'.repeat(64), totalBytes:4, scanTruncated:false, offset:0, endOffset:4,
+          nextOffset:null, nextSectionIndex:null, text, matchCount:0, matches:[], sections:[], status:'complete'}};
+    }, 1, undefined, mode === 'no-epoch' ? undefined : 1);
+    const request = {...h.request, workspaceControlEpoch:mode === 'no-epoch' ? undefined : 'epoch-A'};
+    const args = {operation:'read', targetId:page.targetId, targetStamp:page.targetStamp,
+      query:{kind:'read', offset:mode === 'offset' ? 1 : 0,
+        ...mode === 'version' ? {contentVersion:'a'.repeat(64)} : {}}} as const;
+    const result = h.native.browser.workspace(request, args);
+    if (mode === 'same' || mode === 'normal') {
+      const data = await result;
+      assert.equal(data.operation,'read');
+      const projected = JSON.parse(workspaceReadFeedback(JSON.stringify(data), 'read',
+        {target_id:page.targetId, target_stamp:page.targetStamp}));
+      assert.equal(projected.view.text,'Live');
+      assert.equal(projected.observeQuery.target_stamp,mode === 'normal' ? page.targetStamp : next.targetStamp);
+    } else await assert.rejects(result);
+    const stamps = ['same','moved','reloaded','expired-again'].includes(mode) ? ['stamp-A','stamp-B'] : ['stamp-A'];
+    assert.deepEqual(sent.map(x=>x.targetStamp), stamps);
+    for (const msg of sent) {
+      assert.equal(msg.controlEpoch,request.workspaceControlEpoch);
+      assert.equal(msg.targetId,page.targetId);
+      assert.deepEqual(msg.query,args.query);
+      assert.equal(msg.token,sent[0].token);
+    }
+  });
 }
 
 for(const previewVersion of [undefined,1,2])test(`workspace preview capability uses only its live View handshake: ${previewVersion??'absent'}`,async t=>{
@@ -139,3 +188,41 @@ test('unknown workspace version stays unavailable and formal End rejects late wo
   assert.equal(h.signal.aborted, true);
   assert.equal(h.native.browser.workspaceAvailable('work-chat', 'work-request'), false);
 });
+
+for (const direct of [false,true]) for (const mode of ['closed','close-requested','reject','missing','changed','cancel'] as const) {
+  if (direct && mode==='reject') continue;
+  test('workspace close / '+(direct?'assistant-owned / ':'')+mode, async t => {
+    const calls: string[] = [];
+    const cancel = new AbortController();
+    const h = await setup(t, p => {
+      calls.push(p.operation);
+      if (p.operation === 'list') return listing();
+      if (p.operation === 'prepare-workspace-close') {
+        if(direct && mode==='cancel')cancel.abort();
+        assert.deepEqual(p.targets,[{sourceId: page.targetId, stamp: page.targetStamp}]);
+        return {challenge:'12345678-1234-1234-1234-123456789abc',
+          targets: mode === 'changed' ? [{sourceId:page.targetId, stamp:'replacement'}] : p.targets,
+          preview:{tabs:[{title:'Work',origin:'https://example.test'}]}};
+      }
+      if (p.operation === 'discard-workspace-close') return {discarded:true};
+      assert.equal(p.operation,'workspace-close');
+      return {kind:'aegis-browser-tabs',operation:'close',results:[{sourceId:page.targetId,status:mode}]};
+    },1,undefined,undefined,true);
+    const browser=h.native.browser;
+    browser.setActionApprovalResponder(async (origin,surface,request) => {
+      assert.equal(direct,false,'owned tabs must not prompt');
+      assert.equal(origin,'http-owner');
+      assert.equal(surface,h.surface.id);
+      assert.equal(request.browserTabsClose?.targets[0]?.sourceId,page.targetId);
+      if(mode==='cancel')cancel.abort();
+      return {outcome:mode==='reject'?'rejected':'allowed-once'};
+    });
+    const result=browser.closeWorkspaceTabs({...h.request,signal:cancel.signal},
+      [mode==='missing'?'user-page':page.targetId],'call-1',direct?'assistant-owned':(_,answer)=>answer());
+    if(mode==='missing'||mode==='changed'||mode==='cancel') await assert.rejects(result);
+    else if(mode==='reject')assert.equal((await result as {status:string}).status,'not-dispatched');
+    else assert.deepEqual(await result,{kind:'aegis-browser-tabs',operation:'close',results:[{sourceId:page.targetId,status:mode}]});
+    assert.deepEqual(calls,mode==='missing'?['list']:['list','prepare-workspace-close',
+      mode==='closed'||mode==='close-requested'?'workspace-close':'discard-workspace-close']);
+  });
+}

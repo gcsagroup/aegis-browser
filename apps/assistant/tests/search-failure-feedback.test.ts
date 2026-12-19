@@ -15,6 +15,17 @@ function setup(t:TestContext){
   return {dom,view,opened,button:()=>view.element.querySelector<HTMLButtonElement>('.source-toggle')!,status:()=>view.element.querySelector<HTMLElement>('.search-status')};
 }
 
+test('completed answers suppress only the standalone retrieval warning, including across version switches', t=>{
+  const {view,status,button}=setup(t);
+  for(const evidence of [{searches:[failed()]},{searches:[],pageReadFailed:true}]){
+    view.update(evidence,false,undefined,true);
+    assert.equal(view.element.hidden,true);assert.equal(status()!.textContent,'');
+    view.update(evidence);assert.equal(status()!.hidden,false);assert.ok(status()!.textContent);
+    view.update({searches:[failed(),actual]},false,undefined,true);
+    assert.equal(button().hidden,false);assert.equal(view.element.querySelectorAll('a').length,1);
+  }
+});
+
 test('a search failure with no material is visible without offering an empty sources dialog',t=>{
   const {view,button,status,opened}=setup(t),evidence={searches:[failed()]};view.update(evidence);
   assert.equal(hasViewableEvidence(evidence),false);assert.equal(view.element.hidden,false);

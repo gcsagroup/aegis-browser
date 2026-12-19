@@ -11,7 +11,17 @@ export function parseDeploymentConfig(input: unknown): DeploymentConfig {
   if (value.mode !== 'services-only') throw new Error('Unsupported assistant deployment mode');
   if (Object.keys(value).some(key => !['mode', 'search', 'firecrawlMcp', 'documentResearch'].includes(key)))
     throw new Error('Unknown service-only deployment field');
-  return Object.freeze({mode: 'services-only', ...parseAssistantServices(value)});
+  const services = parseAssistantServices(value);
+  const {search, firecrawlMcp} = services;
+  // Only the public Local deployment gets this default. A deployment can
+  // explicitly opt out without disabling search or changing the MCP peer.
+  if (search?.provider === 'exa-mcp' && search.recoverPublicResults === undefined
+      && firecrawlMcp?.args.includes('--public-only')
+      && (!firecrawlMcp.tools || firecrawlMcp.tools.includes('firecrawl_scrape'))) {
+    return Object.freeze({mode: 'services-only', ...services,
+      search: Object.freeze({...search, recoverPublicResults: true})});
+  }
+  return Object.freeze({mode: 'services-only', ...services});
 }
 /** Existing DSH settings/credentials own user models. Services do not create a default route. */
 export function deploymentHostOptions(dataRoot: string, config: DeploymentConfig): AssistantHostOptions {

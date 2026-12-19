@@ -30,7 +30,7 @@ export function searchDisplay(meta: unknown, completedAt: number, error?: string
   return { sources, truncated: value.truncated, completedAt, ...value.answer ? { notice: value.answer as string } : {} };
 }
 
-export function renderSearchDisplay(target: HTMLElement, display: SearchDisplay, openLink: (url: string) => void, embedded = false): void {
+export function renderSearchDisplay(target: HTMLElement, display: SearchDisplay, openLink: (url: string, newTab?: boolean) => void, embedded = false): void {
   const document = target.ownerDocument;
   const details = document.createElement(embedded ? 'section' : 'details'); details.className = 'search-sources';
   const summary = document.createElement(embedded ? 'h3' : 'summary');
@@ -51,7 +51,7 @@ export function renderSearchDisplay(target: HTMLElement, display: SearchDisplay,
     anchor.textContent = source.title || new URL(source.url).hostname;
     const activate = (event: MouseEvent) => {
       event.preventDefault();
-      if (anchor.isConnected && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) openLink(source.url);
+      if (anchor.isConnected && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) openLink(source.url, event.ctrlKey || event.metaKey || event.button === 1);
     };
     anchor.addEventListener('click', activate); anchor.addEventListener('auxclick', activate); row.append(anchor);
     if (source.snippet) { const snippet = document.createElement('p'); snippet.textContent = source.snippet; row.append(snippet); }
