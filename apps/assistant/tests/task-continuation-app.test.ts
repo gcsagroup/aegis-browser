@@ -164,10 +164,10 @@ test('an empty failed task uses composer play instead of an answer-row continuat
 
 test('only the latest failed formal turn offers composer continuation and completed chat keeps text regeneration alone', { timeout: 30_000 }, async t => {
   const h = await setup(t); h.model.plan.push(fail); const page = await h.open(); await send(page, '原始任务');
-  await page.wait(() => page.button('stop').hidden && page.element('status').classList.contains('error')
+  await page.wait(() => page.button('stop').hidden && !!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error')
     && !!page.element('messages').querySelector('.retry-answer:not([hidden]):not(:disabled)'), 'failed task', true);
   await page.wait(() => !!continueButton(page) && !continueButton(page)!.disabled && page.button('stop').hidden
-    && page.element('status').classList.contains('error'), 'failed task continuation control enabled', true);
+    && !!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error'), 'failed task continuation control enabled', true);
   const continueTask = continueButton(page);
   assert.ok(continueTask && !continueTask.hidden, 'the latest machine-classified failed turn exposes task continuation');
   assert.equal(continueTask.ariaLabel, '继续任务'); assert.match(page.element('messages').querySelector<HTMLButtonElement>('.retry-answer')!.title, /文字.*原问题资料|原问题资料.*文字/);
