@@ -1,4 +1,4 @@
-import {open} from 'node:fs/promises';
+import {openAsBlob} from 'node:fs';
 import {join} from 'node:path';
 import type {Browser, Page} from 'playwright-core';
 import type {BrowserActionResult} from './actions.ts';
@@ -88,11 +88,11 @@ export class WorkpageObserver {
       for(const context of browser.contexts())context.on('dialog',()=>{});
       return browser;
     }
-    const file=await open(join(this.profileRoot,'DevToolsActivePort'),'r');
-    const identity=Buffer.alloc(256);
-    const {bytesRead}=await file.read(identity).finally(()=>file.close());
-    if(bytesRead===identity.length)throw Error('Oversized local browser identity');
-    const [port,path]=identity.toString('utf8',0,bytesRead).trim().split(/\r?\n/);
+    // Only the startup profile owns this file. A rewrite during the read
+    // invalidates the file-backed Blob rather than mixing two endpoints.
+    const identity=await openAsBlob(join(this.profileRoot,'DevToolsActivePort'));
+    if(identity.size>=256)throw Error('Oversized local browser identity');
+    const [port,path]=Buffer.from(await identity.arrayBuffer()).toString('utf8').trim().split(/\r?\n/);
     if(!/^[1-9]\d{0,4}$/.test(port)||!/^\/devtools\/browser\/[a-f0-9-]{36}$/i.test(path))throw Error('Invalid local browser identity');
     const local=new URL(this.endpoint);
     if(!['127.0.0.1','[::1]'].includes(local.hostname)||local.protocol!=='http:'||local.port!==port)

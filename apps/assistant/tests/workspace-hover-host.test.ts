@@ -69,7 +69,7 @@ for(const version of [undefined,2,1])test(`official Host hover schema and exact 
     assert.equal(!!tool,version===1,'old/unknown handshake must not advertise a pointer effect');
     const ordinary=options.tools?.find(tool=>tool.name==='browser_workspace_action');assert.ok(ordinary);
     const parameters=ordinary.parameters as {properties?:{operation?:{enum?:unknown}}};
-    assert.deepEqual(parameters.properties?.operation?.enum,['observe','click','fill','scroll']);
+    assert.deepEqual(parameters.properties?.operation?.enum,['observe','click','fill','scroll','drag']);
     if(version!==1){yield* answer('仍可普通回答');return;}
     assert.ok(tool);assert.deepEqual(Object.keys(tool.parameters.properties??{}).sort(),['node_id','ref','target_id','target_stamp']);
     if(step===0){yield* call('old-tool-hover','browser_workspace_action',{operation:'hover',...args()});return;}
