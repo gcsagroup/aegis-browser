@@ -1,5 +1,6 @@
 """用真实的嵌套 Git 仓库验证 Windows 启动器的同步、重试及构建失败边界。"""
 
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,42 @@ from unittest.mock import patch
 import windows_browser as launcher
 from chromium_access_gtests import command_argv, run_process, tool
 from windows_browser_sync import checked_path, git
+
+
+class VaultBuildTests(unittest.TestCase):
+    """校验构建器的程序选择与命令参数，测试期间不执行 Cargo。"""
+
+    def test_cargo_proxy_uses_its_entry_name(self):
+        script = launcher.PROJECT / "apps/browser/overlay/chrome/browser/ui/webui/aegis/build_vault.py"
+        spec = importlib.util.spec_from_file_location("build_vault", script)
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(builder.subprocess, "run") as run:
+            root = Path(tmp).resolve()
+            exe = root / "cargo.exe"
+            (root / "rustup.exe").touch()
+            # 模拟 rustup 的标准代理。Windows 普通用户可能没有创建链接权限。
+            try:
+                exe.symlink_to("rustup.exe")
+            except PermissionError:
+                self.skipTest("当前系统未授权创建符号链接")
+            out = root / "build & test" / "bridge.lib"
+            library = out.parent / "vault-cargo/x86_64-pc-windows-msvc/release/aegis_vault_bridge.lib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"fixture")
+            args = (root, out, root, root, root, "static")
+            with patch.dict(os.environ, {"PATH": "."}), self.assertRaises(FileNotFoundError):
+                builder.build(*args)
+            run.assert_not_called()
+            with patch.dict(os.environ, {"PATH": str(root)}):
+                builder.build(*args)
+            command = run.call_args.args[0]
+            self.assertEqual(command[0], str(exe))
+            self.assertEqual(command[command.index("--target-dir") + 1], str(out.parent / "vault-cargo"))
+            self.assertIn("--offline", command)
+            self.assertIn("--locked", command)
+            self.assertIs(run.call_args.kwargs["shell"], False)
+            self.assertEqual(out.read_bytes(), b"fixture")
 
 
 class WindowsBrowserTests(unittest.TestCase):

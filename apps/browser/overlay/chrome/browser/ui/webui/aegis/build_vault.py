@@ -30,8 +30,9 @@ def build(source: Path, output: Path, compiler: Path, sysroot: Path,
     if not cargo:
         raise FileNotFoundError("构建环境缺少 Windows Cargo")
     # GN 提供目标目录。只将其作为单独的路径参数传递，不从参数或环境拼接 shell 命令。
+    # rustup 通过入口名选择工具。保留已核对的绝对 cargo.exe 路径，禁止把代理链接展开成 rustup.exe。
     command = [
-        str(cargo.resolve(strict=True)), "build", "--release", "--locked", "--offline",
+        str(cargo), "build", "--release", "--locked", "--offline",
         "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
         "-p", "aegis-vault-bridge",
     ]
