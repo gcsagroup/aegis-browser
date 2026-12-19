@@ -1,6 +1,7 @@
 # Copyright 2026 GCSA
 # Intended path: chrome/browser/aegis/BUILD.gn
 
+import("//chrome/common/aegis/link_vault.gni")
 import("//testing/libfuzzer/fuzzer_test.gni")
 import("//testing/test.gni")
 
@@ -641,8 +642,23 @@ test("aegis_browser_unittests") {
       "agent/agent_observation_unittest.cc",
       "agent/agent_task_store_unittest.cc",
       "enhancements/enhancement_store_unittest.cc",
+      "link_vault_unittest.cc",
       "summary_session_unittest.cc",
     ]
+    if (aegis_build_vault) {
+      sources += [ "link_vault_transfer_unittest.cc" ]
+      deps += [
+        "//chrome/browser/ui/webui/aegis:link_configuration",
+        "//chrome/browser/ui/webui/aegis:link_vault_dialog",
+        "//components/autofill/core/common",
+        "//components/password_manager/core/browser:password_form",
+        "//components/password_manager/core/browser:test_support",
+        "//components/password_manager/core/browser/password_store:test_support",
+        "//testing/gmock",
+        "//ui/base/idle",
+        "//ui/base/idle:test_support",
+      ]
+    }
     deps += [
       # 桌面测试直接引用 BrowserClient；test_support
       # 的私有依赖不会透传头文件。
@@ -654,6 +670,7 @@ test("aegis_browser_unittests") {
       "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/browser/ui/webui/aegis",
       "//chrome/browser/ui/webui/aegis:link_browser_login",
+      "//chrome/browser/ui/webui/aegis:link_first_run_choice",
       "//chrome/browser/ui/webui/aegis:link_login_tab",
       "//chrome/browser/ui/webui/aegis_agent",
       "//chrome/browser/ui/webui/aegis_agent:impl",
@@ -663,6 +680,8 @@ test("aegis_browser_unittests") {
       "//components/actor/core",
       "//components/download/public/common:public",
       "//components/download/public/common:test_support",
+      "//components/os_crypt/async/browser:test_support",
+      "//components/password_manager/core/browser/password_store:password_store_interface",
       "//components/tabs:test_support",
       "//components/undo",
       "//content/test:test_support",

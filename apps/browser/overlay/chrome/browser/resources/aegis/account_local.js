@@ -9,7 +9,7 @@ function walk(nodes, visit) {
   }
 }
 
-// 需确认的类别按条目标识隔离。历史传入访问记录映射，字号和主题按整体处理。
+// 换号前的本机条目按标识隔离。历史传入访问记录映射，字号和主题按整体处理。
 export async function existingIDs(kind, local, defaults) {
   if (kind === "bookmark_tree") {
     const ids = [];
@@ -20,7 +20,7 @@ export async function existingIDs(kind, local, defaults) {
     return equalValue(local, await defaults()) ? [] : [kind];
   }
   if (kind === "themes") {
-    // Windows 的默认主题同时是系统主题，Linux 可将两者区分。自定义颜色和扩展主题仍需确认。
+    // Windows 的默认主题同时是系统主题，Linux 可将两者区分。自定义颜色和扩展主题只保留在本机。
     return equalValue(local, { scheme: 0, system: local.system, gray: false })
       ? []
       : [kind];
@@ -60,7 +60,7 @@ function splitTree(tree, hidden) {
     }
     for (const [parent, rows] of retained) {
       const folder = folders.get(parent);
-      // 云端删除父目录时不得连带删除本机条目。交由用户先移动或合并。
+      // 云端删除父目录时不得连带删除本机条目。保留原树，后续轮次重新核对。
       if (!folder) throw new Error("localConflict");
       for (const { node, index } of rows) folder.splice(index, 0, node);
     }
@@ -69,7 +69,7 @@ function splitTree(tree, hidden) {
   return { value, restore };
 }
 
-// 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，确认前保持本机原值。
+// 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，跨账号保留本机原值。
 export function partitionLocal(kind, local, ids) {
   if (!ids.length) return { value: local, restore: (value) => value };
   if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };

@@ -6,6 +6,7 @@ import {importAccountKey, seal, unseal} from '../../overlay/chrome/browser/resou
 import {patchedResources} from './patch-resources.mjs';
 import {startLinkFixture} from './link-loopback-fixture.mjs';
 import {synchronize} from '../../overlay/chrome/browser/resources/aegis/account_sync.js';
+import {collectionCall} from '../../overlay/chrome/browser/resources/aegis/account_version.js';
 
 const base = 'chrome/browser/resources/aegis/';
 const moduleName = base + 'account_bookmark_sync.js';
@@ -196,6 +197,8 @@ test('本机空账号往返三类资料，验证加密、桌面合并、版本�
   const a = await accountAt(fixture.origin);
   const b = await accountAt(fixture.origin);
   assert.notEqual(a.user.id, b.user.id);
+  // 桌面首次关联时三类资料共用同一次登录，各自的基线只能在账号和集合绑定内复用。
+  const desktopUser = {...a.user, epoch: randomUUID(), firstLink: true};
   for (const kind of ['bookmark_tree', 'history_tabs', 'reading_list']) {
     const bookmarks = kind === 'bookmark_tree', history = kind === 'history_tabs';
     const entry = n => {
@@ -233,6 +236,8 @@ test('本机空账号往返三类资料，验证加密、桌面合并、版本�
       : history ? {visits: Object.fromEntries(rows)} : Object.fromEntries(rows);
     let desktop = asDesktop([]), baseline;
     const desktopBridge = async (action, input) => {
+      assert.equal(input.account, desktopUser.id);
+      assert.equal(input.collection, kind);
       if (action === 'profile') {
         if (!Object.hasOwn(input, 'value')) return structuredClone(desktop);
         assert.deepEqual(input.before, desktop);
@@ -242,15 +247,27 @@ test('本机空账号往返三类资料，验证加密、桌面合并、版本�
         return true;
       }
       assert.ok(['read', 'write'].includes(action));
-      if (input.change) input.change = JSON.stringify(input.change);
-      return JSON.parse(await a.remote(action, input)).data;
+      return a.remote(action, input);
     };
-    const reject = () => assert.fail('空账号不应发生旧协议迁移或覆盖选择');
-    const desktopSync = () => synchronize(desktopBridge, a.user, kind, a.master, reject, reject,
-      {epoch: 'isolated-fixture', importLocal: false}, {
-        read: async () => structuredClone(baseline),
-        save: async (_, __, next) => { baseline = structuredClone(next); },
-      });
+    const boundKey = JSON.stringify(['aegis-link-v1', desktopUser.origin, desktopUser.id, kind]);
+    const store = {
+      async read(key) {
+        assert.equal(key, boundKey);
+        return structuredClone(baseline);
+      },
+      async save(key, master, next) {
+        assert.equal(key, boundKey);
+        assert.equal(master, a.master);
+        assert.equal(next.epoch, desktopUser.epoch);
+        baseline = structuredClone(next);
+      },
+    };
+    const call = (action, input) => collectionCall(desktopBridge, action, input);
+    const rejectLegacy = () => assert.fail('空账号不应发生旧协议迁移');
+    const desktopSync = () => synchronize(call, desktopUser, kind, a.master, store, rejectLegacy);
+    // 门户返回的账号信息本身不能替代原生登录会话，也不能触发本地或远端读写。
+    await assert.rejects(synchronize(() => assert.fail('缺少会话时不可访问资料'),
+      a.user, kind, a.master, store), /account/);
     await desktopSync();
     const transferred = entries.slice(0, 32);
     assert.deepEqual(desktop, asDesktop(transferred));

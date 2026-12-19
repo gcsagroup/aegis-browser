@@ -64,7 +64,7 @@ export async function seal(data, master, binding) {
   return toBase64(bytes);
 }
 
-/** 先验证信封格式，再向旧版数据的拥有者请求迁移。口令始终留在设备上。 */
+/** 旧版信封只能用已提供的迁移口令解开。自动同步不询问或猜测口令，不以空数据替代密文。 */
 export async function unseal(encoded, master, binding, requestLegacy, decodeJSON = JSON.parse) {
   if (typeof encoded !== "string" || encoded.length > 4 * Math.ceil(maxEnvelope / 3))
     throw new Error("limit");
@@ -72,6 +72,7 @@ export async function unseal(encoded, master, binding, requestLegacy, decodeJSON
   const legacy = bytes[0] === 1;
   if (bytes.length < 46 || bytes.length > maxEnvelope || (!legacy && bytes[0] !== 2))
     throw new Error("invalid");
+  if (legacy && !requestLegacy) throw new Error("locked");
   const salt = bytes.subarray(1, 17);
   const key = legacy
     ? await legacyKey(await requestLegacy(), salt)
@@ -93,7 +94,7 @@ export async function unseal(encoded, master, binding, requestLegacy, decodeJSON
   return { value: decodeJSON(decoder.decode(plain)), legacy };
 }
 
-/** 比较本地内容，无变更时不重写密文，双方均有修改时由用户选择保留哪一份。 */
+/** 比较本地内容，无变更时不重写密文，用于识别旧版基线是否仍与本机一致。 */
 export async function fingerprint(data) {
   return toBase64(
     new Uint8Array(

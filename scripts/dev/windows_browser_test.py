@@ -1,5 +1,6 @@
 """用真实的嵌套 Git 仓库验证 Windows 启动器的同步、重试及构建失败边界。"""
 
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,42 @@ from unittest.mock import patch
 import windows_browser as launcher
 from chromium_access_gtests import command_argv, run_process, tool
 from windows_browser_sync import checked_path, git
+
+
+class VaultBuildTests(unittest.TestCase):
+    """校验构建器的程序选择与命令参数，测试期间不执行 Cargo。"""
+
+    def test_cargo_proxy_uses_its_entry_name(self):
+        script = launcher.PROJECT / "apps/browser/overlay/chrome/browser/ui/webui/aegis/build_vault.py"
+        spec = importlib.util.spec_from_file_location("build_vault", script)
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(builder.subprocess, "run") as run:
+            root = Path(tmp).resolve()
+            exe = root / "cargo.exe"
+            (root / "rustup.exe").touch()
+            # 模拟 rustup 的标准代理。Windows 普通用户可能没有创建链接权限。
+            try:
+                exe.symlink_to("rustup.exe")
+            except PermissionError:
+                self.skipTest("当前系统未授权创建符号链接")
+            out = root / "build & test" / "bridge.lib"
+            library = out.parent / "vault-cargo/x86_64-pc-windows-msvc/release/aegis_vault_bridge.lib"
+            library.parent.mkdir(parents=True)
+            library.write_bytes(b"fixture")
+            args = (root, out, root, root, root, "static")
+            with patch.dict(os.environ, {"PATH": "."}), self.assertRaises(FileNotFoundError):
+                builder.build(*args)
+            run.assert_not_called()
+            with patch.dict(os.environ, {"PATH": str(root)}):
+                builder.build(*args)
+            command = run.call_args.args[0]
+            self.assertEqual(command[0], str(exe))
+            self.assertEqual(command[command.index("--target-dir") + 1], str(out.parent / "vault-cargo"))
+            self.assertIn("--offline", command)
+            self.assertIn("--locked", command)
+            self.assertIs(run.call_args.kwargs["shell"], False)
+            self.assertEqual(out.read_bytes(), b"fixture")
 
 
 class WindowsBrowserTests(unittest.TestCase):
@@ -141,6 +178,65 @@ class WindowsBrowserTests(unittest.TestCase):
         self.sync()
         self.assertEqual((self.src / "native").read_bytes(), b"newest\n")
         self.assertEqual((self.v8 / "engine").read_bytes(), b"patched\n")
+
+    @unittest.skipUnless(os.name == "nt", "密码库打包限定本机 Windows 路径")
+    def test_vault_package_is_opt_in_and_never_launches(self):
+        # 真实执行同步，复用已存在的开发输出时必须能往返切换，且不能误开用户的资料。
+        gn = self.project / launcher.GN_ARGS
+        gn.write_bytes(b'aegis_link_environment = "production"\n'
+                       b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")\n')
+        root = self.project / "prototypes/link-opaque"
+        (root / "bridge").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "锁定"):
+            launcher.vault_args(self.project, gn.read_bytes())
+        (root / "Cargo.lock").touch()
+        (root / "bridge/Cargo.toml").touch()
+        with self.assertRaisesRegex(ValueError, "开发门户"):
+            launcher.vault_args(self.project, gn.read_bytes())
+        for name in ("third_party/ninja/ninja.exe", "buildtools/win/gn.exe"):
+            path = self.src / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.sync()
+        out = self.src / "out/AegisRelease"
+        args = out / "args.gn"
+        development = args.read_bytes()
+        # 不接受残缺的离线输入，完整输入也只能走原生打包器的摘要检查。
+        cache = self.project / ".artifacts/browser-preview/AegisLink"
+        cache.mkdir(parents=True)
+        (cache / "LICENSE").touch()
+        with self.assertRaisesRegex(ValueError, "缓存不完整"):
+            launcher.vault_args(self.project, development)
+        (cache / "xray.exe").touch()
+        launcher.synchronize(self.project, self.src, self.cache, self.state, False, True)
+        self.assertIn(cache.as_posix().encode(), args.read_bytes())
+        self.assertIn(b"https://localhost:15276", args.read_bytes())
+        self.assertIn(root.as_posix().encode(), args.read_bytes())
+        self.assertNotIn(b"PRODUCTION", args.read_bytes())
+        # 正式验收也不能接收任意环境变量地址，切回开发时不得残留正式来源或密码库。
+        with patch.dict(os.environ, AEGIS_LINK_PRODUCTION_PORTAL="https://untrusted.example"):
+            launcher.synchronize(self.project, self.src, self.cache, self.state, False,
+                                 vault_package=True, production=True)
+        self.assertIn(b'aegis_link_environment = "production"', args.read_bytes())
+        self.assertIn(b'aegis_link_portal = "https://alink-web.aisky.loc.cc"', args.read_bytes())
+        self.assertIn(root.as_posix().encode(), args.read_bytes())
+        self.assertNotIn(b"localhost", args.read_bytes())
+        self.assertNotIn(b"getenv", args.read_bytes())
+        with self.assertRaisesRegex(ValueError, "正式门户"):
+            launcher.vault_args(self.project, development, production=True)
+        with self.assertRaisesRegex(ValueError, "只允许"):
+            launcher.synchronize(self.project, self.src, self.cache, self.state, False, production=True)
+        with patch.object(launcher, "synchronize", return_value=False), \
+             patch.object(launcher, "run_process") as command, patch("windows_browser.subprocess.Popen") as start:
+            with self.assertRaisesRegex(ValueError, "缺少验收产物"):
+                launcher.run(self.project, self.checkout, 2, False, vault_package=True)
+            for name in ("chrome.exe", "chrome.dll", "mini_installer.exe"):
+                (out / name).touch()
+            launcher.run(self.project, self.checkout, 2, False, vault_package=True)
+            self.assertEqual(command.call_args.args[0][-2:], ["chrome", "mini_installer"])
+            start.assert_not_called()
+        self.sync()
+        self.assertEqual(args.read_bytes(), development)
 
     def test_build_before_launch_and_unlock_on_failure(self):
         # 固定输出执行 GN/Ninja，仅成功后启动独立 profile；编译失败释放共享锁。

@@ -1,7 +1,15 @@
 # Copyright 2026 GCSA
 # Intended path: chrome/common/aegis/BUILD.gn
 
+import("//build/buildflag_header.gni")
+import("//chrome/common/aegis/link_vault.gni")
 import("//testing/test.gni")
+
+# 仅显式包含开关头的入口感知验收模式，避免宏扩散到其他组件。
+buildflag_header("link_vault_enabled") {
+  header = "link_vault_buildflags.h"
+  flags = [ "AEGIS_LINK_NATIVE_VAULT=$aegis_build_vault" ]
+}
 
 source_set("security_text") {
   sources = [
@@ -12,6 +20,7 @@ source_set("security_text") {
 }
 
 source_set("aegis") {
+  public_deps = [ ":link_vault_enabled" ]
   sources = [
     "aegis_block_reporter.cc",
     "aegis_block_reporter.h",

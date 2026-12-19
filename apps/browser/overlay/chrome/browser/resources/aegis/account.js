@@ -1,8 +1,6 @@
 // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
 import { sendWithPromise } from "chrome://resources/js/cr.js";
-import { importAccountKey } from "./account_crypto.js";
-import { synchronize } from "./account_sync.js";
-import { collectionCall } from "./account_version.js";
+import { syncEnabledCollections } from "./account_sync.js";
 import { openSignoutDialog } from "./account_signout.js";
 import {
   catalog,
@@ -17,6 +15,8 @@ const zh = /^zh/i.test(locale);
 const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
 const words = new Map(
   Object.entries({
+    passwordTitle: ["Sync passwords", "同步密码", "同步密碼"],
+    passwordPrivacy: ["End-to-end encrypted", "端到端加密", "端對端加密"],
     back: ["Back to settings", "返回设置", "返回設定"],
     heading: ["Sign in to Aegis", "登录 Aegis", "登入 Aegis"],
     signed: ["Aegis", "Aegis", "Aegis"],
@@ -58,45 +58,19 @@ const words = new Map(
       "已开启的项目会自动加密同步到你的账号。",
       "已開啟的項目會自動加密同步到你的帳號。",
     ],
-    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？", "要將此裝置的現有資料合併到目前帳號嗎？"],
-    mergeLocal: ["Merge this category", "合并此类别", "合併此類別"],
     storage: ["Could not save your selection.", "无法保存本机选择，请重试。", "無法儲存本機選擇，請重試。"],
-    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步", "將舊資料移轉到帳號同步"],
-    legacyHint: [
-      "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
-      "输入当时加密这份资料的口令。迁移后，在其他设备登录同一账号即可同步。",
-      "輸入當時加密這份資料的密碼。移轉後，在其他裝置登入同一帳號即可同步。",
-    ],
-    oldPass: ["Previous passphrase", "旧同步口令", "舊同步密碼"],
-    migrate: ["Migrate", "迁移", "移轉"],
     checking: ["Checking account…", "正在确认账号…", "正在確認帳號…"],
-    resolve: ["Resolve sync issues", "处理同步问题", "處理同步問題"],
     retry: ["Retry", "重试", "重試"],
-    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化", "兩台裝置上的資料都有變更"],
-    local: ["Use this device", "使用本机副本", "使用本機副本"],
-    cloud: ["Use cloud copy", "使用云端副本", "使用雲端副本"],
-    cancel: ["Cancel", "取消", "取消"],
     network: [
       "Cannot reach the account service. Try again.",
       "无法连接账号服务，请重试。",
       "無法連線至帳號服務，請重試。",
     ],
-    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。", "同步密碼無法解開雲端副本。"],
-    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。", "資料已變更，請重新同步。"],
     account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。", "帳號已變更，請重新登入。"],
-    invalid: ["Unsupported data in this collection.", "资料格式不受支持。", "不支援此資料格式。"],
-    limit: ["This collection is too large.", "同步资料超出上限。", "同步資料超出上限。"],
-    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。", "暫時無法使用書籤，請重試。"],
-    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。", "此設定由管理員管理。"],
     unavailable: [
       "Browser data is not ready. Try again.",
       "浏览器资料尚未就绪，请重试。",
       "瀏覽器資料尚未就緒，請重試。",
-    ],
-    approval: [
-      "Review the item in your browser’s extensions manager.",
-      "请在浏览器的扩展管理页确认安装或启用。",
-      "請在瀏覽器的擴充功能管理頁確認安裝或啟用。",
     ],
     ...catalog,
   }),
@@ -142,16 +116,7 @@ if (
 ) {
   location.replace(location.pathname);
 }
-// 每个账号、来源和数据类型分别记录需要用户选择的冲突，不存储任何同步内容。
-const attentionKey = (u, kind) =>
-  "sync-attention:" + JSON.stringify([u.origin, u.id, kind]);
-function pendingKinds(u) {
-  return syncKinds(u).filter((kind) => localStorage.getItem(attentionKey(u, kind)));
-}
-function updateAttention() {
-  el("resolve").hidden = !user || !pendingKinds(user).length;
-}
-// 后台成功和自动重试不打断页面。前台只解释当前操作的失败原因。
+// 状态栏只反馈当前页面发起的账号操作，后台同步不占用设置页。
 function feedback(key) {
   el("status").textContent = key ? tr(key) : "";
 }
@@ -160,7 +125,6 @@ function renderSelection() {
   if (!user) return;
   const enabled = syncKinds(user);
   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
-  updateAttention();
 }
 const welcomeWindow = !embedded && await call("isWelcomeWindow");
 // 入口加载失败时仅显示本地重试操作。切回标签不会把当前站点当作可用的账号门户。
@@ -214,6 +178,9 @@ function show(account) {
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
   el("sync").hidden = !user;
+  // 只有当前账号的原生答复能点亮开关。旧构建和后台资料页不展示无法使用的功能。
+  el("passwordRow").hidden = !embedded || typeof user?.passwordSync !== "boolean";
+  el("passwordSync").checked = user?.passwordSync === true;
   el("logout-label").textContent = user?.signoutLabel || "";
   el("logout").hidden = el("sync").hidden;
   // 内嵌设置由父页显示共用登录卡片，欢迎窗和恢复页使用自己的按钮。
@@ -221,10 +188,9 @@ function show(account) {
   renderSelection();
   if (changed) feedback();
 }
-// 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
-async function refresh(mode = "identity") {
+// 设置页只核实账号和开关。资料处理由独立的后台文档负责，旧版待处理标记不再参与渲染。
+async function refresh() {
   if (loginUnavailable || directSignin) return;
-  const expected = user?.epoch;
   if (busy) return;
   busy = true;
   if (welcomeWindow) {
@@ -254,47 +220,7 @@ async function refresh(mode = "identity") {
       await call("portalProfile", { account: current.id });
       return;
     }
-    if (!background && mode === "identity") return;
-    if (!background && current.epoch !== expected) throw new Error("account");
-    const selected = mode === "resolve" ? pendingKinds(current) : syncKinds(current);
-    if (!selected.length) return;
-    const master = await importAccountKey(
-      (await call("key", { account: current.id })).key,
-    );
-    let firstError;
-    for (const kind of selected) {
-      // 一轮同步可能跨越多个网络请求，尚未开始的类别要尊重期间关闭的开关。
-      if (!syncKinds(current).includes(kind)) continue;
-      try {
-        // 关闭开关或换号后，连正在等待解密、冲突确认或锁的任务也不得发出新的写请求。
-        const guardedCall = (action, input) => {
-          if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
-          return collectionCall(call, action, input);
-        };
-        const sync = (importLocal = false) =>
-          synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
-            epoch: current.epoch, migrating: current.migrating, importLocal,
-          });
-        try {
-          await sync();
-        } catch (error) {
-          if (mode !== "resolve" || error.message !== "localConflict") throw error;
-          // 明示类别及目标账号，确认后仍由类别锁和会话标记校验此次合并。
-          el("localSubject").textContent =
-            tr(kind === "preferences" ? "settings" : kind) + " · " + current.email;
-          if (await decision(el("localConflict")) !== "merge") throw new Error("cancelled");
-          await sync(true);
-        }
-        localStorage.removeItem(attentionKey(current, kind));
-      } catch (error) {
-        if (!syncKinds(current).includes(kind)) continue;
-        // 连接中断、版本竞争和模型未就绪由下一轮重试，保留已有的待处理标记。
-        if (background && ["network", "conflict", "unavailable", "cancelled"].includes(error?.message || error)) continue;
-        firstError ??= error;
-        localStorage.setItem(attentionKey(current, kind), "1");
-      }
-    }
-    if (!background && firstError) throw firstError;
+    if (background) await syncEnabledCollections(call, current);
   } catch (error) {
     const key = error?.message || error;
     if (key === "signin" || !user) {
@@ -302,8 +228,8 @@ async function refresh(mode = "identity") {
       // 同步期间会话可能过期；重新读取身份，让设置页显示对应状态。
       if (embedded && key === "signin" && sessionVerified) queueMicrotask(() => refresh());
     }
-    feedback(["cancelled", "signin"].includes(key) ? "" : key);
-    el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+    if (!background) feedback(key === "signin" ? "" : key);
+    el("retry").hidden = background || key === "signin";
     if (welcomeWindow) {
       el("login").hidden = !el("retry").hidden;
       if (key === "network") el("status").textContent = tr("offline");
@@ -314,7 +240,6 @@ async function refresh(mode = "identity") {
       el("retry").disabled = false;
       el("login").disabled = false;
     }
-    updateAttention();
     el("sync").querySelector("fieldset").disabled = false;
     el("logout").disabled = false;
     if (background) await call("finishAutoSync");
@@ -323,7 +248,6 @@ async function refresh(mode = "identity") {
 el("login").onclick = () => call("login");
 el("skip").onclick = () => call("skip");
 el("retry").onclick = () => refresh();
-el("resolve").onclick = () => refresh("resolve");
 const dedicatedSignout = menuView() === "signout";
 // 两个入口都由原生标签弹窗确认。设置页传递显示中的账号，防止换号后误退。
 el("logout").onclick = async () => {
@@ -334,30 +258,21 @@ el("logout").onclick = async () => {
     feedback(error?.message || error);
   }
 };
-async function decision(dialog) {
-  if (background) throw new Error("attention");
-  dialog.returnValue = "cancel";
-  const closed = new Promise((resolve) =>
-    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }),
-  );
-  dialog.showModal();
-  const answer = await closed;
-  // 浏览器以 Esc 关闭时可能返回空串，不能将它当成使用云端副本或确认迁移。
-  if (!answer || answer === "cancel") throw new Error("cancelled");
-  return answer;
-}
-async function choose(kind) {
-  el("subject").textContent = tr(kind === "preferences" ? "settings" : kind);
-  return decision(el("decision"));
-}
-async function requestLegacy() {
-  return (async () => {
-    await decision(el("legacy"));
-    return el("oldPass").value;
-  })().finally(() => {
-    el("oldPass").value = "";
-  });
-}
+// 不向 localStorage 或普通同步队列写入密码开关。用户取消、拒绝或切号后重新获取真实状态。
+el("passwordSync").onchange = async ({ target }) => {
+  const enabled = target.checked;
+  target.checked = user?.passwordSync === true;
+  if (busy || !embedded || !user || typeof user.passwordSync !== "boolean") return;
+  target.disabled = true;
+  try {
+    await call("passwordSync", { account: user.id, enabled });
+    await refresh();
+  } catch {
+    feedback("unavailable");
+  } finally {
+    target.disabled = false;
+  }
+};
 el("sync").onchange = async ({ target }) => {
   if (!user || !kinds.includes(target.id)) return;
   try {
@@ -376,9 +291,6 @@ window.addEventListener("storage", ({ key }) => {
     renderSelection();
     feedback();
     if (key === "sync-profile-active" && !background) void refresh();
-  } else if (key.startsWith("sync-attention:")) {
-    updateAttention();
-    if (!busy && !pendingKinds(user).length) feedback();
   }
 });
 window.addEventListener("hashchange", () => {

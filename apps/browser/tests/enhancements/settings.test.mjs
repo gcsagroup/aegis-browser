@@ -1213,28 +1213,41 @@ test('分组与打开链接按需提供单一参数，只填写草稿，切换�
   assert.deepEqual(calls, [['预览在新标签页打开链接 https://example.org/', 3], ['预览标签分组，组名为 待读', 3]]);
 });
 
-test('同步冲突对话框读出标题和本次资料类别，初始焦点停在取消', () => {
-  const dialog = JSDOM.fragment(read('aegis/account.html')).querySelector('#decision');
-  const title = dialog.querySelector('[data-copy="conflictTitle"]');
-  assert.ok(title.id);
-  assert.equal(dialog.getAttribute('aria-labelledby'), title.id);
-  assert.equal(dialog.getAttribute('aria-describedby'), dialog.querySelector('#subject').id);
-  assert.deepEqual([...dialog.querySelectorAll('[autofocus]')].map(button => button.value), ['cancel']);
+// 后台合并已替代手动选取副本。保留用户可控的密码开关和独立的无障碍说明。
+test('账号设置不再弹出冲突选择，密码同步开关默认关闭并关联保护说明', () => {
+  const page = JSDOM.fragment(read('aegis/account.html'));
+  assert.equal(page.querySelector('#decision, #legacy, #localConflict'), null);
+  const toggle = page.querySelector('#passwordSync');
+  assert.equal(toggle.getAttribute('role'), 'switch');
+  assert.equal(toggle.checked, false);
+  assert.ok(page.querySelector('#passwordRow').hidden);
+  for (const [attribute, key] of [['aria-labelledby', 'passwordTitle'], ['aria-describedby', 'passwordPrivacy']]) {
+    assert.equal(page.getElementById(toggle.getAttribute(attribute)).dataset.copy, key);
+  }
 });
 
-test('同步冲突仅在用户明确选择后返回副本，Esc 空值与取消均中止', async () => {
+// 原生窗口取消或没有返回开启授权时，设置页不能凭点击结果自行开启或发起普通资料上传。
+test('密码同步取消后仍以原生账号状态为准', async () => {
+  const page = JSDOM.fragment(read('aegis/account.html'));
+  const el = id => page.getElementById(id);
   const account = read('aegis/account.js');
-  const source = account.slice(account.indexOf('async function decision('), account.indexOf('async function choose('));
-  const decide = vm.runInNewContext(source + '\n decision', {background: false});
-  for (const answer of ['', 'cancel', 'upload', 'restore']) {
-    const dialog = new EventTarget();
-    dialog.showModal = () => {
-      dialog.returnValue = answer;
-      dialog.dispatchEvent(new Event('close'));
-    };
-    if (answer === 'upload' || answer === 'restore') assert.equal(await decide(dialog), answer);
-    else await assert.rejects(decide(dialog), /cancelled/);
-  }
+  const source = account.slice(account.indexOf('el("passwordSync").onchange'), account.indexOf('el("sync").onchange'));
+  const user = {id: 'fixture', passwordSync: false};
+  const actions = [];
+  const call = async (action, input) => {
+    actions.push([action, input.account, input.enabled]);
+    assert.equal(el('passwordSync').checked, false);
+    assert.ok(el('passwordSync').disabled);
+  };
+  const refresh = async () => actions.push(['session']);
+  vm.runInNewContext(source, {el, user, call, refresh, busy: false, embedded: true, feedback: assert.fail});
+  const target = el('passwordSync');
+  target.checked = true;
+  await target.onchange({target});
+  assert.deepEqual(actions, [['passwordSync', 'fixture', true], ['session']]);
+  assert.equal(target.checked, false);
+  assert.equal(target.disabled, false);
+  assert.equal(user.passwordSync, false);
 });
 
 test('账号和同步类别使用浏览器界面语言，覆盖网站自定义语言', () => {
