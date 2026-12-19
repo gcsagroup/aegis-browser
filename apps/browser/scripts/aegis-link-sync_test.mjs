@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   fingerprint,
@@ -15,7 +15,7 @@ import { collectionCall, parseStoredBase, versionToken } from "../overlay/chrome
 import { syncEnabledCollections, synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
 import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
 import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
-import { equalValue, mergeRows, mergeTree } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
+import { equalValue, mergeRows, mergeTree, reconcileRows } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
 import {
   bindAccount,
   unbindAccount,
@@ -195,6 +195,13 @@ test("合并和本机保留都只处理快照的自有条目", () => {
   assert.deepEqual(part.value, { constructor: "另一项" });
   assert.deepEqual(part.restore(part.value), local);
   assert.throws(() => part.restore(local), /localConflict/);
+
+  // 云端保留项和双方分别改动的特殊键只能回到各自一侧，旧共同基线必须保留。
+  const cloud = Object.fromEntries([["__proto__", "保留"], ["constructor", "异机"]]);
+  const state = reconcileRows(part.value, cloud, { constructor: "基线" }, ["__proto__"]);
+  assert.deepEqual(state.local, part.value);
+  assert.deepEqual(state.cloud, cloud);
+  assert.ok(equalValue(state.base, { constructor: "基线" }));
 });
 
 test("换号后只自动同步新地址，网络失败和重新登录都不泄露旧地址", async (t) => {
@@ -394,15 +401,26 @@ test("后台同步尊重操作期间关闭的开关和退出登录", async (t) =
   ]);
 });
 
+// 仅允许本文件列出的仓库相对路径。测试不从页面或命令行接收文件名。
+async function readBrowserSource(relative) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser");
+  const file = resolve(root, relative);
+  if (!file.startsWith(root + sep)) throw new Error("读取目标越出浏览器源码目录");
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 只读经目录边界核对的固定测试源码。
+  return readFile(file, "utf8");
+}
+
 // 旧标记和过往冲突不能再创建手动入口。用户仍可控制同步类别和单独授权密码同步。
 test("设置页不再收集旧口令或要求选择同步副本", async () => {
-  const dir = new URL("../overlay/chrome/browser/resources/aegis/", import.meta.url);
-  const html = await readFile(new URL("account.html", dir), "utf8");
-  const script = await readFile(new URL("account.js", dir), "utf8");
-  assert.doesNotMatch(html, /id="(?:resolve|localConflict|legacy|oldPass|decision)"/);
+  const markup = await readBrowserSource("resources/aegis/account.html");
+  const script = await readBrowserSource("resources/aegis/account.js");
+  const ids = new Set(Array.from(markup.matchAll(/\bid="([^"]+)"/gu), match => match[1]));
+  for (const id of ["resolve", "localConflict", "legacy", "oldPass", "decision"]) {
+    assert.equal(ids.has(id), false, id);
+  }
   assert.doesNotMatch(script, /sync-attention:|处理同步问题|资料格式不受支持|pendingKinds/);
-  assert.match(html, /id="passwordSync"/);
-  assert.match(html, /id="signout"/);
+  assert.ok(ids.has("passwordSync"));
+  assert.ok(ids.has("signout"));
 });
 
 // 首次关联按已开启的类别合并已有条目。失败后自动重试，同一结果不重复上传。
@@ -702,7 +720,6 @@ test("账号页顶部展示随浏览器打包的应用图标", async () => {
 
 // 菜单、授权弹窗、改密和设置共用产品全称。只核对可见文案，协议名和存储键不参与品牌替换。
 test("密码同步各入口统一显示 Aegis Link 全称", async () => {
-  const root = new URL("../overlay/chrome/browser/", import.meta.url);
   const sources = [
     ["ui/toolbar/app_menu_model.cc", ["Aegis Link 密码库", "Aegis Link 密碼庫", "Aegis Link password vault"]],
     ["ui/webui/aegis/link_vault_consent.cc", ["Aegis Link 密码同步", "Aegis Link 密碼同步", "Aegis Link password sync"]],
@@ -710,7 +727,7 @@ test("密码同步各入口统一显示 Aegis Link 全称", async () => {
     ["resources/aegis/account.js", ["登录 Aegis Link", "登入 Aegis Link", "Sign in to Aegis Link"]],
   ];
   for (const [path, expected] of sources) {
-    const source = await readFile(new URL(path, root), "utf8");
+    const source = await readBrowserSource(path);
     for (const label of expected) assert.ok(source.includes(label), label);
     const literals = source.match(path.endsWith(".cc") ? /u"[^"\n]*"/g : /"[^"\n]*"/g);
     for (const literal of literals) {
@@ -721,7 +738,6 @@ test("密码同步各入口统一显示 Aegis Link 全称", async () => {
 
 // 设置只管理同步选择，移除可见按钮的同时必须撤回旧父页桥接和原生消息权限。
 test("浏览器同步页只保留密码开关，不能发起备份、恢复或重建", async () => {
-  const root = new URL("../overlay/chrome/browser/", import.meta.url);
   for (const path of [
     "resources/aegis/account.html",
     "resources/aegis/account.css",
@@ -729,11 +745,11 @@ test("浏览器同步页只保留密码开关，不能发起备份、恢复或�
     "resources/settings/aegis_page/aegis_page.ts",
     "ui/webui/aegis/link_account_handler.cc",
   ]) {
-    const source = await readFile(new URL(path, root), "utf8");
+    const source = await readBrowserSource(path);
     assert.doesNotMatch(source, /recoveryOptions|recoveryHelp|backupKey|passwordRecovery|ShowVaultSetting|passwordNote/, path);
     if (!path.endsWith(".css")) assert.match(source, /passwordSync/, path);
   }
-  const dialog = await readFile(new URL("ui/webui/aegis/link_vault_dialog.cc", root), "utf8");
+  const dialog = await readBrowserSource("ui/webui/aegis/link_vault_dialog.cc");
   assert.doesNotMatch(dialog, /VaultMode::kRecover\b|用恢复密钥恢复/);
 });
 

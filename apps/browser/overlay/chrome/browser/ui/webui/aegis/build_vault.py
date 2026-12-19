@@ -2,7 +2,7 @@
 from pathlib import Path
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404 - 只调用已解析的 Cargo，固定参数且禁用 shell。
 import sys
 
 
@@ -24,11 +24,16 @@ def build(source: Path, output: Path, compiler: Path, sysroot: Path,
         # 账号内核同时生成 cdylib。自建标准库的浮点转换例程由配套 Clang 提供。
         "-Clink-arg=" + str(builtins.resolve(strict=True)),
     ])
-    subprocess.run(
-        ["cargo", "build", "--release", "--locked", "--offline",
+    # 只在构建环境提供的绝对目录查找 Cargo，不从工作区或当前目录隐式解析程序。
+    cargo = next((Path(folder) / "cargo.exe" for folder in os.get_exec_path()
+                  if Path(folder).is_absolute() and (Path(folder) / "cargo.exe").is_file()), None)
+    if not cargo:
+        raise FileNotFoundError("构建环境缺少 Windows Cargo")
+    subprocess.run(  # nosec B603 - 程序路径已固定，所有目标和选项均由本构建动作指定。
+        [str(cargo.resolve(strict=True)), "build", "--release", "--locked", "--offline",
          "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
          "-p", "aegis-vault-bridge"],
-        cwd=source, env=env, check=True,
+        cwd=source, env=env, check=True, shell=False,
     )
     library = target / "x86_64-pc-windows-msvc/release/aegis_vault_bridge.lib"
     # 失败时不留下半份归档供链接器读取。

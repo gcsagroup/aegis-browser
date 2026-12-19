@@ -63,7 +63,17 @@ fn unlock(id: [u8; 32]) -> Result<vault::Unlock, Error> {
 
 // 仅模拟已通过独立设备验证的测试环境，私钥及导出值不出进程。
 fn main() -> Result<(), Error> {
-    let mode = std::env::args().nth(1).ok_or(Error)?;
+    // 命令行只能选择一个合成互通用例，绝不从命令行接受凭据、密钥或地址。
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next().ok_or(Error)?.into_string().map_err(|_| Error)?;
+    if args.next().is_some()
+        || !matches!(
+            mode.as_str(),
+            "upgrade" | "login" | "vault-register" | "expect-rejection" | "seal" | "open"
+        )
+    {
+        return Err(Error);
+    }
     if mode == "upgrade" {
         return upgrade();
     }

@@ -204,7 +204,7 @@ class Binding final : public base::SupportsUserData::Data,
                       public VaultPasswords,
                       public base::PowerSuspendObserver {
  public:
-  Binding(Profile* profile, std::string_view id, SessionHash session)
+  Binding(Profile* profile, std::string_view id, const SessionHash& session)
       : profile_(profile->GetWeakPtr()), account_(id), session_(session) {
     base::PowerMonitor::GetInstance()->AddPowerSuspendObserver(this);
     lock_ = ui::AddScreenLockCallback(

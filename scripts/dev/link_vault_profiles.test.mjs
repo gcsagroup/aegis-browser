@@ -2,10 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeProfiles, validateLeaf } from "./link_vault_profiles.mjs";
+import { makeProfiles, readDevelopmentCerts, validateLeaf } from "./link_vault_profiles.mjs";
 
 const certs = process.env.AEGIS_DEV_PUBLIC_CERTS;
 
@@ -14,13 +14,13 @@ test("拒绝无效或跨站的开发证书", () => {
 });
 
 test("两套资料只信任对应站点的两个公开叶证书", { skip: !certs }, () => {
-  const raw = name => readFileSync(join(certs, name + ".der"));
-  const portal = raw("portal"), form = raw("form");
+  const [portal, form] = readDevelopmentCerts(certs);
   const allowed = validateLeaf(portal, "localhost");
   assert.throws(() => validateLeaf(portal, "fill.example.test"));
   assert.throws(() => validateLeaf(form, "example.test"));
   assert.throws(() => validateLeaf(portal, "localhost", allowed.validToDate.getTime()));
-  const parent = mkdtempSync(join(tmpdir(), "link-profiles-test-"));
+  // Windows 可能通过短文件名提供 TEMP。仅规范化系统临时根，子目录继续严格拒绝链接。
+  const parent = mkdtempSync(join(realpathSync.native(tmpdir()), "link-profiles-test-"));
   try {
     const [a, b] = makeProfiles(parent, portal, form);
     assert.notEqual(a, b);
@@ -29,9 +29,11 @@ test("两套资料只信任对应站点的两个公开叶证书", { skip: !certs
       try {
         const result = db.prepare("SELECT der_cert,trust_settings FROM certificates").all();
         assert.equal(result.length, 2);
-        for (const [i, der] of [portal, form].entries()) {
-          assert.ok(der.equals(result[i].der_cert));
-          assert.equal(Buffer.from(result[i].trust_settings).toString("hex"), "0a020803");
+        // SQLite 不保证查询顺序。两份不同证书均须在场并带有相同的叶证书信任类型。
+        for (const der of [portal, form]) {
+          const row = result.find(item => der.equals(item.der_cert));
+          assert.ok(row);
+          assert.equal(Buffer.from(row.trust_settings).toString("hex"), "0a020803");
         }
       } finally {
         db.close();

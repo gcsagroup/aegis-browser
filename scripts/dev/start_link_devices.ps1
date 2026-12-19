@@ -19,10 +19,10 @@ $profiles=& node $js (Resolve-Path -LiteralPath $LinkDirectory).Path $dll
 if($LASTEXITCODE){throw 'HTTPS 门户或浏览器预检失败，未启动'}
 $devices=$profiles|ConvertFrom-Json
 if ($devices.Count -ne 2 -or $devices[0] -eq $devices[1]){throw '开发资料创建失败'}
-foreach($profile in $devices) {
+foreach($browserProfile in $devices) {
     # 使用普通窗口保留资料，不禁用 TLS、密码管理器或证书检查。自动登录必须从头像入口发起。
     # 测试表单必须与账号门户没有主域从属关系。映射只作用于这两个进程，不更改系统 DNS 或证书验证。
-    $options=@("--user-data-dir=""$profile""",'--no-first-run','--no-default-browser-check','--lang=zh-CN',
+    $options=@("--user-data-dir=""$browserProfile""",'--no-first-run','--no-default-browser-check','--lang=zh-CN',
         '--host-resolver-rules="MAP fill.example.test 127.0.0.1"','--proxy-bypass-list=fill.example.test',
         '--disable-background-networking','--new-window','https://fill.example.test:15277/')
     $browser=Start-Process -FilePath $exe -WorkingDirectory $payload -ArgumentList $options -WindowStyle Normal -PassThru
@@ -32,5 +32,5 @@ foreach($profile in $devices) {
         if($browser.MainWindowHandle -ne 0 -and $browser.MainWindowTitle -match 'Aegis Link 密码同步测试'){break}
     }
     if($browser.MainWindowTitle -notmatch 'Aegis Link 密码同步测试'){throw '新资料未到达指定 HTTPS 测试页'}
-    Write-Output "开发资料 $(Split-Path -Leaf $profile) 已打开，浏览器 PID $($browser.Id)"
+    Write-Output "开发资料 $(Split-Path -Leaf $browserProfile) 已打开，浏览器 PID $($browser.Id)"
 }

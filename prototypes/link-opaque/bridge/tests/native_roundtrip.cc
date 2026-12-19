@@ -80,8 +80,8 @@ bool Run(VaultMode mode,
       }
       if (!std::getline(std::cin, response) || response == "null")
         return false;
-      if (post)
-        response = "{\"data\":" + response + "}";
+      // 仅上述两个已校验的接口接收服务器回执。
+      response = "{\"data\":" + response + "}";
     }
     if (!aegis_vault_reply(job.get(), VaultBytes::From(response)))
       return false;

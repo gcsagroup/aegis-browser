@@ -45,7 +45,8 @@ export function mergeRows(local, cloud, prior, onConflict = divergent) {
   const left = new Map(Object.entries(local));
   const right = new Map(Object.entries(cloud));
   const baseline = new Map(Object.entries(prior ?? {}));
-  const result = Object.create(null);
+  // 账号数据可以包含任意自有键，临时索引不向普通对象的原型链读写。
+  const result = new Map();
   for (const key of new Set([...left.keys(), ...right.keys()])) {
     const a = left.get(key);
     const b = right.get(key);
@@ -54,34 +55,36 @@ export function mergeRows(local, cloud, prior, onConflict = divergent) {
     if (equalValue(a, b) || equalValue(b, old)) chosen = a;
     else if (equalValue(a, old)) chosen = b;
     else chosen = onConflict(a, b, old, key);
-    if (chosen !== undefined) result[key] = chosen;
+    if (chosen !== undefined) result.set(key, chosen);
   }
-  return result;
+  return Object.assign(Object.create(null), Object.fromEntries(result));
 }
 
 /** 独立条目两端都改过时，各自保留原值和上轮共同基线。其他条目照常同步。
  * 不能把冲突的某一端当作新基线，否则下轮会误判另一端是单边编辑或删除。 */
 export function reconcileRows(local, cloud, prior, privateIDs) {
-  const localOnly = Object.create(null);
-  const cloudOnly = Object.create(null);
-  const visible = Object.assign(Object.create(null), cloud);
-  // 本机保留项已由 partitionLocal 拆出。即使云端存在同名键，也不能覆盖或反向上传。
+  const localOnly = new Map();
+  const cloudOnly = new Map();
+  const visible = new Map(Object.entries(cloud));
+  // 本机保留项已拆出。同名云端项只回到云端，不进入共同基线。
   for (const id of privateIDs) {
-    if (Object.hasOwn(visible, id)) {
-      cloudOnly[id] = visible[id];
-      delete visible[id];
-    }
+    if (!visible.has(id)) continue;
+    cloudOnly.set(id, visible.get(id));
+    visible.delete(id);
   }
-  const conflicts = [];
-  const base = mergeRows(local, visible, prior, (left, right, old, id) => {
-    conflicts.push(id);
-    if (left !== undefined) localOnly[id] = left;
-    if (right !== undefined) cloudOnly[id] = right;
+  const conflicts = new Set();
+  const base = mergeRows(local, Object.fromEntries(visible), prior, (left, right, old, id) => {
+    conflicts.add(id);
+    if (left !== undefined) localOnly.set(id, left);
+    if (right !== undefined) cloudOnly.set(id, right);
     return old;
   });
-  const common = Object.assign(Object.create(null), base);
-  for (const key of conflicts) delete common[key];
-  return { local: { ...common, ...localOnly }, cloud: { ...common, ...cloudOnly }, base };
+  const common = Object.entries(base).filter(([id]) => !conflicts.has(id));
+  return {
+    local: Object.fromEntries([...common, ...localOnly]),
+    cloud: Object.fromEntries([...common, ...cloudOnly]),
+    base,
+  };
 }
 
 function flatten(tree) {

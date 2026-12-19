@@ -62,20 +62,20 @@ if (!$Launch) {return}
 if (!$ready -or $run -cne $ExpectedRun) {throw '环境未就绪或批次不符，未启动浏览器'}
 
 # 一台设备一份全新资料，登录须从浏览器的账号入口发起。仅主动选择 Launch 才显示交互窗口。
-$profile = [IO.Directory]::CreateTempSubdirectory('aegis-vault-device-')
+$browserProfile = [IO.Directory]::CreateTempSubdirectory('aegis-vault-device-')
 $process = $null
 try {
-    $options = @("--user-data-dir=""$($profile.FullName)""",'--no-first-run','--no-default-browser-check',
+    $options = @("--user-data-dir=""$($browserProfile.FullName)""",'--no-first-run','--no-default-browser-check',
         '--disable-background-networking','--disable-sync','--lang=zh-CN','https://127.0.0.1:15277/')
     $process = Start-Process -FilePath "$payload\chrome.exe" -ArgumentList $options -PassThru
     $process.WaitForExit()
     if ($process.ExitCode) {throw '隔离浏览器异常退出'}
 } finally {
     # 用户中断脚本时不关闭浏览器或删除仍在使用的资料。
-    $actual = Get-Item -LiteralPath $profile.FullName
+    $actual = Get-Item -LiteralPath $browserProfile.FullName
     if (($process -and !$process.HasExited) -or $actual.Name -notlike 'aegis-vault-device-*' -or
         $actual.LinkType -or $actual.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {
-        Write-Warning "未清理仍在使用或路径异常的临时资料 $($profile.FullName)"
+        Write-Warning "未清理仍在使用或路径异常的临时资料 $($browserProfile.FullName)"
     } else {
         Remove-Item -LiteralPath $actual.FullName -Recurse -Force
     }

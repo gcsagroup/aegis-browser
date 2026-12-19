@@ -35,6 +35,20 @@ impl Host for Fixture {
 
 // 首次开通、新设备登录、轮换、退出旧授权和撤销。恢复码、主密钥和条目明文均不得出管道。
 fn main() -> Result<(), Error> {
+    // 参数只选择固定的隔离验收用例。非法模式和额外参数须在发起交互前拒绝。
+    let mut args = std::env::args_os().skip(1);
+    let scenario = args
+        .next()
+        .map(|arg| arg.into_string().map_err(|_| Error))
+        .transpose()?;
+    if args.next().is_some()
+        || !matches!(
+            scenario.as_deref(),
+            None | Some("original" | "offline" | "empty" | "revoked" | "change")
+        )
+    {
+        return Err(Error);
+    }
     let owner = account_binding(read()?.as_str().ok_or(Error)?)?;
     let (mut a, mut b) = (Fixture(0), Fixture(1));
     let first = Device::create(|_| Ok(()))?;
@@ -47,9 +61,7 @@ fn main() -> Result<(), Error> {
     created.renew(&mut a)?;
     let id = created.login_id("https://site.invalid/", "alice")?;
     // 隔离宿主在此执行邮件重置和真实新口令登录，不向测试客户端传递口令或令牌。
-    if let Some(mode @ ("original" | "offline" | "empty" | "revoked")) =
-        std::env::args().nth(1).as_deref()
-    {
+    if let Some(mode @ ("original" | "offline" | "empty" | "revoked")) = scenario.as_deref() {
         created.save(&mut a, id, 1, ITEM)?;
         call(json!({"reset":true}))?;
         let password = b"changed synthetic password";
@@ -112,7 +124,7 @@ fn main() -> Result<(), Error> {
         }
         return Ok(());
     }
-    if std::env::args().nth(1).as_deref() == Some("change") {
+    if scenario.as_deref() == Some("change") {
         created.save(&mut a, id, 1, ITEM)?;
         const NEW: &[u8] = b"changed synthetic password";
         // 第一次由数据库故障注入拒绝。旧密码和旧封装必须仍相互匹配。

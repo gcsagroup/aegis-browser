@@ -147,9 +147,9 @@ function Test-PortalSignIn {
 }
 
 function Invoke-IsolatedBrowser([string]$Case, [string]$Url) {
-    $profile = Join-Path $root.FullName $Case
+    $browserProfile = Join-Path $root.FullName $Case
     # 测试窗口可能被遮挡，保持渲染以便 UI Automation 取得表单控件，不抢占桌面前台。
-    $options = @("--user-data-dir=""$profile""", '--no-first-run', '--no-default-browser-check',
+    $options = @("--user-data-dir=""$browserProfile""", '--no-first-run', '--no-default-browser-check',
         '--disable-background-networking', '--disable-sync', '--lang=en-US',
         '--force-renderer-accessibility=complete', '--disable-backgrounding-occluded-windows')
     if ($Case -eq 'private') { $options += '--incognito' }

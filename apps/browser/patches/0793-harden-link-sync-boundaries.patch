@@ -1,0 +1,129 @@
+From dea2b8980f3e802e6afdc5132872ba2e8fb5733a Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 19 Dec 2026 12:02:35 +0800
+Subject: [PATCH] Harden Aegis Link sync inputs and native build boundaries
+
+---
+ .../browser/resources/aegis/account_merge.js  | 41 ++++++++++---------
+ chrome/browser/ui/webui/aegis/build_vault.py  | 13 ++++--
+ .../ui/webui/aegis/link_vault_passwords.cc    |  2 +-
+ 3 files changed, 32 insertions(+), 24 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_merge.js b/chrome/browser/resources/aegis/account_merge.js
+index ecbd8604837661493b3fea1fb7c334e05ec3d287..8e0eb61239ed5de1a07d4a1a0335c6bbd6152315 100644
+--- a/chrome/browser/resources/aegis/account_merge.js
++++ b/chrome/browser/resources/aegis/account_merge.js
+@@ -45,7 +45,8 @@ export function mergeRows(local, cloud, prior, onConflict = divergent) {
+   const left = new Map(Object.entries(local));
+   const right = new Map(Object.entries(cloud));
+   const baseline = new Map(Object.entries(prior ?? {}));
+-  const result = Object.create(null);
++  // 账号数据可以包含任意自有键，临时索引不向普通对象的原型链读写。
++  const result = new Map();
+   for (const key of new Set([...left.keys(), ...right.keys()])) {
+     const a = left.get(key);
+     const b = right.get(key);
+@@ -54,34 +55,36 @@ export function mergeRows(local, cloud, prior, onConflict = divergent) {
+     if (equalValue(a, b) || equalValue(b, old)) chosen = a;
+     else if (equalValue(a, old)) chosen = b;
+     else chosen = onConflict(a, b, old, key);
+-    if (chosen !== undefined) result[key] = chosen;
++    if (chosen !== undefined) result.set(key, chosen);
+   }
+-  return result;
++  return Object.assign(Object.create(null), Object.fromEntries(result));
+ }
+ 
+ /** 独立条目两端都改过时，各自保留原值和上轮共同基线。其他条目照常同步。
+  * 不能把冲突的某一端当作新基线，否则下轮会误判另一端是单边编辑或删除。 */
+ export function reconcileRows(local, cloud, prior, privateIDs) {
+-  const localOnly = Object.create(null);
+-  const cloudOnly = Object.create(null);
+-  const visible = Object.assign(Object.create(null), cloud);
+-  // 本机保留项已由 partitionLocal 拆出。即使云端存在同名键，也不能覆盖或反向上传。
++  const localOnly = new Map();
++  const cloudOnly = new Map();
++  const visible = new Map(Object.entries(cloud));
++  // 本机保留项已拆出。同名云端项只回到云端，不进入共同基线。
+   for (const id of privateIDs) {
+-    if (Object.hasOwn(visible, id)) {
+-      cloudOnly[id] = visible[id];
+-      delete visible[id];
+-    }
++    if (!visible.has(id)) continue;
++    cloudOnly.set(id, visible.get(id));
++    visible.delete(id);
+   }
+-  const conflicts = [];
+-  const base = mergeRows(local, visible, prior, (left, right, old, id) => {
+-    conflicts.push(id);
+-    if (left !== undefined) localOnly[id] = left;
+-    if (right !== undefined) cloudOnly[id] = right;
++  const conflicts = new Set();
++  const base = mergeRows(local, Object.fromEntries(visible), prior, (left, right, old, id) => {
++    conflicts.add(id);
++    if (left !== undefined) localOnly.set(id, left);
++    if (right !== undefined) cloudOnly.set(id, right);
+     return old;
+   });
+-  const common = Object.assign(Object.create(null), base);
+-  for (const key of conflicts) delete common[key];
+-  return { local: { ...common, ...localOnly }, cloud: { ...common, ...cloudOnly }, base };
++  const common = Object.entries(base).filter(([id]) => !conflicts.has(id));
++  return {
++    local: Object.fromEntries([...common, ...localOnly]),
++    cloud: Object.fromEntries([...common, ...cloudOnly]),
++    base,
++  };
+ }
+ 
+ function flatten(tree) {
+diff --git a/chrome/browser/ui/webui/aegis/build_vault.py b/chrome/browser/ui/webui/aegis/build_vault.py
+index fc6e3574a90e94c841b74527b0c8def6d23a9866..4968140d93c8810725a6ace354a66a3dada41d4d 100644
+--- a/chrome/browser/ui/webui/aegis/build_vault.py
++++ b/chrome/browser/ui/webui/aegis/build_vault.py
+@@ -2,7 +2,7 @@
+ from pathlib import Path
+ import os
+ import shutil
+-import subprocess
++import subprocess  # nosec B404 - 只调用已解析的 Cargo，固定参数且禁用 shell。
+ import sys
+ 
+ 
+@@ -24,11 +24,16 @@ def build(source: Path, output: Path, compiler: Path, sysroot: Path,
+         # 账号内核同时生成 cdylib。自建标准库的浮点转换例程由配套 Clang 提供。
+         "-Clink-arg=" + str(builtins.resolve(strict=True)),
+     ])
+-    subprocess.run(
+-        ["cargo", "build", "--release", "--locked", "--offline",
++    # 只在构建环境提供的绝对目录查找 Cargo，不从工作区或当前目录隐式解析程序。
++    cargo = next((Path(folder) / "cargo.exe" for folder in os.get_exec_path()
++                  if Path(folder).is_absolute() and (Path(folder) / "cargo.exe").is_file()), None)
++    if not cargo:
++        raise FileNotFoundError("构建环境缺少 Windows Cargo")
++    subprocess.run(  # nosec B603 - 程序路径已固定，所有目标和选项均由本构建动作指定。
++        [str(cargo.resolve(strict=True)), "build", "--release", "--locked", "--offline",
+          "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
+          "-p", "aegis-vault-bridge"],
+-        cwd=source, env=env, check=True,
++        cwd=source, env=env, check=True, shell=False,
+     )
+     library = target / "x86_64-pc-windows-msvc/release/aegis_vault_bridge.lib"
+     # 失败时不留下半份归档供链接器读取。
+diff --git a/chrome/browser/ui/webui/aegis/link_vault_passwords.cc b/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
+index a4abfeab3ef491230db4ba7092601643931eb9c0..3c185b1601351cb9b567e64900bfd940d644b845 100644
+--- a/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
++++ b/chrome/browser/ui/webui/aegis/link_vault_passwords.cc
+@@ -204,7 +204,7 @@ class Binding final : public base::SupportsUserData::Data,
+                       public VaultPasswords,
+                       public base::PowerSuspendObserver {
+  public:
+-  Binding(Profile* profile, std::string_view id, SessionHash session)
++  Binding(Profile* profile, std::string_view id, const SessionHash& session)
+       : profile_(profile->GetWeakPtr()), account_(id), session_(session) {
+     base::PowerMonitor::GetInstance()->AddPowerSuspendObserver(this);
+     lock_ = ui::AddScreenLockCallback(
+-- 
+2.56.0.windows.4
+

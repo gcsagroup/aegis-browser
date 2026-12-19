@@ -790,3 +790,4 @@
 0790-version-comparison-test.patch
 0791-integrate-assistant-setup-and-navigation.patch
 0792-integrate-link-password-sync.patch
+0793-harden-link-sync-boundaries.patch

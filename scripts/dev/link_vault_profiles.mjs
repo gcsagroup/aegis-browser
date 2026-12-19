@@ -1,8 +1,8 @@
 // 只为新建的 Aegis 开发资料固定两个回环站点的公开叶证书。没有私钥输入，不更新现有资料或系统信任。
 import { X509Certificate } from "node:crypto";
-import { openSync, readSync, closeSync, mkdirSync, mkdtempSync, readFileSync, lstatSync } from "node:fs";
+import { openSync, readSync, closeSync, mkdirSync, mkdtempSync, lstatSync, realpathSync, fstatSync } from "node:fs";
 import { request } from "node:https";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
@@ -42,16 +42,34 @@ function probe(cert, hostname, port, path, expected) {
   });
 }
 
+// 阻止将资料、证书或 DLL 路径重定向到别的目录。调用方还须检查最终文件类型。
+function checkedPath(path, directory) {
+  const absolute = resolve(path);
+  if (realpathSync.native(absolute) !== absolute) throw new Error("拒绝链接或非规范路径");
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 核对解析后的绝对路径，不跟随末级链接。
+  const stat = lstatSync(absolute);
+  if (directory ? !stat.isDirectory() : !stat.isFile()) throw new Error("无效的开发文件类型");
+  return absolute;
+}
+
+// 写入固定名称的资料子目录前检查父目录，只有外层测试目录可以已存在。
+function createDirectory(parent, name, existing = false) {
+  if (!["AegisBrowserTest", "A", "B", "Default"].includes(name)) throw new Error("非法资料目录");
+  const path = join(checkedPath(parent, true), name);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 只在已验证父目录下创建固定名称，独立资料不复用。
+  mkdirSync(path, { recursive: existing, mode: 0o700 });
+  return checkedPath(path, true);
+}
+
 /** 只接收两张经过验证的公开证书。两套 Chromium 资料互不拷贝 Cookie、登录数据或设备种子。 */
 export function makeProfiles(parent, portal, form) {
   const leaves = [validateLeaf(portal, "localhost"), validateLeaf(form, "fill.example.test")];
   if (leaves[0].publicKey.equals(leaves[1].publicKey)) throw new Error("开发站点必须使用不同密钥");
-  const root = mkdtempSync(join(parent, "LinkSync-"));
+  const root = mkdtempSync(join(checkedPath(parent, true), "LinkSync-"));
   return ["A", "B"].map(label => {
-    const dir = join(root, label);
-    mkdirSync(dir);
-    mkdirSync(join(dir, "Default"));
-    const db = new DatabaseSync(join(dir, "Default", "ServerCertificate"));
+    const dir = createDirectory(root, label);
+    const profile = createDirectory(dir, "Default");
+    const db = new DatabaseSync(join(profile, "ServerCertificate"));
     try {
       // Chromium 158 ServerCertificateDatabase 的 CertificateMetadata.trust=TRUSTED。
       // 对于带 SAN、CA=false 的叶证书，Chromium 只按叶证书信任。版本变化时必须重新核对协议。
@@ -69,22 +87,26 @@ export function makeProfiles(parent, portal, form) {
 
 // 仅读取 Chromium 编译常量，拒绝普通登录包。分段读取，避免把整个 DLL 加载到内存。
 function checkBrowser(dll) {
-  const markers = [
+  const markers = new Set([
     Buffer.from("https://localhost:15276"),
     Buffer.from("/login/browser#aegis-sync"),
     Buffer.from("aegis.link.signin.v1", "utf16le"),
     Buffer.from("/api/v1/me/password-vault/step"),
-  ];
-  const fd = openSync(dll, "r");
+  ]);
+  if (basename(dll) !== "chrome.dll") throw new Error("请选择开发构建的 chrome.dll");
+  const file = checkedPath(dll, false);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 只读已核对名称和类型的本机开发库。
+  const fd = openSync(file, "r");
   const buf = Buffer.alloc(1024 * 1024 + 128);
   try {
+    if (!fstatSync(fd).isFile()) throw new Error("开发库必须是普通文件");
     let offset = 0;
-    while (markers.length) {
+    while (markers.size) {
       const count = readSync(fd, buf, offset, buf.length - offset, null);
       if (!count) throw new Error("请选择启用了 HTTPS 密码库的浏览器构建");
       const block = buf.subarray(0, offset + count);
-      for (let i = markers.length - 1; i >= 0; i--) {
-        if (block.includes(markers[i])) markers.splice(i, 1);
+      for (const marker of markers) {
+        if (block.includes(marker)) markers.delete(marker);
       }
       offset = Math.min(128, block.length);
       block.copy(buf, 0, block.length - offset);
@@ -94,17 +116,32 @@ function checkBrowser(dll) {
   }
 }
 
+/** 仅接受两个固定的公开叶证书文件，拒绝目录链接、私钥文件及异常尺寸。 */
+export function readDevelopmentCerts(directory) {
+  const folder = checkedPath(directory, true);
+  return ["portal.der", "form.der"].map(name => {
+    const path = checkedPath(join(folder, name), false);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- 仅限已验证目录内的两个公开 DER 文件。
+    const fd = openSync(path, "r");
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size < 1 || stat.size > 65536) throw new Error("证书大小异常");
+      const bytes = Buffer.alloc(stat.size);
+      if (readSync(fd, bytes, 0, bytes.length, 0) !== bytes.length) throw new Error("证书读取不完整");
+      return bytes;
+    } finally {
+      closeSync(fd);
+    }
+  });
+}
+
 // 证书只从本地开发仓库读取；启动前两个站点必须均已就绪。
 async function prepare(link) {
   const tls = join(resolve(link), ".cache", "control-dev", "browser-https", "sites");
-  if (lstatSync(tls).isSymbolicLink()) throw new Error("开发证书目录不能使用链接");
-  const portal = readFileSync(join(tls, "portal.der"));
-  const form = readFileSync(join(tls, "form.der"));
+  const [portal, form] = readDevelopmentCerts(tls);
   await probe(validateLeaf(portal, "localhost"), "localhost", 15276, "/login/browser", "portal-v1");
   await probe(validateLeaf(form, "fill.example.test"), "fill.example.test", 15277, "/", "form-v1");
-  const parent = join(process.env.LOCALAPPDATA, "AegisBrowserTest");
-  mkdirSync(parent, { recursive: true });
-  if (lstatSync(parent).isSymbolicLink()) throw new Error("开发资料目录不能使用链接");
+  const parent = createDirectory(process.env.LOCALAPPDATA, "AegisBrowserTest", true);
   console.log(JSON.stringify(makeProfiles(parent, portal, form)));
 }
 
