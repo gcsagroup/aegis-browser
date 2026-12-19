@@ -13,6 +13,13 @@ interface CapturedScreenshot {
 type ScreenshotPublication={sourceId:string;documentId:string;url:string;capturedAt:string}&(
   {kind:'image';image:ImageAttachmentRef}|{kind:'local-observation';visualObservation:{text:string;packageId:string;elapsedMs:number;screenshotAttachmentId:string;captureSha256:string}});
 
+// DSH's output schema represents variant fields as optional. Never project
+// an incomplete local observation into a tool result or a durable receipt.
+export function localObservation(value: {visualObservation?: Extract<ScreenshotPublication,{kind:'local-observation'}>['visualObservation']}) {
+  if (!value.visualObservation) throw Error('Missing local observation');
+  return value.visualObservation;
+}
+
 /** Shared image publication only. Callers retain their independent Native authority. */
 export async function publishScreenshot(ctx:Context,exec:Pick<ToolRunContext,'agent'|'signal'>,options:{
   sourceId:string;documentId?:string;question?:string;name?:string;
@@ -72,14 +79,14 @@ export function installScreenshotTool(ctx:Context,provider:BrowserContextProvide
       }},
     }},render:(_args,value)=>value.kind==='local-observation'?[
       {type:'text' as const,text:JSON.stringify({sourceId:value.sourceId,documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,
-        kind:value.kind,interpretation:'本地视觉辅助模型的描述，可能有误，不是网页操作回执或可下载图片。',visualObservation:{text:value.visualObservation!.text}})},
+        kind:value.kind,interpretation:'本地视觉辅助模型的描述，可能有误，不是网页操作回执或可下载图片。',visualObservation:{text:localObservation(value).text}})},
     ]:[
       {type:'text' as const,text:JSON.stringify({sourceId:value.sourceId,documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,
         image:{width:value.image!.width,height:value.image!.height,...value.image!.originalDimensions?{originalDimensions:value.image!.originalDimensions}:{}}})},
       {type:'image' as const,attachment:{...value.image!,attachmentId:AttachmentId(value.image!.attachmentId)}},
     ],presentationMeta:(_args,value)=>value.kind==='local-observation'?{
       kind:'aegis-source-screenshot-result',version:1,receipt:{sourceId:value.sourceId,documentId:value.documentId,
-        url:value.url,capturedAt:value.capturedAt,kind:value.kind,visualObservation:{...value.visualObservation!}},
+        url:value.url,capturedAt:value.capturedAt,kind:value.kind,visualObservation:{...localObservation(value)}},
     }:null},
     isConcurrencySafe:()=>false,
     execute:async(args,exec)=>{

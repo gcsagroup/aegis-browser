@@ -95,10 +95,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     const copy = messages.querySelector<HTMLElement>('[data-kind="' + kind + '"]')?.dataset;
     const error = element('key-error');
     const index = value.length - value.trimStart().length + (invalid?.index ?? 0) + 1;
-    error.textContent = (copy ? text(copy['cn']!, copy['tw']!, copy['en']!) : fallback).replace('{n}', String(index));
+    error.textContent = (copy?.['cn'] && copy['tw'] && copy['en'] ?
+        text(copy['cn'], copy['tw'], copy['en']) : fallback).replace('{n}', String(index));
     error.hidden = false;
     key.setAttribute('aria-invalid', 'true');
-    error.scrollIntoView?.({block: 'nearest'});
+    if (typeof error.scrollIntoView === 'function') error.scrollIntoView({block: 'nearest'});
   }
   function catalogError() {
     const ids = draftModels.map(model => model.id.trim());
@@ -219,11 +220,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       })]);
       if (disposed || current !== generation) return undefined;
       if (!result.ok) {
-        if (['discover', 'test', 'save'].includes(op) &&
-            ['INVALID_CREDENTIAL', 'KEY_REQUIRED', 'MISSING_CREDENTIAL'].includes(result.code ?? '')) {
+        if (result.code && ['discover', 'test', 'save'].includes(op) &&
+            ['INVALID_CREDENTIAL', 'KEY_REQUIRED', 'MISSING_CREDENTIAL'].includes(result.code)) {
           say('');
           sayDiscovery('');
-          showKeyError(result.code!, result.error || 'API Key');
+          showKeyError(result.code, result.error || 'API Key');
           return undefined;
         }
         if (result.code === 'HTTPS_REQUIRED' && ['discover', 'test', 'save'].includes(op)) {
@@ -488,7 +489,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     parsed.protocol = 'https:';
     address.value = parsed.href;
     lastDestination = destination();
-    address.dispatchEvent(new doc.defaultView!.Event('input', {bubbles: true}));
+    address.dispatchEvent(new view.Event('input', {bubbles: true}));
     address.focus();
   });
   on(form, 'input', changed); on(form, 'change', changed); on(search, 'input', renderModels);
@@ -519,7 +520,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       if (typeof status.scrollIntoView === 'function') status.scrollIntoView({block: 'nearest'});
     });
   });
-  on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [])));
+  on(discover, 'click', () => {
+    void run('discover', {draft: draft([])}, result => { openChooser(result.models ?? []); });
+  });
   on(candidateSearch, 'input', renderCandidates);
   on(candidateToggle, 'click', () => {
     const current = chooser;

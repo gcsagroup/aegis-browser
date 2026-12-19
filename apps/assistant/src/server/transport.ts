@@ -678,7 +678,10 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
         view.wakeStreamRead = (packetReady = false) => {
           // A new subscription can receive data while an older batch owns the only read.
           // Wake once on arrival. The drain below still consumes only the requested IDs.
-          if (packetReady || ids.some(id => !view.streams.has(id) || view.streams.get(id)!.packet !== undefined)) finish();
+          if (packetReady || ids.some(id => {
+            const stream = view.streams.get(id);
+            return !stream || stream.packet !== undefined;
+          })) finish();
         };
         signal.addEventListener('abort', finish, { once: true });
         for (const id of ids) { const stream = view.streams.get(id); stream?.renew(); void stream?.demand(); }

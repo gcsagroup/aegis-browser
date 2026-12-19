@@ -9,7 +9,7 @@ import {NativeChannelError} from '../browser/native-channel.ts';
 import {staleReadFeedback} from './workspace-recovery-feedback.ts';
 import {forget,remember,type Frame,type Source} from '../browser/workpage-cu.ts';
 import {observeWorkspaceTarget} from './workspace-action-feedback.ts';
-import {publishScreenshot} from './screenshot-tool.ts';
+import {localObservation,publishScreenshot} from './screenshot-tool.ts';
 
 /** Model pixels of one live owned page. No Actor control, activation or Source grant. */
 export function installWorkspaceScreenshotTool(ctx:Context,provider:BrowserContextProvider,current:()=>BrowserTurnPayload,claimed:()=>string|undefined,
@@ -38,14 +38,14 @@ export function installWorkspaceScreenshotTool(ctx:Context,provider:BrowserConte
         documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,kind:value.kind,...value.imageRef?{imageRef:value.imageRef}:
           args.for_input?{visualClick:'unavailable'}:{},...value.visualHints?{visualHints:value.visualHints}:{}};
       return value.kind==='local-observation'
-        ?[{type:'text' as const,text:JSON.stringify({...base,interpretation:'本地视觉辅助描述可能有误，不是网页操作回执或可下载图片。',visualObservation:{text:value.visualObservation!.text}})}]
+        ?[{type:'text' as const,text:JSON.stringify({...base,interpretation:'本地视觉辅助描述可能有误，不是网页操作回执或可下载图片。',visualObservation:{text:localObservation(value).text}})}]
         :[{type:'text' as const,text:JSON.stringify({...base,image:{width:value.image!.width,height:value.image!.height,
           ...value.image!.originalDimensions?{originalDimensions:value.image!.originalDimensions}:{}}})},
           {type:'image' as const,attachment:{...value.image!,attachmentId:AttachmentId(value.image!.attachmentId)}}];
     },presentationMeta:(_args,value)=>value.kind==='local-observation'?{
       kind:'aegis-workspace-screenshot-result',version:1,receipt:{operation:value.operation,targetId:value.targetId,targetStamp:value.targetStamp,
         sourceId:value.sourceId,documentId:value.documentId,url:value.url,capturedAt:value.capturedAt,kind:value.kind,
-        visualObservation:{...value.visualObservation!}},
+        visualObservation:{...localObservation(value)}},
     }:null},isConcurrencySafe:()=>false,
     execute:async(args,exec)=>{
       const scope=current(),rid=claimed(),agent=exec.agent;exec.signal.throwIfAborted();
@@ -73,7 +73,8 @@ export function installWorkspaceScreenshotTool(ctx:Context,provider:BrowserConte
         check:signal=>{signal.throwIfAborted();if(current()!==scope||claimed()!==rid||!available(agent.id))throw Error('工作页截图范围已变化。');},
         capture:async signal=>{
           const target={targetId:args.target_id,targetStamp:args.target_stamp};
-          try{const captured=await provider.workspaceScreenshot!({...request,signal,...target,cuSource,workspaceControlEpoch:epoch});
+          if(!provider.workspaceScreenshot)throw new NativeChannelError('unavailable','not-dispatched');
+          try{const captured=await provider.workspaceScreenshot({...request,signal,...target,cuSource,workspaceControlEpoch:epoch});
             hints=captured.visualHints;cuFrame=captured.cuFrame;
             return captured;}
           catch(error){

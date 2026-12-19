@@ -1,4 +1,5 @@
 import { registerConditionalTool } from './tool-step.ts';
+import {NativeChannelError} from '../browser/native-channel.ts';
 import {downloadConfirmation, downloadResult} from './action-approval.ts';
 import type {Context} from '@deepseek-ai/cordis';
 import {defineTool,type ToolExecution} from '@deepseek-ai/dsh-tools';
@@ -33,7 +34,11 @@ export function installBrowserTabTools(ctx:Context,provider:BrowserContextProvid
     execute:async(_args,exec)=>JSON.stringify(await provider.browserTabs!(request(exec,true)))}),{when:whenInfo});
   registerConditionalTool(ctx, defineTool({name:'browser_download',description:'使用指定共享标签的浏览器请求环境，将文件保存到正常下载目录。url可填网页或搜索给出的HTTP(S)文件地址；省略则保存该标签当前资源。支持文档、项目压缩包、安装包等，保留浏览器安全检查，不安装或运行文件。回执in-progress仅代表进行中，complete才是完成；生成文件副本不等于下载原文件。',
     parameters:{source_id:{type:'string',required:true,description:'browser_tabs中的sourceId。'},url:{type:'string',description:'可选的HTTP(S)文件链接，不能含地址内凭据。'}},output,
-    execute:async(args,exec)=>downloadResult(provider.downloadBrowserTab!({...request(exec),confirmDownload:downloadConfirmation(ctx,exec)},args.source_id,args.url))}),{when});
+    execute:async(args,exec)=>{
+      const scope=request(exec);
+      if(!provider.downloadBrowserTab)throw new NativeChannelError('unavailable','not-dispatched');
+      return downloadResult(provider.downloadBrowserTab({...scope,confirmDownload:downloadConfirmation(ctx,exec)},args.source_id,args.url));
+    }}),{when});
   registerConditionalTool(ctx, defineTool({name:'browser_download_status',description:'读取此前browser_download返回的本会话准确下载GUID状态。不会重下、打开文件或处理安全警告。',
     parameters:{guid:{type:'string',required:true}},output,execute:async(args,exec)=>JSON.stringify(await provider.browserDownloadStatus!(request(exec,true),args.guid))}),{when:whenInfo});
   registerConditionalTool(ctx, defineTool({name:'browser_close_tabs',description:'一次确认请求关闭本会话仍拥有并共享的助手创建标签，可跨轮关闭PDF及当前任务页。source_ids使用browser_tabs的真实ID；最多10个。浏览器先显示同会话保留页，保留最后一页；固定页或其他任务占用会拒绝。close-requested仅表示关闭请求已发，closed才表示已关闭；浏览器若出现离开确认，由用户处理，不自动扩大集合或重放关闭。',

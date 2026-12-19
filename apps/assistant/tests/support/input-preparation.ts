@@ -11,7 +11,7 @@ export function inputPreparation(t: TestContext, page: WorkspacePage,
     options: NonNullable<Parameters<typeof conversationNative>[0]>) {
   const epoch = randomUUID(), sessionId = randomUUID().replaceAll('-', ''), targetId = randomUUID();
   const effects: string[] = [];
-  let value = '';
+  let value = '', focused = false, selected = false;
   // Deterministic external Page boundary for transport tests. Exercise the
   // real sender and the finish-input acknowledgement, not browser geometry.
   const cdp = {
@@ -20,7 +20,7 @@ export function inputPreparation(t: TestContext, page: WorkspacePage,
         case 'Page.getFrameTree': return {frameTree:{frame:{id:'main'}}};
         case 'Page.createIsolatedWorld': return {executionContextId:1};
         case 'DOM.resolveNode': return {object:{objectId:'control'}};
-        case 'Runtime.callFunctionOn': return {result:{value:':nth-child(1)'}};
+        case 'Runtime.callFunctionOn': return {result:{value:[0]}};
         case 'DOM.describeNode': return {node:{backendNodeId:2}};
         default: assert.fail(method);
       }
@@ -30,12 +30,22 @@ export function inputPreparation(t: TestContext, page: WorkspacePage,
   const externalPage = {
     url:()=>page.url, on() {}, off() {},
     context:()=>({newCDPSession:async()=>cdp}),
-    locator:()=>({elementHandle:async()=>({
-      _connection:{toImpl:()=>({_objectId:'control',_context:{delegate:{_client:cdp}}})},
-      evaluate:async (...args:unknown[])=>args.length===1?{x:10,y:10}:true,
-      fill:async (text:string)=>{effects.push('fill'); value=text;},
-      inputValue:async()=>value
-    })}),
+    async evaluateHandle(_fn:unknown,path:number[]) {
+      assert.deepEqual(path,[0]);
+      return {asElement:()=>({
+        _connection:{toImpl:()=>({_objectId:'control',_context:{delegate:{_client:cdp}}})},
+        async evaluate(...args:unknown[]) {
+          if(args.length===1)return focused ? value : {x:10,y:10};
+          return args[1]===undefined || (args[1]===value && (!focused||selected));
+        },
+        async focus(){focused=true;},
+        async selectText(){assert.ok(focused);selected=true;},
+      })};
+    },
+    keyboard:{async insertText(text:string){
+      assert.ok(focused&&selected);
+      effects.push('fill'); value=text; selected=false;
+    }},
     mouse:{async move(){},async down(){effects.push('down');},async up(){effects.push('up');}}
   };
   const h = conversationNative({...options, workspaceControlVersion: 1,

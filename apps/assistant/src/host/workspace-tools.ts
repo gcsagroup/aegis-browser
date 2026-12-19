@@ -23,6 +23,10 @@ import {observeAfterWorkspaceAction,observeWorkspaceTarget} from './workspace-ac
 export function installWorkspaceTools(ctx: Context, provider: BrowserContextProvider,
   current: () => BrowserTurnPayload, claimed: () => string | undefined, controlEpoch: () => string | undefined = () => undefined, presentationOffer?: () => boolean) {
   if (!provider.workspace) return;
+  const workspace = (request: BrowserContextPreparation, query: WorkspaceQuery) => {
+    if (!provider.workspace) throw new NativeChannelError('unavailable','not-dispatched');
+    return provider.workspace(request,query);
+  };
   let approvals: Context | undefined;
   if (provider.authorizeActions) ctx.inject(['approval'], scoped => { approvals = scoped; });
   const popupIndex=workspacePopupIndex();
@@ -66,7 +70,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       const epoch=controlEpoch(), scope=current(), trace=workspaceTimeline(rid,epoch,query as WorkspaceQuery);
       try {
         const sid=exec.agent.id;
-        const run=(signal:AbortSignal, sample:WorkspaceQuery=query)=>provider.workspace!({sessionId:sid, requestId:rid as SessionRequestId,
+        const run=(signal:AbortSignal, sample:WorkspaceQuery=query)=>workspace({sessionId:sid, requestId:rid as SessionRequestId,
           signal, workspaceControlEpoch:epoch},sample);
         const result=args.wait_for_match && canWaitForText(query)
           ? await waitForText(query,exec.signal,()=>claimed()===rid && current().requestId===rid
@@ -99,9 +103,9 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
     output: {schema: {type: 'string'}, render: (_args, value) => [{type: 'text' as const, text: value}]},
     execute: async (args, exec) => {
       const rid = claimed(), sid = exec.agent?.id;
-      if (!rid || !sid || current().requestId !== rid || !available(sid))
+      if (!rid || !sid || current().requestId !== rid || !available(sid) || !provider.closeWorkspaceTabs)
         return JSON.stringify({status: 'not-dispatched', reason: 'unavailable'});
-      return JSON.stringify(await provider.closeWorkspaceTabs!({
+      return JSON.stringify(await provider.closeWorkspaceTabs({
         sessionId: sid, requestId: rid as SessionRequestId, signal: exec.signal,
       }, args.target_ids, exec.callId, 'assistant-owned'));
     },
@@ -123,7 +127,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
         ? {operation: args.operation, targetId: args.target_id, targetStamp: args.target_stamp, ...args.url !== undefined ? {url: args.url} : {}}
         : {operation: args.operation, guid: args.guid};
       if (!validWorkspaceQuery(query)) throw new ToolArgsError(['工作页下载参数无效。']);
-      return downloadResult(provider.workspace!({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
+      return downloadResult(workspace({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
         signal: exec.signal, workspaceControlEpoch: controlEpoch(),
         ...args.operation === 'download' && approvals ? {confirmDownload: downloadConfirmation(approvals, exec)} : {}}, query));
     },
@@ -144,7 +148,8 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       if(!session||!epoch||!rid||scope.requestId!==rid||!actionsAvailable(session))throw new NativeChannelError('control-changed','not-dispatched');
       const gesture=consumeGesture(scope,{rid,session,epoch,target:args.target_id,stamp:args.target_stamp},args);
       if(!gesture)throw new ToolArgsError(['Invalid gesture or stale image. No dispatch.']);
-      await provider.workspaceGesture!({sessionId:session,requestId:rid as SessionRequestId,workspaceControlEpoch:epoch,signal:exec.signal},args.target_id,args.target_stamp,gesture);
+      if(!provider.workspaceGesture)throw new NativeChannelError('unavailable','not-dispatched');
+      await provider.workspaceGesture({sessionId:session,requestId:rid as SessionRequestId,workspaceControlEpoch:epoch,signal:exec.signal},args.target_id,args.target_stamp,gesture);
       return JSON.stringify({operation:args.operation,targetId:args.target_id,dispatch:'sent',effect:'unverified'});
     },
   }),{when:({agent})=>{
@@ -188,7 +193,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       const sameRequest=()=>claimed()===rid&&current()===scope&&controlEpoch()===epoch&&hoverAvailable(request.sessionId);
       const trace=workspaceTimeline(rid,epoch,query);
       try {
-        const result=await provider.workspace!(request,query);
+        const result=await workspace(request,query);
         trace?.receipt(result);
         const feedback=await observeAfterWorkspaceAction(provider,request,query.query,result,sameRequest);
         trace?.recovery(feedback);
@@ -278,7 +283,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       }
       const trace=workspaceTimeline(rid,epoch,query);
       try {
-        const result=await provider.workspace!(cuClick?{...request,cuClick}:request,query);
+        const result=await workspace(cuClick?{...request,cuClick}:request,query);
         trace?.receipt(result);
         const feedback=await observeAfterWorkspaceAction(provider,request,query.query,result,sameRequest);
         const alternative=popupIndex.recovery(scope,request.sessionId,epoch,query.query,feedback,sameRequest()&&!exec.signal.aborted);

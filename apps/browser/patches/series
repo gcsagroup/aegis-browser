@@ -800,3 +800,4 @@
 0800-workpage-gestures.patch
 0801-align-assistant-settings-and-workpage-dispatch.patch
 0802-match-windows-sandbox-environment-names.patch
+0803-validate-model-settings-error-fields.patch

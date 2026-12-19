@@ -32,13 +32,14 @@ export async function observeWorkspaceTarget(provider:BrowserContextProvider,req
     if(request.signal.aborted||!current())return unavailable('request-ended');
     if(control?.phase==='human')return unavailable('workspace-human-controlled');
     if(control&&(control.phase!=='assistant'||control.epoch!==request.workspaceControlEpoch))return unavailable('control-changed');
+    if(!provider.workspace)return unavailable('unavailable');
     if(!page){
-      const listed=await provider.workspace!(request,{operation:'list'});
+      const listed=await provider.workspace(request,{operation:'list'});
       if(request.signal.aborted||!current())return unavailable('request-ended');
       page=listed.operation==='list'?listed.pages.find(candidate=>candidate.targetId===targetId):undefined;
     }
     if(!page||page.targetId!==targetId||!page.documentId)return unavailable('stale-document');
-    const fresh=await provider.workspace!(request,{operation:'action',targetId:page.targetId,targetStamp:page.targetStamp,query:{operation:'observe'}});
+    const fresh=await provider.workspace(request,{operation:'action',targetId:page.targetId,targetStamp:page.targetStamp,query:{operation:'observe'}});
     if(request.signal.aborted||!current())return unavailable('request-ended');
     if(fresh.operation!=='action'||!('action'in fresh)||fresh.action.status!=='observed'||fresh.action.inputStopped!==true
       ||fresh.targetId!==page.targetId||fresh.targetStamp!==page.targetStamp||fresh.documentId!==page.documentId
@@ -62,8 +63,8 @@ async function otherPagesAfterUncertainClick(provider:BrowserContextProvider,req
   parent:WorkspaceActionResult,current:()=>boolean) {
   const live=()=>current()&&!request.signal.aborted;
   try {
-    if (!live() || !request.workspaceControlEpoch || !provider.workspaceControl) return;
-    const list=parseWorkspaceList(await provider.workspace!(request,{operation:'list'}));
+    if (!live() || !request.workspaceControlEpoch || !provider.workspaceControl || !provider.workspace) return;
+    const list=parseWorkspaceList(await provider.workspace(request,{operation:'list'}));
     if (!live()) return 'request-ended';
     const control=await provider.workspaceControl(request);
     if (!live()) return 'request-ended';

@@ -93,8 +93,8 @@ function actionEvidence(events:readonly SessionEvent[],requestId:string|undefine
       call.status=workspaceInputPrevented(error)||refused||
         (error?.name==='ToolArgsError'&&error.code==='INVALID_ARGS')?'not-dispatched':'error-effect-unconfirmed';
       const [part]=event.data.message.content;
-      if(refused&&part?.type==='text'&&event.data.message.content.length===1)
-        previous=recoveryObservation(part.text,error.code!,call.operation,call.args);
+      if(refused&&error.code&&part?.type==='text'&&event.data.message.content.length===1)
+        previous=recoveryObservation(part.text,error.code,call.operation,call.args);
       continue;
     }
     let text='';for(const part of event.data.message.content)if(part.type==='text')text+=part.text;

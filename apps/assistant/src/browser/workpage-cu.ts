@@ -151,8 +151,9 @@ export function consumeGesture(owner:object,scope:Scope,args:{operation:string;i
     if(key&&args.x===undefined&&args.y===undefined&&args.dx===undefined&&args.dy===undefined)return {...common,operation:'key',key};
     return;
   }
-  if(args.key!==undefined||![args.x,args.y].every(v=>typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=999))return;
-  const x=Math.round((view.w-1)*args.x!/999),y=Math.round((view.h-1)*args.y!/999);
+  const coordinate=(v:unknown):v is number=>typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=999;
+  if(args.key!==undefined||!coordinate(args.x)||!coordinate(args.y))return;
+  const x=Math.round((view.w-1)*args.x/999),y=Math.round((view.h-1)*args.y/999);
   if(args.operation==='move'&&args.dx===undefined&&args.dy===undefined)return {...common,operation:'move',x,y};
   const dx=args.dx??0,dy=args.dy??0;
   if(args.operation==='wheel'&&(dx||dy)&&[dx,dy].every(v=>Number.isInteger(v)&&Math.abs(v)<=100))

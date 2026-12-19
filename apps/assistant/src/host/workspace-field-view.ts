@@ -26,8 +26,8 @@ export function installFieldView(ctx: Context) {
           if (operation === 'fill') return {...state, calls:[...state.calls,event.seq]};
         }
         if (event.type !== 'tool/result' || event.sourceEventSeqs?.length !== 1) return state;
-        const source = event.sourceEventSeqs[0]!;
-        if (!state.calls.includes(source)) return state;
+        const [source] = event.sourceEventSeqs;
+        if (source === undefined || !state.calls.includes(source)) return state;
         const next = {...state,calls:state.calls.filter(seq => seq !== source)};
         const message = event.data.message, [part] = message.content;
         if (message.isError || message.content.length !== 1 || part?.type !== 'text') return next;

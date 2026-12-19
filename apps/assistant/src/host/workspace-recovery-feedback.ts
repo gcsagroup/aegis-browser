@@ -20,7 +20,8 @@ export function workspaceActionArguments(args:unknown):string|undefined{
   if(!args||typeof args!=='object'||Array.isArray(args)||!('operation'in args)||typeof args.operation!=='string')return;
   if(!Object.hasOwn(actionFields,args.operation))return;
   const visual=(args.operation==='click'||args.operation==='fill')&&('image_ref'in args||'x'in args||'y'in args);
-  const spec=visual?{required:['operation','target_id','target_stamp','image_ref','x','y',...args.operation==='fill'?['text']:[]],optional:[]}:actionFields[args.operation]!;
+  const spec=visual?{required:['operation','target_id','target_stamp','image_ref','x','y',...args.operation==='fill'?['text']:[]],optional:[]}:actionFields[args.operation];
+  if(!spec)return;
   const record=args as Record<string,unknown>,allowed=[...spec.required,...spec.optional??[]];
   const missing=spec.required.filter(key=>record[key]===undefined);
   const extra=Object.keys(record).filter(key=>record[key]!==undefined&&!allowed.includes(key));
@@ -96,7 +97,7 @@ async function inspectCandidates(provider:WorkspaceInspector,request:BrowserCont
   const bounded={...request,signal};
   const owns=async()=>{
     if(signal.aborted||!current())return false;
-    const state=await provider.workspaceControl!(bounded);
+    const state=await provider.workspaceControl?.(bounded);
     return state?.phase==='assistant'&&state.epoch===epoch&&!signal.aborted&&current();
   };
   try{
