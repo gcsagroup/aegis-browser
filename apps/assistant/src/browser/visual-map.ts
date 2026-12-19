@@ -76,6 +76,6 @@ export async function sample(page:Page,rows:Candidate[],url:string,signal:AbortS
   const pending=Promise.withResolvers<null>();
   const stop=()=>{pending.resolve(null);};
   budget.addEventListener('abort',stop,{once:true});
-  try{return await Promise.race([matchHits(page,rows,url,frame,budget).catch(()=>null),pending.promise]);}
-  finally{budget.removeEventListener('abort',stop);}
+  return Promise.race([matchHits(page,rows,url,frame,budget).catch(()=>null),pending.promise])
+    .finally(()=>budget.removeEventListener('abort',stop));
 }
