@@ -29,12 +29,14 @@ def build(source: Path, output: Path, compiler: Path, sysroot: Path,
                   if Path(folder).is_absolute() and (Path(folder) / "cargo.exe").is_file()), None)
     if not cargo:
         raise FileNotFoundError("构建环境缺少 Windows Cargo")
-    subprocess.run(  # nosec B603 - 程序路径已固定，所有目标和选项均由本构建动作指定。
-        [str(cargo.resolve(strict=True)), "build", "--release", "--locked", "--offline",
-         "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
-         "-p", "aegis-vault-bridge"],
-        cwd=source, env=env, check=True, shell=False,
-    )
+    # GN 提供目标目录。只将其作为单独的路径参数传递，不从参数或环境拼接 shell 命令。
+    command = [
+        str(cargo.resolve(strict=True)), "build", "--release", "--locked", "--offline",
+        "--target", "x86_64-pc-windows-msvc", "--target-dir", str(target),
+        "-p", "aegis-vault-bridge",
+    ]
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+    subprocess.run(command, cwd=source, env=env, check=True, shell=False)  # nosec B603
     library = target / "x86_64-pc-windows-msvc/release/aegis_vault_bridge.lib"
     # 失败时不留下半份归档供链接器读取。
     temporary = output.with_suffix(".tmp")

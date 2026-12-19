@@ -64,6 +64,8 @@ fn unlock(id: [u8; 32]) -> Result<vault::Unlock, Error> {
 // 仅模拟已通过独立设备验证的测试环境，私钥及导出值不出进程。
 fn main() -> Result<(), Error> {
     // 命令行只能选择一个合成互通用例，绝不从命令行接受凭据、密钥或地址。
+    // 跳过不可信的程序名，不从它推断路径或权限。仅下方白名单内的用例名有效。
+    // nosemgrep: rust.lang.security.args-os.args-os
     let mut args = std::env::args_os().skip(1);
     let mode = args.next().ok_or(Error)?.into_string().map_err(|_| Error)?;
     if args.next().is_some()

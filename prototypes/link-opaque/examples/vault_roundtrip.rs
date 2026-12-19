@@ -36,6 +36,8 @@ impl Host for Fixture {
 // 首次开通、新设备登录、轮换、退出旧授权和撤销。恢复码、主密钥和条目明文均不得出管道。
 fn main() -> Result<(), Error> {
     // 参数只选择固定的隔离验收用例。非法模式和额外参数须在发起交互前拒绝。
+    // 跳过不可信的程序名，不从它推断路径或权限。仅下方白名单内的用例名有效。
+    // nosemgrep: rust.lang.security.args-os.args-os
     let mut args = std::env::args_os().skip(1);
     let scenario = args
         .next()
