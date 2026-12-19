@@ -44,6 +44,8 @@ test('page-only CU moves over empty space, scrolls, presses and drags without a 
       if(event==='mousemove'&&!e.buttons) document.body.dataset.point=e.clientX+','+e.clientY;
       else document.title+=event+':'+e.target.id+';';
     });</script>`);
+  // Wait for the first rendered frame before testing input on the new headless page.
+  await page.screenshot();
   const spectator=await context.newPage();
   await spectator.setContent('<input autofocus>');
   const signal=AbortSignal.timeout(20000);
@@ -85,6 +87,8 @@ test('a button owns its nested decorative icon, not an overlapping sibling', {sk
   const page=await browser.newPage();
   await page.setContent(`<button onclick="document.title+='x'"><x-icon></x-icon></button><script>
   document.querySelector('x-icon').attachShadow({mode:'open'}).innerHTML='<svg width="16" height="16" style="display:block"><rect width="16" height="16"/></svg>';</script>`);
+  // Wait for the first rendered frame before testing input on the new headless page.
+  await page.screenshot();
   const session=await page.context().newCDPSession(page);
   const {root}=await session.send('DOM.getDocument');
   const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'button'});
