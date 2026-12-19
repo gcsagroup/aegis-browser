@@ -21,9 +21,9 @@ class SimpleURLLoader;
 
 namespace aegis {
 // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
-inline constexpr char kProductVersion[] = "12.0.0.490";
-inline constexpr unsigned kMacInstallSerial = 490;
-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (490)";
+inline constexpr char kProductVersion[] = "12.0.0.491";
+inline constexpr unsigned kMacInstallSerial = 491;
+inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (491)";
 inline constexpr char kReleaseAPI[] =
     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
 inline constexpr char kReleasePage[] =
