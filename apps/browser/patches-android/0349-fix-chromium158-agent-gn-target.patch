@@ -13,7 +13,7 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 2e85395210a5bc16f72c1f2926d22c0eeafdbdcd..1c6bd6af23b19ceb0232ba28d1add8f48bbbc887 100644
+index 895049e02e92417492042eacdaadc755006ec57d..a6d3b83fdd364a8a10635540fb05fc13eeb2c63b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -35,9 +35,9 @@ source_set("impl") {

@@ -8,7 +8,7 @@ Subject: [PATCH] Test microphone prompt removal with an active AIM window
  1 file changed, 14 insertions(+), 38 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 14fd94b4cfe3851639fda6ad1a4e00d7145d1d0e..66d6119718259ad14e6cf682a593c98a36cb0214 100644
+index 3006f084aa1041847882c57e76fbb706cca1c090..4eb237ad8a75fbaf3540427a5034aaeef8d295f7 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -318,52 +318,28 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupBrowserTest,

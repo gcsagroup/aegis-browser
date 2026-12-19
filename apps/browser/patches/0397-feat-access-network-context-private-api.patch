@@ -519,7 +519,7 @@ index 19d2dc827d49df97405e423ed916a74da4a56a88..86bc4f2223bf885b2163767446d0d4db
    bool EnterRestoring(const aegis_access::OwnershipKey& owner,
                        std::string_view incarnation);
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 68d93ae1a6be2dc681d0ff51f7a3946dbb6d8269..d3f71e464be2b267e8737bb03367f2d7c0d514a9 100644
+index b8e4c44459884661aed637befeaa7ce481ab94bf..284cc19ce52f716c0e653f6aa33908812c071229 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -2,6 +2,8 @@
@@ -603,7 +603,7 @@ index 68d93ae1a6be2dc681d0ff51f7a3946dbb6d8269..d3f71e464be2b267e8737bb03367f2d7
    // invalidate the iterator if the factory gets deleted.
    std::vector<PrefetchMatchingURLLoaderFactory*> factories;
 diff --git a/services/network/network_context.h b/services/network/network_context.h
-index e2f460d9676199b322bde4643fda1eebb6f7718d..2eccb918f060a87c53fc4d7cd2e219703548d6eb 100644
+index 3b9f6050b8424ef3f0a66008a68710b4fc545c32..c50470e7dab9ba1f951276d796c20c9d9383fc0e 100644
 --- a/services/network/network_context.h
 +++ b/services/network/network_context.h
 @@ -130,6 +130,7 @@ class SimpleUrlPatternMatcher;
@@ -666,7 +666,7 @@ index 17c1cff75ae38753c4f7c86f9c92b8a267c95d6d..825e3fc47b7eb27877c7f6a0a8ad0c08
 +  array<AegisAccessRegistrationAck> registrations;
 +};
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index b8be21cebc570e3e5b66e0c9a3694b971dec066f..03600d487d3de1a57e50178582d74af207537119 100644
+index 188524376941aca9ee58b55ced7207497f38c45c..0d4c06d78b1108d2a511d4d0a3b80ad950f8ecab 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -4,6 +4,8 @@

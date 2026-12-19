@@ -391,10 +391,16 @@ bool SetAccountBindingPermissions(const base::FilePath& file) {
   auto token = base::win::AccessToken::FromCurrentProcess();
   if (!token) return false;
   auto descriptor = base::win::SecurityDescriptor::CreateWithEmptyDacl();
+  // 仅调整测试资料和绑定文件，满足与实际账户相同的所有者要求。
+  descriptor.set_owner(token->User());
+  if (!descriptor.WriteToFile(file.DirName(), OWNER_SECURITY_INFORMATION)) {
+    return false;
+  }
   descriptor.set_dacl_protected(true);
   return descriptor.SetDaclEntry(*token, base::win::SecurityAccessMode::kGrant,
                                  FILE_ALL_ACCESS, 0) &&
-         descriptor.WriteToFile(file, DACL_SECURITY_INFORMATION);
+         descriptor.WriteToFile(file, OWNER_SECURITY_INFORMATION |
+                                          DACL_SECURITY_INFORMATION);
 #else
   return base::SetPosixFilePermissions(file, 0600);
 #endif

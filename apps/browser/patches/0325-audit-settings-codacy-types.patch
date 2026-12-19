@@ -676,7 +676,7 @@ index 793ab45f5beb4501573591c6af65957d8d43849c..aaeeb14891ef55cb61827c4173d0860b
        }), this.button_('移除', async () => {
          if (!confirm(this.translate_('移除此网站规则？不会删除用户脚本，也不会刷新网页。') + '\n' + rule.origin)) return;
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index c2d780befaf0b9072cd96b428fbc84b33a4ea066..b81a8a28c2a33bb4ba5f5900f672c2c26cd2361e 100644
+index 6a45a4e2235d41e9d09c90d6dc7de70f17812eb7..0a1c496a31184612e3e1183ffc4a60a21a9947a3 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -272,10 +272,12 @@ export class SettingsDownloadsPageElement extends

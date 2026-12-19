@@ -16,7 +16,7 @@ test('official workspace scroll reports its missing parameters and allows correc
   const page={targetId:'owned-work',targetStamp:'work-stamp',url:'https://example.test/work',title:'Work',documentId:'work-document'};
   const ref=randomUUID(),generation=randomUUID(),dispatched:unknown[]=[],feedback:string[]=[];
   let properties:Record<string,{description?:string}>={};
-  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceReply(p){
+  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceReply(p){
     if(p.operation==='list')return {version:1,operation:'list',selectionStamp:'selection',pages:[page]};
     assert.equal(p.operation,'action');dispatched.push(p.query);
     if(p.query.operation==='scroll')assert.deepEqual(p.query,{operation:'scroll',ref,direction:'down',amount:600});
@@ -69,7 +69,8 @@ test('official workspace scroll reports its missing parameters and allows correc
   assert.match(feedback[2]!,/2000/,'distance boundary is explained');
   assert.match(properties.ref!.description??'',/scroll/);
   assert.match(properties.amount!.description??'',/2000/);
-  assert.equal(dispatched.length,2,'one observation and exactly one corrected scroll');
+  assert.deepEqual(dispatched,[{operation:'observe'},{operation:'scroll',ref,direction:'down',amount:600},{operation:'observe'}],
+    'exactly one corrected scroll followed by read-back, no invalid dispatch');
   assert.equal(model.calls.length,6);assert.equal(native.leases.get(input.requestId)?.ended,true);
   assert.ok(events.some(event=>event.type==='assistant/message'&&JSON.stringify(event.data.message).includes('SCROLL CONTRACT RECOVERED')));
   assert.equal(events.filter(event=>event.type==='turn/end').every(event=>event.data.reason.kind==='completed'),true);

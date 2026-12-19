@@ -25,6 +25,38 @@ test('an action delivers its saved observation, without reading a later page', a
   assert.ok(content[0]!.text.includes('[Snapshot]('));
 });
 
+test('a small clock lead must elapse before delivering the original snapshot, and cancellation wins', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'aegis-pw-clock-'));
+  t.after(() => rm(directory, { recursive:true, force:true }));
+  await mkdir(join(directory, '.playwright-mcp'));
+  const root = await pinPlaywrightObservationRoot(directory);
+  const at = Date.now();
+  const name = 'page-' + new Date(at).toISOString().replace(/[:.]/g, '-') + '.yml';
+  await writeFile(join(directory, '.playwright-mcp', name), '- heading "Original"');
+  const content = [{ type:'text' as const, text:'### Snapshot\n- [Snapshot](.playwright-mcp/' + name + ')' }];
+  let clock = at - 4;
+  t.mock.method(Date, 'now', () => clock);
+  const read = (signal: AbortSignal) => deliverPlaywrightObservation(content, root, at - 100, signal);
+  const pending = read(AbortSignal.timeout(1000));
+  clock = at;
+  const delivered = await pending;
+  assert.ok(delivered?.some(block => block.type === 'text' && block.text.includes('- heading "Original"')));
+  clock = at - 4;
+  const stillFuture = await read(AbortSignal.timeout(1000));
+  assert.equal(stillFuture?.length, 2);
+  assert.ok(!JSON.stringify(stillFuture).includes('Original'));
+  clock = at - 80;
+  const tooFar = read(AbortSignal.timeout(1000));
+  clock = at;
+  assert.equal((await tooFar)?.length, 2);
+  clock = at - 4;
+  const controller = new AbortController();
+  const canceled = read(controller.signal);
+  controller.abort();
+  clock = at;
+  assert.equal(await canceled, undefined);
+});
+
 test('snapshot delivery cannot follow stale, ambiguous or out-of-workspace declarations', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'aegis-pw-boundary-'));
   t.after(() => rm(directory, { recursive:true, force:true }));

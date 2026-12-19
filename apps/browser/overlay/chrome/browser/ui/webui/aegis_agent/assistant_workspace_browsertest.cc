@@ -10,6 +10,9 @@
 #include "base/containers/span.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
+#include "base/run_loop.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
 #include "base/threading/thread_restrictions.h"
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
@@ -62,6 +65,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
+#include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
 #include "crypto/hash.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/interaction/element_tracker_views.h"
@@ -126,12 +130,43 @@ class AssistantWorkspaceBrowserTest : public InProcessBrowserTest {
         [](const net::test_server::HttpRequest& request)
             -> std::unique_ptr<net::test_server::HttpResponse> {
           auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+          if (request.relative_url == "/inline-image") {
+            response->set_content_type("text/plain");
+            response->AddCustomHeader("Content-Disposition", "inline");
+            response->set_content("inline");
+            return response;
+          }
+          if (request.relative_url == "/force-save" || request.relative_url == "/force-save?from-user") {
+            response->set_content_type("text/plain");
+            response->AddCustomHeader("Content-Disposition", "attachment; filename=sample.txt");
+            response->set_content("local test only");
+            return response;
+          }
+          if (request.relative_url == "/bounce-to-save") {
+            response->set_code(net::HTTP_FOUND);
+            response->AddCustomHeader("Location", "/force-save");
+            return response;
+          }
           if (request.relative_url == "/download-source.txt") {
             response->set_content_type("text/plain");
             response->set_content("AEGIS-ORIGINAL-TEXT\n");
             return response;
           }
           response->set_content_type("text/html");
+          if (request.relative_url == "/to-error") {
+            response->set_code(net::HTTP_FOUND);
+            response->AddCustomHeader("Location", "/missing-final");
+            return response;
+          }
+          if (request.relative_url == "/missing-final") {
+            response->set_code(net::HTTP_NOT_FOUND);
+            return response;
+          }
+          if (request.relative_url == "/double-click") {
+            response->set_content(R"HTML(<!doctype html><title>Double</title>
+<button type="button" aria-label="Double action" ondblclick="document.title='Done'">Double action</button>)HTML");
+            return response;
+          }
           if (request.relative_url == "/hover") {
             response->set_content(R"HTML(<!doctype html><title>Owned hover page</title>
 <style>
@@ -192,7 +227,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
         base::BindRepeating([](const std::string&, int) {}));
     ASSERT_TRUE(broker_->OpenSurface(kSurface, browser()->GetWeakPtr(), registration_));
     ASSERT_EQ(1, registration_.FindInt("workspaceVersion"));
-    ASSERT_EQ(1, registration_.FindInt("workspaceActionsVersion"));
+    ASSERT_EQ(2, registration_.FindInt("workspaceActionsVersion"));
     ASSERT_EQ(1, registration_.FindInt("workspaceHoverVersion"));
     context_ = *registration_.FindString("contextId");
     ASSERT_TRUE(broker_->ConfirmSurface(kSurface));
@@ -607,6 +642,290 @@ class AssistantWorkspaceDownloadBrowserTest : public AssistantWorkspaceBrowserTe
   std::unique_ptr<net::test_server::ControllableHttpResponse> slow_, pending_;
 };
 
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ViewClickDoesNotSaveAttachment) {
+  const std::string rid = "explicit-view";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  ASSERT_TRUE(content::ExecJs(work, R"JS(
+    document.body.innerHTML = '<button type="button">View file</button>';
+    window.viewClicks = 0;
+    document.querySelector('button').onclick = ()=>{++viewClicks;location.href = '/force-save'};
+  )JS"));
+  const auto page = Page(rid, binding);
+  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+  const int button = Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
+  ASSERT_GT(button, 0);
+  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("nodeId", button));
+  ASSERT_TRUE(clicked.FindDict("action"));
+  ASSERT_EQ(1, content::EvalJs(work, "viewClicks"));
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  // Also catch late delivery to the download manager after load stops.
+  base::RunLoop wait;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, wait.QuitClosure(), base::Seconds(1));
+  wait.Run();
+  EXPECT_EQ(0u, Downloads());
+  EXPECT_EQ(source_.get(), browser()->tab_strip_model()->GetActiveWebContents());
+  Rpc("context/navigation-end", Owner(rid, binding));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, SameTabHumanCanSaveAfterTakeover) {
+  const std::string rid = "manual-save";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  const auto page = Page(rid, binding);
+  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+  const int button = Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
+  ASSERT_GT(button, 0);
+  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("nodeId", button));
+  ASSERT_TRUE(clicked.FindDict("action"));
+  EXPECT_EQ("applied", *clicked.FindDict("action")->FindString("status"));
+  auto* strip = browser()->tab_strip_model();
+  strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
+  auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
+  ASSERT_TRUE(ui);
+  ui->SetActorTaskPaused();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
+  }));
+  ASSERT_TRUE(content::ExecJs(work, R"JS(
+    const a = document.createElement('a');a.href = '/force-save?from-user';
+    document.body.appendChild(a);a.click();
+  )JS"));
+  auto* manager = browser()->GetProfile()->GetDownloadManager();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    std::vector<raw_ptr<download::DownloadItem, VectorExperimental>> items;
+    manager->GetAllDownloads(&items);
+    for (auto& item : items)
+      if (item->GetURL() == server_.GetURL("/force-save?from-user") && item->IsDone())
+        return item->GetState() == download::DownloadItem::COMPLETE;
+    return false;
+  }));
+  EXPECT_EQ(1u, Downloads());
+  Rpc("context/navigation-end", Owner(rid, binding));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshAfterScriptHistory) {
+  const std::string rid = "history-first-read";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  const auto open = Open(rid, binding, "/work");
+  ASSERT_TRUE(open.FindString("targetStamp"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  const auto original = Page(rid, binding);
+  ASSERT_TRUE(original.FindString("documentId"));
+  ASSERT_TRUE(content::ExecJs(work, R"(
+      document.body.innerText = 'First read of updated text';
+      history.replaceState({section:1}, '', location.href);
+      history.replaceState({section:2}, '', location.href);
+    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+  const auto current = Page(rid, binding);
+  ASSERT_NE(*open.FindString("targetStamp"), *current.FindString("targetStamp"));
+  ASSERT_EQ(*original.FindString("documentId"), *current.FindString("documentId"));
+  const auto fresh = Work(rid, binding, Target("read", open).Set("query",
+      base::DictValue().Set("kind", "read").Set("offset", 0)));
+  ASSERT_TRUE(fresh.FindDict("page"));
+  EXPECT_EQ("not-dispatched", *fresh.FindString("dispatch"));
+  EXPECT_EQ("stale-document", *fresh.FindString("failureCode"));
+  EXPECT_EQ(current, *fresh.FindDict("page"));
+  EXPECT_FALSE(fresh.contains("text"));
+  Work(rid, binding, Target("read", open).Set("query",
+      base::DictValue().Set("kind", "read").Set("offset", 0)), "stale-document");
+  const auto body = Work(rid, binding, Target("read", current).Set("query",
+      base::DictValue().Set("kind", "read").Set("offset", 0)));
+  ASSERT_TRUE(body.FindString("text"));
+  EXPECT_NE(body.FindString("text")->find("First read of updated text"), std::string::npos);
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshDoesNotCrossBoundaries) {
+  const std::string rid = "history-read-boundaries";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  for (std::string mode : {"moved", "reload", "offset", "wrong", "observe", "gesture", "version", "takeover"}) {
+    SCOPED_TRACE(mode);
+    const auto open = Open(rid, binding, "/work");
+    ASSERT_TRUE(open.FindString("targetStamp"));
+    auto* work = LastPage();
+    ASSERT_TRUE(content::WaitForLoadStop(work));
+    if (mode == "moved") {
+      ASSERT_TRUE(content::ExecJs(work,
+          "history.replaceState({}, '', '?q=x'); history.replaceState({}, '', '/work')",
+          content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+    } else if (mode == "reload") {
+      ASSERT_TRUE(content::NavigateToURL(work, server_.GetURL("/work")));
+    } else {
+      ASSERT_TRUE(content::ExecJs(work, "history.replaceState({}, '', location.href)",
+          mode == "gesture" ? content::EXECUTE_SCRIPT_DEFAULT_OPTIONS : content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+    }
+    auto target = Target("read", open);
+    auto query = base::DictValue().Set("kind", "read").Set("offset", mode == "offset" ? 1 : 0);
+    if (mode == "version") query.Set("contentVersion", std::string(64, 'a'));
+    if (mode == "wrong") target.Set("targetStamp", "unrelated");
+    if (mode == "observe") {
+      Act(rid, binding, open, base::DictValue().Set("operation", "observe"), "stale-document");
+    }
+    if (mode == "takeover") {
+      auto* strip = browser()->tab_strip_model();
+      strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
+      auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
+      ASSERT_TRUE(ui);
+      ui->SetActorTaskPaused();
+      ASSERT_TRUE(base::test::RunUntil([&] {
+        return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
+      }));
+      Work(rid, binding, Target("read", open).Set("query", query.Clone()), "control-changed");
+      ui->SetActorTaskResume();
+      ASSERT_TRUE(base::test::RunUntil([&] {
+        return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kAssistant;
+      }));
+      ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+    }
+    target.Set("query", std::move(query));
+    Work(rid, binding, std::move(target), "stale-document");
+  }
+}
+
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshSealsInFlightReadOnTakeover) {
+  const std::string rid = "read-pending-takeover";
+  const auto binding = Bind(rid);
+  const auto control = Work(rid, binding, base::DictValue().Set("operation", "control"));
+  ASSERT_TRUE(control.FindString("epoch"));
+  const auto open = Open(rid, binding, "/work");
+  ASSERT_TRUE(open.FindString("targetStamp"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  auto* strip = browser()->tab_strip_model();
+  strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
+  auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
+  ASSERT_TRUE(ui);
+  const auto page = Page(rid, binding);
+  auto payload = Owner(rid, binding);
+  payload.Merge(Target("read", page));
+  payload.Set("controlEpoch", *control.FindString("epoch"));
+  payload.Set("query", base::DictValue().Set("kind", "read").Set("offset", 0));
+  base::test::TestFuture<base::DictValue, std::string> pending;
+  broker_->HandleRequest("read-before-handoff", "context/workspace", payload, pending.GetCallback());
+  ASSERT_FALSE(pending.IsReady());
+  ui->TakeAegisWorkspaceControl(*control.FindString("epoch"));
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
+  }));
+  ASSERT_TRUE(pending.Wait());
+  EXPECT_EQ("control-changed", pending.Get<1>());
+  EXPECT_TRUE(pending.Get<0>().empty());
+  ui->SetActorTaskResume();
+  const auto after = Work(rid, binding, base::DictValue().Set("operation", "control"));
+  ASSERT_EQ("assistant", *after.FindString("phase"));
+  ASSERT_NE(*control.FindString("epoch"), *after.FindString("epoch"));
+  const auto current = Page(rid, binding);
+  const auto body = Work(rid, binding, Target("read", current).Set("query",
+      base::DictValue().Set("kind", "read").Set("offset", 0)));
+  ASSERT_TRUE(body.FindString("text"));
+}
+
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshIsIndependentAcrossWorkPages) {
+  const std::string rid = "history-read-two-pages";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  const auto first = Open(rid, binding, "/work");
+  ASSERT_TRUE(first.FindString("targetStamp"));
+  auto* a = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(a));
+  const auto second = Open(rid, binding, "/work");
+  ASSERT_TRUE(second.FindString("targetStamp"));
+  auto* b = LastPage();
+  ASSERT_NE(a, b);
+  ASSERT_TRUE(content::WaitForLoadStop(b));
+  ASSERT_TRUE(content::ExecJs(b, R"(
+      document.body.innerText='Second independent page';
+      history.replaceState({}, '', location.href);
+    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+  ASSERT_TRUE(content::ExecJs(a, R"(
+      document.body.innerText='First independent page';
+      history.replaceState({}, '', location.href);
+    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+  auto read = [&](const base::DictValue& page) {
+    return Work(rid, binding, Target("read", page).Set("query",
+        base::DictValue().Set("kind", "read").Set("offset", 0)));
+  };
+  const auto x = read(first);
+  const auto y = read(second);
+  ASSERT_TRUE(x.FindDict("page"));
+  ASSERT_TRUE(y.FindDict("page"));
+  ASSERT_EQ(*first.FindString("targetId"), *x.FindDict("page")->FindString("targetId"));
+  ASSERT_EQ(*second.FindString("targetId"), *y.FindDict("page")->FindString("targetId"));
+  ASSERT_NE(*x.FindDict("page")->FindString("documentId"),
+            *y.FindDict("page")->FindString("documentId"));
+  const auto body_b = read(*y.FindDict("page"));
+  const auto body_a = read(*x.FindDict("page"));
+  ASSERT_TRUE(body_a.FindString("text"));
+  ASSERT_TRUE(body_b.FindString("text"));
+  EXPECT_NE(body_a.FindString("text")->find("First independent page"), std::string::npos);
+  EXPECT_NE(body_b.FindString("text")->find("Second independent page"), std::string::npos);
+}
+
+
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ViewOnlyNavigationDoesNotWriteOrClaimDownload) {
+  const std::string rid = "view-only";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
+  const auto viewed = Open(rid, binding, "/inline-image");
+  ASSERT_TRUE(viewed.FindDict("navigation"));
+  ASSERT_EQ("committed", *viewed.FindDict("navigation")->FindString("status"));
+  ASSERT_TRUE(content::WaitForLoadStop(LastPage()));
+  EXPECT_EQ("inline", content::EvalJs(LastPage(), "document.body.textContent"));
+  auto visit = Target("navigate", Page(rid, binding));
+  visit.Set("url", server_.GetURL("/force-save").spec());
+  const auto direct = Work(rid, binding, std::move(visit));
+  ASSERT_TRUE(direct.FindDict("navigation"));
+  const auto* first = direct.FindDict("navigation")->FindString("status");
+  ASSERT_TRUE(first);
+  EXPECT_NE("committed", *first);
+  EXPECT_NE("download", *first);
+  const auto via = Open(rid, binding, "/bounce-to-save");
+  ASSERT_TRUE(via.FindDict("navigation"));
+  const auto* second = via.FindDict("navigation")->FindString("status");
+  ASSERT_TRUE(second);
+  EXPECT_NE("committed", *second);
+  EXPECT_NE("download", *second);
+  const auto ordinary = Open(rid, binding, "/still-browsing");
+  ASSERT_TRUE(ordinary.FindDict("navigation"));
+  ASSERT_EQ("committed", *ordinary.FindDict("navigation")->FindString("status"));
+  ASSERT_TRUE(content::WaitForLoadStop(LastPage()));
+  EXPECT_EQ("Workspace page", content::EvalJs(LastPage(), "document.title"));
+  EXPECT_EQ(source_.get(), browser()->tab_strip_model()->GetActiveWebContents());
+  EXPECT_EQ(0u, Downloads());
+  ASSERT_TRUE(content::ExecJs(source_.get(), R"(
+    const a = document.createElement('a');
+    a.href = '/force-save?from-user';
+    document.body.appendChild(a);
+    a.click();
+  )"));
+  auto* manager = browser()->GetProfile()->GetDownloadManager();
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    std::vector<raw_ptr<download::DownloadItem, VectorExperimental>> items;
+    manager->GetAllDownloads(&items);
+    for (auto& item : items) {
+      if (item->GetURL() == server_.GetURL("/force-save?from-user") && item->IsDone())
+        return item->GetState() == download::DownloadItem::COMPLETE;
+    }
+    return false;
+  }));
+  EXPECT_EQ(1u, Downloads());
+  Rpc("context/navigation-end", Owner(rid, binding));
+}
+
 IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ActualOriginalAndLateItemSurviveEndAndSourceClosure) {
   const std::string rid = "download-original";
   const auto binding = Bind(rid);
@@ -737,7 +1056,8 @@ class AssistantWorkspaceChildTimingBrowserTest
             &server_, "/timed-click-child");
     AssistantWorkspaceBrowserTest::SetUpOnMainThread();
   }
-  void VerifyInitialCommit(bool end_before_commit) {
+  enum class View { kBackground, kWatch, kSwitchBack, kTakeover };
+  void VerifyInitialCommit(bool end_before_commit, View view = View::kBackground) {
     const std::string rid = "timed-child-rid";
     const auto binding = Bind(rid);
     const auto opened = Open(rid, binding, "/actor-timed-child-source");
@@ -817,6 +1137,23 @@ class AssistantWorkspaceChildTimingBrowserTest
     EXPECT_EQ(kSession, pending->binding());
     EXPECT_TRUE(pending->workspace_owner().empty());
     EXPECT_NE(destination, child->GetLastCommittedURL());
+    ASSERT_EQ(source_.get(), strip->GetActiveWebContents());
+    if (view == View::kTakeover) {
+      strip->ActivateTabAt(strip->GetIndexOfWebContents(work.get()));
+      auto* ui = actor::ui::ActorUiTabControllerInterface::From(
+          tabs::TabInterface::GetFromContents(work.get()));
+      ASSERT_TRUE(ui);
+      ui->SetActorTaskPaused();
+      ASSERT_TRUE(base::test::RunUntil([&] {
+        return ui->GetAegisWorkspaceControlPhase() ==
+               actor::ui::AegisWorkspaceControl::Phase::kHuman;
+      }));
+    } else if (view != View::kBackground) {
+      strip->ActivateTabAt(strip->GetIndexOfWebContents(child.get()));
+      ASSERT_EQ(child.get(), strip->GetActiveWebContents());
+      if (view == View::kSwitchBack)
+        strip->ActivateTabAt(strip->GetIndexOfWebContents(source_.get()));
+    }
     if (end_before_commit) {
       auto ending = Owner(rid, binding);
       ending.Set("expectedControlEpoch", epoch);
@@ -833,7 +1170,9 @@ class AssistantWorkspaceChildTimingBrowserTest
     EXPECT_EQ(before + 1, strip->count());
     EXPECT_EQ(1, content::EvalJs(work.get(), "timingClicks"));
     EXPECT_EQ(true, content::EvalJs(work.get(), "timingTrusted"));
-    EXPECT_EQ(source_.get(), strip->GetActiveWebContents());
+    EXPECT_EQ(view == View::kWatch ? child.get() :
+              view == View::kTakeover ? work.get() : source_.get(),
+              strip->GetActiveWebContents());
     const auto* data = AssistantTabData::FromWebContents(child.get());
     ASSERT_TRUE(data);
     EXPECT_EQ(kSession, data->creation().source_session_id);
@@ -841,6 +1180,24 @@ class AssistantWorkspaceChildTimingBrowserTest
     EXPECT_EQ(epoch, data->creation().workspace_control_epoch);
     EXPECT_TRUE(data->shared().empty());
     EXPECT_TRUE(data->workspace_source_session().empty());
+    if (view == View::kTakeover) {
+      EXPECT_TRUE(data->workspace_owner().empty());
+      auto* ui = actor::ui::ActorUiTabControllerInterface::From(
+          tabs::TabInterface::GetFromContents(work.get()));
+      ASSERT_TRUE(ui);
+      ASSERT_EQ(actor::ui::AegisWorkspaceControl::Phase::kHuman,
+                ui->GetAegisWorkspaceControlPhase());
+      ui->SetActorTaskResume();
+      const auto resumed = Work(rid, binding, base::DictValue().Set("operation", "control"));
+      ASSERT_TRUE(resumed.FindString("phase"));
+      ASSERT_EQ("assistant", *resumed.FindString("phase"));
+      const auto fresh = Act(rid, binding, page,
+          base::DictValue().Set("operation", "observe"));
+      ASSERT_TRUE(fresh.FindDict("action"));
+      EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
+      EXPECT_TRUE(data->workspace_owner().empty());
+      return;
+    }
     if (end_before_commit) {
       EXPECT_TRUE(data->workspace_owner().empty());
       Work(rid, binding, base::DictValue().Set("operation", "control"), "scope-mismatch");
@@ -882,6 +1239,18 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest,
 IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest,
                        EndBeforeFirstCommitCannotGrantLateChildOwnership) {
   VerifyInitialCommit(/*end_before_commit=*/true);
+}
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchBeforeCommit) {
+  VerifyInitialCommit(false, View::kWatch);
+}
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchThenSwitchBack) {
+  VerifyInitialCommit(false, View::kSwitchBack);
+}
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchThenEnd) {
+  VerifyInitialCommit(true, View::kWatch);
+}
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, TakeoverBeforeCommit) {
+  VerifyInitialCommit(false, View::kTakeover);
 }
 
 // Proposed regression only: real workspace Broker -> Actor -> Renderer child.
@@ -1256,6 +1625,58 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, CurrentSourceAdoptionKeeps
   Rpc("context/navigation-end", Owner("after-adoption-chat", next));
 }
 
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, PendingCurrentSourceKeepsVisibleIdentityWithoutPageAuthority) {
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("chrome://newtab/")));
+  auto* contents = browser()->GetActiveTabInterface()->GetContents();
+  const GURL url = server_.GetURL("/pending-download");
+  contents->GetController().LoadURL(url, content::Referrer(), ui::PAGE_TRANSITION_TYPED, std::string());
+  pending_->WaitForRequest(); ASSERT_TRUE(contents->GetController().GetPendingEntry());
+  const auto selector = CurrentSelector(); ASSERT_FALSE(selector.empty());
+  const auto binding = BindCurrent("pending-current-source", selector);
+  const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
+  ASSERT_EQ("unavailable", *fact->FindString("status"));
+  ASSERT_EQ("page-loading", *fact->FindString("reason"));
+  const auto* page = fact->FindDict("page"); ASSERT_TRUE(page);
+  EXPECT_EQ(*selector.FindString("sourceId"), *page->FindString("targetId"));
+  EXPECT_EQ(*selector.FindString("sourceStamp"), *page->FindString("targetStamp"));
+  EXPECT_EQ(url.spec(), *page->FindString("url"));
+  ASSERT_TRUE(page->Find("documentId")); EXPECT_TRUE(page->Find("documentId")->is_none());
+  EXPECT_EQ(0u, List("pending-current-source", binding).FindList("pages")->size());
+  Work("pending-current-source", binding, base::DictValue().Set("operation", "control"));
+  Work("pending-current-source", binding, base::DictValue().Set("operation", "adopt_current"), "page-loading");
+  const auto* data = AssistantTabData::FromWebContents(contents); ASSERT_TRUE(data);
+  EXPECT_TRUE(data->workspace_owner().empty()); EXPECT_TRUE(data->shared().empty());
+  Rpc("context/navigation-end", Owner("pending-current-source", binding));
+  pending_->Send("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 17\r\n\r\n<p>new target</p>"); pending_->Done();
+  ASSERT_TRUE(content::WaitForLoadStop(contents));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, ErrorCurrentSourceKeepsIdentityWithoutPageAuthority) {
+  const GURL url("http://127.0.0.1:1/identity-only");
+  // Chromium 158 returns the committed RenderFrameHost, including an error
+  // document. A non-null result alone does not prove successful page loading.
+  auto* error_frame = ui_test_utils::NavigateToURL(browser(), url);
+  ASSERT_TRUE(error_frame); ASSERT_TRUE(error_frame->IsErrorDocument());
+  auto* contents = browser()->GetActiveTabInterface()->GetContents();
+  ASSERT_TRUE(contents->GetPrimaryMainFrame()->IsErrorDocument());
+  const auto selector = CurrentSelector(); ASSERT_FALSE(selector.empty());
+  const auto binding = BindCurrent("error-current-source", selector);
+  const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
+  ASSERT_EQ("unavailable", *fact->FindString("status"));
+  ASSERT_EQ("unsupported-page", *fact->FindString("reason"));
+  const auto* page = fact->FindDict("page"); ASSERT_TRUE(page);
+  EXPECT_EQ(*selector.FindString("sourceId"), *page->FindString("targetId"));
+  EXPECT_EQ(*selector.FindString("sourceStamp"), *page->FindString("targetStamp"));
+  EXPECT_EQ(url.spec(), *page->FindString("url"));
+  ASSERT_TRUE(page->Find("documentId")); EXPECT_TRUE(page->Find("documentId")->is_none());
+  EXPECT_EQ(0u, List("error-current-source", binding).FindList("pages")->size());
+  Work("error-current-source", binding, base::DictValue().Set("operation", "control"));
+  Work("error-current-source", binding, base::DictValue().Set("operation", "adopt_current"), "unsupported-page");
+  const auto* data = AssistantTabData::FromWebContents(contents); ASSERT_TRUE(data);
+  EXPECT_TRUE(data->workspace_owner().empty()); EXPECT_TRUE(data->shared().empty());
+  Rpc("context/navigation-end", Owner("error-current-source", binding));
+}
+
 IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, UnsupportedCurrentSourceKeepsItsNativeReasonAndDoesNotGrantPageAuthority) {
   int round = 0;
   for (const auto* url : {"about:blank", "chrome://newtab/"}) {
@@ -1270,6 +1691,7 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, UnsupportedCurrentSourceKe
     const auto* fact = binding.FindDict("currentSource"); ASSERT_TRUE(fact);
     ASSERT_EQ("unavailable", *fact->FindString("status"));
     ASSERT_EQ("unsupported-page", *fact->FindString("reason"));
+    EXPECT_FALSE(fact->contains("page"));
     Work(rid, binding, base::DictValue().Set("operation", "control"));
     for (int attempt = 0; attempt < 2; ++attempt)
       Work(rid, binding, base::DictValue().Set("operation", "adopt_current"), "unsupported-page");
@@ -1347,6 +1769,70 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, ChangedTargetPreflightRepo
   ASSERT_TRUE(clicked.FindDict("action")); EXPECT_EQ("applied", *clicked.FindDict("action")->FindString("status"));
   EXPECT_EQ(1, content::EvalJs(work, "window.clicks")); EXPECT_EQ(source_.get(), browser()->GetActiveTabInterface()->GetContents());
   Rpc("context/navigation-end", Owner(rid, binding));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest,
+                       WorkspaceRedirectToErrorReportsVisibleAddress) {
+  const std::string rid = "owned-error-redirect";
+  const auto binding = Bind(rid);
+  const auto result = Open(rid, binding, "/to-error");
+  const auto* nav = result.FindDict("navigation");
+  ASSERT_TRUE(nav);
+  ASSERT_TRUE(nav->FindString("status"));
+  EXPECT_EQ("error", *nav->FindString("status"));
+  EXPECT_FALSE(nav->contains("url"));
+  EXPECT_EQ(404, nav->FindInt("httpStatus").value_or(0));
+  ASSERT_TRUE(nav->FindString("errorPageUrl"));
+  EXPECT_EQ(server_.GetURL("/missing-final").spec(), *nav->FindString("errorPageUrl"));
+  ASSERT_TRUE(nav->FindString("netError"));
+  EXPECT_EQ("ERR_HTTP_RESPONSE_CODE_FAILURE", *nav->FindString("netError"));
+  ASSERT_TRUE(LastPage()->GetPrimaryMainFrame()->IsErrorDocument());
+  const auto page = Page(rid, binding);
+  ASSERT_TRUE(page.Find("documentId"));
+  EXPECT_TRUE(page.Find("documentId")->is_none());
+  const auto success = Open(rid, binding, "/work");
+  const auto* next = success.FindDict("navigation");
+  ASSERT_TRUE(next);
+  EXPECT_FALSE(next->contains("errorPageUrl"));
+  EXPECT_FALSE(next->contains("netError"));
+  EXPECT_FALSE(next->contains("browserErrorPage"));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceErrorPageIsNotReadable) {
+  const std::string rid = "owned-error";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Open(rid, binding, "/work").FindString("targetId"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  EXPECT_FALSE(Page(rid, binding).contains("browserErrorPage"));
+  EXPECT_FALSE(content::NavigateToURL(work, GURL("http://127.0.0.1:1/blocked")));
+  ASSERT_TRUE(work->GetPrimaryMainFrame()->IsErrorDocument());
+  const auto page = Page(rid, binding);
+  EXPECT_TRUE(page.FindBool("browserErrorPage").value_or(false));
+  EXPECT_FALSE(page.contains("httpStatus"));
+  ASSERT_TRUE(page.Find("documentId"));
+  EXPECT_TRUE(page.Find("documentId")->is_none());
+  ASSERT_TRUE(content::NavigateToURL(work, server_.GetURL("/work")));
+  EXPECT_FALSE(Page(rid, binding).contains("browserErrorPage"));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceDoubleClick) {
+  const std::string rid = "owned-double";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Open(rid, binding, "/double-click").FindString("createdTabId"));
+  auto* work = LastPage();
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  const auto page = Page(rid, binding);
+  Work(rid, binding, base::DictValue().Set("operation", "control"));
+  auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+  const int id = LabelledNode(observed, "Double action");
+  ASSERT_GT(id, 0);
+  auto input = base::DictValue().Set("operation", "click").Set("nodeId", id)
+      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("clickCount", 2);
+  const auto result = Act(rid, binding, page, std::move(input));
+  ASSERT_TRUE(result.FindDict("action"));
+  EXPECT_EQ("Done", content::EvalJs(work, "document.title"));
+  EXPECT_FALSE(work->GetRenderWidgetHostView()->HasFocus());
 }
 
 IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest,
@@ -1557,6 +2043,48 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceTakeoverRetainsAc
   content::SimulateEndOfPaintHoldingOnPrimaryMainFrame(overlay);
   content::MainThreadFrameObserver(
       overlay->GetPrimaryMainFrame()->GetRenderWidgetHost()).Wait();
+  // Watching can scroll the real document without activating its controls.
+  ASSERT_TRUE(content::ExecJs(work, R"JS(
+    document.body.style.minHeight = '400vh';
+    window.observedWheels = 0;
+    addEventListener('wheel', e => { if (e.isTrusted) ++observedWheels; }, {passive:true});
+  )JS"));
+  content::MainThreadFrameObserver(work->GetPrimaryMainFrame()->GetRenderWidgetHost()).Wait();
+  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(0, -360),
+      blink::WebMouseWheelEvent::Phase::kPhaseBegan);
+  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(),
+      blink::WebMouseWheelEvent::Phase::kPhaseEnded);
+  EXPECT_EQ(true, content::EvalJs(work, R"JS(
+    new Promise(resolve => {
+      const deadline = performance.now() + 3000;
+      function check() {
+        if (scrollY > 0 && observedWheels > 0) resolve(true);
+        else if (performance.now() >= deadline) resolve(false);
+        else requestAnimationFrame(check);
+      }
+      check();
+    })
+  )JS"));
+  EXPECT_EQ(old_epoch, ui->GetAegisWorkspaceControlEpoch());
+  EXPECT_FALSE(task->IsUnderUserControl());
+  EXPECT_TRUE(work->ShouldIgnoreInputEventsForTesting());
+  EXPECT_EQ(1, content::EvalJs(work, "clicks"));
+  // Scroll back through the overlay before resuming the original button test.
+  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(0, 720),
+      blink::WebMouseWheelEvent::Phase::kPhaseBegan);
+  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(),
+      blink::WebMouseWheelEvent::Phase::kPhaseEnded);
+  ASSERT_EQ(true, content::EvalJs(work, R"JS(
+    new Promise(resolve => {
+      const deadline = performance.now() + 3000;
+      function check() {
+        if (scrollY === 0 && observedWheels >= 2) resolve(true);
+        else if (performance.now() >= deadline) resolve(false);
+        else requestAnimationFrame(check);
+      }
+      check();
+    })
+  )JS"));
   // Exercise the actual WebUI click -> Mojo -> exact Native lease route.
   // The first full gesture must not be forwarded to the underlying page.
   content::SimulateMouseClickAt(overlay, 0, blink::WebMouseEvent::Button::kLeft, gfx::Point(25, 25));

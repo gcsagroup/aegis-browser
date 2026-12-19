@@ -1,0 +1,969 @@
+From bc670c71a8de840c7cb22fa7a4780cc4a2df21e7 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:30 +0800
+Subject: [PATCH] Aegis: pair playwright workpage input
+
+---
+ .../actor/ui/actor_overlay_web_view.cc        |   2 +
+ .../aegis_agent/assistant_browser_broker.cc   | 289 +++++++++++++++++-
+ .../aegis_agent/assistant_page_actions.cc     |  50 +++
+ .../assistant_workspace_browsertest.cc        |   2 +-
+ .../devtools/protocol/input_handler.cc        | 233 +++++++++++++-
+ .../renderer_host/render_widget_host_impl.cc  |  29 +-
+ content/public/browser/BUILD.gn               |   1 +
+ content/public/browser/aegis_workpage_input.h |  66 ++++
+ 8 files changed, 653 insertions(+), 19 deletions(-)
+ create mode 100644 content/public/browser/aegis_workpage_input.h
+
+diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.cc b/chrome/browser/actor/ui/actor_overlay_web_view.cc
+index 42a22bfa399e45d7272261fb0c1aec99cbce522d..e835c71daa26d583259384fd44d8a3bf346afaed 100644
+--- a/chrome/browser/actor/ui/actor_overlay_web_view.cc
++++ b/chrome/browser/actor/ui/actor_overlay_web_view.cc
+@@ -1,3 +1,4 @@
++#include "content/public/browser/aegis_workpage_input.h"
+ // Copyright 2025 The Chromium Authors
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+@@ -78,6 +79,7 @@ class ActorOverlayWebView::WorkspaceWheel
+   // wheel ACK. They retain the original wheel timestamp, even when coalesced.
+   struct Gate {
+     bool Allows(const blink::WebInputEvent& event) const {
++      if (content::workpage_input::Allowed(&event)) return true;
+       using Type = blink::WebInputEvent::Type;
+       const auto type = event.GetType();
+       if (type == Type::kMouseWheel) return sending;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 2fca14381c574040e4d51593d2071de4e81aa4c1..10f94ec1b4186ea8779ac5a0b76e309dae0f1933 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -1,3 +1,7 @@
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "content/public/browser/devtools_agent_host_client.h"
++#include "content/public/browser/aegis_workpage_input.h"
+ // Copyright 2026 GCSA
+ 
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
+@@ -267,8 +271,140 @@ struct AssistantBrowserBroker::TrackedTab {
+   base::CallbackListSubscription selection_intents;
+   base::CallbackListSubscription became_visible;
+ };
++// A private CDP root per input, bound to the existing workspace lease.
++// No socket, discovery endpoint or browser-wide auto-attach.
++class PrivateWorkpage final : public content::DevToolsAgentHostClient {
++ public:
++  PrivateWorkpage(std::string id,std::string epoch,content::WebContents* page)
++      : id_(std::move(id)),epoch_(std::move(epoch)),
++        document_(page->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
++        target_(DevToolsTargetId(page)),
++        root_(content::DevToolsAgentHost::CreateForBrowser(
++              nullptr,content::DevToolsAgentHost::CreateServerSocketCallback())) {
++    if (!root_ || !root_->AttachClient(this)) failed_=true;
++  }
++  ~PrivateWorkpage() override { if(root_)root_->DetachClient(this); }
++  bool Arm(const std::string& proof, content::workpage_input::Authorization grant) {
++    if (failed_ || !pages_.contains(proof)) return false;
++    grant.progress->expected_clicks = grant.typing ? 0 : grant.count;
++    const auto expires = grant.expires;
++    if (!client_.Arm(proof, std::move(grant))) return false;
++    grant_expiry_.Start(FROM_HERE, expires - base::TimeTicks::Now(), this,
++                        &PrivateWorkpage::Revoke);
++    return true;
++  }
++  void Revoke() {
++    grant_expiry_.Stop();
++    client_.Revoke();
++  }
++  bool Matches(const std::string& id,const std::string& epoch,content::WebContents* page) const {
++    return !failed_ && id==id_ && epoch==epoch_ && document_.AsRenderFrameHostIfValid()==page->GetPrimaryMainFrame();
++  }
++  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
++    return frame && frame==document_.AsRenderFrameHostIfValid();
++  }
++  bool MayAttachToURL(const GURL& url,bool webui) override {
++    return !webui && url.SchemeIsHTTPOrHTTPS();
++  }
++  bool MayReadLocalFiles() override {return false;}
++  bool MayWriteLocalFiles() override {return false;}
++  void AgentHostClosed(content::DevToolsAgentHost*) override { failed_=true; }
++  void DispatchProtocolMessage(content::DevToolsAgentHost*,base::span<const uint8_t> data) override {
++    if(failed_ || data.size()>256*1024){
++      failed_=true;return;
++    }
++    auto msg=base::JSONReader::ReadDict(base::as_string_view(data),base::JSON_PARSE_RFC);
++    if(!msg){failed_=true;return;}
++    // Log.enable replays historical diagnostics. This private input transport
++    // has no log consumer. Keep replies and all lifecycle events bounded.
++    const auto* event = msg->FindString("method");
++    if (!msg->contains("id") && event && *event == "Log.entryAdded")
++      return;
++    if (bytes_ + data.size() > 384 * 1024 || messages_.size() >= 256) {
++      failed_ = true;
++      return;
++    }
++    if(const auto* method=msg->FindString("method")){
++      const auto* session=msg->FindStringByDottedPath("params.sessionId");
++      if(*method=="Target.attachedToTarget" && session){
++        const auto* type=msg->FindStringByDottedPath("params.targetInfo.type");
++        const auto* id=msg->FindStringByDottedPath("params.targetInfo.targetId");
++        if(type && *type=="browser") browser_sessions_.insert(*session);
++        else if(id && *id==target_) pages_.insert(*session);
++        else return;
++      }
++      if(*method=="Target.detachedFromTarget" && session){
++        pages_.erase(*session);
++        browser_sessions_.erase(*session);
++      }
++    }
++    bytes_+=data.size();
++    messages_.Append(std::move(*msg));
++  }
++  bool Exchange(const base::ListValue& batch,base::DictValue& result,const std::string& proof){
++    if(batch.size()>64 || failed_)return false;
++    for(const auto& value:batch){
++      if(!value.is_string())return false;
++      auto parsed=base::JSONReader::ReadDict(value.GetString(),base::JSON_PARSE_RFC,96);
++      if(!parsed)return false;
++      auto msg=std::move(*parsed);
++      auto* method=msg.FindString("method");
++      if(!method || !msg.FindInt("id"))return false;
++      const bool input_command=method->starts_with("Input.");
++      const auto* sid=msg.FindString("sessionId");
++      if(!sid || browser_sessions_.contains(*sid)){
++        if(*method=="Target.setAutoAttach"){
++          msg.Set("method","Target.autoAttachRelated");
++          msg.Set("params",base::DictValue().Set("targetId",target_)
++              .Set("waitForDebuggerOnStart",false)
++              .Set("filter",base::ListValue().Append(base::DictValue().Set("type","page"))));
++        }else if(*method=="Target.attachToTarget"){
++          const auto* target=msg.FindStringByDottedPath("params.targetId");
++          if(!target || *target!=target_)return false;
++
++        }else if(*method=="Target.getTargetInfo"){
++          if(msg.FindStringByDottedPath("params.targetId"))return false;
++        }else if(*method!="Target.attachToBrowserTarget" && *method!="Browser.getVersion" && *method!="Target.getBrowserContexts" &&
++                 *method!="Target.detachFromTarget"){
++          return false;
++        }
++      }else if(!pages_.contains(*sid) || method->starts_with("Browser.") ||
++                (method->starts_with("Target.") && *method!="Target.getTargetInfo" &&
++                 *method!="Target.setAutoAttach" && *method!="Target.detachFromTarget")){
++        return false;
++      }
++      if(input_command){
++        if(!pages_.contains(proof))return false;
++        if(*method!="Input.dispatchMouseEvent" && *method!="Input.insertText")return false;
++        const auto* grant = client_.Get(proof);
++        if (!grant || grant->progress->revoked || grant->progress->failed ||
++            grant->expires <= base::TimeTicks::Now()) return false;
++      }
++      auto json=base::WriteJson(msg);
++      if(!json)return false;
++      root_->DispatchProtocolMessage(this,base::as_byte_span(*json));
++      if(failed_)return false;
++    }
++    result.Set("batch",std::move(messages_));
++    messages_=base::ListValue();bytes_=0;
++    return true;
++  }
++ private:
++  content::workpage_input::Client client_{this};
++  base::OneShotTimer grant_expiry_;
++  std::string id_,epoch_;
++  std::set<std::string> browser_sessions_, pages_;
++  content::WeakDocumentPtr document_;
++  std::string target_;
++  scoped_refptr<content::DevToolsAgentHost> root_;
++  base::ListValue messages_;
++  size_t bytes_=0;
++  bool failed_=false;
++};
++
+ struct AssistantBrowserBroker::NavigationBinding {
+   ~NavigationBinding();
++  std::unique_ptr<PrivateWorkpage> private_page;
+   void FinishStarting(base::WeakPtr<AssistantBrowserBroker> owner,
+                       std::string context_id);
+   enum class SourceScriptPhase {
+@@ -323,6 +459,10 @@ struct AssistantBrowserBroker::NavigationBinding {
+   bool workspace_stop_pending = false;
+   bool workspace_stop_confirmed = false;
+   bool workspace_control_paused = false;
++  std::shared_ptr<content::workpage_input::Progress> playwright_input;
++  std::string playwright_proof;
++  base::ScopedClosureRunner playwright_watch;
++  std::shared_ptr<base::ListValue> playwright_alerts;
+   std::string workspace_control_phase = "assistant";
+   std::string workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
+   bool workspace_control_input_stopped = false;
+@@ -1134,7 +1274,7 @@ bool AssistantBrowserBroker::OpenSurface(
+       .Set("requestOwnerVersion", 1)
+       .Set("workspaceVersion", 1)
+       .Set("workspaceDownloadsVersion", 1)
+-      .Set("workspaceActionsVersion", 1)
++      .Set("workspaceActionsVersion", 2)
+       .Set("workspaceHoverVersion", 1)
+       .Set("workspaceClickTabCreationVersion", 1)
+       .Set("workspaceScreenshotVersion", 1)
+@@ -3619,6 +3759,9 @@ void AssistantBrowserBroker::ChangeWorkspaceControl(
+   if (binding->workspace_control_phase != "assistant") return;
+   // Seal every later input/Load boundary before Actor/UI callbacks can run.
+   binding->first_reads.clear();
++  if (binding->private_page) binding->private_page->Revoke();
++  if (binding->playwright_input) binding->playwright_input->revoked = true;
++  binding->playwright_watch.RunAndReset();
+   binding->workspace_control_phase = "taking";
+   binding->workspace_control_paused = true;
+   binding->workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
+@@ -3663,6 +3806,12 @@ void AssistantBrowserBroker::FinishWorkspaceTakeover(
+       !RequestOwnerCurrent(*found->second, *binding) || binding->workspace_control_phase != "taking" ||
+       !binding->workspace_control_input_stopped || binding->workspace_takeover_navigation_pending ||
+       binding->starting || !binding->rpc.empty()) return;
++  if(binding->playwright_input && !binding->playwright_input->Done()){
++    if(base::TimeTicks::Now()>=binding->playwright_input->expires) return;
++    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
++        base::BindOnce(&AssistantBrowserBroker::FinishWorkspaceTakeover,weak_factory_.GetWeakPtr(),context_id,binding),base::Milliseconds(20));
++    return;
++  }
+   binding->workspace_control_phase = "human";
+   UpdateWorkspaceControl(context_id, binding);
+ }
+@@ -3713,6 +3862,20 @@ void AssistantBrowserBroker::FlushWorkspaceEnds(
+ void AssistantBrowserBroker::StopWorkspaceActor(
+     const std::string& context_id, const std::shared_ptr<NavigationBinding>& binding,
+     base::OnceCallback<void(bool)> stopped) {
++  if(binding->playwright_input){
++    if (binding->private_page) binding->private_page->Revoke();
++    binding->playwright_input->revoked = true;
++    binding->playwright_watch.RunAndReset();
++    if(!binding->playwright_input->Done()){
++      if(base::TimeTicks::Now()>=binding->playwright_input->expires){
++        if(stopped)std::move(stopped).Run(false);
++        return;
++      }
++      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
++         base::BindOnce(&AssistantBrowserBroker::StopWorkspaceActor,weak_factory_.GetWeakPtr(),context_id,binding,std::move(stopped)),base::Milliseconds(20));
++      return;
++    }
++  }
+   if (binding->workspace_stop_pending) return;  // Existing exact End owns its ACK.
+   const auto runner = binding->workspace_actions;
+   if (!runner || ((binding->workspace_stop_confirmed || runner->StoppedFor(binding->session, binding->request)) &&
+@@ -4594,12 +4757,15 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+                content::RenderFrameHost* frame, content::JavaScriptDialogType type,
+                const std::u16string& text) {
+               const auto live = lease.lock();
+-              if (!owner || !live || live->ended || live->rpc != rpc ||
++              const bool playwright=live && live->playwright_input &&
++                  live->playwright_alerts==alerts && !live->playwright_input->revoked &&
++                  live->playwright_input->clicks && base::TimeTicks::Now()<live->playwright_input->expires;
++              if (!owner || !live || live->ended || (!playwright && live->rpc != rpc) ||
+                   live->workspace_control_epoch != control_epoch ||
+                   live->workspace_control_phase != "assistant" ||
+                   live->workspace_control_paused || live->workspace_stop_pending ||
+                   !live->workspace_actions ||
+-                  !live->workspace_actions->DispatchingInput(rpc) ||
++                  (!playwright && !live->workspace_actions->DispatchingInput(rpc)) ||
+                   native_document.AsRenderFrameHostIfValid() != frame ||
+                   alerts->size() >= 2)
+                 return false;
+@@ -4647,6 +4813,11 @@ void AssistantBrowserBroker::HandleWorkspaceAction(
+           std::string epoch, std::shared_ptr<base::ListValue> alerts,
+           base::ScopedClosureRunner watch,
+           AssistantNativeChannel::Reply reply, base::DictValue action, std::string error) {
++        if(action.FindInt("playwrightNode") && !action.contains("expectedValue") &&
++           binding->rpc==rpc && binding->workspace_control_epoch==epoch && !binding->ended){
++          binding->playwright_watch=std::move(watch);
++          binding->playwright_alerts=alerts;
++        }
+         watch.RunAndReset();
+         const bool matching = binding->rpc == rpc && binding->operation == "action";
+         if (matching && owner) {
+@@ -4718,16 +4889,23 @@ void AssistantBrowserBroker::HandleWorkspace(
+   const auto* query = payload.FindDict("query");
+   const auto* control_epoch = payload.FindString("controlEpoch");
+   const auto* guid = payload.FindString("guid");
++  const auto* action = query ? query->FindString("operation") : nullptr;
++  const bool click = operation && *operation == "action" && action && *action == "click";
++  // A sequential sender waits for the press acknowledgement before sending
++  // the release. Reject it before creating an input grant for paired clicks.
+   if (!Identifier(surface) || !Identifier(session) || !Identifier(request) || !Identifier(token) || !operation ||
++      (click ? payload.FindInt("clickProtocol") != 1 : payload.contains("clickProtocol")) ||
+       (payload.contains("controlEpoch") && !Identifier(control_epoch)) ||
+-      ((*operation == "list" || *operation == "control" || *operation == "adopt_current") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation"}, {"controlEpoch"})
++      (*operation=="workpage-pipe" ? !Exact(payload,{"contextId","surfaceId","sessionId","requestId","token","operation","targetId","targetStamp","controlEpoch","query"})
++      : *operation=="finish-input" ? !Exact(payload,{"contextId","surfaceId","sessionId","requestId","token","operation","playwrightSession","controlEpoch"})
++      : (*operation == "list" || *operation == "control" || *operation == "adopt_current") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation"}, {"controlEpoch"})
+       : *operation == "open" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "url"}, {"controlEpoch"})
+       : *operation == "download_status" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "guid"}, {"controlEpoch"})
+       : *operation == "download" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp"}, {"controlEpoch", "url"})
+       : *operation == "navigate" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "url"}, {"controlEpoch"})
+-      : (*operation == "read" || *operation == "action") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "query"}, {"controlEpoch"})
++      : (*operation == "read" || *operation == "action") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "query"}, {"controlEpoch", "playwrightSession", "clickProtocol"})
+       : *operation == "show" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "expectedSelectionStamp"}, {"controlEpoch"}) : true) ||
+-      (*operation != "list" && *operation != "control" && *operation != "adopt_current" && *operation != "open" && *operation != "download_status" && (!Identifier(target_id) || !Identifier(stamp))) ||
++      (*operation != "finish-input" && *operation != "list" && *operation != "control" && *operation != "adopt_current" && *operation != "open" && *operation != "download_status" && (!Identifier(target_id) || !Identifier(stamp))) ||
+       (*operation == "download_status" && !Identifier(guid)) ||
+       (*operation == "download" && payload.contains("url") && !url) ||
+       (*operation == "read" && (!query || !ValidPageTextQuery(*query))) ||
+@@ -4743,6 +4921,26 @@ void AssistantBrowserBroker::HandleWorkspace(
+   if (controller && controller != binding && RequestOwnerCurrent(context, *controller)) {
+     std::move(reply).Run({}, "unavailable"); return;
+   }
++  if (*operation=="finish-input") {
++    const auto* proof=payload.FindString("playwrightSession");
++    if(!proof || *proof!=binding->playwright_proof || !binding->playwright_input ||
++       controller!=binding || !control_epoch || *control_epoch!=binding->workspace_control_epoch) {
++      std::move(reply).Run({},"control-changed");return;
++    }
++    auto& progress=*binding->playwright_input;
++    progress.revoked=true;
++    if (binding->private_page) binding->private_page->Revoke();
++    binding->playwright_watch.RunAndReset();
++    const bool stopped = progress.Done();
++    const bool acknowledged = stopped && !progress.failed &&
++        (progress.expected_clicks > 0 ? progress.upAck == progress.expected_clicks
++                                      : progress.imeAck);
++    auto receipt=base::DictValue().Set("inputStopped",stopped).Set("acknowledged",acknowledged);
++    if(binding->playwright_alerts && !binding->playwright_alerts->empty())
++      receipt.Set("pageAlerts",binding->playwright_alerts->Clone());
++    std::move(reply).Run(std::move(receipt),{});
++    return;
++  }
+   if (*operation == "control") {
+     if (control_epoch || !ClaimWorkspaceControl(context, binding)) {std::move(reply).Run({}, "unavailable"); return;}
+     std::move(reply).Run(base::DictValue().Set("version", 1).Set("operation", "control")
+@@ -4762,6 +4960,34 @@ void AssistantBrowserBroker::HandleWorkspace(
+   if (control_epoch && (controller != binding || *control_epoch != binding->workspace_control_epoch)) {
+     std::move(reply).Run({}, "control-changed"); return;
+   }
++
++  if (*operation=="workpage-pipe") {
++    const auto* id=query?query->FindString("id"):nullptr;
++    const auto* batch=query?query->FindList("batch"):nullptr;
++    if (!Identifier(id) || !batch || !control_epoch || controller!=binding ||
++        binding->workspace_stop_pending || binding->workspace_control_paused ||
++        !WorkspaceTargetCurrent(context,*binding,*target_id,*stamp) ||
++        !WorkspaceControlTargetCurrent(context,*binding,*target_id,*stamp)) {
++      std::move(reply).Run({},"scope-mismatch"); return;
++    }
++    auto* contents=context.tabs.at(*target_id)->tab->GetContents();
++    auto& pipe=binding->private_page;
++    if(query->FindBool("begin").value_or(false)){
++      if(pipe && binding->playwright_input && !binding->playwright_input->Done()){
++        std::move(reply).Run({},"unavailable");return;
++      }
++      pipe=std::make_unique<PrivateWorkpage>(*id,*control_epoch,contents);
++    }
++    if(!pipe || !pipe->Matches(*id,*control_epoch,contents)){
++      std::move(reply).Run({},"stale-document");return;
++    }
++    base::DictValue result;
++    if(query->FindBool("end").value_or(false)) pipe.reset();
++    else if(!pipe->Exchange(*batch,result,binding->playwright_proof)){
++      pipe.reset();std::move(reply).Run({},"unavailable");return;
++    }
++    std::move(reply).Run(std::move(result),{});return;
++  }
+   // Each tab consumes only its own proof. A second open must not overwrite
+   // the first page while the model is gathering several sources.
+   std::optional<NavigationBinding::FirstRead> first;
+@@ -4838,6 +5064,57 @@ void AssistantBrowserBroker::HandleWorkspace(
+     std::move(reply).Run({}, "stale-document"); return;
+   }
+   if (*operation == "action") {
++    if(binding->playwright_input && (!binding->playwright_input->revoked || !binding->playwright_input->Done())){
++      std::move(reply).Run({},"unavailable");return;
++    }
++    const auto* op=query->FindString("operation");
++    if (op && (*op=="click" || *op=="fill")) {
++      const auto* proof=payload.FindString("playwrightSession");
++      if (!proof || proof->size()!=32 || !control_epoch || controller!=binding) {
++        std::move(reply).Run({}, "scope-mismatch");return;
++      }
++      auto* wc=context.tabs.at(*target_id)->tab->GetContents();
++      auto guard=base::BindRepeating([](base::WeakPtr<AssistantBrowserBroker> owner,
++          std::weak_ptr<NavigationBinding> lease, std::string cid,std::string id,std::string stamp,
++          std::string epoch,content::WeakDocumentPtr document,GURL url,content::RenderWidgetHost* widget){
++        auto live=lease.lock();
++        auto* frame=document.AsRenderFrameHostIfValid();
++        if(!owner || !live || !frame || live->workspace_control_epoch!=epoch ||
++           live->workspace_control_phase!="assistant" || live->workspace_stop_pending ||
++           live->workspace_control_paused || frame->GetRenderWidgetHost()!=widget ||
++           frame->GetLastCommittedURL()!=url)return false;
++        auto it=owner->contexts_.find(cid);
++        if(it==owner->contexts_.end())return false;
++        auto& ctx=*it->second;
++        return ctx.workspace_control_owner.lock()==live &&
++            owner->WorkspaceTargetCurrent(ctx,*live,id,stamp) &&
++            owner->WorkspaceControlTargetCurrent(ctx,*live,id,stamp) &&
++            ctx.tabs.at(id)->tab->GetContents()->GetPrimaryMainFrame()==frame;
++      },weak_factory_.GetWeakPtr(),std::weak_ptr<NavigationBinding>(binding),context.id,*target_id,
++        *stamp,*control_epoch,wc->GetPrimaryMainFrame()->GetWeakDocumentPtr(),wc->GetLastCommittedURL());
++      reply=base::BindOnce([](AssistantNativeChannel::Reply next, std::shared_ptr<NavigationBinding> lease,std::string proof,
++            content::workpage_input::Authorization grant,base::DictValue result,std::string error){
++          auto* target=result.FindDict("action");
++          if(error.empty() && target && target->FindInt("playwrightNode")) {
++            grant.node = *target->FindInt("playwrightNode");
++            auto progress = grant.progress;
++            const bool typing = grant.typing;
++            if (!lease->private_page ||
++                !lease->private_page->Arm(proof, std::move(grant))) {
++              std::move(next).Run({}, "unavailable");
++              return;
++            }
++            if (typing) lease->playwright_alerts.reset();
++            lease->playwright_input = std::move(progress);
++            lease->playwright_proof = proof;
++          }
++          std::move(next).Run(std::move(result),std::move(error));
++        },std::move(reply),binding,*proof,content::workpage_input::Authorization{
++          base::TimeTicks::Now()+base::Seconds(6),std::move(guard),*op=="fill",0,query->FindInt("clickCount").value_or(1),
++          query->FindString("button")&&*query->FindString("button")=="right",
++          query->FindString("text")?*query->FindString("text"):"",
++          std::make_shared<content::workpage_input::Progress>()});
++    }
+     HandleWorkspaceAction(context, rpc, binding, *target_id, *stamp, *query, std::move(reply)); return;
+   }
+   if (*operation == "read") {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 02056994d9954acc52c5550edcacbcdd39c5a535..8679b60b301db2fa53921c3f7587196c05b5956d 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -1481,6 +1481,7 @@ void AssistantPageActions::Run(const std::string& rpc,
+       std::move(reply).Run({}, "submission-expired");
+       return;
+     }
++    if (workspace_hover) { std::move(reply).Run({}, "submission-unavailable");return; }
+     if (approved->method == "POST")
+       approved_post_destination_.emplace(approved->destination);
+     if (enter_node_id) {
+@@ -1700,6 +1701,19 @@ void AssistantPageActions::Run(const std::string& rpc,
+         return;
+       }
+     }
++    if (workspace_hover && (*operation=="click" || *operation=="fill")) {
++      auto ticket=base::DictValue().Set("playwrightNode",id);
++      if (*operation=="fill") {
++        const auto* previous=value.FindString("field_value");
++        if (!IsBackgroundTextControl(type) || !previous || value.FindBool("field_value_incomplete").value_or(false) ||
++            value.FindBool("is_disabled").value_or(false)) {
++          std::move(reply).Run({}, "invalid-target");return;
++        }
++        ticket.Set("expectedValue",*previous);
++      }
++      ClearObservedReference();
++      std::move(reply).Run(std::move(ticket),{});return;
++    }
+     const actor::PageTarget target(actor::DomNode{id, document_token_});
+     if (*operation == "click") {
+       const bool right = query.FindString("button") &&
+@@ -2023,6 +2037,42 @@ void AssistantPageActions::Observed(
+     node.Set("visible_click_bounds_apc", std::move(bounds));
+     ++hints;
+   }
++  // Negative information only. A missing annotation never grants authority.
++  // Spend spare bytes after geometry; do not displace controls or their IDs.
++  if (workspace_takeover_) {
++    std::map<int, std::optional<ActionPolicyReason>> policy;
++    for (const auto& item : nodes_) {
++      const auto& node = item.GetDict();
++      const int id = node.FindInt("node_id").value_or(0);
++      if (id <= 0 || projected_id_counts[id] != 1) continue;
++      auto reason = ClickPolicyReason(node);
++      const auto restriction = click_restrictions_.find(id);
++      if (restriction != click_restrictions_.end()) {
++        if (restriction->second == agent::ObservedClickRestriction::kSensitiveControl)
++          reason = ActionPolicyReason::kSensitiveControl;
++        else if (!reason)
++          reason = ActionPolicyReason::kSubmitControl;
++      }
++      policy.emplace(id, reason);
++    }
++    for (auto& item : nodes_) {
++      auto& node = item.GetDict();
++      const int id = node.FindInt("node_id").value_or(0);
++      const auto own = policy.find(id);
++      const auto target = policy.find(node.FindInt("click_target_node_id").value_or(id));
++      if (own == policy.end() || target == policy.end()) continue;
++      auto reason = target->second;
++      if (!reason || own->second == ActionPolicyReason::kSensitiveControl)
++        reason = own->second;
++      if (!reason) continue;
++      const std::string_view value = *reason == ActionPolicyReason::kSensitiveControl
++          ? "sensitive-control" : "submit-control";
++      const size_t cost = sizeof(",\"assistant_click_blocked\":\"\"") - 1 + value.size();
++      if (bytes + cost > 150000) continue;
++      node.Set("assistant_click_blocked", std::string(value));
++      bytes += cost;
++    }
++  }
+   // The final byte cap can remove candidates. Never retain an unprojected ID.
+   std::set<int> retained;
+   for (const auto& item : nodes_)
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index a77ce5c4d4456a916bb500e7456b03c5bfd7015f..960af77b00e3bad879af36a29ec09fbbc3b802e9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -227,7 +227,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
+         base::BindRepeating([](const std::string&, int) {}));
+     ASSERT_TRUE(broker_->OpenSurface(kSurface, browser()->GetWeakPtr(), registration_));
+     ASSERT_EQ(1, registration_.FindInt("workspaceVersion"));
+-    ASSERT_EQ(1, registration_.FindInt("workspaceActionsVersion"));
++    ASSERT_EQ(2, registration_.FindInt("workspaceActionsVersion"));
+     ASSERT_EQ(1, registration_.FindInt("workspaceHoverVersion"));
+     context_ = *registration_.FindString("contextId");
+     ASSERT_TRUE(broker_->ConfirmSurface(kSurface));
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index a769abea2abe5773eb257755f64814df6e2e92ff..f7280f3da6ab0c56626ad321d2d0226529bda9a2 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -1,3 +1,4 @@
++#include "content/public/browser/aegis_workpage_input.h"
+ // Copyright 2014 The Chromium Authors
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+@@ -58,7 +59,89 @@
+ #include "ui/gfx/geometry/point_f.h"
+ #include "ui/gfx/range/range.h"
+ 
++#include <map>
++#include "content/browser/devtools/devtools_session.h"
++namespace content::workpage_input {
++namespace {
++struct Press {
++  base::WeakPtr<protocol::InputHandler> handler;
++  std::shared_ptr<Progress> grant;
++  std::unique_ptr<blink::WebMouseEvent> event;
++  std::unique_ptr<protocol::Input::Backend::DispatchMouseEventCallback> reply;
++};
++struct Connection {
++  raw_ptr<Client> client;
++  std::unique_ptr<Press> staged;
++};
++auto& Clients() {
++  static base::NoDestructor<std::map<DevToolsAgentHostClient*, Connection>> clients;
++  return *clients;
++}
++}  // namespace
++
++Client::Client(DevToolsAgentHostClient* root) : root_(root) {
++  CHECK(Clients().emplace(root, Connection{this, nullptr}).second);
++}
++
++Client::~Client() {
++  Revoke();
++  Clients().erase(root_.get());
++}
++
++bool Client::Arm(std::string proof, Authorization grant) {
++  if (!proof_.empty() || proof.empty() || !grant.progress || grant.node <= 0)
++    return false;
++  proof_ = std::move(proof);
++  grant_ = std::move(grant);
++  return true;
++}
++
++void Client::Revoke() {
++  if (grant_) {
++    grant_->progress->revoked = true;
++    grant_.reset();
++    auto press = std::move(Clients().at(root_.get()).staged);
++    if (press) {
++      press->grant->failed = true;
++      press->reply->sendFailure(protocol::Response::InternalError());
++    }
++  }
++}
++
++const Authorization* Client::Get(const std::string& proof) const {
++  return grant_ && proof == proof_ ? &*grant_ : nullptr;
++}
++
++bool Allowed(const void* e) {
++  return current && e == event && current->Run();
++}
++
++}  // namespace content::workpage_input
++
+ namespace content::protocol {
++namespace {
++const workpage_input::Client* WorkpageClient(DevToolsSession* source) {
++  if (!source) return nullptr;
++  auto& clients = workpage_input::Clients();
++  auto it = clients.find(source->GetRootSession()->GetClient());
++  return it == clients.end() ? nullptr : it->second.client.get();
++}
++
++const workpage_input::Authorization* WorkpageGrant(DevToolsSession* source) {
++  const auto* client = WorkpageClient(source);
++  if (!client || client->proof().empty() ||
++      !source->GetRootSession()->GetSessionById(client->proof()))
++    return nullptr;
++  return client->Get(client->proof());
++}
++
++bool CanDispatchWorkpage(DevToolsSession* source, RenderWidgetHost* target, bool typing) {
++  const auto* grant = WorkpageGrant(source);
++  return grant && !grant->progress->revoked && !grant->progress->failed && grant->typing==typing && base::TimeTicks::Now()<grant->expires &&
++         grant->check.Run(target);
++}
++}
++
+ 
+ namespace {
+ 
+@@ -757,12 +840,48 @@ class InputHandler::InputInjector
+       return;
+     }
+ 
++    const bool scoped = WorkpageClient(owner_->session()) != nullptr;
++    if (scoped && !CanDispatchWorkpage(owner_->session(), widget_host_.get(), false)) {
++      callback->sendFailure(Response::InternalError());
++      return;
++    }
+     if (owner_->drag_controller_.HandleMouseEvent(*widget_host_, mouse_event,
+                                                   callback)) {
+       return;
+     }
+ 
++    auto live=base::BindRepeating([](base::WeakPtr<InputHandler> handler,
++         base::WeakPtr<RenderWidgetHostImpl> widget){
++       return handler && widget && CanDispatchWorkpage(handler->session(),widget.get(),false);
++    },owner_->weak_factory_.GetWeakPtr(),widget_host_);
++    const auto* grant=WorkpageGrant(owner_->session());
++    if (scoped && !grant) {
++      callback->sendFailure(Response::InternalError());
++      return;
++    }
++    auto progress=scoped?grant->progress:nullptr;
++    if(scoped) {
++      using Type=blink::WebInputEvent::Type;
++      const auto type=mouse_event.GetType();
++      const bool down=type==Type::kMouseDown;
++      const bool up=type==Type::kMouseUp;
++      const auto button=grant->right?blink::WebMouseEvent::Button::kRight:blink::WebMouseEvent::Button::kLeft;
++      if(!live.Run() || (down && (progress->clicks!=progress->releases || progress->clicks>=grant->count)) ||
++         (up && progress->clicks!=progress->releases+1) || ((down || up) && mouse_event.button!=button) ||
++         (!down && !up && type!=Type::kMouseMove)) {
++        callback->sendFailure(Response::InternalError());return;
++      }
++      if(down)++progress->clicks;
++      if(up)++progress->releases;
++    }
++    base::AutoReset<std::shared_ptr<workpage_input::Progress>*> track(&workpage_input::tracking,scoped?&progress:nullptr);
++    auto alive=weak_ptr_factory_.GetWeakPtr();
++    if (scoped && !live.Run()) {callback->sendFailure(Response::InternalError());return;}
+     widget_host_->Focus();
++    if (!alive || (scoped && !live.Run())) {callback->sendFailure(Response::InternalError());return;}
++    base::AutoReset<const void*> projection(&workpage_input::event,&mouse_event);
++    base::AutoReset<base::RepeatingCallback<bool()>*> authority(&workpage_input::current,scoped?&live:nullptr);
++
+     input_queued_ = false;
+     pending_mouse_callbacks_.push_back(std::move(callback));
+     // This may destroy the injector if the events get discarded.
+@@ -787,6 +906,8 @@ class InputHandler::InputInjector
+       return;
+     }
+ 
++    // Text insertion is scoped separately. A fill never grants keyboard shortcuts.
++    if (WorkpageClient(owner_->session())) {callback->sendFailure(Response::InternalError());return;}
+     widget_host_->Focus();
+     input_queued_ = false;
+     pending_key_callbacks_.push_back(std::move(callback));
+@@ -1308,13 +1429,28 @@ void InputHandler::InsertText(const std::string& text,
+       widget_host = target_host;
+   }
+ 
+-  base::OnceClosure closure =
+-      base::BindOnce(&InsertTextCallback::sendSuccess, std::move(callback));
+-
++  const bool scoped = WorkpageClient(session()) != nullptr;
++  auto alive=weak_factory_.GetWeakPtr();
++  auto widget=widget_host->GetWeakPtr();
++  if (scoped && !CanDispatchWorkpage(session(),widget_host,true)) {callback->sendFailure(Response::InternalError());return;}
+   widget_host->Focus();
++  if (!alive || !widget || (scoped && !CanDispatchWorkpage(session(),widget_host,true))) {
++    callback->sendFailure(Response::InternalError());return;
++  }
++  const auto* grant=WorkpageGrant(session());
++  auto progress=grant?grant->progress:nullptr;
++  if(scoped && (!progress || progress->wrote || text!=grant->text || grant->node<=0)){
++    callback->sendFailure(Response::InternalError());return;
++  }
++  if (progress) {++progress->pending;progress->wrote=true;}
++  auto closure=base::BindOnce([](std::shared_ptr<workpage_input::Progress> progress,
++       std::unique_ptr<InsertTextCallback> reply){
++    if(progress){--progress->pending;progress->imeAck=true;}
++    reply->sendSuccess();
++  },progress,std::move(callback));
+   widget_host->GetWidgetInputHandler()->ImeCommitText(
+       text16, std::vector<ui::ImeTextSpan>(), gfx::Range::InvalidRange(), 0,
+-      /*target_dom_node_id=*/blink::DOMNodeIdType(), std::move(closure));
++      grant?blink::DOMNodeIdType(grant->node):blink::DOMNodeIdType(), std::move(closure));
+ }
+ 
+ void InputHandler::ImeSetComposition(
+@@ -1403,6 +1539,12 @@ void InputHandler::DispatchMouseEvent(
+     return;
+   }
+ 
++  if (WorkpageClient(session()) &&
++      (event_type == Input::DispatchMouseEvent::TypeEnum::MouseWheel ||
++       !WorkpageGrant(session()))) {
++    callback->sendFailure(Response::InternalError());
++    return;
++  }
+   HandleMouseEvent(std::move(maybe_event).value(), std::move(callback));
+ }
+ 
+@@ -1420,22 +1562,89 @@ void InputHandler::HandleMouseEvent(
+     return;
+   }
+ 
++  // Only the private click transport sends paired events. Do not acknowledge
++  // a press or inject anything until its matching release is also available.
++  std::unique_ptr<workpage_input::Press> press;
++  if (WorkpageClient(session())) {
++    using Type = blink::WebInputEvent::Type;
++    const auto* auth = WorkpageGrant(session());
++    if (!auth || !CanDispatchWorkpage(session(), widget_host, false)) {
++      callback->sendFailure(Response::InternalError());
++      return;
++    }
++    auto& slot = workpage_input::Clients().at(session()->GetRootSession()->GetClient()).staged;
++    const auto type = event->GetType();
++    const auto button = auth->right ? blink::WebMouseEvent::Button::kRight
++                                    : blink::WebMouseEvent::Button::kLeft;
++    auto progress = auth->progress;
++    if (!slot && type == Type::kMouseDown && event->button == button &&
++        event->click_count == progress->clicks + 1 &&
++        progress->clicks < auth->count && progress->Done()) {
++      slot = std::make_unique<workpage_input::Press>(
++          weak_factory_.GetWeakPtr(),progress,std::move(event),std::move(callback));
++      return;
++    }
++    press = std::move(slot);
++    if (press || type != Type::kMouseMove) {
++      if (!press || press->handler.get() != this || press->grant != progress ||
++          type != Type::kMouseUp || event->button != press->event->button ||
++          event->pointer_type != press->event->pointer_type ||
++          event->PositionInWidget() != press->event->PositionInWidget() ||
++          event->click_count != press->event->click_count) {
++        progress->failed = true;
++        if (press) press->reply->sendFailure(Response::InternalError());
++        callback->sendFailure(Response::InternalError());
++        return;
++      }
++    }
++  }
+   auto findWidgetAndDispatchEvent = base::BindOnce(
+       [](base::WeakPtr<InputHandler> self,
+          base::WeakPtr<RenderWidgetHostImpl> widget_host,
+          std::unique_ptr<blink::WebMouseEvent> event,
+-         std::unique_ptr<DispatchMouseEventCallback> callback, bool success) {
++         std::unique_ptr<DispatchMouseEventCallback> callback,
++         std::unique_ptr<workpage_input::Press> press, bool success) {
+         if (!self || !widget_host)
+           return;
+         gfx::PointF position = event->PositionInWidget();
+         widget_host->delegate()
+             ->GetRenderWidgetHostAtPointAsynchronously(
+                 widget_host->GetView(), position,
+-                base::BindOnce(&InputHandler::OnWidgetForDispatchMouseEvent,
+-                               self, std::move(callback), std::move(event)));
++                base::BindOnce(
++                    [](base::WeakPtr<InputHandler> handler,
++                       std::unique_ptr<workpage_input::Press> pair,
++                       std::unique_ptr<DispatchMouseEventCallback> reply,
++                       std::unique_ptr<blink::WebMouseEvent> last,
++                       base::WeakPtr<RenderWidgetHostViewBase> view,
++                       std::optional<gfx::PointF> location) {
++                      if (!handler) return;
++                      if (pair) {
++                        auto authorized = [&] {
++                          if (!handler || !view || !location) return false;
++                          const auto* auth = WorkpageGrant(handler->session());
++                          return auth && auth->progress == pair->grant &&
++                                 CanDispatchWorkpage(handler->session(),
++                                     view->GetRenderWidgetHost(), false);
++                        };
++                        if (!authorized()) {
++                          pair->reply->sendFailure(Response::InternalError());
++                          reply->sendFailure(Response::InternalError());
++                          return;
++                        }
++                        handler->OnWidgetForDispatchMouseEvent(
++                            std::move(pair->reply), std::move(pair->event), view, location);
++                        if (!authorized()) {
++                          pair->grant->failed = true;
++                          reply->sendFailure(Response::InternalError());
++                          return;
++                        }
++                      }
++                      handler->OnWidgetForDispatchMouseEvent(
++                          std::move(reply), std::move(last), view, location);
++                    }, self, std::move(press), std::move(callback), std::move(event)));
+       },
+       weak_factory_.GetWeakPtr(), widget_host->GetWeakPtr(), std::move(event),
+-      std::move(callback));
++      std::move(callback), std::move(press));
+   // We make sure the compositor is up to date before sending a wheel event.
+   // Otherwise it wont be picked up by newly added event listeners on the main
+   // thread.
+@@ -2321,6 +2530,14 @@ void InputHandler::SynthesizeTapGesture(
+ }
+ 
+ void InputHandler::ClearInputState() {
++  if (WorkpageClient(session())) {
++    auto& staged = workpage_input::Clients().at(session()->GetRootSession()->GetClient()).staged;
++    if (staged && staged->handler.get() == this) {
++      auto press = std::move(staged);
++      press->grant->failed = true;
++      press->reply->sendFailure(Response::InternalError());
++    }
++  }
+   while (!injectors_.empty())
+     (*injectors_.begin())->Cleanup();
+   // TODO(dgozman): cleanup touch callbacks as well?
+diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
+index 196fec77cac9e7acc65310f66d28850273f1282b..c98d0dffdd48dbef07f47b39a4bc852dafbcb0ad 100644
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -1,3 +1,4 @@
++#include "content/public/browser/aegis_workpage_input.h"
+ // Copyright 2012 The Chromium Authors
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+@@ -1745,16 +1746,35 @@ void RenderWidgetHostImpl::ForwardMouseEventWithLatencyInfo(
+   }
+ 
+   input::MouseEventWithLatencyInfo mouse_with_latency(mouse_event, latency);
++  base::AutoReset<const void*> workpage_event(&workpage_input::event, workpage_input::event==&mouse_event?&mouse_with_latency.event:nullptr);
+   GetRenderInputRouter()->DispatchInputEventWithLatencyInfo(
+       mouse_with_latency.event, &mouse_with_latency.latency,
+       &mouse_with_latency.event.GetModifiableEventLatencyMetadata());
+   {
+     input::ScopedDispatchToRendererCallback dispatch_callback(
+         GetRenderInputRouter()->GetDispatchToRendererCallback());
+-    input_router()->SendMouseEvent(
+-        mouse_with_latency,
+-        base::BindOnce(&RenderWidgetHostImpl::OnMouseEventAck,
+-                       weak_factory_.GetWeakPtr()),
++    auto progress=workpage_input::event==&mouse_with_latency.event && workpage_input::tracking?
++        *workpage_input::tracking:nullptr;
++    if (progress) {
++      if (!workpage_input::Allowed(&mouse_with_latency.event)) {
++        progress->failed=true;
++        dispatch_callback.callback.Reset();
++        return;
++      }
++      ++progress->pending;
++    }
++    input_router()->SendMouseEvent(mouse_with_latency,base::BindOnce(
++        [](base::WeakPtr<RenderWidgetHostImpl> widget,std::shared_ptr<workpage_input::Progress> progress,
++           const input::MouseEventWithLatencyInfo& received,blink::mojom::InputEventResultSource source,
++           blink::mojom::InputEventResultState state) {
++          if (progress) {
++            --progress->pending;
++            if(source==blink::mojom::InputEventResultSource::kBrowser)progress->failed=true;
++            else if(received.event.GetType()==blink::WebInputEvent::Type::kMouseDown)++progress->downAck;
++            else if(received.event.GetType()==blink::WebInputEvent::Type::kMouseUp)++progress->upAck;
++          }
++          if(widget)widget->OnMouseEventAck(received,source,state);
++        },weak_factory_.GetWeakPtr(),progress),
+         dispatch_callback.callback);
+   }
+ }
+@@ -1946,6 +1966,7 @@ void RenderWidgetHostImpl::ForwardKeyboardEventWithCommands(
+   input::NativeWebKeyboardEventWithLatencyInfo key_event_with_latency(key_event,
+                                                                       latency);
+   key_event_with_latency.event.is_browser_shortcut = is_shortcut;
++  base::AutoReset<const void*> workpage_event(&workpage_input::event, workpage_input::event==&key_event?&key_event_with_latency.event:nullptr);
+   GetRenderInputRouter()->DispatchInputEventWithLatencyInfo(
+       key_event_with_latency.event, &key_event_with_latency.latency,
+       &key_event_with_latency.event.GetModifiableEventLatencyMetadata());
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index 4bfe5f887f8cccd69f545565136c9cf109191689..b08e1f8eccee6046000b561d344b92be0969d716 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -30,6 +30,7 @@ source_set("browser_sources") {
+   sources = [
+     "active_url_message_filter.cc",
+     "active_url_message_filter.h",
++    "aegis_workpage_input.h",
+     "allow_service_worker_result.cc",
+     "allow_service_worker_result.h",
+     "anchor_element_preconnect_delegate.h",
+diff --git a/content/public/browser/aegis_workpage_input.h b/content/public/browser/aegis_workpage_input.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..99e990843e91be8a296b1031caf5d13dc63cec94
+--- /dev/null
++++ b/content/public/browser/aegis_workpage_input.h
+@@ -0,0 +1,66 @@
++#pragma once
++#include <memory>
++#include <optional>
++#include "content/common/content_export.h"
++#include "base/memory/raw_ptr.h"
++#include <string>
++#include "base/auto_reset.h"
++#include "base/no_destructor.h"
++#include "base/functional/callback.h"
++#include "base/time/time.h"
++namespace content {
++class DevToolsAgentHostClient;
++class RenderWidgetHost;
++namespace workpage_input {
++struct Progress {
++  int pending=0;
++  int clicks=0;
++  int releases=0;
++  int downAck=0;
++  int upAck=0;
++  bool imeAck=false;
++  base::TimeTicks expires=base::TimeTicks::Now()+base::Seconds(6);
++  int expected_clicks = 0;
++  bool wrote=false;
++  bool revoked=false;
++  bool failed=false;
++  bool Done() const {return pending==0 && downAck==upAck;}
++};
++struct Authorization {
++  base::TimeTicks expires;
++  base::RepeatingCallback<bool(RenderWidgetHost*)> check;
++  bool typing;
++  int node;
++  int count;
++  bool right;
++  std::string text;
++  std::shared_ptr<Progress> progress;
++};
++// One root per private workpage input. Presence and permission are separate:
++// losing a proof never turns this into an unrestricted DevTools connection.
++class CONTENT_EXPORT Client final {
++ public:
++  explicit Client(DevToolsAgentHostClient* root);
++  ~Client();
++  Client(const Client&) = delete;
++  Client& operator=(const Client&) = delete;
++
++  bool Arm(std::string proof, Authorization grant);
++  const Authorization* Get(const std::string& proof) const;
++  void Revoke();
++  const std::string& proof() const { return proof_; }
++
++ private:
++  const raw_ptr<DevToolsAgentHostClient> root_;
++  std::string proof_;
++  std::optional<Authorization> grant_;
++};
++
++// Only the content component projects the event. The Chrome overlay calls
++// Allowed() in content; it never reads a DLL-local copy of the projection.
++inline thread_local std::shared_ptr<Progress>* tracking=nullptr;
++inline thread_local const void* event=nullptr;
++inline thread_local base::RepeatingCallback<bool()>* current=nullptr;
++CONTENT_EXPORT bool Allowed(const void* e);
++}
++}

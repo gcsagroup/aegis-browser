@@ -990,7 +990,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
         std::move(action), std::move(title)));
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
     button->SetCornerRadius(9);
-    button->SetStrokeColorIdOverride(ui::kColorSeparator);
+    button->SetStrokeColorOverride(ui::kColorSeparator);
 #endif
   }
   void Toggle(views::View* parent, std::u16string title, bool value,
@@ -1433,7 +1433,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
         std::move(callback), std::move(title)));
     button->SetCustomPadding(gfx::Insets::VH(5, 8));
     button->SetCornerRadius(9);
-    button->SetStrokeColorIdOverride(ui::kColorSeparator);
+    button->SetStrokeColorOverride(ui::kColorSeparator);
     return button;
   }
 

@@ -53,6 +53,50 @@ test('inline permission keeps chat and typing available, answers task/session on
   assert.deepEqual(answers, [{ outcome: 'allowed-once', grantScope: 'task' }, { outcome: 'allowed-once', grantScope: 'session' }, { outcome: 'cancelled' }, { outcome: 'cancelled' }, { outcome: 'allowed-once' }]); assert.deepEqual(cancelled, [{ sessionId: 'sid', requestId: 'rid2' }, { sessionId: 'sid', requestId: 'rid3' }]); assert.deepEqual(errors, []);
 });
 
+for (const choice of ['allow','skip','escape'] as const) test(`save preview ${choice} preserves the draft and only Escape ends page control`, async t => {
+  const ended: string[][] = [];
+  const dom = new JSDOM('<body><form><textarea>Draft</textarea></form></body>', {pretendToBeVisual:true});
+  const document = dom.window.document, inbox = new ActionApprovalInbox(), controller = new AbortController();
+  const input = document.querySelector('textarea')!;
+  input.focus();
+  const panel = createActionApprovalPanel(document, {before: document.querySelector('form')!, signal:controller.signal,
+    sessionId:()=> 'sid', failed: message=>assert.fail(message), http:{
+      watchActionApprovals: async (version,signal)=>parseActionApproval(await inbox.watch(version,signal)),
+      async answerActionApproval(question,outcome,grantScope){
+        assert.equal(grantScope,undefined);
+        assert.ok(inbox.answer(question.id,question.sessionId,question.requestId,outcome,grantScope));
+      },
+      async closeActionApprovals(){inbox.close();},
+      async endActionRequest(sessionId, requestId){ended.push([sessionId,requestId]);},
+    }});
+  t.after(async()=>{controller.abort();inbox.close();await panel.dispose();dom.window.close();});
+  const pending=inbox.ask('sid','request',controller.signal,undefined,undefined,undefined,undefined,undefined,undefined,
+    {operation:'download',detail:'https://example.test/image.jpg'});
+  await tick();
+  const card=document.querySelector<HTMLElement>('#browser-action-approval')!;
+  assert.equal(card.hidden,false);
+  assert.match(card.textContent!,/https:\/\/example\.test\/image\.jpg/);
+  const info = card.querySelector('details')!;
+  assert.equal(info.open, false);
+  assert.equal(info.querySelector('summary strong')!.textContent, 'image.jpg');
+  assert.equal(info.querySelector('summary span')!.textContent, 'example.test');
+  info.querySelector('summary')!.click();
+  assert.equal(info.open, true);
+  assert.equal(document.activeElement,input);
+  assert.ok(card.querySelector<HTMLButtonElement>('.approval-session')!.hidden);
+  const button=card.querySelector<HTMLButtonElement>('.approval-primary')!;
+  assert.equal(button.textContent,'下载文件');
+  const skip=card.querySelector<HTMLButtonElement>('.action-deny')!;
+  assert.equal(skip.textContent,'不下载');
+  assert.match(card.textContent!,/Esc.*停止本轮网页操作/);
+  if (choice==='escape') input.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  else (choice==='skip'?skip:button).click();
+  assert.deepEqual(await pending,{outcome:choice==='allow'?'allowed-once':choice==='skip'?'rejected':'cancelled'});
+  await tick();
+  assert.deepEqual(ended,choice==='escape'?[['sid','request']]:[]);
+  assert.equal(input.value,'Draft');
+});
+
 test('failed watch hides the approval answerer without permanently closing its View', async t => {
   const dom = new JSDOM('<body><form id="composer"></form></body>'); t.after(() => dom.window.close());
   const inbox = new ActionApprovalInbox(), errors: string[] = [], connectionErrors: (string | undefined)[] = []; let closes = 0;
@@ -98,7 +142,15 @@ test('a replacement submission question replaces its visible preview before it c
   assert.match(panel.textContent!, /POST/); assert.equal(panel.querySelector<HTMLElement>('.approval-session')!.hidden, true);
   assert.equal(panel.querySelector<HTMLElement>('.approval-primary')!.classList.contains('approval-emphasis'), true);
   const oldControls = [...panel.querySelectorAll<HTMLButtonElement>('.approval-actions button')];
+  const hint = panel.querySelector('details')!;
+  assert.equal(hint.open, false);
+  assert.equal(panel.querySelector('.submission-approval-preview')!.closest('details'), null,
+    'form destination and values remain visible when the hint is collapsed');
+  hint.querySelector('summary')!.click();
+  assert.equal(hint.open, true);
+  assert.deepEqual(answers, []);
   replacement.resolve({ version: 2, pending: question('B') }); await tick();
+  assert.equal(panel.querySelector('details')!.open, false);
   assert.match(panel.textContent!, /User B/, 'the button must never approve B while showing the form or fields of A');
   assert.ok(!panel.textContent!.includes('User A'));
   for (const oldControl of oldControls) {

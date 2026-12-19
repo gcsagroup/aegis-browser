@@ -26,7 +26,7 @@ index 20dadd0051e3c1774a0f3f85faafc9d8e4098d2c..83d7fe74523d6efeb37fd1f2e3b23e0e
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/version/BUILD.gn b/chrome/browser/ui/webui/version/BUILD.gn
-index f1524d17dbfa4c065ffc9c79ad80a9fe2fea97fa..cf812108ad9dff2891242d94d46566bc34b23921 100644
+index fed01e41d5074aea05d0b7870f208635ec1a0246..49e45bacdd485c98b11cc199e8e73aebc3d18cb2 100644
 --- a/chrome/browser/ui/webui/version/BUILD.gn
 +++ b/chrome/browser/ui/webui/version/BUILD.gn
 @@ -34,6 +34,10 @@ source_set("version") {

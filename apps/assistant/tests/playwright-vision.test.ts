@@ -128,10 +128,14 @@ test('only real delivered snapshot attributes provide boxes',()=>{
 test('official coordinate handlers stop before dispatch and release an interrupted drag',{skip:!executablePath,timeout:30_000},async t=>{
   const require=createRequire(import.meta.url),{chromium}=require('playwright-core'),{tools}=require('playwright-core/lib/coreBundle');
   const browser=await chromium.launch({executablePath,headless:true}),context=await browser.newContext(),page=await context.newPage();
-  await page.goto('data:text/html,<canvas style="width:400px;height:300px"></canvas>');
+  t.after(async()=>{await browser.close();});
+  const server=createServer((_req,res)=>res.writeHead(200,{'Content-Type':'text/html'}).end('<canvas style="width:400px;height:300px"></canvas>'));
+  await once(server.listen(0,'127.0.0.1'),'listening');
+  t.after(()=>{server.close();});
+  await page.goto('http://127.0.0.1:'+(server.address() as {port:number}).port+'/');
   await page.evaluate(()=>{(window as any).input=[];for(const type of ['pointerdown','pointermove','pointerup'])document.addEventListener(type,e=>(window as any).input.push({type,buttons:(e as PointerEvent).buttons}));});
   const backend=new tools.BrowserBackend({snapshot:{mode:'none'}},context,tools.browserTools);await backend.initialize({cwd:process.cwd()});const tab=await backend._context.ensureTab();
-  t.after(async()=>{await backend.dispose();await browser.close();});
+  t.after(async()=>{await backend.dispose();});
   for(const name of ['browser_mouse_click_xy','browser_mouse_drag_xy'])await t.test('stop while '+name+' waits',async()=>{
     const entered=Promise.withResolvers<void>(),gate=Promise.withResolvers<void>(),stop=new AbortController(),wait=tab.waitForCompletion;
     tab.waitForCompletion=async(callback:()=>Promise<void>)=>{entered.resolve();await gate.promise;return wait.call(tab,callback);};

@@ -1,0 +1,72 @@
+From 859225d312f3a5d552a1786ebd562dac76e90636 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 15:24:59 +0800
+Subject: [PATCH] =?UTF-8?q?=E8=BF=81=E7=A7=BB=20Windows=20=E5=8D=B8?=
+ =?UTF-8?q?=E8=BD=BD=E7=AA=97=E5=8F=A3=E7=9A=84=E9=85=8D=E8=89=B2=E6=8E=A5?=
+ =?UTF-8?q?=E5=8F=A3=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20462?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/views/uninstall_view.cc          | 4 ++--
+ chrome/browser/ui/views/uninstall_view_unittest.cc | 7 ++++---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 3 files changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/ui/views/uninstall_view.cc b/chrome/browser/ui/views/uninstall_view.cc
+index 62a107da865f077a59e84a5c90299e45fea303df..77f1093788890119e6fc88104cfda9f303fa6a90 100644
+--- a/chrome/browser/ui/views/uninstall_view.cc
++++ b/chrome/browser/ui/views/uninstall_view.cc
+@@ -183,10 +183,10 @@ void UninstallView::UpdateColors() {
+   delete_profile_->SetEnabledTextColors(ink);
+   for (auto* button : {GetOkButton(), GetCancelButton()}) {
+     const bool primary = button == GetOkButton();
+-    button->SetBgColorOverrideDeprecated(
++    button->SetBgColorOverride(
+         high_contrast ? std::nullopt
+                       : std::make_optional(primary ? kAccent : kSecondary));
+-    button->SetStrokeColorOverrideDeprecated(
++    button->SetStrokeColorOverride(
+         high_contrast ? std::nullopt : std::make_optional(SK_ColorTRANSPARENT));
+     button->SetEnabledTextColors(high_contrast
+                                     ? std::nullopt
+diff --git a/chrome/browser/ui/views/uninstall_view_unittest.cc b/chrome/browser/ui/views/uninstall_view_unittest.cc
+index 8926b24bbdc99df0138c7201e4b55a0a7a9435ad..3ad237b3689e3ede40cc2664adc9ef4f581168d9 100644
+--- a/chrome/browser/ui/views/uninstall_view_unittest.cc
++++ b/chrome/browser/ui/views/uninstall_view_unittest.cc
+@@ -145,13 +145,14 @@ TEST_F(UninstallViewTest, HighContrastRestoresSystemButtonColors) {
+   const auto original = theme->forced_colors();
+   theme->set_forced_colors(ui::ColorProviderKey::ForcedColors::kSystem);
+   view->OnThemeChanged();
+-  EXPECT_FALSE(view->GetOkButton()->GetBgColorOverrideDeprecated().has_value());
++  EXPECT_FALSE(view->GetOkButton()->GetBgColorOverride().has_value());
+   EXPECT_FALSE(
+-      view->GetCancelButton()->GetStrokeColorOverrideDeprecated().has_value());
++      view->GetCancelButton()->GetStrokeColorOverride().has_value());
+   theme->set_forced_colors(ui::ColorProviderKey::ForcedColors::kNone);
+   view->OnThemeChanged();
+-  EXPECT_EQ(view->GetOkButton()->GetBgColorOverrideDeprecated(),
++  EXPECT_EQ(view->GetOkButton()->GetBgColorOverride(),
+             SkColorSetRGB(0, 128, 160));
++  EXPECT_EQ(view->GetCancelButton()->GetStrokeColorOverride(), SK_ColorTRANSPARENT);
+   theme->set_forced_colors(original);
+   widget->CloseNow();
+ }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 19de812e61d54fcb7602df97cfc3f1be7671b337..51f73896db95aaa62973a2f23a261941161bc2fa 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.461";
+-inline constexpr unsigned kMacInstallSerial = 461;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (461)";
++inline constexpr char kProductVersion[] = "12.0.0.462";
++inline constexpr unsigned kMacInstallSerial = 462;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (462)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -25,11 +25,15 @@ const parameters = { type: 'object' as const, properties: {
 } };
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools:
   ['firecrawl_search', 'firecrawl_scrape', 'firecrawl_map', 'firecrawl_interact',
-    ...lateTools ? ['firecrawl_late_action'] : []].map(name => ({ name, inputSchema: parameters })) }));
+    ...lateTools ? ['firecrawl_late_action'] : []].map(name => ({ name, inputSchema: parameters,
+      ...name === 'firecrawl_map' ? {description: 'url may omit the scheme (example.com). See firecrawl_crawl.'} : {} })) }));
 server.setRequestHandler(CallToolRequestSchema, async request => {
   await appendFile(process.env.AEGIS_TEST_FIRECRAWL_CALLS!, JSON.stringify(request.params) + '\n');
   const fixturePath = new URL(String(request.params.arguments?.url ?? 'https://public.example.test/')).pathname;
   const document = (value: object) => ({content: [{type: 'text' as const, text: JSON.stringify(value)}]});
+  if (fixturePath === '/bom-empty') return {content:[{type:'text',text:'\uFEFF{"markdown":""}'}]};
+  if (fixturePath === '/large-error') return {isError:true,content:[{type:'text',text:'错'.repeat(39990)}]};
+  if (fixturePath === '/padded') return document({markdown:' '.repeat(120001)+'Actual content'});
   if (['/empty-markdown', '/blank-markdown', '/empty-with-large-warning', '/usable-with-render-warning'].includes(fixturePath))
     return document({markdown:fixturePath === '/usable-with-render-warning' ? '# Usable public body' : fixturePath === '/blank-markdown' ? ' \n\t' : '',
       warning:fixturePath === '/empty-with-large-warning' ? 'x'.repeat(130000) : 'Renderer resource unavailable',

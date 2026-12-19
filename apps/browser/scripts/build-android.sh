@@ -116,7 +116,7 @@ if [[ -n "$bundle_profile" ]]; then
   fi
   bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
   configure_delivery_ccache
-  gn gen "$OUT" --args="$args"
+  gn gen "$OUT" --args="$args" --fail-on-unused-args
   autoninja -C "$OUT" chrome_public_bundle
   python3 -B "$ROOT_DIR/scripts/verify-file-viewer-resources.py" --product --src "$SRC" --out "$OUT" "$OUT/apks/ChromePublic.aab"
   python3 "$ROOT_DIR/scripts/verify-build-source.py" --source "$SRC" --platform android
@@ -137,7 +137,7 @@ bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
 bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
 if [[ ! -f "$OUT/build.ninja" ]]; then
   echo "Generating $OUT with aegis-android.gn…"
-  gn gen "$OUT" --args="$(cat "$ARGS_FILE")"
+  gn gen "$OUT" --args="$(cat "$ARGS_FILE")" --fail-on-unused-args
 fi
 
 echo "Building chrome_public_apk at $OUT…"

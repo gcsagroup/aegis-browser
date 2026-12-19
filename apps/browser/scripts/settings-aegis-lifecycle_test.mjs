@@ -9,7 +9,7 @@ import {JSDOM} from 'jsdom';
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const directory = new URL('../overlay/chrome/browser/resources/settings/settings_main/', import.meta.url);
 const source = readFileSync(new URL('settings_main.ts', directory), 'utf8');
-const template = readFileSync(new URL('settings_main.html', directory), 'utf8');
+const template = readFileSync(new URL('settings_main.html.ts', directory), 'utf8');
 const parsed = ts.createSourceFile('settings_main.ts', source, ts.ScriptTarget.Latest, true);
 const element = parsed.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'SettingsMainElement');
 const method = element?.members.find(node => node.name?.getText(parsed) === 'renderAegisPlugin_');
@@ -313,6 +313,44 @@ test('一处嵌入页不回报高度，另一处独立可编辑；伪造来源�
   abort.abort();
 });
 
+// 159 在组件初始化时读取搜索模式。两种模式都须经过真实组件的事件处理。
+function searchSettingsData(enabled) {
+  return {loadTimeData: {getBoolean(key) {
+    assert.equal(key, 'enableSettingsSearch2026');
+    return enabled;
+  }}};
+}
+
+test('159 下拉搜索独立更新查询，不写入页面搜索历史', () => {
+  const router = {initializeRouteFromUrl() {}};
+  const {SettingsUiElement} = moduleFrom('settings_ui/settings_ui.ts', {
+    'chrome://resources/js/assert.js': {assert},
+    '../i18n_setup.js': searchSettingsData(true),
+    'chrome://resources/cr_elements/find_shortcut_mixin_lit.js': {FindShortcutMixinLit: base => base},
+    'chrome://resources/lit/v3_0/lit.rollup.js': {CrLitElement: class {}},
+    '../router.js': {RouteObserverMixinLit: base => base, Router: {getInstance: () => router}},
+    '../search_metrics_recorder.js': {SearchMetricsRecorder: class {}},
+  }, {customElements: {define() {}}});
+  const view = new SettingsUiElement();
+  // 从真实模板取出搜索事件，独立调用时应更新原组件，重新渲染仍复用同一函数。
+  const {getHtml} = moduleFrom('settings_ui/settings_ui.html.ts', {
+    'chrome://resources/lit/v3_0/lit.rollup.js': {
+      html(strings, ...values) {
+        const index = strings.findIndex(part => part.endsWith('@search-changed="'));
+        return values[index];
+      },
+    },
+  });
+  const changeSearch = getHtml.call(view);
+  assert.equal(changeSearch, view.onSearchChanged_);
+  assert.equal(getHtml.call(view), changeSearch);
+  for (const detail of ['隐私', '隐私设置', '']) {
+    changeSearch({detail});
+    assert.equal(view.lastSearchQuery_, detail);
+  }
+  assert.throws(() => view.onSearchResultInteraction_(), assert.AssertionError);
+});
+
 test('搜索过程中更新同一历史项，清空时后退，并记住原位置和片段', () => {
   const {window} = new JSDOM('', {url:'https://settings.test/aegisReading#markdown'});
   const routes = {BASIC:{path:'/'}};
@@ -332,7 +370,9 @@ test('搜索过程中更新同一历史项，清空时后退，并记住原位�
     },
     updateRouteParams(params){ this.params=params; actions.push('update'); },
   };
-  const {SettingsUiElement} = moduleFrom('settings_ui/settings_ui.ts',{
+  const {SettingsUiElement} = moduleFrom('settings_ui/settings_ui.ts', {
+    'chrome://resources/js/assert.js': {assert},
+    '../i18n_setup.js': searchSettingsData(false),
     'chrome://resources/cr_elements/find_shortcut_mixin_lit.js':{FindShortcutMixinLit:base=>base},
     'chrome://resources/lit/v3_0/lit.rollup.js':{CrLitElement:class {}},
     '../route.js':{routes},
@@ -464,6 +504,8 @@ test('返回搜索页后将键盘焦点和滚动位置还给原结果，普通�
   let back = false;
   const router = {initializeRouteFromUrl(){}, lastRouteChangeWasPopstate: () => back};
   const {SettingsUiElement} = moduleFrom('settings_ui/settings_ui.ts', {
+    'chrome://resources/js/assert.js': {assert},
+    '../i18n_setup.js': searchSettingsData(false),
     'chrome://resources/cr_elements/find_shortcut_mixin_lit.js': {FindShortcutMixinLit: base => base},
     'chrome://resources/lit/v3_0/lit.rollup.js': {CrLitElement: class {}},
     '../router.js': {RouteObserverMixinLit: base => base, Router: {getInstance: () => router}},

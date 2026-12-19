@@ -542,7 +542,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 # 此用例只检查交付通道的 GN 参数，原生核心在设备构建中单独验证。
                 'bash': '#!/bin/bash\nif [[ "$1" == */build-android-access-core.sh || "$1" == */build-android-torrent.sh ]]; then exit 0; fi\nexec /bin/bash "$@"\n',
                 'python3': '#!/bin/bash\nexit 0\n',
-                'gn': '#!/bin/bash\nprintf "%s\n" "$3" > "$TEST_GN_ARGS"\n',
+                'gn': '#!/bin/bash\nprintf "%s\n" "$@" > "$TEST_GN_ARGS"\n',
                 'autoninja': '#!/bin/bash\nexit 0\n',
             }
             for name, contents in commands.items():
@@ -569,6 +569,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     subprocess.run(['bash', str(delivery.ROOT / 'apps/browser/scripts/build-android.sh'),
                                     '--app-bundle', profile], env=env, check=True, capture_output=True, text=True)
                     args = captured.read_text()
+                    self.assertIn('--fail-on-unused-args', args.splitlines())
                     self.assertIn(f'android_channel = "{channel}"', args)
                     self.assertIn(f'aegis_android_access_product_channel = "{product}"', args)
                     self.assertNotIn('aegis_android_access_product_channel = "debug"', args)

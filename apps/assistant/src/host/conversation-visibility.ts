@@ -1,4 +1,5 @@
-import { foldSurface, isReplacementSurfaceEvent, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session';
+import { isReplacementSurfaceEvent, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session';
+import { foldSurface } from '@deepseek-ai/dsh-session-store';
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections';
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction/checkpoint';
 

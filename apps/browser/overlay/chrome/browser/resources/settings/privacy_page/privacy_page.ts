@@ -53,8 +53,6 @@ const SettingsPrivacyPageElementBase =
     PrivacyGuideAvailabilityMixinLit(SettingsViewMixinLit(
         I18nMixinLit(PrefServiceObserverMixinLit(CrLitElement))));
 
-export type PrivacyPageElement = SettingsPrivacyPageElement;
-
 export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
   static get is() {
     return 'settings-privacy-page';
@@ -309,10 +307,6 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
       case 'siteSettingsSerialPorts':
       case 'siteSettingsSiteData':
       case 'siteSettingsSiteDetails':
-      // <if expr="is_chromeos">
-      case 'siteSettingsSmartCardReaders':
-      case 'siteSettingsWebPrinting':
-      // </if>
       case 'siteSettingsSound':
       case 'siteSettingsStorageAccess':
       case 'siteSettingsUsbDevices':
@@ -322,6 +316,16 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
       case 'siteSettingsZoomLevels':
         triggerId = 'siteSettingsLinkRow';
         break;
+      // <if expr="enable_smart_card">
+      case 'siteSettingsSmartCardReaders':
+        triggerId = 'siteSettingsLinkRow';
+        break;
+      // </if>
+      // <if expr="is_chromeos">
+      case 'siteSettingsWebPrinting':
+        triggerId = 'siteSettingsLinkRow';
+        break;
+      // </if>
       default:
         assertNotReached();
     }

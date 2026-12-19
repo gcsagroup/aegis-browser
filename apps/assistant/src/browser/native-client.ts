@@ -7,12 +7,12 @@ import type { BrowserTurnContext } from './turn-context.ts';
 import {BROWSER_PREPARATION_CODES, type BrowserPreparationFact, type BrowserPreparationObserver} from './preparation-diagnostics.ts';
 import { browserPreparationCancelled, type BrowserExecutionOptions } from './actions.ts';
 import type { BrowserContextPreparation, BrowserContextProvider, BrowserActionApprovalRequest, RetiredActionTarget } from '../host/browser-context.ts';
-import { correctableSubmissionPreparation, NativeChannel, NativeChannelError } from './native-channel.ts';
+import { correctableSubmissionPreparation, DownloadNotApproved, NativeChannel, NativeChannelError } from './native-channel.ts';
 import {NATIVE_CONVERSATION_VIEW_VERSION, conversationSessionIdentity, conversationViewStamp,
   parseConversationView, type NativeConversationView} from './conversation-view.ts';
 import {BrowserContextError} from './context.ts';
-import {NATIVE_WORKSPACE_VERSION, NATIVE_WORKSPACE_ACTIONS_VERSION, NATIVE_WORKSPACE_HOVER_VERSION, NATIVE_WORKSPACE_CLICK_TAB_CREATION_VERSION, NATIVE_WORKSPACE_CONTROL_VERSION, NATIVE_WORKSPACE_DOWNLOADS_VERSION, NATIVE_WORKSPACE_CURRENT_SOURCE_VERSION, validWorkspaceCurrentSourceSelector, parseWorkspaceControl, validWorkspaceQuery, parseWorkspaceList, parseWorkspaceReceipt, parseWorkspacePage, parseWorkspaceAdoption,
-  parseWorkspaceActionRefusal, type WorkspaceQuery, type WorkspaceResult} from './workspace.ts';
+import {NATIVE_WORKSPACE_VERSION, NATIVE_WORKSPACE_ACTIONS_VERSION, NATIVE_WORKSPACE_HOVER_VERSION, NATIVE_WORKSPACE_CLICK_TAB_CREATION_VERSION, NATIVE_WORKSPACE_CONTROL_VERSION, NATIVE_WORKSPACE_DOWNLOADS_VERSION, NATIVE_WORKSPACE_CURRENT_SOURCE_VERSION, validWorkspaceCurrentSourceSelector, parseWorkspaceControl, validWorkspaceQuery, parseWorkspaceList, parseWorkspaceReceipt, parseWorkspacePage, parseWorkspaceDialogs, parseWorkspaceAdoption,
+  initialReadAlternative, parseWorkspaceActionRefusal, type WorkspaceQuery, type WorkspaceResult} from './workspace.ts';
 import {NATIVE_WORKSPACE_PREVIEW_VERSION, validWorkspacePreviewQuery, parseWorkspacePreview,
   type WorkspacePreviewQuery, type WorkspacePreviewResult} from './workspace-preview.ts';
 import { BrowserSessionService, type TaskTabSharingRecovery } from './session-service.ts';
@@ -26,6 +26,7 @@ import {parsePreparedBrowserTabsClose,parseBrowserTabsCloseReceipt,parseBrowserD
 import { NATIVE_QUOTE_SHARING_VERSION, parseBrowserSelection, type BrowserSelection } from './selection.ts';
 import { parseCaptureManifest, parseCaptureDocument, type BrowserRegionCapture, type BrowserCaptureManifest } from './capture.ts';
 import { regionPicker, type NativeRegionPicker } from './region-picker.ts';
+import {align,candidates,sample} from './visual-map.ts';
 import {captureViewport,captureWorkspaceViewport,readCaptureBytes} from './native-screenshot.ts';
 import {NATIVE_SCREENSHOT_VERSION,type BrowserScreenshotRequest,type BrowserViewportCapture} from './screenshot.ts';
 import {NATIVE_WORKSPACE_SCREENSHOT_VERSION,workspaceScreenshotIdentity,type WorkspaceScreenshotRequest,type WorkspaceViewportCapture} from './workspace-screenshot.ts';
@@ -228,6 +229,7 @@ const navigationReady = (navigation: ActionNavigation, signal: AbortSignal): Pro
 
 /** Native facts/capabilities plus the one product session service per window. */
 export class NativeBrowserClient implements BrowserContextProvider {
+  private readonly observer?: import('./workpage-observer.ts').WorkpageObserver;
   private readonly channel: NativeChannel;
   private readonly surfaces = new Map<string, Surface>();
   private readonly capabilities = new Map<string, string>();
@@ -242,7 +244,9 @@ export class NativeBrowserClient implements BrowserContextProvider {
   private closed = false;
   private readonly onPreparationFact: BrowserPreparationObserver | undefined;
   constructor(options: { readonly input: Readable; readonly output: Writable; readonly onClose?: () => void; readonly timeoutMs?: number;
+    readonly observer?: import('./workpage-observer.ts').WorkpageObserver;
     readonly onPreparationFact?: BrowserPreparationObserver }) {
+    this.observer=options.observer;
     this.onPreparationFact = options.onPreparationFact;
     this.channel = new NativeChannel({ ...options, onRequest: (method, payload, signal) => this.open(method, payload, signal),
       onEvent: (method, payload) => this.event(method, payload), onClose: () => { this.revokeAll(); options.onClose?.(); } });
@@ -297,7 +301,8 @@ export class NativeBrowserClient implements BrowserContextProvider {
     if (createdTabSharingSupported && (!conversationLifecycleSupported || !quoteSharingSupported)) throw fail();
     if (conversationLifecycleSupported && (payload.conversationViewVersion !== 1 || payload.requestOwnerVersion !== 1
       || payload.workspaceCurrentSourceVersion !== 1 || payload.workspaceVersion !== 1 || browserNavigationVersion !== 3
-      || payload.workspaceActionsVersion !== 1 || payload.workspaceControlVersion !== 1)) throw fail();
+      || (payload.workspaceActionsVersion !== 1 && payload.workspaceActionsVersion !== NATIVE_WORKSPACE_ACTIONS_VERSION)
+      || payload.workspaceControlVersion !== NATIVE_WORKSPACE_CONTROL_VERSION)) throw fail();
     const navigationSharingSupported = payload.navigationSharingVersion === 1 && (browserNavigationVersion ?? 0) >= 2;
     const branchSupported = payload.branchVersion === 1;
     const tabCommandsSupported = payload.tabCommandVersion === 1 && (browserNavigationVersion??0)>=2;
@@ -716,6 +721,7 @@ export class NativeBrowserClient implements BrowserContextProvider {
     return owner?.purpose==='conversation-view'&&this.workspaceAvailable(sessionId,requestId)
       &&this.surfaces.get(owner.surfaceId)?.workspaceScreenshotSupported===true;
   }
+  private readonly hintScope=new WeakMap<object,{target:string;stamp:string;epoch:string;requestId:string;action:BrowserActionResult}>();
   async workspaceScreenshot(request:WorkspaceScreenshotRequest):Promise<WorkspaceViewportCapture>{
     if(!workspaceScreenshotIdentity(request.targetId)||!workspaceScreenshotIdentity(request.targetStamp))throw fail();
     const owner=this.bindings.get(request.requestId);
@@ -729,12 +735,59 @@ export class NativeBrowserClient implements BrowserContextProvider {
     };
     owner.active++;let held=false;
     try{
-      const capture=await captureWorkspaceViewport((method,query,active)=>owner.lease.workspaceScreenshot(method,query,active),
-        {...request,signal},context.scope,checkCurrent);
+      const hint=this.hintScope.get(owner);
+      this.hintScope.delete(owner);
+      const valid=async()=>{
+        if(!hint||hint.requestId!==request.requestId||hint.epoch!==request.workspaceControlEpoch||
+          hint.stamp!==request.targetStamp||hint.action.sourceId!==request.targetId)return false;
+        const state=await this.workspaceControl({...request,signal});
+        if(state?.phase!=='assistant'||state.epoch!==hint.epoch)return false;
+        const tabs=(await this.contextCatalog(context,signal)).tabs;
+        return tabs.some(t=>t.tabId===request.targetId&&t.documentId===hint.action.documentId&&t.url===hint.action.url&&
+          t.targetId===hint.target&&t.creation.kind==='assistant-task'&&t.creation.sourceSessionId===request.sessionId);
+      };
+      const rows=hint?candidates(hint.action):[];
+      const src=request.cuSource;
+      const prepare=async()=>{
+        if(!src||!request.workspaceControlEpoch||!this.workspaceActionsAvailable(request.sessionId,request.requestId))return;
+        const tab=(await this.contextCatalog(context,signal)).tabs.find(t=>t.tabId===request.targetId&&
+          t.documentId===src.documentId&&t.url===src.url);
+        if(!tab?.targetId)return;
+        const {workpagePipe}=await import('./workpage-pipe.ts');
+        const {WorkpageObserver}=await import('./workpage-observer.ts');
+        const transport=workpagePipe(owner.lease,request.targetId,request.targetStamp,request.workspaceControlEpoch,signal);
+        try{return await new WorkpageObserver('','',transport).input(tab.targetId,src.url,signal);}
+        catch{transport.close();return;}
+      };
+      const page=hint&&rows.length&&await valid().catch(()=>false)
+        ?await this.observer?.boundPage(hint.target,hint.action.url,AbortSignal.any([signal,AbortSignal.timeout(600)])).catch(()=>undefined)
+        :undefined;
+      const before=hint&&page?await sample(page,rows,hint.action.url,signal):null;
+      checkCurrent();
+      const probe=await prepare().catch(()=>undefined);
+      const {sampleFrame,paired}=await import('./workpage-cu.ts');
+      const sampleCU=async()=>probe&&src?sampleFrame(probe.page,src,signal).catch(()=>undefined):undefined;
+      try{
+      const first=await sampleCU();
+      checkCurrent();
+      const capture = await this.withCaptureSlot(context, signal, () =>
+        captureWorkspaceViewport((method, query, active) => owner.lease.workspaceScreenshot(method, query, active),
+          {...request, signal}, context.scope, checkCurrent));
       held=true;let releasePromise:Promise<void>|undefined;
-      return {...capture,validate:async()=>{checkCurrent();await capture.validate();checkCurrent();},release:async()=>{
+      const hints=async()=>{
+        if(!page||!hint||!before||capture.manifest.document.documentId!==hint.action.documentId||signal.aborted)return [];
+        const after=await sample(page,rows,hint.action.url,signal);
+        if(!after||!await valid())return [];
+        return align(rows,before,after,capture.manifest);
+      };
+      const visualHints=await hints().catch(()=>[]);
+      const second=await sampleCU();
+      const cuFrame=src&&capture.manifest.document.documentId===src.documentId?
+        paired(first,second,capture.manifest.width,capture.manifest.height):undefined;
+      return {...capture,cuFrame,...visualHints.length?{visualHints}:{},validate:async()=>{checkCurrent();await capture.validate();checkCurrent();},release:async()=>{
         return releasePromise??=(async()=>{try{await capture.release();}finally{owner.active--;}})();
       }};
+      }finally{await probe?.dispose();}
     }finally{if(!held)owner.active--;}
   }
   workspaceDownloadsAvailable(sessionId: string, requestId: string): boolean {
@@ -788,7 +841,107 @@ export class NativeBrowserClient implements BrowserContextProvider {
     if (!surface.workspaceCurrentSourceSupported) return;
     return surface.context.service.currentSourceSelector(key);
   }
+  /** A page lease proves which page is in scope. Saving a file outlives that lease. */
+  // Only the lifetime of a pending confirmation is sampled. The broker still
+  // validates the original control epoch and challenge at dispatch.
+  private async whileWorkspaceControlled(request: BrowserContextPreparation,
+      ask: (signal: AbortSignal) => Promise<ActionApprovalDecision>): Promise<ActionApprovalDecision | undefined> {
+    const stop = new AbortController();
+    const signal = AbortSignal.any([request.signal,stop.signal]);
+    const current = async () => {
+      const state = await this.workspaceControl({...request,signal});
+      return state?.phase === 'assistant' && state.epoch === request.workspaceControlEpoch;
+    };
+    let changed = false;
+    const monitor = async () => {
+      try {
+        while (!signal.aborted) {
+          await delay(350, undefined, {signal});
+          if (!await current()) break;
+        }
+      } catch { /* Fail closed on loss of the control channel. */ }
+      if (!signal.aborted) {
+        changed = true;
+        stop.abort();
+      }
+    };
+    const watching = monitor();
+    try {
+      const decision = await ask(signal);
+      request.signal.throwIfAborted();
+      if (changed || !await current().catch(()=>false) || changed) return;
+      return decision;
+    } finally {
+      stop.abort();
+      await watching;
+    }
+  }
+  private async confirmResourceDownload(owner: Binding | ConversationBinding, request: BrowserContextPreparation,
+    signal: AbortSignal, url: string): Promise<void> {
+    const origin = owner.purpose === 'conversation-view' ? owner.originId : owner.origin?.id;
+    const surface = owner.surfaceId, respond = this.approvalResponder;
+    const current = () => !signal.aborted && this.bindings.get(request.requestId) === owner
+      && owner.sessionId === request.sessionId && this.approvalResponder === respond;
+    if (!origin || !surface || !respond || !request.confirmDownload || !current())
+      throw new DownloadNotApproved('unavailable');
+    const resource = URL.parse(url);
+    if (!resource || !['http:', 'https:'].includes(resource.protocol) || resource.username || resource.password
+      || /[\u0000-\u001f\u007f]/.test(url)) throw new NativeChannelError('invalid-target', 'not-dispatched');
+    // Signed query strings never belong in approval history or the panel.
+    const detail = resource.origin + resource.pathname;
+    if (detail.length > 8192) throw new NativeChannelError('invalid-target', 'not-dispatched');
+    let asked = false, accepted = false;
+    const decision = await request.confirmDownload(signal, async () => {
+      if (asked || !current()) return {outcome: 'unavailable'};
+      asked = true;
+      const answer = await respond(origin, surface, {sessionId: request.sessionId, requestId: request.requestId,
+        signal, workspaceAction: {operation: 'download', detail}});
+      accepted = answer.outcome === 'allowed-once' && !answer.grantScope;
+      return answer.outcome === 'allowed-once' && !accepted ? {outcome: 'unavailable'} : answer;
+    });
+    signal.throwIfAborted();
+    // Escape cancels this request; declining the file only rejects the save.
+    // The approval answer and the panel's End travel independently. Retire
+    // this exact lease before DSH selects tools for the next step. end()
+    // shares the native acknowledgement with a concurrent panel End.
+    if (decision.outcome === 'cancelled' && owner.purpose === 'conversation-view') {
+      await owner.lease.end();
+    }
+    if (decision.outcome !== 'allowed-once')
+      throw new DownloadNotApproved(decision.outcome);
+    if (!accepted || decision.grantScope || !current())
+      throw new DownloadNotApproved('unavailable');
+  }
+  async workspaceGesture(request:BrowserContextPreparation,targetId:string,targetStamp:string,g:import('./workpage-cu.ts').Gesture){
+    const owner=this.bindings.get(request.requestId),controlEpoch=request.workspaceControlEpoch;
+    if(!owner||owner.purpose!=='conversation-view'||!controlEpoch||!this.workspaceActionsAvailable(request.sessionId,request.requestId))
+      throw new NativeChannelError('unavailable','not-dispatched');
+    const signal=AbortSignal.any([request.signal,owner.lease.lifetime.signal,AbortSignal.timeout(7000)]);
+    owner.active++;
+    try{
+      const tab=(await this.contextCatalog(owner.context,signal)).tabs.find(t=>t.tabId===targetId&&t.documentId===g.documentId&&
+        t.url===g.url&&t.creation.kind==='assistant-task'&&t.creation.sourceSessionId===request.sessionId);
+      if(!tab?.targetId)throw new NativeChannelError('stale-document','not-dispatched');
+      const {workpagePipe}=await import('./workpage-pipe.ts');
+      const {WorkpageObserver}=await import('./workpage-observer.ts');
+      const transport=workpagePipe(owner.lease,targetId,targetStamp,controlEpoch,signal);
+      const input=await new WorkpageObserver('','',transport).input(tab.targetId,g.url,signal).catch(error=>{transport.close();throw error;});
+      try{
+        const proof={controlEpoch,playwrightSession:input.sessionId};
+        const armed=await owner.lease.workspace({...proof,operation:'workpage-gesture',targetId,targetStamp,
+          query:{operation:g.operation,...g.operation==='key'?{key:g.key}:{}}},signal);
+        if(!object(armed)||armed.armed!==true)throw new NativeChannelError('unavailable','not-dispatched');
+        try{
+          await (await import('./workpage-cu.ts')).gestureInput(input.page,targetId,g,signal);
+        }finally{
+          const ack=await owner.lease.workspace({...proof,operation:'finish-input'},AbortSignal.timeout(1500));
+          if(!object(ack)||ack.inputStopped!==true)throw new NativeChannelError('control-changed');
+        }
+      }finally{await input.dispose();}
+    }finally{owner.active--;}
+  }
   async workspace(request: BrowserContextPreparation, query: WorkspaceQuery): Promise<WorkspaceResult> {
+    let input:Awaited<ReturnType<import('./workpage-observer.ts').WorkpageObserver['input']>>|undefined;
     if (!validWorkspaceQuery(query)) throw fail();
     const owner = this.bindings.get(request.requestId);
     if (owner?.purpose !== 'conversation-view' || !this.workspaceAvailable(request.sessionId, request.requestId))
@@ -812,6 +965,19 @@ export class NativeBrowserClient implements BrowserContextProvider {
       let body: Readonly<Record<string, unknown>> = query;
       const controlled = this.surfaces.get(owner.surfaceId)?.workspaceControlSupported === true;
       if (controlled && !request.workspaceControlEpoch) throw new NativeChannelError('control-changed', 'not-dispatched');
+      if (query.operation === 'download') {
+        const frozen = Object.freeze({...query});
+        let url = frozen.url;
+        if (url === undefined) {
+          const snapshot = parseWorkspaceList(await owner.lease.workspace({operation: 'list'}, signal)); check();
+          if (!snapshot) throw fail();
+          url = snapshot.pages.find(p => p.targetId === frozen.targetId && p.targetStamp === frozen.targetStamp)?.url;
+          if (!url) throw new NativeChannelError('stale-document', 'not-dispatched');
+        }
+        await this.confirmResourceDownload(owner, request, signal, url);
+        check();
+        body = frozen;
+      }
       if (query.operation === 'show') {
         const snapshot = parseWorkspaceList(await owner.lease.workspace({operation: 'list'}, signal)); check();
         if (!snapshot) throw fail();
@@ -819,7 +985,36 @@ export class NativeBrowserClient implements BrowserContextProvider {
           throw new NativeChannelError('stale-document');
         body = {...query, expectedSelectionStamp: snapshot.selectionStamp};
       }
-      const raw = await owner.lease.workspace(controlled ? {...body, controlEpoch: request.workspaceControlEpoch} : body, signal); check();
+      if(query.operation!=='list'&&query.operation!=='read')this.hintScope.delete(owner);
+      const wire = controlled ? {...body, controlEpoch: request.workspaceControlEpoch} : body;
+      let windowRequest:string|undefined, seenWindow=false;
+      let snapshot:import('./workspace.ts').WorkspacePage|undefined;
+      if(query.operation==='action' && (query.query.operation==='click'||query.query.operation==='fill'||query.query.operation==='drag')){
+        if(!controlled)throw new NativeChannelError('unavailable','not-dispatched');
+        const list=parseWorkspaceList(await owner.lease.workspace({operation:'list'},signal));
+        snapshot=list?.pages.find(p=>p.targetId===query.targetId&&p.targetStamp===query.targetStamp);
+        if(!snapshot?.documentId)throw new NativeChannelError('stale-document','not-dispatched');
+        const tab=(await this.contextCatalog(owner.context,signal)).tabs.find(t=>t.tabId===query.targetId&&
+          t.documentId===snapshot?.documentId&&t.url===snapshot?.url);
+        if(!tab?.targetId)throw new NativeChannelError('stale-document','not-dispatched');
+        const {workpagePipe}=await import('./workpage-pipe.ts');
+        const {WorkpageObserver}=await import('./workpage-observer.ts');
+        const transport=workpagePipe(owner.lease,query.targetId,query.targetStamp,request.workspaceControlEpoch!,signal,
+          query.query.operation==='click' && query.query.button!=='right' && (query.query.clickCount??1)===1 ? url=>{
+            windowRequest=seenWindow?undefined:url;
+            seenWindow=true;
+          }:undefined);
+        try{
+          input=await new WorkpageObserver('','',transport).input(tab.targetId,snapshot.url,signal);
+        }catch(error){transport.close();throw error;}
+        check();
+      }
+      const prepared = input ? {
+        ...wire,
+        playwrightSession: input.sessionId,
+        ...(query.operation === 'action' && query.query.operation === 'click' ? {clickProtocol: 1} : {}),
+      } : wire;
+      let raw = await owner.lease.workspace(prepared, signal); check();
       if (query.operation === 'download' || query.operation === 'download_status') {
         if (!object(raw) || !exact(raw, ['version', 'operation', 'download']) || raw.version !== 1 || raw.operation !== query.operation) throw fail();
         let download;
@@ -835,20 +1030,91 @@ export class NativeBrowserClient implements BrowserContextProvider {
             || refusal.targetStamp !== query.targetStamp) throw fail();
           return refusal;
         }
-        if (!object(raw) || !exact(raw, ['version', 'operation', 'actorGeneration', 'document', 'action'], ['page'])
+        if (!object(raw) || !exact(raw, ['version', 'operation', 'actorGeneration', 'document', 'action'], ['page','pageAlerts'])
           || raw.version !== 1 || raw.operation !== 'action' || !validChallenge(raw.actorGeneration)) throw fail();
         const document = this.document(raw.document, owner.context.scope);
         if (document.tabId !== query.targetId) throw fail();
+        // A private click/fill reply prepares input. Only Playwright and the
+        // subsequent browser acknowledgement can report an executed action.
+        if (input && !(object(raw.action) && raw.action.status === 'requires-user')) {
+          const fill = query.query.operation === 'fill';
+          if (!object(raw.action) || !exact(raw.action, fill ? ['playwrightNode','expectedValue'] : query.query.operation==='drag'?['playwrightNode','playwrightDestination']:['playwrightNode'])
+            || !Number.isSafeInteger(raw.action.playwrightNode) || Number(raw.action.playwrightNode) <= 0
+            || (fill && typeof raw.action.expectedValue !== 'string')) throw fail();
+          const page=parseWorkspacePage(raw.page);
+          if(!page||!snapshot||page.targetStamp!==query.targetStamp||page.targetId!==query.targetId||
+            page.documentId!==snapshot.documentId||page.documentId!==document.documentId||page.url!==document.url||
+            snapshot.url!==page.url||input.page.url()!==page.url)throw new NativeChannelError('stale-document','not-dispatched');
+          const finish=async()=>{
+            const ack=await owner.lease.workspace({operation:'finish-input',controlEpoch:request.workspaceControlEpoch,
+              playwrightSession:input!.sessionId},AbortSignal.timeout(1500));
+            if(!object(ack)||typeof ack.inputStopped!=='boolean'||typeof ack.acknowledged!=='boolean')throw fail();
+            const pageAlerts=parseWorkspaceDialogs(ack.pageAlerts);
+            if(ack.pageAlerts!==undefined&&!pageAlerts)throw fail();
+            return {inputStopped:ack.inputStopped,acknowledged:ack.acknowledged,...pageAlerts?{pageAlerts}:{}};
+          };
+          const result=await (await import('./workpage-input.ts')).performInput(input.page,query.query,raw.action,signal,async()=>{
+            const state=await this.workspaceControl({...request,signal});
+            check();
+            return state?.phase==='assistant' && state.epoch===request.workspaceControlEpoch;
+          },finish,request.cuClick,query.targetId);
+          check();
+          return {operation:'action',targetId:query.targetId,targetStamp:query.targetStamp,actorGeneration:raw.actorGeneration,
+            documentId:document.documentId,page,
+            ...windowRequest && result.status==='applied' ? {windowRequest} : {},
+            ...result.pageAlerts?{pageAlerts:result.pageAlerts}:{},action:{status:result.status,inputStopped:result.inputStopped,sourceId:document.tabId,documentId:document.documentId,
+            url:document.url,view:null,ref:null,nodes:[],truncated:false}};
+        }
         const action = parseActionResult(raw.action, {...request, sourceId: document.tabId,
           documentId: document.documentId, query: query.query}, document.url,
           this.surfaces.get(owner.surfaceId)?.workspaceClickTabCreationSupported === true,
           false, query.query.operation === 'click', false, owner.context.containerScrollSupported);
         const page = raw.page === undefined ? undefined : parseWorkspacePage(raw.page);
         if (raw.page !== undefined && (!page || page.targetId !== query.targetId)) throw fail();
+        const pageAlerts = parseWorkspaceDialogs(raw.pageAlerts);
+        if (raw.pageAlerts !== undefined) {
+          if (!pageAlerts || !controlled || query.query.operation !== 'click' || !page ||
+              page.targetStamp !== query.targetStamp || page.documentId !== document.documentId ||
+              page.url !== document.url || action.status === 'requires-user' || action.status === 'observed') throw fail();
+          const state = await this.workspaceControl({...request,signal});
+          check();
+          if (state?.phase !== 'assistant' || state.epoch !== request.workspaceControlEpoch)
+            throw new NativeChannelError('control-changed');
+        }
+        // A workspace policy refusal is final for this input. The workspace
+        // endpoint does not implement the shared-page submission handshake.
         if (action.status === 'observed' && (!page || page.targetStamp !== query.targetStamp
           || page.documentId !== document.documentId || page.url !== document.url)) throw fail();
+        if (this.observer && controlled && action.status==='observed' && page && this.workspacePreviewAvailable(request.sessionId,request.requestId)) {
+          const bounded=AbortSignal.any([signal,AbortSignal.timeout(3200)]);
+          const identify=async(active:AbortSignal)=> (await this.contextCatalog(owner.context,active)).tabs.find(tab=>
+            tab.tabId===document.tabId && tab.documentId===document.documentId && tab.url===document.url
+            && tab.creation.kind==='assistant-task' && tab.creation.sourceSessionId===request.sessionId)?.targetId;
+          const target=await identify(bounded).catch(()=>undefined);
+          check();
+          if(target){
+            const nodes=await this.observer.measure(target,action,bounded).catch(()=>undefined);
+            check();
+            if(await identify(signal)!==target)throw new NativeChannelError('stale-document');
+            const control=await this.workspaceControl({...request,signal});
+            check();
+            if(control?.phase!=='assistant'||control.epoch!==request.workspaceControlEpoch)
+              throw new NativeChannelError('control-changed');
+            if(request.workspaceControlEpoch&&action.ref)this.hintScope.set(owner,{target,stamp:query.targetStamp,
+              epoch:request.workspaceControlEpoch,requestId:request.requestId,action});
+            if(nodes){
+              return {operation:'action',targetId:query.targetId,targetStamp:query.targetStamp,
+                actorGeneration:raw.actorGeneration,documentId:document.documentId,action:{...action,nodes},page};
+            }
+          }
+        }
         return {operation: 'action', targetId: query.targetId, targetStamp: query.targetStamp,
-          actorGeneration: raw.actorGeneration, documentId: document.documentId, action, ...page ? {page} : {}};
+          actorGeneration: raw.actorGeneration, documentId: document.documentId, action,
+          ...query.query.operation === 'click' && action.status === 'requires-user'
+            && action.policyReason === 'submit-control' ? {
+              submissionEvidence: {dispatch:'not-dispatched', decision:'unavailable' }
+            } : {},
+          ...pageAlerts ? {pageAlerts} : {}, ...page ? {page} : {}};
       }
       if (query.operation === 'list') {const result = parseWorkspaceList(raw); if (!result) throw fail(); return result;}
       if (query.operation === 'adopt_current') {
@@ -858,22 +1124,30 @@ export class NativeBrowserClient implements BrowserContextProvider {
         return adoption!;
       }
       if (query.operation === 'read') {
+        const alternative = controlled ? initialReadAlternative(raw, query) : undefined;
+        if (alternative) {
+          // Never loop. The second RPC uses the original lease, epoch and cancellation signal.
+          raw = await owner.lease.workspace({...wire, targetStamp: alternative.targetStamp}, signal); check();
+        }
         if (!object(raw) || !exact(raw, ['version', 'sessionId', 'profileId', 'windowId', 'tabId', 'documentId', 'url', 'title', 'capturedAt', 'text', 'truncated'], ['page'])
           || raw.version !== 1 || raw.sessionId !== request.sessionId || raw.tabId !== query.targetId
           || typeof raw.capturedAt !== 'string' || !Number.isFinite(Date.parse(raw.capturedAt))
           || typeof raw.text !== 'string' || Buffer.byteLength(raw.text, 'utf8') > 48_000 || typeof raw.truncated !== 'boolean') throw fail();
         const document = this.document({profileId: raw.profileId, windowId: raw.windowId, tabId: raw.tabId,
           documentId: raw.documentId, url: raw.url, title: raw.title}, owner.context.scope);
+        if (alternative && (document.documentId !== alternative.documentId || document.url !== alternative.url))
+          throw new NativeChannelError('stale-document');
         const view = parseBrowserPageView(raw.page, query.query);
         if (view.text !== raw.text) throw fail();
         return {operation: 'read', sourceId: document.tabId, documentId: document.documentId, url: document.url,
+          ...alternative ? {refreshedTargetStamp: alternative.targetStamp} : {},
           title: document.title, capturedAt: raw.capturedAt, view};
       }
       const result = parseWorkspaceReceipt(raw, query.operation);
       if (!result || query.operation !== 'open' && result.targetId !== undefined && result.targetId !== query.targetId
         || query.operation === 'show' && result.targetStamp !== undefined && result.targetStamp !== query.targetStamp) throw fail();
       return result;
-    } finally {owner.active--; owner.touched = Date.now();}
+    } finally {void input?.dispose();owner.active--; owner.touched = Date.now();}
   }
   private async retireConversationRequests(surfaceId: string, stamp: string): Promise<void> {
     await Promise.allSettled([...this.bindings.values()].filter((binding): binding is ConversationBinding =>
@@ -1109,13 +1383,60 @@ export class NativeBrowserClient implements BrowserContextProvider {
     const surface = this.surface(surfaceId); signal?.throwIfAborted(); surface.context.lifetime.signal.throwIfAborted();
     await surface.context.service.openLink(sessionId, target, selectionKey, surface.context.lifetime.signal);
   }
-  async showWorkspaceLink(surfaceId: string, sessionId: string, stamp: string, url: string, signal?: AbortSignal): Promise<void> {
+  async showWorkspaceLink(surfaceId: string, sessionId: string, stamp: string, url: string, signal?: AbortSignal, newTab = false): Promise<void> {
     const target = normalizeBrowserLink(url), surface = this.surface(surfaceId);
     if (!conversationSessionIdentity(sessionId) || !conversationViewStamp(stamp) || target === undefined || !surface.workspaceSupported)
       throw new NativeChannelError('unavailable');
+    const active = this.signal(surface, signal), service = surface.context.service;
+    const version = service.sharingVersion;
+    const candidates = service.workspaceLinkCandidates(sessionId, target);
     const result = await this.channel.request('context/open-link', {contextId: surface.context.id, surfaceId,
-      sessionId, viewStamp: stamp, url: target}, this.signal(surface, signal));
+      sessionId, viewStamp: stamp, url: target, ...(newTab ? {newTab: true} : {})}, active);
     if (!object(result) || !exact(result, ['tabId']) || !identity(result.tabId)) throw fail();
+    const tabId = result.tabId, documentId = candidates.get(tabId);
+    // New user-link tabs already carry their own native creation intent.
+    if (!documentId || !surface.workspaceCurrentSourceSupported || !surface.conversationViewSupported) return;
+    try {
+      const state = await service.state(active);
+      if (!state.selectionKey || !state.currentSourceKey || state.activeTabId !== tabId ||
+          state.document?.documentId !== documentId || state.document.url !== target ||
+          service.registry.sharedTabs(sessionId).length >= service.sharedDirectoryLimit) return;
+      const owner = await this.viewSource(surface, sessionId, state.selectionKey,
+        {viewStamp: stamp, currentSourceKey: state.currentSourceKey}, active);
+      await service.share(sessionId, tabId, true, state.selectionKey, active, undefined, {
+        sourceSessionId: owner.sourceSessionId,
+        async check(signal) {
+          await owner.checkPrepared(signal);
+          if (service.sharingVersion !== version || service.workspaceLinkCandidates(sessionId, target).get(tabId) !== documentId)
+            throw new NativeChannelError('stale-document');
+        },
+      });
+    } catch (error) {
+      // The show already succeeded. A late or refused share cannot replay the
+      // click, change the selected chat, or publish speculative membership.
+      if (!(error instanceof NativeChannelError) || active.aborted) throw error;
+      service.changed();
+    }
+  }
+  // The native broker shares one screenshot slot per window. Revalidate
+  // the caller's view inside the slot and release it before user interaction.
+  private readonly captures = new WeakMap<WindowContext, Promise<void>>();
+  private withCaptureSlot<T>(context: WindowContext, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted();
+    const previous = this.captures.get(context) ?? Promise.resolve();
+    // A canceled waiter can return immediately, but its successor still
+    // waits for the current owner. Never abandon a capture already admitted.
+    const waiting = Promise.withResolvers<T>();
+    const cancel = () => waiting.reject(signal.reason);
+    signal.addEventListener('abort', cancel, {once: true});
+    const result = previous.then(() => {
+      signal.removeEventListener('abort', cancel);
+      signal.throwIfAborted();
+      return work();
+    });
+    this.captures.set(context, result.then(() => undefined, () => undefined));
+    result.then(waiting.resolve, waiting.reject);
+    return waiting.promise;
   }
   async workspacePreview(surfaceId: string, sessionId: string, stamp: string,
     query: WorkspacePreviewQuery, signal?: AbortSignal): Promise<WorkspacePreviewResult> {
@@ -1128,13 +1449,16 @@ export class NativeBrowserClient implements BrowserContextProvider {
       if (view.sessionId !== sessionId || view.stamp !== stamp) throw new NativeChannelError('stale-document');
       active.throwIfAborted();
     };
-    await check();
-    const raw = await this.channel.request('context/workspace-preview', {contextId: surface.context.id,
-      surfaceId, sessionId, viewStamp: stamp, ...query}, active);
-    const result = parseWorkspacePreview(raw, query);
-    if (!result) throw fail();
-    await check();
-    return result;
+    const request = async () => {
+      await check();
+      const raw = await this.channel.request('context/workspace-preview', {contextId: surface.context.id,
+        surfaceId, sessionId, viewStamp: stamp, ...query}, active);
+      const result = parseWorkspacePreview(raw, query);
+      if (!result) throw fail();
+      await check();
+      return result;
+    };
+    return query.operation === 'capture' ? this.withCaptureSlot(surface.context, active, request) : request();
   }
   async captureSelection(surfaceId: string, sessionId: string, selectionKey: string, signal?: AbortSignal, intentId?: string): Promise<BrowserSelection> {
     if (!identity(sessionId) || !identity(selectionKey) || intentId !== undefined && !identity(intentId)) throw fail();
@@ -1178,7 +1502,10 @@ export class NativeBrowserClient implements BrowserContextProvider {
     let captureId: string | undefined;
     let result: BrowserRegionCapture;
     try {
-      const begun = await this.channel.request('context/capture-begin', { ...owner, document }, active);
+      const begun = await this.withCaptureSlot(surface.context, active, async () => {
+        await scope.check(active);
+        return this.channel.request('context/capture-begin', { ...owner, document }, active);
+      });
       if (!object(begun) || !exact(begun, ['captureId']) || !identity(begun.captureId)) throw fail();
       captureId = begun.captureId;
       let manifest: BrowserCaptureManifest | undefined;
@@ -1215,21 +1542,23 @@ export class NativeBrowserClient implements BrowserContextProvider {
   async beginRegions(surfaceId: string, sessionId: string, selectionKey: string, maxRegions: number, signal?: AbortSignal, gesture?: BrowserViewGesture): Promise<NativeRegionPicker> {
     if (!identity(sessionId) || !identity(selectionKey) || !Number.isSafeInteger(maxRegions) || maxRegions < 1 || maxRegions > IMAGE_INPUT_LIMITS.maxImagesPerMessage) throw fail();
     const surface = this.surface(surfaceId), lifetime = this.signal(surface), active = this.signal(surface, signal);
-    const scope = await this.viewSource(surface, sessionId, selectionKey, gesture, active), sourceSessionId = scope.sourceSessionId;
-    const state = await surface.context.service.state(active), document = state.captureDocument;
-    if (!state.canCaptureMultipleRegions || !document || state.sessionId !== sourceSessionId || state.selectionKey !== selectionKey) throw new NativeChannelError('stale-document');
-    const current = async (signal: AbortSignal) => {
-      await scope.check(signal);
-      const now = await surface.context.service.state(signal);
-      if (!now.captureDocument || !sameDocument(now.captureDocument, document)) throw new NativeChannelError('stale-document');
-      await scope.checkPrepared(signal);
-    };
-    const owner = { contextId: surface.context.id, surfaceId, sessionId: sourceSessionId };
-    const raw = await this.channel.request('context/capture-begin', { ...owner, document, maxRegions }, active);
-    if (!object(raw) || !exact(raw, ['captureId']) || !identity(raw.captureId)) throw fail();
-    const captureId = raw.captureId;
-    return regionPicker({ captureId, sessionId: sourceSessionId, attachmentSessionId: sessionId, document, maxRegions, signal: lifetime, current,
-      request: (method, extra, signal) => this.channel.request(method, { ...owner, captureId, ...extra }, signal) });
+    return this.withCaptureSlot(surface.context, active, async () => {
+      const scope = await this.viewSource(surface, sessionId, selectionKey, gesture, active), sourceSessionId = scope.sourceSessionId;
+      const state = await surface.context.service.state(active), document = state.captureDocument;
+      if (!state.canCaptureMultipleRegions || !document || state.sessionId !== sourceSessionId || state.selectionKey !== selectionKey) throw new NativeChannelError('stale-document');
+      const current = async (signal: AbortSignal) => {
+        await scope.check(signal);
+        const now = await surface.context.service.state(signal);
+        if (!now.captureDocument || !sameDocument(now.captureDocument, document)) throw new NativeChannelError('stale-document');
+        await scope.checkPrepared(signal);
+      };
+      const owner = { contextId: surface.context.id, surfaceId, sessionId: sourceSessionId };
+      const raw = await this.channel.request('context/capture-begin', { ...owner, document, maxRegions }, active);
+      if (!object(raw) || !exact(raw, ['captureId']) || !identity(raw.captureId)) throw fail();
+      const captureId = raw.captureId;
+      return regionPicker({ captureId, sessionId: sourceSessionId, attachmentSessionId: sessionId, document, maxRegions, signal: lifetime, current,
+        request: (method, extra, signal) => this.channel.request(method, { ...owner, captureId, ...extra }, signal) });
+    });
   }
   async bindPrompt(surfaceId: string | undefined, sessionId: string, requestId: string, selectionKey?: string, selectionOnly = false,
     origin?: { readonly id: string; readonly signal: AbortSignal },
@@ -1352,6 +1681,48 @@ export class NativeBrowserClient implements BrowserContextProvider {
     check();
     return this.browserTabMetadata(context,request.sessionId);
   }
+  async closeWorkspaceTabs(request: BrowserContextPreparation, ids: readonly string[], callId: string,
+      confirm: 'assistant-owned' | ((signal: AbortSignal, answer: () => Promise<ActionApprovalDecision>) => Promise<ActionApprovalDecision>)) {
+    if (!ids.length || ids.length > 10 || new Set(ids).size !== ids.length || !ids.every(identity) || !submissionCallId(callId))
+      throw fail();
+    const owner = this.bindings.get(request.requestId), respond = this.approvalResponder;
+    if (owner?.purpose !== 'conversation-view' || !owner.context.tabCommandsSupported || (confirm !== 'assistant-owned' && !respond) ||
+        !this.workspaceAvailable(request.sessionId, request.requestId)) throw new NativeChannelError('unavailable');
+    const {lease, context, surfaceId, originId} = owner;
+    const signal = AbortSignal.any([request.signal, lease.lifetime.signal, context.lifetime.signal]);
+    const snapshot = parseWorkspaceList(await lease.workspace({operation: 'list'}, signal));
+    const targets = ids.map(sourceId => {
+      const page = snapshot?.pages.find(p => p.targetId === sourceId);
+      if (!page) throw new NativeChannelError('scope-mismatch');
+      return {sourceId, stamp: page.targetStamp};
+    });
+    signal.throwIfAborted();
+    // Keep the non-mutating prepare reply available for ticket cleanup if the turn stops in flight.
+    const prepareSignal = AbortSignal.any([lease.lifetime.signal, context.lifetime.signal, AbortSignal.timeout(2000)]);
+    const prepared = parsePreparedBrowserTabsClose(await lease.workspace({operation: 'prepare-workspace-close', targets, callId}, prepareSignal));
+    const ticket = {challenge: prepared.challenge, callId};
+    let dispatched = false;
+    try {
+      if (prepared.targets.length !== targets.length ||
+          prepared.targets.some((row,i) => row.sourceId !== targets[i]!.sourceId || row.stamp !== targets[i]!.stamp)) throw fail();
+      // Native validates workspace ownership and stamps at preparation and dispatch.
+      if (confirm !== 'assistant-owned') {
+        const decision = await confirm(signal, () => respond!(originId, surfaceId, {
+          sessionId: request.sessionId, requestId: request.requestId, browserTabsClose: prepared, signal,
+        }));
+        if (decision.outcome !== 'allowed-once' || decision.grantScope !== undefined)
+          return {status: 'not-dispatched' as const, approvalOutcome: decision.outcome};
+      }
+      signal.throwIfAborted();
+      if (this.bindings.get(request.requestId) !== owner) throw new NativeChannelError('scope-mismatch');
+      dispatched = true;
+      const receipt = parseBrowserTabsCloseReceipt(await lease.workspace({operation: 'workspace-close', ...ticket}, signal), ids);
+      this.scheduleRefresh(context);
+      return receipt;
+    } finally {
+      if (!dispatched) await lease.workspace({operation: 'discard-workspace-close', ...ticket}, AbortSignal.timeout(2000)).catch(() => {});
+    }
+  }
   async prepareBrowserTabsClose(request:BrowserContextPreparation,sourceIds:readonly string[],callId:string):Promise<PreparedBrowserTabsClose>{
     if(!sourceIds.length||sourceIds.length>10||new Set(sourceIds).size!==sourceIds.length||!sourceIds.every(identity)||!submissionCallId(callId))throw fail();
     const {context,navigation}=this.tabCommandBinding(request);await this.refreshBrowserMetadata(context,request.signal);
@@ -1381,7 +1752,7 @@ export class NativeBrowserClient implements BrowserContextProvider {
     if(!object(raw)||!exact(raw,['discarded'])||raw.discarded!==true)throw fail();
   }
   async downloadBrowserTab(request:BrowserContextPreparation,sourceId:string,url?:string){
-    const {navigation,context}=this.tabCommandBinding(request);await this.refreshBrowserMetadata(context,request.signal);
+    const {binding,navigation,context}=this.tabCommandBinding(request);await this.refreshBrowserMetadata(context,request.signal);
     if(url!==undefined){
       let destination:URL;try{destination=new URL(url);}catch{throw new NativeChannelError('invalid-target');}
       if((context.browserNavigationVersion??0)<3||url.length>4096||/[\u0000-\u001f\u007f]/.test(url)
@@ -1389,10 +1760,14 @@ export class NativeBrowserClient implements BrowserContextProvider {
         throw new NativeChannelError('invalid-target');
     }
     const tab=context.service.browserCommandTabs(request.sessionId).find(t=>t.tabId===sourceId);if(!tab)throw new NativeChannelError('not-shared');
-    this.tabCommandBinding(request);
+    const signal = AbortSignal.any([request.signal, navigation.lifetime.signal, ...binding.origin ? [binding.origin.signal] : []]);
+    await this.confirmResourceDownload(binding, request, signal, url ?? tab.url);
+    if (this.tabCommandBinding(request).navigation !== navigation ||
+      !context.service.browserCommandTabs(request.sessionId).some(t => t.tabId === sourceId && t.navigationStamp === tab.navigationStamp))
+      throw new NativeChannelError('stale-document', 'not-dispatched');
     // DownloadManager starts independent file IO; it sends no page input and
     // must not permanently retire this request's otherwise valid CU runner.
-    return parseBrowserDownloadReceipt(await navigation.tabCommand({operation:'download',sourceId,stamp:tab.navigationStamp!,...url!==undefined?{url}:{}},request.signal),sourceId);
+    return parseBrowserDownloadReceipt(await navigation.tabCommand({operation:'download',sourceId,stamp:tab.navigationStamp!,...url!==undefined?{url}:{}},signal),sourceId);
   }
   async browserDownloadStatus(request:BrowserContextPreparation,guid:string){
     if(!identity(guid))throw fail();
@@ -3129,8 +3504,9 @@ export class NativeBrowserClient implements BrowserContextProvider {
     };
     binding.active++;binding.touched=Date.now();let held=false;
     try{
-      const capture=await captureViewport(this.channel,{contextId:context.id,surfaceId:surface.id,sessionId:request.sessionId,requestId:request.requestId},
-        {...request,signal},revision,document,checkCurrent);
+      const capture = await this.withCaptureSlot(context, signal, () =>
+        captureViewport(this.channel, {contextId: context.id, surfaceId: surface.id, sessionId: request.sessionId, requestId: request.requestId},
+          {...request, signal}, revision, document, checkCurrent));
       held=true;let released=false;
       return {...capture,validate:async()=>{if(released)await checkCurrent();else await capture.validate();},release:async()=>{if(released)return;released=true;
         try{await capture.release();}finally{binding.active--;binding.touched=Date.now();}}};

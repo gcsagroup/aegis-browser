@@ -19,7 +19,7 @@ const views = new WeakMap<HTMLElement, View>();
 
 export interface MarkdownActions {
   /** Called only by link activation. Rendering never navigates or fetches. */
-  openLink(url: string): void;
+  openLink(url: string, newTab?: boolean): void;
 }
 
 function bareUrlBoundary(value: string): number {
@@ -28,7 +28,7 @@ function bareUrlBoundary(value: string): number {
   const authorityEnd = delimiter < 0 ? value.length : start + delimiter;
   const host = value.slice(start, authorityEnd).match(/^[\p{L}\p{N}\p{M}.。．｡-]+/u)?.[0] ?? '';
   const lastHostDot = start + Math.max(host.lastIndexOf('.'), host.lastIndexOf('．'), host.lastIndexOf('｡'));
-  const punctuation = /[，。；！？、：）】》」』〉]/gu;
+  const punctuation = /[，。；！？、：（）【】《》「」『』〈〉]/gu;
   for (let match = punctuation.exec(value); match; match = punctuation.exec(value)) {
     const index = match.index;
     if (match[0] === '。' && index < authorityEnd) {
@@ -67,7 +67,7 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
     const activate = (event: MouseEvent) => {
       // Never navigate this side-panel contents, including unpaired previews.
       event.preventDefault();
-      if (anchor.isConnected && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) actions.openLink(url);
+      if (anchor.isConnected && (event.type === 'click' && event.button === 0 || event.type === 'auxclick' && event.button === 1)) actions.openLink(url, event.ctrlKey || event.metaKey || event.button === 1);
     };
     anchor.addEventListener('click', activate); anchor.addEventListener('auxclick', activate);
     return anchor;

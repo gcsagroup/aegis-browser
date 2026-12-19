@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm';
-import type { ResolvedToolSet, ToolExecutor } from '@deepseek-ai/dsh-tools';
+import type { ToolPolicy } from './tool-step.ts';
 import { BROWSER_FINAL_TOOL_CALL } from '../browser/actions.ts';
 import { DEFAULT_TOOL_STEP_BUDGET, type ToolBudgetSource } from '../tool-budget.ts';
 
@@ -19,7 +19,6 @@ interface FinalizerOptions {
   readonly closingSignal?: (requestId: string | undefined) => AbortSignal | undefined;
 }
 
-const noTools: ResolvedToolSet = { view: () => new Map(), dispose() {} };
 
 /** Product policy around the official executor; DSH still owns the loop and its terminal events. */
 export class ToolTurnFinalizer {
@@ -123,7 +122,7 @@ export class ToolTurnFinalizer {
     this.handOffSteering();
   }
 
-  wrap(delegate: ToolExecutor, rawExecutor: ToolExecutor): ToolExecutor {
+  wrap(delegate: ToolPolicy): ToolPolicy {
     if (!this.preExecuteInstalled) {
       this.preExecuteInstalled = true;
       // Install after backend hooks; no frozen tool may reach probing or approval.
@@ -135,17 +134,17 @@ export class ToolTurnFinalizer {
       }, { prepend: true });
     }
     return {
-      sections: delegate.sections,
-      describe: tools => {
+      ...delegate,
+      select: tools => {
         // Native's description also captures eligibility for its one retired readback.
-        const described = delegate.describe(tools);
-        return this.final ? rawExecutor.describe([]) : described;
+        const described = delegate.select(tools);
+        return this.final ? [] : described;
       },
-      execute: async input => {
+      execute: async (input, next) => {
         const owned = input.agent === this.agent;
         if (owned && this.final && input.calls.length) {
-          await rawExecutor.execute({ ...input, toolSet: noTools });
-          throw new LlmError('模型在本轮工具操作收尾时仍请求了工具，未执行这些操作。', BROWSER_FINAL_TOOL_CALL);
+          await next();
+          throw LlmError.fromFailure({message: '模型在本轮工具操作收尾时仍请求了工具，未执行这些操作。', code: BROWSER_FINAL_TOOL_CALL});
         }
         const position = owned && input.calls.length ? input.log : undefined;
         if (position) {
@@ -154,8 +153,8 @@ export class ToolTurnFinalizer {
           this.steps.set(position.turn, counted);
           this.latestTurn = position.turn;
         }
-        const settled = await delegate.execute(input);
-        if (position && !this.disposed && !input.signal.aborted && !settled.concluded && this.getUsed(position.turn) >= this.limit) {
+        const settled = await delegate.execute(input, next);
+        if (this.options.limit !== undefined && position && !this.disposed && !input.signal.aborted && !settled.concluded && this.getUsed(position.turn) >= this.limit) {
           this.close({ turn: position.turn, step: position.step + 1,
             requestId: this.options.requestId(), reason: 'budget', cause: 'steps', signal: input.signal });
         }

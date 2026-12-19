@@ -47,12 +47,14 @@ class EvidenceFixture extends LlmAdapter {
 const modelText = (call: GenerateOptions) => call.messages.flatMap(message => message.content)
   .filter(block => block.type === 'text').map(block => block.text).join('\n');
 
-test('no-source rendering is byte-for-byte the original payload JSON, with no projection overhead', () => {
+test('no-source rendering scopes its permissions without looking up nonexistent body witnesses', () => {
   const emptyAgent = { session: { surface: { nodes: [] }, eventAt() { throw new Error('No source must not inspect body witnesses'); } } } as unknown as Parameters<typeof renderBrowserEvidence>[0];
   for (const status of ['unavailable', 'not-shared'] as const) {
     const current: BrowserTurnPayload = { schema: 'aegis.browser-turn-context.v1', requestId: 'ordinary-empty', status, sources: [],
       capabilities: { webpage: status !== 'unavailable', selection: false, screenshot: false, webSearch: false, pageRead: false, pageActions: false } };
-    assert.equal(renderBrowserEvidence(emptyAgent, current, new Map(), snapshotContext), JSON.stringify(current));
+    const model=JSON.parse(renderBrowserEvidence(emptyAgent,current,new Map(),snapshotContext));
+    assert.equal(model.sourceScope.status,status);assert.equal(model.sourceScope.capabilities.pageActions,false);
+    assert.equal(model.capabilities,undefined);assert.deepEqual(model.sources,[]);
   }
 });
 async function setup(t: TestContext, hook?: (ctx: Context) => void, nativeCompaction = false) {
@@ -104,10 +106,22 @@ test('evidence projection keeps prior messages stable, one literal body, source 
   h.model.probe = true; const request = await send(binding, 'second exact question', 2);
   assert.equal(h.model.calls.length, 3);
   for (const call of h.model.calls) assert.equal(modelText(call).split('CANDIDATE-BODY-UNIQUE-').length - 1, 1);
-  const first = h.model.calls[0]!.messages;
-  assert.deepEqual(h.model.calls[1]!.messages.slice(0, first.length), first, 'later admission does not replace any old message');
-  const second = h.model.calls[1]!.messages;
-  assert.deepEqual(h.model.calls[2]!.messages.slice(0, second.length), second, 'tool step does not toggle full/omitted runtime snapshots');
+  const historicalMessages=(call:GenerateOptions)=>call.messages.filter(message=>message.source?.kind!=='system-prompt');
+  const frames=h.model.calls.map(call=>{
+    const frames=call.messages.filter(message=>message.source?.kind==='system-prompt');
+    assert.equal(frames.length,1);assert.equal(call.messages[0],frames[0]);assert.equal(frames[0]!.role,'system');
+    const text=frames[0]!.content.filter(block=>block.type==='text').map(block=>block.text).join('\n');
+    const catalog=text.split('\n').filter(line=>line.startsWith('{"kind":"aegis-offered-tools.v1"'));
+    assert.equal(catalog.length,1,'the current tool header cannot retain an older positive directory');
+    assert.deepEqual(JSON.parse(catalog[0]!).tools,(call.tools??[]).map(tool=>tool.name).sort());
+    return {message:frames[0]!,rest:text.replace(catalog[0]!,'CURRENT_EXECUTOR_TOOL_NAMES')};
+  });
+  assert.ok(frames.every(frame=>frame.rest===frames[0]!.rest),'only the actual current tool-name line may vary; the remaining system instructions stay identical');
+  assert.deepEqual(frames[2]!.message,frames[1]!.message,'an unchanged tool set keeps the complete current system header stable');
+  const first = historicalMessages(h.model.calls[0]!);
+  assert.deepEqual(historicalMessages(h.model.calls[1]!).slice(0, first.length), first, 'later admission does not replace any historical message');
+  const second = historicalMessages(h.model.calls[1]!);
+  assert.deepEqual(historicalMessages(h.model.calls[2]!).slice(0, second.length), second, 'tool step does not toggle full/omitted runtime snapshots');
   let events = await h.events(id);
   const question = events.find(event => event.type === 'user/message' && event.data.source.kind === 'user'
     && 'rpcId' in event.data.source && event.data.source.rpcId === request);

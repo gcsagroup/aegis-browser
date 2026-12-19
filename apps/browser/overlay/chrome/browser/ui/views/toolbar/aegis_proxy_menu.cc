@@ -179,7 +179,7 @@ class NodeButton : public views::MdTextButton {
     UpdateAccessibleCheckedState();
     SetImageLabelSpacing(kNodeIndicatorSpacing);
     if (!selected) {
-      SetBgColorIdOverride(ui::kColorSysSurface2);
+      SetBgColorOverride(ui::kColorSysSurface2);
       SetEnabledTextColors(ui::kColorLabelForeground);
     } else if (switching_hint_.empty()) {
       SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(
@@ -421,7 +421,7 @@ void AppendProxyMenu(
         button->SetStyle(ui::ButtonStyle::kProminent);
       else {
         button->SetEnabledTextColors(ui::kColorLabelForeground);
-        button->SetBgColorIdOverride(ui::kColorSysSurface2);
+        button->SetBgColorOverride(ui::kColorSysSurface2);
       }
       // 分段底色已标出当前模式，避免勾号挤动文字，保留读屏选中态。
       button->GetViewAccessibility().SetCheckedState(

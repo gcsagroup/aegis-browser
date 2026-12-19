@@ -6,12 +6,14 @@ import {validImageReference} from '../images/references.ts';
 export const NATIVE_WORKSPACE_SCREENSHOT_VERSION = 1;
 export type WorkspaceScreenshotMethod = 'context/workspace-screenshot-begin' | 'context/workspace-screenshot-status'
   | 'context/workspace-screenshot-read' | 'context/workspace-screenshot-release';
-export interface WorkspaceScreenshotRequest extends BrowserContextPreparation {readonly targetId:string;readonly targetStamp:string}
+export interface WorkspaceScreenshotRequest extends BrowserContextPreparation {readonly cuSource?:import("./workpage-cu.ts").Source;readonly targetId:string;readonly targetStamp:string}
 export interface WorkspaceScreenshotManifest extends BrowserPixelManifest<'workspace-viewport'> {
   readonly requestId:string;readonly targetId:string;readonly targetStamp:string;
   readonly viewport:{readonly widthDip:number;readonly heightDip:number;readonly deviceScaleFactor:number};
 }
 export interface WorkspaceViewportCapture {
+  readonly cuFrame?:import("./workpage-cu.ts").Frame;
+  readonly visualHints?:ReturnType<typeof import('./visual-map.ts').align>;
   readonly manifest:WorkspaceScreenshotManifest;readonly data:Uint8Array;
   /** Held captures require ready; released captures require the same Native scope tombstone. */
   validate():Promise<void>;
@@ -37,7 +39,29 @@ export function parseWorkspaceScreenshotManifest(value:unknown,captureId:string,
 }
 
 /** Publication metadata is display evidence only; never a page or input grant. */
-export function readWorkspaceScreenshotPresentation(value:unknown,content:readonly {type:string;attachment?:unknown}[]):{targetId:string;targetStamp:string}|undefined {
+export function readWorkspaceScreenshotPresentation(value:unknown,content:readonly {type:string;attachment?:unknown}[],meta?:unknown):{targetId:string;targetStamp:string}|undefined {
+  if(meta!==undefined&&meta!==null){
+    if(!object(meta)||Object.keys(meta).length!==3||meta.kind!=='aegis-workspace-screenshot-result'||meta.version!==1
+      ||!object(meta.receipt)||meta.receipt.kind!=='local-observation'||!object(value))return;
+    const receipt=meta.receipt,proof=readWorkspaceScreenshotReceipt(receipt,content);
+    if(!proof||
+      value.operation!==receipt.operation
+      ||value.targetId!==receipt.targetId
+      ||value.targetStamp!==receipt.targetStamp
+      ||value.sourceId!==receipt.sourceId
+      ||value.documentId!==receipt.documentId
+      ||value.url!==receipt.url
+      ||value.capturedAt!==receipt.capturedAt
+      ||value.kind!==receipt.kind
+      ||!object(value.visualObservation)||Object.keys(value.visualObservation).length!==1
+      ||!object(receipt.visualObservation)||value.visualObservation.text!==receipt.visualObservation.text)return;
+    return proof;
+  }
+  return readWorkspaceScreenshotReceipt(value,content);
+}
+
+/** Original receipt validation remains strict for metadata and persisted legacy results. */
+function readWorkspaceScreenshotReceipt(value:unknown,content:readonly {type:string;attachment?:unknown}[]):{targetId:string;targetStamp:string}|undefined {
   if(!object(value)||value.operation!=='screenshot'||!workspaceScreenshotIdentity(value.targetId)
     ||!workspaceScreenshotIdentity(value.targetStamp)||value.sourceId!==value.targetId||!workspaceScreenshotIdentity(value.documentId)
     ||typeof value.url!=='string'||value.url.length>4096||typeof value.capturedAt!=='string'||!Number.isFinite(Date.parse(value.capturedAt)))return;

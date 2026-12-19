@@ -1,5 +1,5 @@
 import z from '@deepseek-ai/schemastery';
-import {Config as NativeConfig, apply, inject, name} from '@deepseek-ai/dsh-llm-pi-ai';
+import {Config as NativeConfig, apply as install, inject, name} from '@deepseek-ai/dsh-llm-pi-ai';
 import {RetryPolicySchema} from '@deepseek-ai/dsh-llm';
 
 // The official provider plugin still owns profiles, credentials, discovery,
@@ -15,4 +15,16 @@ export const Config: z = z.object({...NativeConfig.dict,
   reasoningDefaults: z.dict(z.object({baseURL: z.string().required(),
     models: z.dict(z.union(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])).required()})).default({}).volatile(),
 });
-export {apply, inject, name};
+export {inject, name};
+import {positionExecutionEvidence} from './execution-prefix.ts';
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'llm-pi-ai/project-payload'(route:unknown, header:unknown, payload:unknown, next:()=>unknown):unknown;
+  }
+}
+export function apply(...args:Parameters<typeof install>) {
+  args[0].on('llm-pi-ai/project-payload', (route, header, _payload, next) =>
+    positionExecutionEvidence(route, header, next()));
+  return install(...args);
+}

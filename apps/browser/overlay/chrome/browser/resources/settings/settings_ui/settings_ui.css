@@ -61,6 +61,7 @@ cr-toolbar {
 }
 
 cr-toolbar::part(search-field) {
+  anchor-name: --search-field;
   box-sizing: border-box;
 }
 
@@ -83,6 +84,16 @@ cr-toolbar[narrow] #aegisSettingsLink {
   cr-toolbar {
     --iron-icon-fill-color: white;
   }
+}
+
+settings-search-dropdown {
+  inset-inline-start: anchor(start);
+  position: fixed;
+  position-anchor: --search-field;
+  top: calc(anchor(bottom) + 4px);
+  width: anchor-size(width);
+  /* Stack above #scrollableShadow (z-index: 1 in cr_scrollable_lit.css). */
+  z-index: 2;
 }
 
 #container {

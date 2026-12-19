@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index e16bc04a089af92413cb24643b5f3ad74c84636a..14e23ea503fbae07e1f283886a490b8b0229361e 100644
+index f93d746ef099843c5cbc2a58b50628d4385daef0..e68526c5cca208d7b8b298e8e992913cd6cac4e1 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -518,8 +518,26 @@ if (is_win) {

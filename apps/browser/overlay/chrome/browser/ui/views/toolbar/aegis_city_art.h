@@ -12,6 +12,10 @@ namespace aegis::shield {
 // 不将站点或城市发送到网络。自定义位置和“跟随本机”共用无地标的山景。
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
+// 新版 Clang 将 C++ 中的 #embed 归入 C++26 扩展。
+#if __has_warning("-Wc++26-extensions")
+#pragma clang diagnostic ignored "-Wc++26-extensions"
+#endif
 inline base::span<const uint8_t> CityArt(std::string_view city, bool dark) {
   if (city == "berlin") {
     static constexpr uint8_t light_png[] = {

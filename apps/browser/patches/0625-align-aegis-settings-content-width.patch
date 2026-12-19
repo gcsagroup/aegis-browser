@@ -16,11 +16,11 @@ index 1a21b08f8f7fb9667e16f734d6ce82b8c5450426..810efe1c266b0a9456d698c9e95c9118
   iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
   settings-downloads-page { display:block; margin-bottom:24px; }
   .hub { display:grid; grid-auto-rows:1fr; gap:12px; }
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 55ecaa320303c39dfa5611d570b40ea6f5d3ffd1..3171c0b4673cec55ed90b71edb792dea2efbcd31 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -12,65 +12,66 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index af4360dd83439ed4c753e44816b30f02cdf8b232..d79f65d36de4376163c62f91df93ab0a49cf05bc 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -22,65 +22,66 @@ ${this.showResetProfileBanner_ ? html`
  ` : ''}
  
  <cr-view-manager id="switcher" ?show-all="${this.shouldShowAll_()}">
@@ -98,4 +98,4 @@ index 55ecaa320303c39dfa5611d570b40ea6f5d3ffd1..3171c0b4673cec55ed90b71edb792dea
 +      <settings-aegis-page mode="privacy" class="cr-centered-card-container"></settings-aegis-page>
      ` : ''}
    </div>
-   ${this.showPage_(this.pageVisibility_?.people) ? html`
+   ${this.settingsRefresh2026Enabled_ &&

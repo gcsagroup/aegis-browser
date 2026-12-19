@@ -6,7 +6,7 @@ Subject: [PATCH] feat(aegis): complete cross-platform v2 runtime
 ---
 
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index e3e9d0318a10d0988fbb30cdc4bd38d372d4cf2e..ad19373cdb9d4b47522a10e6b39bbacf32b02c9b 100644
+index 31655cd27510814d640298abf29b6cd18017cfc0..5ddffd4cea38bbde49af59343c48ee5b9d1221f1 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -2759,6 +2759,7 @@ if (_is_default_toolchain) {
@@ -18,20 +18,20 @@ index e3e9d0318a10d0988fbb30cdc4bd38d372d4cf2e..ad19373cdb9d4b47522a10e6b39bbacf
        "java/src/org/chromium/chrome/browser/app/feed/NavigationRecorder.java",
        "java/src/org/chromium/chrome/browser/app/flags/ChromeCachedFlags.java",
 diff --git a/chrome/android/chrome_java_resources.gni b/chrome/android/chrome_java_resources.gni
-index c4151fe1099292cb61bc305f64b7227f5e52e8f0..d9cc65582f75276c2fe2da71d1d3372d5bb408c1 100644
+index e4aec7d7d846f12cf6fab874eab2a00e212dcc24..48196550beda6664e08b90702f51e4db7c3eaa0e 100644
 --- a/chrome/android/chrome_java_resources.gni
 +++ b/chrome/android/chrome_java_resources.gni
-@@ -415,6 +415,8 @@ chrome_java_resources = [
-   "java/res/layout/account_chooser_dialog_item.xml",
+@@ -429,6 +429,8 @@ chrome_java_resources = [
    "java/res/layout/account_chooser_dialog_title.xml",
    "java/res/layout/account_management_account_row.xml",
+   "java/res/layout/account_management_account_row_with_ai_tier_ring.xml",
 +  "java/res/layout/aegis_agent_bottom_sheet.xml",
 +  "java/res/layout/aegis_agent_ntp_card.xml",
    "java/res/layout/auto_pip_permission_dialog.xml",
    "java/res/layout/auto_sign_in_first_run_dialog.xml",
    "java/res/layout/autofill_ai_loading_dialog.xml",
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index 21b0b69ba1b23156944085f767603c6ec30b0d62..1f809f4c6b96b169953ff402de2284a4bf86306c 100644
+index d93b36d8005a3cd35873f00b5bd614014e97f395..0f2a44a680e19213f64e019f777b11398cd5ec21 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -75,6 +75,8 @@ chrome_java_sources = [
@@ -266,12 +266,12 @@ index da618ee95148c74e6c487e5f810c058cedf3e812..456f1b40fe47055c6c9b4a4e44036763
      <ViewStub
          android:id="@+id/mv_tiles_layout_stub"
 diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
-index 665fd2008095912d15d0e6acbe5d415cd0d7c8fa..e598fbdaf6772fd854d692a25c0dac62018112ea 100644
+index 7714c85f7e9dd6f42366060a2b0905207a4c77d7..65b62e6964255c03b642f4dcfa234b228b256934 100644
 --- a/chrome/android/java/res/values/ids.xml
 +++ b/chrome/android/java/res/values/ids.xml
-@@ -312,6 +312,8 @@ found in the LICENSE file.
-     <item type="id" name="tab_groups_header_menu_id" />
+@@ -320,6 +320,8 @@ found in the LICENSE file.
      <item type="id" name="tab_groups_parent_menu_id" />
+     <item type="id" name="tabs_in_group_header_menu_id" />
      <item type="id" name="toggle_bookmarks_bar_menu_id" />
 +    <item type="id" name="aegis_agent_menu_id" />
 +    <item type="id" name="aegis_agent_current_page_menu_id" />
@@ -279,7 +279,7 @@ index 665fd2008095912d15d0e6acbe5d415cd0d7c8fa..e598fbdaf6772fd854d692a25c0dac62
      <item type="id" name="translate_id" />
      <item type="id" name="ttc_menu_id" />
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-index eb3e5785daad6ea265e0497a8c918af330c398c9..7e29dce62007db08488e33d89fbf0fff5ef0c73c 100644
+index 44e33fe8aa4c8a87528330553ea11f776823912a..8fd0a0e66a2eadcc139bd94c86ed4b101b11f2bb 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 @@ -94,6 +94,7 @@ import org.chromium.chrome.browser.accessibility.settings.CaretBrowsingDialog;
@@ -571,7 +571,7 @@ index 0000000000000000000000000000000000000000..4bbfdad2064dabaafb06594116705cd1
 +    private AegisAgentNotificationBridge() {}
 +}
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-index a08c5880ba6c2239406650444cc78de868940477..cf8f794963b21c966e91a4bf49761bbfd3d1761e 100644
+index fe4dc1a16c1e9bdfde5266ddac5055c3794bf5b6..7218d8de45ea53ff2babe70b06a37a1d0bcdd5ae 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 @@ -13,6 +13,7 @@ import android.graphics.Canvas;
@@ -622,7 +622,7 @@ index a08c5880ba6c2239406650444cc78de868940477..cf8f794963b21c966e91a4bf49761bbf
                  new NewTabPageCoordinator(
                          mNewTabPageManager,
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-index 2b49c0e5b72039195c1ed85fc5730b27bddebc00..ce54a471fd7f7d093d6f2ff92938dae90c93e66b 100644
+index e989c8971a52b34669047a54f5fc34ebedef4277..149649a618ce6d0bf9c6a661c81db2642d1d4135 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 @@ -549,6 +549,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
@@ -705,7 +705,7 @@ index 2b49c0e5b72039195c1ed85fc5730b27bddebc00..ce54a471fd7f7d093d6f2ff92938dae9
      private boolean shouldShowListenToFeedItem(@Nullable Tab currentTab) {
          if (currentTab == null
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index b9d0f6001413194c749cef4655bbb0fab63e4980..c4db874053e35cb7fd949747a2389cc50c106590 100644
+index 49ae288c4512369fbb5d006924ca7dc326f95801..d962ceab6b255746372cdaab894193cb945965bf 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
 @@ -1899,6 +1899,9 @@ are declared in tools/grit/grit_args.gni.
@@ -719,7 +719,7 @@ index b9d0f6001413194c749cef4655bbb0fab63e4980..c4db874053e35cb7fd949747a2389cc5
  
          <message name="IDS_PROFILING_ENABLED" desc="The toggle to turn profiling on / off">
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index 7446e28e48c1156a806188b4454e44843a26c0b1..ec5f5f35d83ea43ce0a7c76373e99570d1cbdfdf 100644
+index d2179bc7d0ba571d486ab10db392638edf6e15ca..a53c9dff3c4663dc88fdde8464cb0f916f334cec 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
 @@ -7448,6 +7448,7 @@
@@ -731,7 +731,7 @@ index 7446e28e48c1156a806188b4454e44843a26c0b1..ec5f5f35d83ea43ce0a7c76373e99570
  <translation id="670431355064244920">小焦点</translation>
  <translation id="6706210727756204531">范围</translation>
 diff --git a/chrome/app/resources/generated_resources_zh-HK.xtb b/chrome/app/resources/generated_resources_zh-HK.xtb
-index 818d364bf8f160b46806c3bf98eefe74c42bc1fb..4b3d8bd64513bbc4fa49c31f590dede518d48061 100644
+index 7debabe8f644651693cca734b4cbe9c015a5c1e7..0f3bdbdc955efa60ad55890f11b60484193762cc 100644
 --- a/chrome/app/resources/generated_resources_zh-HK.xtb
 +++ b/chrome/app/resources/generated_resources_zh-HK.xtb
 @@ -7461,6 +7461,7 @@
@@ -743,7 +743,7 @@ index 818d364bf8f160b46806c3bf98eefe74c42bc1fb..4b3d8bd64513bbc4fa49c31f590dede5
  <translation id="670431355064244920">小焦點</translation>
  <translation id="6706210727756204531">範圍</translation>
 diff --git a/chrome/app/resources/generated_resources_zh-TW.xtb b/chrome/app/resources/generated_resources_zh-TW.xtb
-index 9fc81e7ee3914d1aceb66247e963511467226ef4..f331041a4c7645d2da805014036d7f0311ac6392 100644
+index 6b8ab82cf4a7b1fd26d335fe0c7f377afa350ec8..b541bbe85f4ef91e6172529c1535be8a8f0b294d 100644
 --- a/chrome/app/resources/generated_resources_zh-TW.xtb
 +++ b/chrome/app/resources/generated_resources_zh-TW.xtb
 @@ -7444,6 +7444,7 @@
@@ -755,7 +755,7 @@ index 9fc81e7ee3914d1aceb66247e963511467226ef4..f331041a4c7645d2da805014036d7f03
  <translation id="670431355064244920">聚焦範圍：小</translation>
  <translation id="6706210727756204531">範圍</translation>
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index d4cd0578a43a68b3f45b5da420f9aa50d8c62bca..4ee8a071bd7bdc0c1340ee57ddff73aa7f45176d 100644
+index bae4256ec171599b03e1d044bea1ca7b74d06f09..436553d2b8c9ff9df66ff691f911ea2c6c5347fa 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -2214,6 +2214,7 @@ source_set("core") {
@@ -2498,7 +2498,7 @@ index fab61c7c3edfb9f123f9175d78fd4c5c7b9d13b5..49d4205fc8be8fd751eecfe0b34f2106
      AgentToolRegistry registry;
      base::flat_set<std::string> browser_only_tools;
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
-index 73b20f7642480d5c02cbbe840885e71346c49046..951dde0a22348d986bb5dbbde46134d3e88026ed 100644
+index 1ba1ad6b421cbc650d26ec1fd90aada330ae7a5c..552a8f6395b8519db6679a8d22c8a0cf73410dc7 100644
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
 @@ -20,6 +20,7 @@ assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
@@ -2635,7 +2635,7 @@ index 6fd3b3f5c71b1831bf78257b0e9c3b069e42d14c..c2d08b4231e093d2120ae0abbae3fa4d
 +  }
  });
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index 147bfb57ce389bf0ab0fde28b935f4c4c5c91652..dab6ea5722fb8b92ecf46ecf06251e0823d4017f 100644
+index 40d007983e15d82c045d86330842caed61aef381..9020c5a1d623936cb5202a7047f7ca2e09e7cc4d 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -4509,6 +4509,81 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
@@ -2721,7 +2721,7 @@ index 147bfb57ce389bf0ab0fde28b935f4c4c5c91652..dab6ea5722fb8b92ecf46ecf06251e08
          Customize new tab page
        </message>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
-index 9c616a05cf0525bb3d5e7ccbcead178de5cdbba5..6713bbc71f166126967831287bcb5847ff0bbf76 100644
+index ea11f9ba4b468d71bae9f33d44df8d07248105de..a9c7c918f608935cfefdfbe6f5ac1aec39a0c313 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 @@ -2165,4 +2165,28 @@
@@ -2756,7 +2756,7 @@ index 9c616a05cf0525bb3d5e7ccbcead178de5cdbba5..6713bbc71f166126967831287bcb5847
 +<translation id="9106704778223749968">说出你想要的结果。Aegis 会先理解、制定计划、执行并检查结果。</translation>
 +</translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index eb000efc28b87d2e1f349e3578c28bb12ba1bdce..af8d96d1cba122038cb50aca6edb243eb6c02f12 100644
+index d1252b77cdee5dc4dfa8d989c7488fa1bb91548c..276e993e9562af9b77ddd1fd5cb3dc392ef2e372 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2167,4 +2167,28 @@
@@ -2791,7 +2791,7 @@ index eb000efc28b87d2e1f349e3578c28bb12ba1bdce..af8d96d1cba122038cb50aca6edb243e
 +<translation id="9106704778223749968">說出你想要的結果。Aegis 會先理解、制定計畫、執行並檢查結果。</translation>
 +</translationbundle>
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index b8097a8adbb15b6f30591d7dc2072c78e39bb76b..a91f5f99560544e3211cbebd6bc69b96a5d20d5e 100644
+index 817e7cb0929b9d1be911228a98884420c4ccc2c6..29c29d8de965374817650150fe290e331bfd8102 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -12,6 +12,7 @@
@@ -2836,7 +2836,7 @@ index b8097a8adbb15b6f30591d7dc2072c78e39bb76b..a91f5f99560544e3211cbebd6bc69b96
      sub_menus_.push_back(
          std::make_unique<PasswordsAndAutofillSubMenuModel>(this));
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
-index ace3253a16c57aa26e4b446c9db4f5e807a2b457..cb48c97579b391008d1c8304dffa0827365b7dc3 100644
+index bc1fa7ab7bd371a3080ab6df2ff737ba0365c1cf..594a864f76511a07ed7578f685e786594f702ac5 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
 @@ -54,6 +54,7 @@ source_set("configs") {
@@ -3285,7 +3285,7 @@ index 42455c44b0b1eac8300d55b1176c93a7bf7f94ec..82a2510a7e520106768d9353ce54d5f0
        std::make_unique<lens::LensOverlayUntrustedUIConfig>());
    map.AddUntrustedWebUIConfig(
 diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
-index 7358f30cd6ca415e2748382b899fe8506f8437ac..8fb0a2502e4cf5b89315901735a45e56140deb06 100644
+index a065f530f3022dc876bd59a29e62c16a4692d72b..d6bf6bf1268ab70149cf60a36b418bd900741bef 100644
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
 @@ -138,6 +138,7 @@ template("chrome_extra_paks") {

@@ -1,0 +1,79 @@
+From c035a78fddbf3ba216b9d8255efe70e3d29726c8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:30:35 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AF=B9=E9=BD=90=E6=B5=8B=E8=AF=95=E7=BB=91?=
+ =?UTF-8?q?=E5=AE=9A=E7=9A=84=20Windows=20=E6=89=80=E6=9C=89=E8=80=85?=
+ =?UTF-8?q?=E5=92=8C=E4=B8=BB=E6=9C=BA=E8=AF=AD=E8=A8=80=E7=BB=A7=E6=89=BF?=
+ =?UTF-8?q?=E6=96=AD=E8=A8=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/aegis/access/access_account_win_unittest.cc   | 8 ++++++++
+ chrome/browser/aegis/aegis_service_unittest.cc            | 2 +-
+ chrome/browser/aegis/aegis_ui_handler_unittest.cc         | 8 +++++++-
+ 3 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_account_win_unittest.cc b/chrome/browser/aegis/access/access_account_win_unittest.cc
+index 760eaa93fcfa1825e978ff85ceba1766a2bf5532..ddd1ac1971aad945248fdad230accd0ef26ea746 100644
+--- a/chrome/browser/aegis/access/access_account_win_unittest.cc
++++ b/chrome/browser/aegis/access/access_account_win_unittest.cc
+@@ -14,7 +14,9 @@
+ #include "base/test/task_environment.h"
+ #include "base/test/test_future.h"
+ #include "base/uuid.h"
++#include "base/win/access_token.h"
+ #include "base/win/scoped_handle.h"
++#include "base/win/security_descriptor.h"
+ #include "chrome/browser/aegis/access/access_private_files_win.h"
+ #include "net/test/embedded_test_server/http_response.h"
+ #include "net/test/embedded_test_server/embedded_test_server.h"
+@@ -46,6 +48,12 @@ class AccessAccountWindowsTest : public testing::Test {
+         .Set("token", "fixture_token"));
+     ASSERT_TRUE(bytes);
+     ASSERT_TRUE(base::WriteFile(File(), *bytes));
++    // 提权运行时新文件可能归管理员组。测试绑定也必须由当前用户持有。
++    auto token = base::win::AccessToken::FromCurrentProcess();
++    ASSERT_TRUE(token);
++    base::win::SecurityDescriptor owner;
++    owner.set_owner(token->User());
++    ASSERT_TRUE(owner.WriteToFile(File(), OWNER_SECURITY_INFORMATION));
+   }
+ 
+   std::unique_ptr<net::test_server::HttpResponse> Reply(
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index 9b0c2dffbdeb204632765d7e62e667bb2fdaf99e..16b8303e8b23291f141177c30d76ea5d310989ab 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -140,7 +140,7 @@ TEST_F(AegisServiceModelSettingsTest, HostLanguageOverridesExistingSiteDefault)
+   ASSERT_TRUE(service()->SetHostContentLanguage(shop, std::nullopt));
+   EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+   ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+   EXPECT_EQ("fr", service()->HostContentLanguage(site));
+   EXPECT_EQ("fr", service()->SiteContentLanguage(site));
+   EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index 9d629f3f34e78fd935920d4a421dd90a6ea76494..a0d6d89e6c5e4591ae4e0f8c2cde79834f5fba0c 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -391,10 +391,16 @@ bool SetAccountBindingPermissions(const base::FilePath& file) {
+   auto token = base::win::AccessToken::FromCurrentProcess();
+   if (!token) return false;
+   auto descriptor = base::win::SecurityDescriptor::CreateWithEmptyDacl();
++  // 仅调整测试资料和绑定文件，满足与实际账户相同的所有者要求。
++  descriptor.set_owner(token->User());
++  if (!descriptor.WriteToFile(file.DirName(), OWNER_SECURITY_INFORMATION)) {
++    return false;
++  }
+   descriptor.set_dacl_protected(true);
+   return descriptor.SetDaclEntry(*token, base::win::SecurityAccessMode::kGrant,
+                                  FILE_ALL_ACCESS, 0) &&
+-         descriptor.WriteToFile(file, DACL_SECURITY_INFORMATION);
++         descriptor.WriteToFile(file, OWNER_SECURITY_INFORMATION |
++                                          DACL_SECURITY_INFORMATION);
+ #else
+   return base::SetPosixFilePermissions(file, 0600);
+ #endif

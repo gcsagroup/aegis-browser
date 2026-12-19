@@ -11,7 +11,7 @@ Subject: [PATCH] fix(omnibox): follow the requesting permission manager
  4 files changed, 112 insertions(+), 20 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index ce391d3f791b4419e7c278565c7b177303c5f966..e4bbef4f2cf0c175570a71c3e449636c35074048 100644
+index bee2e47c1819370fd56936c0e069f29bcdd6b79e..2cdcd78a84fd1843b8e1a212718d28ebd8f5e9c9 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -941,6 +941,9 @@ class TestPermissionPromptDelegate
@@ -68,10 +68,10 @@ index ce391d3f791b4419e7c278565c7b177303c5f966..e4bbef4f2cf0c175570a71c3e449636c
  
  // Verifies that when the Omnibox popup is closed, creating a permission prompt
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f326d9d06 100644
+index adecf3dbfdb33d2ed9f217ab389fd4842da0b4f3..ace5c3f773afb2aa0079dffa95868e85307a9013 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-@@ -69,6 +69,49 @@ std::string_view CreationReasonToString(
+@@ -95,6 +95,49 @@ bool IsPrewarm(OmniboxPopupPresenterBase::CreationReason reason) {
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(OmniboxPopupPresenterBase,
                                        kRoundedResultsFrame);
  
@@ -121,16 +121,16 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
  OmniboxPopupPresenterBase::OmniboxPopupPresenterBase(
      LocationBar* location_bar,
      OmniboxPopupPresenterDelegate& presenter_delegate,
-@@ -84,6 +127,7 @@ OmniboxPopupPresenterBase::~OmniboxPopupPresenterBase() {
+@@ -112,6 +155,7 @@ OmniboxPopupPresenterBase::~OmniboxPopupPresenterBase() {
    // Permission managers owned by pre-warmed contents can be destroyed by
    // widget teardown. Stop observing them before destroying popup state.
    permission_observation_.Reset();
 +  requesting_prompt_observation_.reset();
+   pool_client_.reset();
    ReleaseWidget();
    // `ReleaseWidget()` only queues the widget for deferred destruction, so drain
-   // the queue here: this destroys both the widget just closed above and any
-@@ -787,7 +831,8 @@ void OmniboxPopupPresenterBase::UnregisterBlocker() {
- void OmniboxPopupPresenterBase::OnFileSelectionClosed() {}
+@@ -1011,7 +1055,8 @@ bool OmniboxPopupPresenterBase::IsBrowserOrPopupActive() {
+ }
  
  base::ScopedClosureRunner OmniboxPopupPresenterBase::LockForPermissionPrompt(
 -    LocationBar& bar) {
@@ -139,7 +139,7 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
    OmniboxPopupPresenterBase* presenter = nullptr;
    if (auto* delegate = bar.GetPresenterDelegate()) {
      if (auto* aim = delegate->GetOmniboxPopupAimPresenter();
-@@ -800,7 +845,18 @@ base::ScopedClosureRunner OmniboxPopupPresenterBase::LockForPermissionPrompt(
+@@ -1024,7 +1069,18 @@ base::ScopedClosureRunner OmniboxPopupPresenterBase::LockForPermissionPrompt(
        presenter = popup->presenter();
      }
    }
@@ -159,7 +159,7 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
      return {};
    }
    presenter->SetPermissionPromptShowing(true);
-@@ -818,15 +874,22 @@ void OmniboxPopupPresenterBase::SetPermissionPromptShowing(bool showing) {
+@@ -1042,15 +1098,22 @@ void OmniboxPopupPresenterBase::SetPermissionPromptShowing(bool showing) {
  
  void OmniboxPopupPresenterBase::ResetPermissionPromptShowingState() {
    SetPermissionPromptShowing(false);
@@ -186,7 +186,7 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
      return;
    }
    is_handling_prompt_dismissal_ = true;
-@@ -858,7 +921,8 @@ void OmniboxPopupPresenterBase::OnRequestsFinalized() {
+@@ -1082,7 +1145,8 @@ void OmniboxPopupPresenterBase::OnRequestsFinalized() {
  
  void OmniboxPopupPresenterBase::OnPermissionRequestManagerDestructed() {
    permission_observation_.Reset();
@@ -196,7 +196,7 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
  }
  
  void OmniboxPopupPresenterBase::OnWidgetActivated() {
-@@ -866,5 +930,7 @@ void OmniboxPopupPresenterBase::OnWidgetActivated() {
+@@ -1090,7 +1154,9 @@ void OmniboxPopupPresenterBase::OnWidgetActivated() {
  }
  
  bool OmniboxPopupPresenterBase::IsPermissionPromptPreventingClose() const {
@@ -205,11 +205,13 @@ index 3bc6ea5cbf8a056d676bb55a89bbe481a33b4c18..2fb3182720cd8013916bdd5651d7951f
 +         (requesting_prompt_observation_ &&
 +          requesting_prompt_observation_->IsLocked());
  }
+ 
+ bool OmniboxPopupPresenterBase::IsClosePrevented() const {
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index 1afadef4b066c184350d888bb07692a94c6fa327..94ff2657dab1dd8999fdf61fc3e78eeff120d52f 100644
+index 98dbfe54d8081f9683f91fcedad249095985d711..bec135dbb41cc0c2b1a84e74f9b9f5b2a8e05e6e 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-@@ -205,7 +205,9 @@ class OmniboxPopupPresenterBase
+@@ -237,7 +237,9 @@ class OmniboxPopupPresenterBase
  
    // Protects the visible popup while a prompt is constructed. The returned
    // closure rolls back only this attempt. Release it when creation succeeds.
@@ -220,7 +222,7 @@ index 1afadef4b066c184350d888bb07692a94c6fa327..94ff2657dab1dd8999fdf61fc3e78eef
  
    // Resets prompt showing and dismissal state flags.
    void ResetPermissionPromptShowingState();
-@@ -348,6 +350,11 @@ class OmniboxPopupPresenterBase
+@@ -445,6 +447,11 @@ class OmniboxPopupPresenterBase
                            permissions::PermissionRequestManager::Observer>
        permission_observation_{this};
  
@@ -232,10 +234,10 @@ index 1afadef4b066c184350d888bb07692a94c6fa327..94ff2657dab1dd8999fdf61fc3e78eef
    // Set to true when a permission prompt is added/showing.
    bool is_prompt_showing_ = false;
  
-@@ -445,9 +452,10 @@ class OmniboxPopupPresenterBase
-   // Weak pointer factory for callbacks related to visual state.
-   base::WeakPtrFactory<OmniboxPopupPresenterBase> visual_state_weak_factory_{
-       this};
+@@ -570,9 +577,10 @@ class OmniboxPopupPresenterBase
+   // Invalidated to cancel it.
+   base::WeakPtrFactory<OmniboxPopupPresenterBase>
+       browser_presentation_weak_factory_{this};
 -  // Weak pointer factory for general callbacks.
 +  // Invalidated by permission lifecycle changes that supersede a rollback.
    base::WeakPtrFactory<OmniboxPopupPresenterBase>
@@ -245,7 +247,7 @@ index 1afadef4b066c184350d888bb07692a94c6fa327..94ff2657dab1dd8999fdf61fc3e78eef
  };
  
 diff --git a/chrome/browser/ui/views/permissions/permission_prompt_factory.cc b/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
-index dd90b788d12bedc0915e435c64981d60826135bd..748fcd67165ac8f515cc7e8ca78deb81bbd7d132 100644
+index feb41ec07168d1f2c839e640d734b22eae9251ae..0837a94c26dcca6eb5529e560f3ad103acd5d027 100644
 --- a/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
 +++ b/chrome/browser/ui/views/permissions/permission_prompt_factory.cc
 @@ -31,6 +31,7 @@

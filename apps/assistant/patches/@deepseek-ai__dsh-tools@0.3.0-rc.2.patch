@@ -1,0 +1,188 @@
+diff --git a/lib/shared-DQyaYz78.js b/lib/shared-DQyaYz78.js
+--- a/lib/shared-DQyaYz78.js
++++ b/lib/shared-DQyaYz78.js
+@@ -906,7 +906,7 @@
+ * @throws RangeError when the explicit concurrency override is not a positive integer.
+ */
+ async function executeToolBatch(input, pipeline) {
+-	const { calls: toolCalls, signal, agent, toolStep, maxParallelToolCalls } = input;
++	const { calls: toolCalls, signal, preparationSignal, agent, toolStep, maxParallelToolCalls } = input;
+ 	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
+ 	const settlement = new BatchSettlement(input);
+ 	try {
+@@ -918,6 +918,7 @@
+ 				arguments: parseArguments(block.arguments),
+ 				...agent === void 0 ? {} : { agent },
+ 				...toolStep === void 0 ? {} : { toolStep },
++				...preparationSignal === void 0 ? {} : { preparationSignal },
+ 				signal
+ 			}
+ 		}));
+@@ -927,7 +928,7 @@
+ 			const first = planned[next];
+ 			const mode = pipeline.executionMode(first.exec).kind;
+ 			const group = mode === "parallel" ? planned.slice(next) : [first];
+-			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? 10, group, mode, signal);
++			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? 10, group, mode, signal, preparationSignal);
+ 			next += outcome.consumed;
+ 			concluded ||= outcome.concluded;
+ 			if (outcome.aborted) {
+@@ -957,13 +958,14 @@
+ * returns an aborted outcome. Scheduler failure drains dispatches and rejects
+ * for the owning step to record recovery results.
+ */
+-async function runGroup(pipeline, settlement, maxParallelToolCalls, group, mode, signal) {
++async function runGroup(pipeline, settlement, maxParallelToolCalls, group, mode, signal, preparationSignal) {
+ 	const slots = group.map(() => void 0);
+ 	const callSeqs = group.map(() => void 0);
+ 	let nextToStart = 0;
+ 	let committed = 0;
+ 	let started = 0;
+-	let aborted = signal.aborted;
++	const cannotStart = () => signal.aborted || preparationSignal?.aborted === true;
++	let aborted = cannotStart();
+ 	let concluded = false;
+ 	let schedulerFailure;
+ 	const throwSchedulerFailure = () => {
+@@ -1019,7 +1021,7 @@
+ 			throwSchedulerFailure();
+ 			await commitReady();
+ 			throwSchedulerFailure();
+-			if (signal.aborted) aborted = true;
++			if (cannotStart()) aborted = true;
+ 		}
+ 	};
+ 	try {
+@@ -1030,7 +1032,7 @@
+ 			throwSchedulerFailure();
+ 			await commitReady();
+ 			throwSchedulerFailure();
+-			if (signal.aborted) aborted = true;
++			if (cannotStart()) aborted = true;
+ 			await fillPool();
+ 		}
+ 	} catch (error) {
+@@ -1327,6 +1329,7 @@
+ 		const agent = exec.agent;
+ 		const parent = exec.parent;
+ 		const signal = exec.signal;
++		const preparationSignal = exec.preparationSignal === void 0 ? signal : AbortSignal.any([signal, exec.preparationSignal]);
+ 		let visible;
+ 		let refusal;
+ 		try {
+@@ -1405,6 +1408,7 @@
+ 			...base,
+ 			arguments: args.value
+ 		};
++		Object.defineProperty(execution,"preparationSignal",{value:preparationSignal,enumerable:true,writable:false});
+ 		this.deferredContexts.set(execution, deferredContexts);
+ 		this.contentFinalizers.set(execution, capturedFinalizer);
+ 		this.cancellationStates.set(execution, {
+@@ -1451,7 +1455,7 @@
+ 		const created = this.createExecution(input);
+ 		if (created.kind !== "ready") return created;
+ 		const exec = created.exec;
+-		if (this.callerCancelled(exec)) return {
++		if (exec.preparationSignal.aborted) return {
+ 			kind: "final-result",
+ 			exec,
+ 			result: toolAbortedBeforeDispatchResult()
+@@ -1459,12 +1463,15 @@
+ 		try {
+ 			const carrier = scopeTarget(this.tools, exec.agent);
+ 			const gate = await this.ctx.waterfall(carrier, "tools/pre-execute", exec, () => Promise.resolve({ kind: "allow" }));
++			if (exec.preparationSignal.aborted) return {
++				kind: "post-result", exec, result: toolAbortedBeforeDispatchResult()
++			};
+ 			const askResolution = gate.kind === "ask" ? await this.serviceAsk(exec, gate) : {
+ 				decision: gate,
+ 				approvalCancelled: false
+ 			};
+ 			const { decision } = askResolution;
+-			if (this.callerCancelled(exec) && askResolution.approvalCancelled) return {
++			if (exec.preparationSignal.aborted && askResolution.approvalCancelled) return {
+ 				kind: "post-result",
+ 				exec,
+ 				result: toolAbortedBeforeDispatchResult()
+@@ -1493,7 +1500,7 @@
+ 					})
+ 				};
+ 			}
+-			if (this.callerCancelled(exec)) return {
++			if (exec.preparationSignal.aborted) return {
+ 				kind: "post-result",
+ 				exec,
+ 				result: toolAbortedBeforeDispatchResult()
+@@ -1506,7 +1513,8 @@
+ 			return {
+ 				kind: "final-result",
+ 				exec,
+-				result: toolErrorResult(error)
++				result: !this.callerCancelled(exec) && exec.preparationSignal.aborted
++					? toolAbortedBeforeDispatchResult() : toolErrorResult(error)
+ 			};
+ 		}
+ 	}
+@@ -1541,7 +1549,7 @@
+ 		const wrapperSignal = exec.signal;
+ 		const fused = fuseToolSignals(state.callerSignal, wrapperSignal);
+ 		const signal = fused.signal;
+-		if (isAborted(signal)) {
++		if (isAborted(signal) || exec.preparationSignal.aborted) {
+ 			fused.dispose();
+ 			return toolAbortedBeforeDispatchResult();
+ 		}
+@@ -1572,6 +1580,10 @@
+ 	* @returns whether the result still needs post-execute.
+ 	*/
+ 	async dispatch(exec) {
++		if (exec.preparationSignal.aborted) return {
++			kind: "post-result",
++			result: this.cancellationResult(exec)
++		};
+ 		try {
+ 			const mutableExec = exec;
+ 			const carrier = scopeTarget(this.tools, exec.agent);
+@@ -1716,7 +1728,7 @@
+ 			callId: exec.callId,
+ 			...ask.reason !== void 0 ? { reason: ask.reason } : {},
+ 			...ask.displayReason !== void 0 ? { displayReason: ask.displayReason } : {},
+-			signal: exec.signal
++			signal: exec.preparationSignal
+ 		});
+ 		switch (outcome) {
+ 			case "allowed-once": return {
+diff --git a/lib/types/contracts.d.ts b/lib/types/contracts.d.ts
+--- a/lib/types/contracts.d.ts
++++ b/lib/types/contracts.d.ts
+@@ -259,6 +259,7 @@
+     readonly parent?: ToolCallParent;
+     /** Required caller-owned cancellation for this invocation. */
+     readonly signal: AbortSignal;
++    readonly preparationSignal?: AbortSignal;
+ }
+ /**
+  * The program execution a nested call runs under, carried by its
+diff --git a/lib/types/events.d.ts b/lib/types/events.d.ts
+--- a/lib/types/events.d.ts
++++ b/lib/types/events.d.ts
+@@ -8,7 +8,7 @@
+          * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;
+          * `cancel` selects the canonical pre-dispatch cancellation result, and missing
+          * approval support turns `ask` into denial. Async gates must observe
+-         * `exec.signal`; the registry rechecks cancellation after they settle but
++         * `exec.preparationSignal ?? exec.signal`; the registry rechecks cancellation after they settle but
+          * never abandons their promise.
+          * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
+          * @param exec - the pending call (name, parsed arguments, caller agent).
+diff --git a/lib/types/registry.d.ts b/lib/types/registry.d.ts
+--- a/lib/types/registry.d.ts
++++ b/lib/types/registry.d.ts
+@@ -50,6 +50,7 @@
+ export interface ToolBatchInput {
+     readonly calls: readonly ToolCallBlock[];
+     readonly signal: AbortSignal;
++    readonly preparationSignal?: AbortSignal;
+     /**
+      * Positive integer limiting how many concurrency-safe calls of this batch run
+      * at once; program call limits remain separate. Undefined allows

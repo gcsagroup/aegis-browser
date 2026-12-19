@@ -1,5 +1,6 @@
 import {uiText} from '../ui-locale.ts';
 import { BROWSER_CAPTURE_RECEIPT, BROWSER_EVIDENCE_PROJECTION, BROWSER_TURN_SCHEMA, BROWSER_TURN_SECTION } from '../browser/turn-context.ts';
+import {decodeBrowserModelContext} from '../browser/model-context.ts';
 import type { BrowserDocument } from '../browser/context.ts';
 import { parseCaptureDocument } from '../browser/capture.ts';
 import { faviconDataUrl } from '../browser/favicon.ts';
@@ -128,7 +129,7 @@ export function browserContextNotice(source: unknown): BrowserContextNotice | un
   const invalid = { label: uiText('evidence.invalid'), details: '', invalid: true as const };
   if (!object(section) || typeof section.text !== 'string' || section.text.length > 262_144) return invalid;
   let payload: unknown;
-  try { payload = JSON.parse(section.text); } catch { return invalid; }
+  try { payload = decodeBrowserModelContext(JSON.parse(section.text)); } catch { return invalid; }
   // Model projection may omit duplicated text; the full capture receipt on the
   // same turn's original user source supplies human history, not evidence claims.
   if (receipt === undefined && object(payload) && payload.evidenceProjection === BROWSER_EVIDENCE_PROJECTION) return;

@@ -52,7 +52,19 @@ export async function captureWorkspaceViewport(transport:(method:WorkspaceScreen
   };
   try{
     checkCurrent();signal.throwIfAborted();
-    const raw=await transport('context/workspace-screenshot-begin',target,signal);
+    // UI previews and model pixels share Native's bounded capture slots. An
+    // explicit refusal of begin allocated no pixel lease, so this read may
+    // wait for that slot. Never retry an admitted capture, an unknown delivery,
+    // a changed owner, or any input. All waits share the original deadline.
+    let raw:unknown;
+    for(let attempt=0;;attempt++){
+      checkCurrent();signal.throwIfAborted();
+      try{raw=await transport('context/workspace-screenshot-begin',target,signal);break;}
+      catch(error){
+        if(!(error instanceof NativeChannelError)||error.code!=='unavailable'||error.delivery!=='refused'||attempt>=5)throw error;
+        await delay(100*2**attempt,undefined,{signal});
+      }
+    }
     // A recognizable identity is cleanup evidence, not a valid admission ACK.
     if(object(raw)&&typeof raw.captureId==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(raw.captureId))captureId=raw.captureId;
     if(!object(raw)||!exact(raw,['captureId'])||!captureId)throw invalid();

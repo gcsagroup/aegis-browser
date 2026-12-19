@@ -8,6 +8,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 }
 
 export interface AssistantClientServices {
+  readonly catalog: Context['remote']['models']['catalog'];
   readonly connection: ConnectionHandle;
   readonly sessions: ISessions;
   readonly fileUpload: FileUploadService;
@@ -18,7 +19,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /** The official Client graph owns creation, activation, synchronization and teardown. */
-export const inject = ['connection', 'sessions', 'fileUpload'];
+export const inject = ['connection', 'sessions', 'fileUpload', 'remote', 'remote.models'];
 
 /** Product entry loaded by DSH's official ModuleLoader, without a second Client root. */
 export function apply(context: Context): void {
@@ -28,5 +29,5 @@ export function apply(context: Context): void {
   if (connection === undefined || sessions === undefined || fileUpload === undefined) {
     throw new Error('Assistant requires the official Client Connection and Session services');
   }
-  context.provide('assistantClient', Object.freeze({ connection, sessions, fileUpload }));
+  context.provide('assistantClient', Object.freeze({ connection, sessions, fileUpload, catalog: () => context.remote.models.catalog() }));
 }

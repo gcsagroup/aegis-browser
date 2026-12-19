@@ -121,7 +121,9 @@ test('the built app preserves complete compact text across session switches, col
   await reopened.wait(() => !reopened.button('send').disabled && !!reopened.element('composer').querySelector('.text-block'), 'cold complete draft ready');
   assert.equal(reopened.input.value, ''); assert.equal((await textDrafts(h.host).read(a)).text, expected);
   reopened.button('send').click(); await started.promise;
-  reopened.element('composer').querySelector<HTMLButtonElement>('.text-block-remove')!.click(); reopened.edit('接纳期间的新问题');
+  assert.equal(reopened.element('composer').querySelector('.text-block'), null);
+  assert.equal(reopened.input.value, '');
+  reopened.edit('接纳期间的新问题');
   await reopened.wait(async () => (await textDrafts(h.host).read(a)).text === '接纳期间的新问题', 'new revision saved before old acceptance');
   release.resolve();
   await reopened.wait(() => h.model.calls.some(call => call.messages.some(message => message.source?.kind === 'user'
@@ -186,19 +188,35 @@ test('a late official acceptance clears A without deleting newer B in the same e
   assert.equal(page.input.value, '后来输入B'); assert.equal((await textDrafts(h.host).read(page.sessionId)).text, '后来输入B');
 });
 
-test('a new image added while A awaits acceptance protects the whole newer editor draft', { timeout: 35_000 }, async t => {
+for (const nextText of ['', '下一条']) test('late receipt preserves a new image with ' + (nextText ? 'new text' : 'no text') + ' across restart', { timeout: 35_000 }, async t => {
   const h = await setup(t), started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); h.releaseOnClose(() => release.resolve());
+  const database = new IDBFactory();
   let uploads = 0;
   const page = await h.open(undefined, { async beforeRequest(request) {
     if (request.url.includes('/bridge/api/session/upload')) ++uploads;
     if (request.url.endsWith('/bridge/api/session/prompt')) { started.resolve(); await release.promise; }
-  } });
+  } }, database);
   page.edit('A原文字'); await page.wait(() => !page.button('send').disabled, 'A send enabled'); page.button('send').click(); await started.promise;
+  assert.equal(page.input.value, '');
+  if (nextText) page.edit(nextText);
   pastedImage(page);
   await page.wait(async () => page.element('image-items').children.length === 1 && (await textDrafts(h.host).read(page.sessionId)).imageIds.length === 1, 'new unsent image has its own snapshot');
   release.resolve(); await page.wait(() => page.rows('assistant').includes('fixture-answer-1') && page.button('stop').hidden, 'older A accepted');
-  assert.equal(page.input.value, 'A原文字'); assert.equal(page.element('image-items').children.length, 1);
-  assert.equal((await textDrafts(h.host).read(page.sessionId)).text, 'A原文字'); assert.equal(uploads, 0);
+  assert.equal(page.input.value, nextText);
+  assert.equal(page.element('image-items').children.length, 1);
+  const id = page.sessionId, saved = await textDrafts(h.host).read(id);
+  assert.equal(saved.text, nextText);
+  assert.equal(saved.imageIds.length, 1);
+  assert.equal(uploads, 0);
+  assert.equal(h.model.calls.length, 1);
+  assert.ok(h.model.calls[0]!.messages.some(m => m.source?.kind === 'user'
+    && m.content.some(b => b.type === 'text' && b.text === 'A原文字')));
+  await h.restart();
+  const reopened = await h.open(id, {}, database);
+  await reopened.wait(() => reopened.element('image-items').children.length === 1, 'unsent image restored');
+  assert.equal(reopened.sessionId, id);
+  assert.equal(reopened.input.value, nextText);
+  assert.deepEqual((await textDrafts(h.host).read(id)).imageIds, saved.imageIds);
 });
 
 test('draft write failure still allows ordinary chatting and uses a distinct post-send cleanup notice', { timeout: 35_000 }, async t => {

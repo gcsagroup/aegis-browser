@@ -15,12 +15,13 @@ async function setup(t: TestContext) {
   const listeners = new Set<() => void>();
   const face = (getSnapshot: () => unknown) => ({getSnapshot,subscribe(callback: () => void) {listeners.add(callback);return () => listeners.delete(callback);}});
   const faces = {modelSelection:face(() => ({next:selection})),inbox:face(() => inbox)};
-  const owner = {sessionId:'session-controlled',session:{getSnapshot:() => ({running,pendingSubmissions:echoes}),projections:{faceOf:(key: keyof typeof faces) => faces[key]}},ctx:{remote:{session:{
-    modelCatalog:async () => ({ok:true,value:{groups:[{id:'p',name:'Provider',models:[{id:'m',name:'Model',reasoning:{efforts:['low','high'].map(id => ({id,name:id}))}},...alternative?[{id:'n',name:'Alternative'}]:[]]}],default:current,failures:[]}}),
+  const owner = {sessionId:'session-controlled',session:{getSnapshot:() => ({running,pendingSubmissions:echoes}),projections:{faceOf:(key: keyof typeof faces) => faces[key]}},ctx:{remote: { models: {
+    catalog:async () => ({ok:true,value:{groups:[{id:'p',name:'Provider',models:[{id:'m',name:'Model',reasoning:{efforts:['low','high'].map(id => ({id,name:id}))}},...alternative?[{id:'n',name:'Alternative'}]:[]]}],default:current,failures:[]}}),
+  }, session: {
     selectModel:async (request: typeof current) => {++saves;selection={provider:request.provider,model:request.model,reasoningEffort:request.reasoningEffort};for(const listener of [...listeners])listener();return {ok:true,value:{selected:selection}};},
   }}}} as unknown as SessionBinding;
   const sessions = {retain:() => ({ready:Promise.resolve(owner),release(){}})} as unknown as ISessions;
-  const picker = createModelPicker({button:dom.window.document.getElementById('model') as HTMLButtonElement,panel:dom.window.document.getElementById('panel')!,sessions,busy:() => false,available:() => true,changed(){},opened(){}});
+  const picker = createModelPicker({catalog: () => owner.ctx.remote.models.catalog(), button:dom.window.document.getElementById('model') as HTMLButtonElement,panel:dom.window.document.getElementById('panel')!,sessions,busy:() => false,available:() => true,changed(){},opened(){}});
   picker.bind(owner);await tick();
   const stage = () => {dom.window.document.getElementById('model')!.click();dom.window.document.querySelector<HTMLButtonElement>('[data-effort="high"]')!.click();};
   t.after(() => {picker.dispose();dom.window.close();});

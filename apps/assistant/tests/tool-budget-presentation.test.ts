@@ -23,13 +23,13 @@ test('the owned budget fact has one short status, no user bubble or internal ins
   assert.equal(projected.progressText, '正在整理已有结果…');
   const rows = projected.rows.filter(row => row.kind === 'turn');
   assert.equal(rows.length, 1);
-  assert.equal(rows[0]?.budgetNotice, '本轮操作正在收尾。');
+  assert.equal(rows[0]?.budgetNotice, '正在整理已有结果…');
   const retry = event('llm/retry', {turn: 1, step: 21, retryId: 'closing-retry', retry: 1,
     maxRetries: 1, mode: 'normal', failure: {code: 'TIMEOUT'}}, 6);
   assert.match(projectTranscript([...input, retry]).progressText, /模型.*超时.*重试/,
     'closing state cannot conceal an actual provider retry');
   const exported = conversationText(input);
-  assert.match(exported, /本轮操作正在收尾/);
+  assert.match(exported, /正在整理已有结果/);
   assert.doesNotMatch(exported, /操作达到上限|已用 20|上限 20/);
   assert.doesNotMatch(exported, /INTERNAL|aegis-tool-budget|limit|used/);
   assert.deepEqual(projectTranscript(structuredClone(input)), projected, 'a restored event window projects the same persisted fact');
@@ -47,7 +47,7 @@ test('budget evidence belongs to the exhausted turn tail and cannot taint the ne
   assert.equal(notices.length, 1);
   assert.equal(notices[0]?.kind === 'turn' && notices[0].turn, 1);
   assert.doesNotMatch(projected.progressText, /上限|收尾/);
-  assert.equal(conversationText(input).match(/本轮操作已收尾，可继续任务。/g)?.length, 1);
+  assert.equal(conversationText(input).match(/本轮操作已达上限，可发送“继续”。/g)?.length, 1);
   assert.match(conversationText(input), /模型未完成收尾答复/);
 });
 
@@ -60,7 +60,7 @@ test('only the latest ended turn with its own earlier Host budget fact can conti
   assert.equal(continuableTurnBoundary(entries(complete)), ended);
   assert.equal(continuableTurnBoundary(entries(structuredClone(complete)))?.data.turn, 1, 'history derives the same continuation');
   const projected = projectTranscript(complete);
-  assert.equal(projected.rows.find(r => r.kind === 'turn')?.budgetNotice, '本轮操作已收尾，可继续任务。');
+  assert.equal(projected.rows.find(r => r.kind === 'turn')?.budgetNotice, '本轮操作已达上限，可发送“继续”。');
   assert.equal(continuableTurnBoundary(entries([start, user('imitation', '操作达到上限。' + JSON.stringify(source), 3), ended])), undefined);
   for (const bogus of [{...source, turn: 2}, {...source, limit: 1.5}, {...source, kind: 'user'}]) {
     const invalid = event('user/message', {source: bogus, content: []}, 4);
@@ -95,4 +95,14 @@ test('only valid structured Host budget facts can project a budget state', () =>
   const contextual = event('user/message', {source: {...source, reason: 'context-budget'}, content: []}, 4);
   assert.equal(projectTranscript([start, first, contextual, step]).progressText,
     '操作已停止：上下文余量不足。正在整理结果…');
+});
+
+test('a truncated final answer after the step budget has one continuation notice',()=>{
+  const input=[start,first,fact,step,event('assistant/message',{turn:1,step:21,message:{content:[{type:'text',text:'partial'}]}},6),
+    event('turn/end',{turn:1,reason:{kind:'max-tokens'}},7)];
+  const row=projectTranscript(input).rows.find(r=>r.kind==='turn');
+  assert.equal(row?.budgetNotice,undefined);
+  assert.equal(row?.notice,'回复中断，发送“继续”可接着处理。');
+  assert.equal(conversationText(input).match(/继续/g)?.length,1);
+  assert.match(conversationText(input),/partial/);
 });

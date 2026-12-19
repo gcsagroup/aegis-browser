@@ -369,7 +369,7 @@ index 8552a34d1a2ce118357d46d0dfc2d0bb6112cfc9..3b10ab73494209bbca6ef7e761d64bda
    </ul>` : ''}`;
  }
 diff --git a/components/webui/chrome_urls/resources/app.ts b/components/webui/chrome_urls/resources/app.ts
-index a8e80b4902b73feb3c27a482129cd0271fe2ef7c..ab3c7eed3570c970b92d1bea8cc7546783a9bf7f 100644
+index 1fbdbc2e156a2e058c26367a5864d203240bfadd..be1099d7abacf1706fa364b544dd41eda667377d 100644
 --- a/components/webui/chrome_urls/resources/app.ts
 +++ b/components/webui/chrome_urls/resources/app.ts
 @@ -144,6 +144,11 @@ export class ChromeUrlsAppElement extends CrLitElement {

@@ -117,7 +117,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 third_party/blink/renderer/core/frame/site_formatting.h
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-index f5f10120310e2c560c92fa6e08553525bf51ee92..840591b88bab8407d72b2cc724f3e4804fcdc924 100644
+index ad8bdd5a0158b05bc8645fed23f00cd3e5aacc87..48bd4d6c8a11ebb0a71af39d921050eedc195abe 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 @@ -383,6 +383,21 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
@@ -237,7 +237,7 @@ index f5f10120310e2c560c92fa6e08553525bf51ee92..840591b88bab8407d72b2cc724f3e480
          List<String> getOriginsWithFileSystemAccessGrants(Profile profile);
  
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
-index 34e99088425d52621aa6b8935c1669183357440b..eea9600f0a9dd400f4fafc23e2ba09bdc44231e7 100644
+index 4de5939da4edaac599cb5a03fbcaa77c7dea4b71..89ae1758198f0ef9cfbe86d4e0b5c08daeeb3451 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
 @@ -32,6 +32,7 @@ import android.view.View.OnLayoutChangeListener;
@@ -369,7 +369,7 @@ index 34e99088425d52621aa6b8935c1669183357440b..eea9600f0a9dd400f4fafc23e2ba09bd
          mToolbar.onTabOrModelChanged();
          checkIfNtpLoaded();
 diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
-index 5c648c285e2a2eb7f984723861bde17dfdd8e6ac..9e50ccf8fc422c4c3ac89b685a38a5ec2493ab28 100644
+index d7fc9defa077e2724ff02ecdd30246fa615bbc2c..64f68dca79261c0cb21a4141e8b40579896815c6 100644
 --- a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
 +++ b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
 @@ -1077,7 +1077,7 @@ public class PageInfoViewTest {
@@ -952,7 +952,7 @@ index 3218940ab89a4ad1017fc013a46790fb7ab48b73..4bf99cf89b3e4edf3dc4ad093b16ecd6
  
  DEFINE_JNI(ChromeSiteSettingsDelegate)
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 25252962867d6cc473a1c9579cf398e8684cbcd9..fb2227e35877b5a460f15da6d910a68cccb8e361 100644
+index 9c672c74f2f2e4c7562267a9638187ed167d92b5..04041b2b1faf247926c1d048bf362e81bb2afb9d 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -6269,9 +6269,9 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
@@ -1063,7 +1063,7 @@ index 9e1f21d5a0c8ec9cdf75ca8a24c30adadd16af0c..01f3f8c4f29f26aff11c011cbd6c4f24
              android:id="@+id/optional_button_stub"
              android:inflatedId="@+id/optional_toolbar_button_container"
 diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_tablet.xml b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_tablet.xml
-index f694a9b540081aba865e38445589a8dfb2a5f5df..c7b5b5875ca1b0eafddd8b1ed2a9d059a3062ba8 100644
+index 48d5fca22fdf099d263f5d70c982a6dd7a93c442..6e4e729538e24dd047a27b0fbdb1524084ccf86a 100644
 --- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_tablet.xml
 +++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_tablet.xml
 @@ -88,6 +88,13 @@ found in the LICENSE file.
@@ -2654,7 +2654,7 @@ index 0000000000000000000000000000000000000000..65d40abd5ad0acf1a90273044ae2ce57
 +    }
 +}
 diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-index 2e100527e3ff8dc4d94a9e8240de31a859cc3216..c74b250703759af4e6cfb7c2c50ba093fbeb8b80 100644
+index 6acb710e6f035b121bcf16764aea49dfe8564a9f..22e14f66df2a74a9c0ba29cd2d3d4fcd52661b68 100644
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 @@ -38,6 +38,35 @@ public interface SiteSettingsDelegate {
@@ -2736,7 +2736,7 @@ index 3d84cca011bf98a998bd12ce6d3e04e489c3eca3..029f2db8c8ee6f7c188cab81e057f697
  
      private void launchSubpage() {
 diff --git a/components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2CredentialRequest.java b/components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2CredentialRequest.java
-index ff61d9c2a7bb7fe70f65268d429c40968cf91fec..70373e1020d9081f6b890d5cdd061c9e5a8a78d8 100644
+index ee0d918bf243432406c6c36afe70ecde9d0c7186..2e3202bffc2aaa21b083c83e8cd1a2f4911913d9 100644
 --- a/components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2CredentialRequest.java
 +++ b/components/webauthn/android/java/src/org/chromium/components/webauthn/Fido2CredentialRequest.java
 @@ -943,7 +943,11 @@ public class Fido2CredentialRequest implements WebauthnBrowserBridge.Provider {
@@ -2830,7 +2830,7 @@ index 290ef62a0fd988b4a9e9aab92a335ca01fe3eed9..60aa92effb0af3ed56b5201382a9fe8c
  
      @Test
 diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
-index 0901f2dd45cfe87331dcd8cab60fb0a7fa924ff1..2a5f762315aed997a8d818a16bd118a3ae0504a8 100644
+index efe415ed1c587393e623cba393e639ef3c74957f..85842c95f2ac6f794c2ea2f1a29966b53000e6d8 100644
 --- a/content/browser/geolocation/geolocation_service_impl.cc
 +++ b/content/browser/geolocation/geolocation_service_impl.cc
 @@ -4,21 +4,26 @@
@@ -3112,10 +3112,10 @@ index 7a7b44dc7d50e0b21812277c4505064e271bca31..01cfc1aa2002bbfb0bc3bc15525f6034
    CreateEmbeddedFrameAndGeolocationService(
        /*allow_via_permissions_policy=*/true);
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index ff548ff15aefc23dc6861175de6f157c1b2d0307..d53436ec4810931face6b8ed5b398222d564abe5 100644
+index fdaacb4d2a19f4c4b30332113bbf24c130a6dd33..c4b02ab1aa2c3572b81dba19f1c421b99cfcd405 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -2209,8 +2209,7 @@ NavigationRequest::NavigationRequest(
+@@ -2211,8 +2211,7 @@ NavigationRequest::NavigationRequest(
      }
  
      headers.AddHeadersFromString(begin_params_->headers);
@@ -3125,8 +3125,8 @@ index ff548ff15aefc23dc6861175de6f157c1b2d0307..d53436ec4810931face6b8ed5b398222
        const std::string selected =
            SelectedSiteContentLanguage(browser_context, common_params_->url);
        if (!selected.empty()) {
-@@ -6948,8 +6947,7 @@ void NavigationRequest::OnRedirectChecksComplete(
-     headers_update_params.modified_headers.MergeFrom(accept_language_headers);
+@@ -6945,8 +6944,7 @@ void NavigationRequest::OnRedirectChecksComplete(
+     }
    }
  
 -  if (frame_tree_node_->IsOutermostMainFrame() &&
@@ -3332,7 +3332,7 @@ index 721bf7f48915a5457aa071a1d5f48dc458604264..c197afce267dd75ad03448b3b642b18e
  
    // If we allocated a process, WorkerProcessHandle has to be created before
 diff --git a/content/browser/worker_host/shared_worker_host.cc b/content/browser/worker_host/shared_worker_host.cc
-index e20a1d34cd4e1b3feb7ea861047c2334020f362e..52c12f71eeae5c8ed0de7afa1b9e4c41d68afc47 100644
+index bff93b818355e06f1336651220a09527583f9df2..4e3a2ae9254112a2856b430069975ff6b3403b24 100644
 --- a/content/browser/worker_host/shared_worker_host.cc
 +++ b/content/browser/worker_host/shared_worker_host.cc
 @@ -411,14 +411,18 @@ void SharedWorkerHost::Start(
@@ -3357,7 +3357,7 @@ index e20a1d34cd4e1b3feb7ea861047c2334020f362e..52c12f71eeae5c8ed0de7afa1b9e4c41
    // Set up content settings interface.
    mojo::PendingRemote<blink::mojom::WorkerContentSettingsProxy>
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 728c360fc0a839c4beb76155c9d5fbe0d5394a0f..683f27ef465b676f93a05650de69ec5ad106ed13 100644
+index 84d29fe034ebe2ca899fd94e61411feb7e8a695e..03e9aa7d509c0863a8541f12acf32faf488cab78 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -426,6 +426,8 @@ source_set("browser_sources") {
@@ -3370,7 +3370,7 @@ index 728c360fc0a839c4beb76155c9d5fbe0d5394a0f..683f27ef465b676f93a05650de69ec5a
      "site_instance_process_assignment.h",
      "site_instance_process_creation_client.cc",
 diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
-index 711fced58494d94f3c8b266e9d9abbf5c542bb9d..d852d0f2ee90884ccdd01e1f8c8b8bd0a626e796 100644
+index a131ddea492809e7d77809b66c406d994d31d34f..5fcc0d72599929ae2df6c3e2a060cdbc26ba6553 100644
 --- a/content/public/browser/reduce_accept_language_controller_delegate.h
 +++ b/content/public/browser/reduce_accept_language_controller_delegate.h
 @@ -8,8 +8,16 @@
@@ -3393,26 +3393,11 @@ index 711fced58494d94f3c8b266e9d9abbf5c542bb9d..d852d0f2ee90884ccdd01e1f8c8b8bd0
 @@ -19,6 +27,7 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
  
    // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
-   virtual std::string GetSiteContentLanguage(const url::Origin& origin);
-+  virtual std::string GetSiteTimeZone(const url::Origin& origin);
+   virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
++  virtual std::string GetSiteTimeZone(const url::Origin& origin) { return {}; }
  
    // Get which language was persisted for the given origin, if any.
    virtual std::optional<std::string> GetReducedLanguage(
-diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
-index 06768880662e1d197fc41909c362530a8f0adbad..999b196de69f27ad301ca110a057f3849256631c 100644
---- a/content/public/browser/reduce_accept_language_utils.cc
-+++ b/content/public/browser/reduce_accept_language_utils.cc
-@@ -46,6 +46,10 @@ std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
-     const url::Origin& origin) {
-   return {};
- }
-+std::string ReduceAcceptLanguageControllerDelegate::GetSiteTimeZone(
-+    const url::Origin& origin) {
-+  return {};
-+}
- 
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
-     default;
 diff --git a/content/public/browser/site_geolocation_pin.cc b/content/public/browser/site_geolocation_pin.cc
 new file mode 100644
 index 0000000000000000000000000000000000000000..534046038f1ab83849bacf9390b18c1068b4d444
@@ -3535,7 +3520,7 @@ index 0000000000000000000000000000000000000000..9513bf6a1237c311f39f3a87ee68721b
 +
 +#endif  // CONTENT_PUBLIC_BROWSER_SITE_GEOLOCATION_PIN_H_
 diff --git a/media/BUILD.gn b/media/BUILD.gn
-index e28543530b9d51579ed2be79953caca68fcf363e..48a1325b9df1044e4d60e3b132c540f46886f067 100644
+index 9cc1dabfb634b4a5cf34f44a194763caf8678416..642ace39d8f63d0c2229bf7e231ee11f96f9dff0 100644
 --- a/media/BUILD.gn
 +++ b/media/BUILD.gn
 @@ -27,6 +27,7 @@ buildflag_header("media_buildflags") {
@@ -3608,7 +3593,7 @@ index 292e8939dcbda356500411c4b3902f14d109b0fd..7773185986c72ffc70a2830cbf2f47f9
          // TODO(liberato): Should we insist on software here?
          CodecCreationInfo info = createDecoder(mime, isSecure ? CodecType.SECURE : CodecType.ANY);
 diff --git a/media/base/android/media_codec_util.cc b/media/base/android/media_codec_util.cc
-index 7780065a459c6aaa9a91879aa6ad69df23cff945..62ce2b764f82c901a2222fca0a78cfa9077088d6 100644
+index f3bbe0e334b01ff43931e7cde3ccf54c76aea14c..9031446cf3719e602863f08ca7861b6244fea804 100644
 --- a/media/base/android/media_codec_util.cc
 +++ b/media/base/android/media_codec_util.cc
 @@ -110,13 +110,15 @@ static int32_t JNI_MediaCodecUtil_EstimateVideoMaxInputSize(
@@ -3656,7 +3641,7 @@ index f9221256f14afb02f6cdcb8b2888b2735f3fb25f..71968b97c56d26f6dc5c1d4b0b7407d7
    // Returns a vector of supported codecs profiles and levels.
    //
 diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
-index efc7246c8cd3eb05e245c2ee97f616bb1b630c55..49b31f2e500feb1f54061f2e33d90fbf796d7de3 100644
+index c68f663fb60d03b9f85f2ff1b92d49f273a2e3e1..47d8cbe98e4ca583c22c27a6b5584d72bebe8443 100644
 --- a/media/base/supported_types.cc
 +++ b/media/base/supported_types.cc
 @@ -294,9 +294,11 @@ bool IsDecoderAV1Supported(const VideoType& type) {
@@ -3696,7 +3681,7 @@ index efc7246c8cd3eb05e245c2ee97f616bb1b630c55..49b31f2e500feb1f54061f2e33d90fbf
      return true;
    }
 diff --git a/media/base/supported_types_unittest.cc b/media/base/supported_types_unittest.cc
-index 689324b907585871878b8c106eb0fef3c4aa6707..4d7ecbb061846cef5b724e335c6c3e5d0837e713 100644
+index e2fc4bd0851d9571c2fb9922f6992bd059843f9e..e21b0829cd833d54fbd5925e2911886d78507371 100644
 --- a/media/base/supported_types_unittest.cc
 +++ b/media/base/supported_types_unittest.cc
 @@ -24,7 +24,32 @@ const bool kPropCodecsEnabled = true;
@@ -4331,7 +4316,7 @@ index 7dd8d7934f67b1f8a012d1b94e6de1b318aa3982..f4dd740bb6c4215b96310253917193a4
    FFmpegAACBitstreamConverter converter(&test_parameters_);
  
 diff --git a/media/filters/ffmpeg_demuxer.cc b/media/filters/ffmpeg_demuxer.cc
-index 9cc8e291a7346900a648571ef78e1eda73bc4afa..ed855cbc0738768f1966fc65fbea58e9e2d2bfd6 100644
+index 5db07aa59b9fbcf422260d9867c5ff52db67baac..574c1578959bc949336a8abd777b521768cd6efe 100644
 --- a/media/filters/ffmpeg_demuxer.cc
 +++ b/media/filters/ffmpeg_demuxer.cc
 @@ -764,7 +764,9 @@ void FFmpegDemuxerStream::InitBitstreamConverter() {
@@ -4371,7 +4356,7 @@ index 5d33541e9ca2bf4fa58b266e7f55f6c17c94499e..02f1996f6f455c5481a8037897efd959
    // that are used to generate the ADTS header.
    uint8_t profile_ = 0;
 diff --git a/media/media_options.gni b/media/media_options.gni
-index dd17545146963fe1b7878190e4235f0bbe4b5720..96656d4cc4302ecd2f933d65b80d71d2f0caf34b 100644
+index 7f05ffcb3234acab5a2b27fdaf01f5218eb5f38d..701a837ef82113689a6cb13fb7efb0dcb67af62d 100644
 --- a/media/media_options.gni
 +++ b/media/media_options.gni
 @@ -22,6 +22,9 @@ is_cast_media_device = is_castos || is_cast_android
@@ -4385,7 +4370,7 @@ index dd17545146963fe1b7878190e4235f0bbe4b5720..96656d4cc4302ecd2f933d65b80d71d2
    # using dlopen. This helps with automated detection of ABI mismatches and
    # prevents silent errors.
 diff --git a/media/mojo/services/gpu_mojo_media_client_android.cc b/media/mojo/services/gpu_mojo_media_client_android.cc
-index 3f4b1db3e03eac22dd176a49be1762324573c6d1..3ab93e37c96b2b5a9d98e4e242c04a65dcfef873 100644
+index a17e6c046bc4d265e36cff06c8c22ec392812bda..9a1e101cda5709a4efed2a0e096e5408a5a399b1 100644
 --- a/media/mojo/services/gpu_mojo_media_client_android.cc
 +++ b/media/mojo/services/gpu_mojo_media_client_android.cc
 @@ -9,6 +9,7 @@
@@ -4419,7 +4404,7 @@ index 3f4b1db3e03eac22dd176a49be1762324573c6d1..3ab93e37c96b2b5a9d98e4e242c04a65
    }
  
 diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
-index 3a21525799770a22c86d9811962bee5dcb1ed280..bd6f62ca598105688a533d376452bfd1213febb1 100644
+index 0fdadbd675109626fa474728bc52f43a21b17cdb..9f833e909bfdd45d5e97e5bb297cdb4ab388ae0e 100644
 --- a/media/renderers/default_decoder_factory.cc
 +++ b/media/renderers/default_decoder_factory.cc
 @@ -82,6 +82,16 @@ void DefaultDecoderFactory::CreateAudioDecoders(
@@ -4728,7 +4713,7 @@ index 237899e63e140c5a7d0079b66a2418490b611062..971e6576ff9f449730e6857c09a6aa2c
  };
  
 diff --git a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
-index 57c48e2ca9a775ebb17b236dc7757efd2b0f460c..5596e3a5cb76b6a2f84bd1355643c3b17b719c27 100644
+index b5a48e7bf7fecb4cc1dc595b5d3a3048871caee2..3fa2507961bed689701b14102d46676601f02fba 100644
 --- a/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
 +++ b/third_party/blink/renderer/bindings/core/v8/local_window_proxy.cc
 @@ -52,6 +52,7 @@
@@ -4782,7 +4767,7 @@ index 27bb83454fbfd17afb547816a6519526ce2e18e7..395e3e511a35269b91dd6b163b32a452
  
  uint64_t AudioNoiseForSample(uint64_t token, size_t sample_index) {
 diff --git a/third_party/blink/renderer/core/frame/build.gni b/third_party/blink/renderer/core/frame/build.gni
-index dd0897178c147e25c29bbfd7043f66bee18eefa0..dd4368b90e5d00d11899d436ca0ca9808cc4876b 100644
+index d288038be972c1d3c796f397ced97806d1d1e24c..2a1b59b0e9a6f52d2f57cf3196bce297cc537c8d 100644
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
 @@ -123,6 +123,7 @@ blink_core_sources_frame = [
@@ -4905,10 +4890,10 @@ index 72964f48db103e3588dd5d118c5252af121f737d..3ed2d73afed58d2fa8610f13b4da3eda
  }
  
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
-index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..f58faac47fba0e15b31f08df13461a91788b2d02 100644
+index a333624eaee89ea77da398bb4ef27059a05df9f0..ba8c6f807c77a0a95fa06ce8788f54678407e4b6 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_language.cc
-@@ -34,11 +34,13 @@ NavigatorLanguage::NavigatorLanguage(ExecutionContext* execution_context)
+@@ -33,11 +33,13 @@ NavigatorLanguage::NavigatorLanguage(ExecutionContext* execution_context)
      : execution_context_(execution_context) {}
  
  AtomicString NavigatorLanguage::language() {
@@ -4923,7 +4908,7 @@ index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..f58faac47fba0e15b31f08df13461a91
    return languages_;
  }
  
-@@ -53,7 +55,8 @@ bool NavigatorLanguage::IsLanguagesDirty() const {
+@@ -52,7 +54,8 @@ bool NavigatorLanguage::IsLanguagesDirty() const {
    probe::ApplyAcceptLanguageOverride(execution_context_,
                                       &accept_languages_override);
  
@@ -4933,17 +4918,17 @@ index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..f58faac47fba0e15b31f08df13461a91
  }
  
  void NavigatorLanguage::SetLanguagesDirty() {
-@@ -88,6 +91,8 @@ void NavigatorLanguage::EnsureUpdatedLanguage() {
-             network::features::kReduceAcceptLanguage)) {
-       languages_ = Vector<String>({languages_.front()});
-     }
+@@ -77,6 +80,8 @@ void NavigatorLanguage::EnsureUpdatedLanguage() {
+ 
+   if (languages_dirty_) {
+     languages_ = ParseAndSanitize(GetAcceptLanguages());
 +    // 读取单个语言后，JS 绑定仍需在下一次读取列表时更新冻结数组。
 +    binding_languages_dirty_ = true;
      languages_dirty_ = false;
    }
  }
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.h b/third_party/blink/renderer/core/frame/navigator_language.h
-index c57878454058aa751c13930db1927556995f8ef4..0f1900282940cc2b40d67714f0c9572c6e3826f3 100644
+index a0cc6fe2d055cc20e94ab3d4de0417c08a1af3e6..41f89e42f0678fec2ee22ac11f5aee96ec0cb2c8 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.h
 +++ b/third_party/blink/renderer/core/frame/navigator_language.h
 @@ -36,6 +36,7 @@ class CORE_EXPORT NavigatorLanguage : public GarbageCollectedMixin {
@@ -5025,22 +5010,8 @@ index b5443c323a4e79c18769350333474edce66db505..a72570abd8c607682566f5fef154abaf
    std::optional<ResourceRequestBlockedReason> CanRequest(
        ResourceType,
        const ResourceRequest&,
-diff --git a/third_party/blink/renderer/core/loader/frame_fetch_context.cc b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-index 17fce4d9e022fa726c02d01a3b5f46704a1aaa07..08465234ec7450b12b11453f5481aa7ecbf13422 100644
---- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-+++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-@@ -923,6 +923,9 @@ void FrameFetchContext::AddClientHintsIfNecessary(
- 
- void FrameFetchContext::AddReducedAcceptLanguageIfNecessary(
-     ResourceRequest& request) {
-+  if (!SiteContentLanguageForUrl(request.Url()).empty()) {
-+    return;
-+  }
-   // If the feature is enabled, then reduce accept language are allowed only on
-   // http and https.
-   if (!(base::FeatureList::IsEnabled(
 diff --git a/third_party/blink/renderer/core/workers/dedicated_worker.cc b/third_party/blink/renderer/core/workers/dedicated_worker.cc
-index 64be4c4900fb44971d3e6b6b18e0eb98e9ae958a..59547452096d8ff7b45858ef8f0327a5cf60f07f 100644
+index 93b6fbf7a8106aa5b1fd58d7250373dce74f9ad2..4e161327030d32f90dad01ed78d10517bccc4001 100644
 --- a/third_party/blink/renderer/core/workers/dedicated_worker.cc
 +++ b/third_party/blink/renderer/core/workers/dedicated_worker.cc
 @@ -35,6 +35,7 @@
@@ -5051,7 +5022,7 @@ index 64be4c4900fb44971d3e6b6b18e0eb98e9ae958a..59547452096d8ff7b45858ef8f0327a5
  #include "third_party/blink/renderer/core/frame/web_frame_widget_impl.h"
  #include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
  #include "third_party/blink/renderer/core/inspector/inspector_trace_events.h"
-@@ -541,9 +542,16 @@ DedicatedWorker::CreateGlobalScopeCreationParams(
+@@ -547,9 +548,16 @@ DedicatedWorker::CreateGlobalScopeCreationParams(
            ? mojom::blink::ScriptType::kClassic
            : mojom::blink::ScriptType::kModule;
  
@@ -5068,9 +5039,9 @@ index 64be4c4900fb44971d3e6b6b18e0eb98e9ae958a..59547452096d8ff7b45858ef8f0327a5
 +      execution_context->GetUserAgentMetadata(), std::move(fetch_context),
        mojo::Clone(
            execution_context->GetContentSecurityPolicy()->GetParsedPolicies()),
-       network::mojom::ReferrerPolicy::kDefault,
+       OutsideSettingsCSPViolationReporter::BindNewRemote(*execution_context),
 diff --git a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
-index 35e2db02e6bb67fb08fe9dfd3a72cb34ea2b2446..acc9a562e657e2c5cda461f1a6f54f2fc433106d 100644
+index 7b8388090dd946c9a24e52884c470d541e34d629..8db37c3a7ec9467b0b32a70390fb5cb874e82905 100644
 --- a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.cc
 @@ -648,9 +648,24 @@ int WorkerOrWorkletGlobalScope::GetOutstandingThrottledLimit() const {
@@ -5099,7 +5070,7 @@ index 35e2db02e6bb67fb08fe9dfd3a72cb34ea2b2446..acc9a562e657e2c5cda461f1a6f54f2f
      const {
    return web_worker_fetch_context_->GetRendererPreferences();
 diff --git a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
-index c8f9b13292a4c6c590f32906b64c201f50324d5f..3dbffeee93948ba0c6001b730121a0d8717cd372 100644
+index dd834f5658cd6df61768a8be3b50fbcef57af012..ea938e80170b0415cc505cb7d2d23e0dbf8419b7 100644
 --- a/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
 +++ b/third_party/blink/renderer/core/workers/worker_or_worklet_global_scope.h
 @@ -207,6 +207,7 @@ class CORE_EXPORT WorkerOrWorkletGlobalScope
@@ -5271,7 +5242,7 @@ index af6e5b3e34ebf3ba473c7e59ddb426900d9eb611..2654d2799ee2242272dbd926bc7efe76
  
    SEQUENCE_CHECKER(sequence_checker_);
 diff --git a/third_party/blink/renderer/platform/loader/fetch/fetch_context.h b/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
-index 804d2065f30dd7391ab43f5389054051d350e2cf..4744ebdce73635971aaeaa2a4138290505d85888 100644
+index 194a1e009b9022b591f82d81c23d4a770b433000..99f17969e2cf3e87aa3d49c64790b95139868fbb 100644
 --- a/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
 +++ b/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
 @@ -33,6 +33,7 @@
@@ -5370,7 +5341,7 @@ index 239c797930c386458e0ce25d66b6e3efb15379c6..fc8a6db8f2dda683444647283cff3781
      fetcher_->GetUseCounter().CountDeprecation(
          mojom::WebFeature::kAuthorizationCoveredByWildcard);
 diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
-index 319156ffac87ba3cea82cc39f3bbb3ca8f4c70be..c95e9524dc74e850abc747d781336c591d61cfd1 100644
+index 6d3ae3551be659276df49d2ae7cf9dace07bcc04..256c341dfd66f1df3eeb06398bc4017143fbf86d 100644
 --- a/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
 +++ b/third_party/blink/renderer/platform/loader/fetch/resource_loader.h
 @@ -272,6 +272,7 @@ class PLATFORM_EXPORT ResourceLoader final
@@ -5400,7 +5371,7 @@ index 5457b119b32f5e6b1b49babad71bc7b492a009cb..d611830c7b8b74342ace7604aafb0cf7
      watcher->NotifyUpdate(new_prefs);
    }
 diff --git a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
-index d96940b08ffca8fe0922f68871d4b69f6790e64a..d0be43651d5ea7e89907decdeb111b0034c2d9e1 100644
+index 84263bcc0385ff71f19c92c34a0dd05471720898..c127680b2cece6961e7d7d855ecbc575463bb36e 100644
 --- a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
 +++ b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
 @@ -135,7 +135,7 @@ IsH264ConstrainedBaselineProfileAvailableForAcceleratedEncoder() {

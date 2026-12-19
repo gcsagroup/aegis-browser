@@ -8,7 +8,7 @@ Use the AX tree leaf rules for an ignored button that AppKit can still query. Pr
 ---
 
 diff --git a/ui/accessibility/platform/browser_accessibility_mac.mm b/ui/accessibility/platform/browser_accessibility_mac.mm
-index 99abad145d0cecba5c784f44bb069599b162601e..e25b0b50ec6a8112d41b14670da512af9e81a84a 100644
+index 334cdd6ae075634b982c9cddabfd7d7fe26f1c51..4daafc5a762bf82dedd14ac5c8f22e1a9abcd4a3 100644
 --- a/ui/accessibility/platform/browser_accessibility_mac.mm
 +++ b/ui/accessibility/platform/browser_accessibility_mac.mm
 @@ -205,6 +205,13 @@ BrowserAccessibility* BrowserAccessibilityMac::PlatformGetChild(

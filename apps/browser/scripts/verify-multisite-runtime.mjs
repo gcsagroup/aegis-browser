@@ -782,7 +782,7 @@ function findFatalSignals(logText) {
   return logText.split(/\r?\n/u).filter((line) => pattern.test(line));
 }
 
-function isTransientInterstitialConnectionError(error) {
+function isTransientConnectionError(error) {
   const message = error instanceof Error ? error.message : String(error);
   return /CDP (?:WebSocket|连接)|WebSocket/u.test(message);
 }
@@ -1014,6 +1014,7 @@ async function runVerification(options, chromiumExecutable) {
       try {
         const connectionDeadline = performance.now() + options.timeoutMs;
         let snapshot;
+        let handshakeRetries = 0;
         do {
           const target = await endpoint.waitForPublicTarget(targetId);
           try {
@@ -1030,15 +1031,18 @@ async function runVerification(options, chromiumExecutable) {
             );
             break;
           } catch (error) {
+            // 新文档刚提交时调试端口可能还未就绪，只重连同一页面。
+            const retryHandshake = !client && handshakeRetries < 3;
             await client?.close().catch(() => {});
             client = null;
             if (
-              !options.expectAegisInterstitial ||
-              !isTransientInterstitialConnectionError(error) ||
+              (!options.expectAegisInterstitial && !retryHandshake) ||
+              !isTransientConnectionError(error) ||
               performance.now() >= connectionDeadline
             ) {
               throw error;
             }
+            handshakeRetries += 1;
             await delay(POLL_INTERVAL_MS);
           }
         } while (performance.now() < connectionDeadline);
@@ -1168,7 +1172,7 @@ async function runVerification(options, chromiumExecutable) {
   if (!failure && !options.keepProfile) {
     const expectedPrefix = join(tmpdir(), 'aegis-multisite-');
     assert(profileDir.startsWith(expectedPrefix), '拒绝清理非预期 Profile 路径');
-    await rm(profileDir, {force: true, recursive: true});
+    await rm(profileDir, {force: true, recursive: true, maxRetries: 5, retryDelay: 200});
   } else {
     process.stdout.write(`保留 Profile：${profileDir}\n`);
   }

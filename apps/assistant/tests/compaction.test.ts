@@ -26,7 +26,7 @@ class CompactionFixture extends LlmAdapter {
   }
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.calls.push(options); const summary = options.purpose === 'compaction';
-    if (!summary && this.mode === 'tools' && this.calls.length < 3) {
+    if (!summary && (this.mode === 'tools' && this.calls.length < 3 || this.mode === 'length' && this.calls.length === 4)) {
       yield { type: 'block-start', index: 0, blockType: 'tool-call' };
       yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: ToolCallId(`grow-${this.calls.length}`), name: 'grow_test', arguments: '{}' } };
       yield { type: 'finish', reason: { kind: 'tool-calls' } }; return;
@@ -51,9 +51,9 @@ for (const mode of ['good', 'length', 'error', 'cancel', 'finish-cancel', 'tools
     let host = await startAssistantHost({ dataRoot, model: { provider: 'controlled', model: 'm' },
       compaction: { ...policy, modelPolicies: [{ ...policy.modelPolicies![0]!, provider: 'controlled' }] },
       prepare(ctx) { ctx.inject(['llm'], child => child.llm.registerAdapter(['controlled'], model));
-        if (mode === 'tools') ctx.inject(['tools'], child => { child.tools.register(defineTool({ name: 'grow_test', description: 'CONTROLLED TEST ONLY', parameters: {},
+        if (mode === 'tools' || mode === 'length') ctx.inject(['tools'], child => { child.tools.register(defineTool({ name: 'grow_test', description: 'CONTROLLED TEST ONLY', parameters: {},
           output: { schema: { type: 'string' }, render: (_args: unknown, value: string) => [{ type: 'text', text: value }] },
-          execute: async () => 'current tool evidence '.repeat(9000) })); }); } });
+          execute: async () => 'current tool evidence '.repeat(mode === 'length' ? 1 : 9000) })); }); } });
     let carrier = inProcessCarrier(host), client = await createTestClient(carrier.transport, publishedClientModules());
     t.after(async () => { await client.dispose(); await carrier.dispose(); await host.fiber.dispose(); await rm(dataRoot, { recursive: true, force: true }); });
     await waitFor(client.connection.generation, value => value !== undefined);
@@ -114,6 +114,14 @@ for (const mode of ['good', 'length', 'error', 'cancel', 'finish-cancel', 'tools
     } else {
       assert.equal(summaries.length, 0, 'failed or cancelled summaries do not publish a checkpoint');
       if (mode === 'cancel' || mode === 'finish-cancel') { assert.equal(model.calls.length, 3); assert.equal(events().findLast(event => event.type === 'turn/end')?.data.reason.kind, 'aborted'); }
+      else if (mode === 'length') {
+        assert.equal(model.calls.length, 5, 'tool execution continued after the truncated checkpoint');
+        assert.ok(model.calls.at(-1)!.messages.some(m => m.role === 'tool'));
+        model.mode = 'good';
+        await send('retry on a new turn'); await end(4);
+        assert.equal(model.calls.filter(c => c.purpose === 'compaction').length, 2);
+        assert.equal(events().filter(e => e.type === 'compaction/summary').length, 1);
+      }
       else assert.equal(model.calls.length, 4, 'normal next attempt is not an overflow retry loop');
     }
   });

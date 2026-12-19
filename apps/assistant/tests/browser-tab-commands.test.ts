@@ -7,6 +7,7 @@ import {createNativeFixture} from './support/native.ts';
 import {parseBrowserDownloadReceipt,parseBrowserTabsCloseReceipt} from '../src/browser/tab-commands.ts';
 import type {BrowserContextProvider} from '../src/host/browser-context.ts';
 
+import type {BrowserContextPreparation} from '../src/host/browser-context.ts';
 async function setup(t:TestContext,reply?:(p:Record<string,any>)=>unknown,sourceOwned=false,sourceReadable=false,navigationVersion=2,
   downloadStatusReply?:(p:Record<string,any>)=>unknown){
   const token=randomUUID(),native=createNativeFixture({navigationVersion,...reply?{tabCommandReply:reply}:{},...downloadStatusReply?{downloadStatusReply}:{},
@@ -24,6 +25,22 @@ async function setup(t:TestContext,reply?:(p:Record<string,any>)=>unknown,source
   await native.browser.bindPrompt(surface.id,sid,rid,state.selectionKey!,false,{id:'command-origin',signal:origin.signal},[]);
   return {native,browser:native.browser,sid,rid,surface,state,origin,request:{sessionId:sid,requestId:rid,signal:origin.signal}};
 }
+function allowDownload(h:Awaited<ReturnType<typeof setup>>):BrowserContextPreparation{
+  h.browser.setActionApprovalResponder(async(_origin,_surface,prompt)=>{
+    assert.equal(prompt.workspaceAction?.operation,'download');
+    assert.ok(!prompt.workspaceAction.detail.includes('?'));
+    return {outcome:'allowed-once'};
+  });
+  return {...h.request,confirmDownload:(_signal,ask)=>ask()};
+}
+test('shared tab download cannot use page access as a save decision',async t=>{
+  let calls=0;
+  const h=await setup(t,()=>{calls++;throw Error('must not save');});
+  h.browser.setActionApprovalResponder(async()=>({outcome:'rejected'}));
+  await assert.rejects(h.browser.downloadBrowserTab({...h.request,confirmDownload:(_signal,ask)=>ask()},'paper'),
+    {code:'download-approval-rejected',delivery:'not-dispatched'});
+  assert.equal(calls,0);
+});
 test('old Native cannot accidentally advertise browser tab commands',async t=>{
   const h=await setup(t);assert.equal(h.browser.browserTabCommandsAvailable(h.sid,h.rid),false);
   await assert.rejects(h.browser.downloadBrowserTab(h.request,'paper'));
@@ -67,7 +84,7 @@ test('ordinary prepare republishes opaque metadata after a failed catalog withou
 test('download uses exact shared ID and Native epoch without PDF DOM or caller-supplied URL',async t=>{
   const guid=randomUUID(),calls:Record<string,any>[]=[];
   const h=await setup(t,p=>{calls.push(p);return {kind:'aegis-browser-download',sourceId:'paper',status:'in-progress',guid,fileName:'paper.pdf',mimeType:'application/pdf',receivedBytes:0,totalBytes:200};});
-  const result=await h.browser.downloadBrowserTab(h.request,'paper');assert.equal(result.status,'in-progress');
+  const result=await h.browser.downloadBrowserTab(allowDownload(h),'paper');assert.equal(result.status,'in-progress');
   assert.equal(calls.length,1);assert.equal(calls[0]!.sourceId,'paper');assert.ok(calls[0]!.stamp);
   assert.equal('url' in calls[0]!,false);assert.equal('documentId' in calls[0]!,false);
   await assert.rejects(h.browser.downloadBrowserTab(h.request,'unshared-user-tab'));assert.equal(calls.length,1);
@@ -78,7 +95,7 @@ test('passive PDF download preserves the current valid CU permission and request
   const allowed=await h.browser.authorizeActions(h.request,async()=>({outcome:'allowed-once',grantScope:'task'}));
   assert.equal(allowed.allowed,true);assert.equal(h.browser.actionToolsAvailable(h.sid,h.rid),true);
   assert.equal(h.browser.actionExecutionEnded(h.sid,h.rid),false);
-  const result=await h.browser.downloadBrowserTab(h.request,'older-owned');assert.equal(result.status,'in-progress');
+  const result=await h.browser.downloadBrowserTab(allowDownload(h),'older-owned');assert.equal(result.status,'in-progress');
   assert.equal(h.browser.actionExecutionEnded(h.sid,h.rid),false,'download IO must not retire this CU request');
   assert.equal(h.browser.actionToolsAvailable(h.sid,h.rid),true);
 });
@@ -86,7 +103,7 @@ test('passive PDF download preserves the current valid CU permission and request
 test('v3 explicit file links use Native download callback without navigation, headers or paths',async t=>{
   const calls:Record<string,any>[]=[],url='https://downloads.example.test/project.zip?version=2';
   const h=await setup(t,p=>{calls.push(p);return {kind:'aegis-browser-download',sourceId:'paper',status:'in-progress',guid:randomUUID(),fileName:'project.zip',mimeType:'application/zip',receivedBytes:0,totalBytes:100};},false,false,3);
-  assert.equal((await h.browser.downloadBrowserTab(h.request,'paper',url)).status,'in-progress');
+  assert.equal((await h.browser.downloadBrowserTab(allowDownload(h),'paper',url)).status,'in-progress');
   assert.equal(calls.length,1);assert.equal(calls[0]!.url,url);
   assert.equal('headers' in calls[0]!,false);assert.equal('path' in calls[0]!,false);
   assert.equal(h.native.requests.some(p=>p.method==='context/navigation'),false);

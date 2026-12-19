@@ -6,7 +6,7 @@ Subject: [PATCH] feat(aegis): isolate primary incognito profiles
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 4ee8a071bd7bdc0c1340ee57ddff73aa7f45176d..fd41844d964e47dddbe82fe9cf8eebed2504c8d4 100644
+index 436553d2b8c9ff9df66ff691f911ea2c6c5347fa..490382b7dd7b5d525a76a54ce5cb96560d880576 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1289,6 +1289,7 @@ source_set("core") {
@@ -18,7 +18,7 @@ index 4ee8a071bd7bdc0c1340ee57ddff73aa7f45176d..fd41844d964e47dddbe82fe9cf8eebed
      "//chrome/services/speech/buildflags",
      "//components/actor/core",
 diff --git a/chrome/browser/actor/BUILD.gn b/chrome/browser/actor/BUILD.gn
-index 8ac709de7dcb71f0155f7cc13e31bf19a929b523..ad68e765e891bd1db2a16dfaf3a17c57147f414b 100644
+index b2d9bb35847af0daf252832689b16981b725b748..4e66898a12d7112aa06c688e5efc6f534aa7babe 100644
 --- a/chrome/browser/actor/BUILD.gn
 +++ b/chrome/browser/actor/BUILD.gn
 @@ -267,6 +267,7 @@ source_set("impl") {
@@ -30,12 +30,12 @@ index 8ac709de7dcb71f0155f7cc13e31bf19a929b523..ad68e765e891bd1db2a16dfaf3a17c57
      "//chrome/browser/autofill/actor",
      "//chrome/browser/bookmarks",
 diff --git a/chrome/browser/actor/actor_keyed_service.cc b/chrome/browser/actor/actor_keyed_service.cc
-index 082f8ce161b03f2930c3bdf2219ed3be20188cc8..1472c85014dc17bd9e29739463b989798bc0c053 100644
+index 70c9b63e30939963f689ea04c6e7ffca548e8e59..a22cadd489665156d806e9f829ca6ae494d606e7 100644
 --- a/chrome/browser/actor/actor_keyed_service.cc
 +++ b/chrome/browser/actor/actor_keyed_service.cc
-@@ -163,7 +163,10 @@ CreateOptionalPaintPreviewOptions() {
+@@ -178,7 +178,10 @@ ScopedHeadlessActorSurface::ScopedHeadlessActorSurface(
  
- using ui::ActorUiStateManagerInterface;
+ ScopedHeadlessActorSurface::~ScopedHeadlessActorSurface() = default;
  
 -ActorKeyedService::ActorKeyedService(Profile* profile) : profile_(profile) {
 +ActorKeyedService::ActorKeyedService(Profile* profile)
@@ -45,7 +45,7 @@ index 082f8ce161b03f2930c3bdf2219ed3be20188cc8..1472c85014dc17bd9e29739463b98979
    actor_ui_state_manager_ = std::make_unique<ui::ActorUiStateManager>(*this);
    headless_web_contents_manager_ =
        std::make_unique<HeadlessWebContentsManager>(profile_);
-@@ -549,7 +552,7 @@ TaskId ActorKeyedService::CreateTaskWithOptions(
+@@ -616,7 +619,7 @@ TaskId ActorKeyedService::CreateTaskWithOptions(
      std::optional<glic::mojom::InvocationSource> initial_invocation_source,
      AllowedSchemes allowed_schemes) {
    CHECK(ui_state_manager);
@@ -54,7 +54,7 @@ index 082f8ce161b03f2930c3bdf2219ed3be20188cc8..1472c85014dc17bd9e29739463b98979
                          policy_checker, nullptr, std::move(options),
                          std::move(delegate), ui_state_manager,
                          initial_invocation_source, allowed_schemes);
-@@ -564,7 +567,7 @@ TaskId ActorKeyedService::CreateTaskWithOwnedPolicyChecker(
+@@ -631,7 +634,7 @@ TaskId ActorKeyedService::CreateTaskWithOwnedPolicyChecker(
    auto* ui_state_manager = actor_ui_state_manager_.get();
    CHECK(ui_state_manager);
    const EnterprisePolicyChecker* policy_checker_ptr = policy_checker.get();
@@ -117,7 +117,7 @@ index 2d4f7af71457dc52e0e51b78321d0ea7728a3b75..e99ffb582df700dc2ffb33bf49ec1dac
  }
  
 diff --git a/chrome/browser/actor/tools/password_manager/attempt_login/attempt_login_tool.cc b/chrome/browser/actor/tools/password_manager/attempt_login/attempt_login_tool.cc
-index cf883c63bbdd7255a61ab4a8f9d371e3e2397aed..9259fde43f5cd7d544b1f7b7b3102313811aeb4f 100644
+index 116d54381087f61d6869cafce5ec45b468270da2..578ac69f8980d4c859c9919eeb2088a25dab59d7 100644
 --- a/chrome/browser/actor/tools/password_manager/attempt_login/attempt_login_tool.cc
 +++ b/chrome/browser/actor/tools/password_manager/attempt_login/attempt_login_tool.cc
 @@ -78,6 +78,11 @@ std::string MaybeTargetDebugString(const std::optional<PageTarget>& target) {
@@ -142,7 +142,7 @@ index cf883c63bbdd7255a61ab4a8f9d371e3e2397aed..9259fde43f5cd7d544b1f7b7b3102313
        VLOG(1) << "Selected credential id " << *response->selected_credential_id
                << " not found in the credentials list.";
 diff --git a/chrome/browser/actor/tools/tool_controller.cc b/chrome/browser/actor/tools/tool_controller.cc
-index 454b2857c70656f4566f43f62b5fecd1c3693a47..46cd2cb562757340c7ac3799b42d9ee7b9f8d3ad 100644
+index 6d726e9b8de1a29a5e0060546d592bf6edcb3129..2a49640506d003fac7f36434010d9397e9abca83 100644
 --- a/chrome/browser/actor/tools/tool_controller.cc
 +++ b/chrome/browser/actor/tools/tool_controller.cc
 @@ -6,6 +6,7 @@
@@ -290,7 +290,7 @@ index 454b2857c70656f4566f43f62b5fecd1c3693a47..46cd2cb562757340c7ac3799b42d9ee7
      active_state_->journal_entry->EndEntry(
          JournalDetailsBuilder().AddError(ToDebugString(*result)).Build());
 diff --git a/chrome/browser/actor/ui/BUILD.gn b/chrome/browser/actor/ui/BUILD.gn
-index 45785d698f24e0d7cc58da1cd6ea6e2833e5711d..d709201689b39fa3455994ee03b3d040736e53de 100644
+index e2bd81a642068c199e67ebc615d958b1053317d4..6dc285db25b18c1c5d6ee3c8afd51277294cc556 100644
 --- a/chrome/browser/actor/ui/BUILD.gn
 +++ b/chrome/browser/actor/ui/BUILD.gn
 @@ -112,6 +112,7 @@ source_set("actor_overlay") {
@@ -358,7 +358,7 @@ index f145048e160bec3cd69b90bc7178191119555efb..2e928687ef8e6e28b5801c139aca9cca
  
  ActorOverlayUI::ActorOverlayUI(content::WebUI* web_ui)
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
-index 8062eeb8be5856c14df94ebd5ca469cafd2c39c6..31f6d9dbb7aa817c080b4b569b2e13787f988291 100644
+index d7b8150317b4135c229d7ee7556b60c67d2f49c8..6a52fc4195afaba96bc82cb51752170f1fa9baa5 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
 @@ -4,6 +4,8 @@
@@ -393,7 +393,7 @@ index 8062eeb8be5856c14df94ebd5ca469cafd2c39c6..31f6d9dbb7aa817c080b4b569b2e1378
    if (!base::FeatureList::IsEnabled(features::kGlicActorUi)) {
      return;
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.cc b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
-index 5abb2b99cd5e58b8b626d6c14c09fff6c65e64d3..84afb48978ddfcc89136d9379ff63b28fc321e6b 100644
+index ada2c94541657bac243a4b76bf91efae19a95302..455eb734bcc3ec0950dd8a0caf34f642d251a497 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 @@ -23,8 +23,8 @@
@@ -422,7 +422,7 @@ index 5abb2b99cd5e58b8b626d6c14c09fff6c65e64d3..84afb48978ddfcc89136d9379ff63b28
    current_ui_tab_state_ = ui_tab_state;
    UpdateUi(std::move(callback));
 diff --git a/chrome/browser/actor/ui/event_dispatcher.cc b/chrome/browser/actor/ui/event_dispatcher.cc
-index 32452ad4e3fd2f73c4f083c25ecbf4365838d40d..b5ff9bf8847c7b919d3a6ac05d0e9adf6a41331f 100644
+index e0344b19d3b6bc36a5cfc4e961cf39a20a6c7298..5c871d899e4d69f48519f02b17f99cc008bf4929 100644
 --- a/chrome/browser/actor/ui/event_dispatcher.cc
 +++ b/chrome/browser/actor/ui/event_dispatcher.cc
 @@ -313,13 +313,19 @@ struct InputTraits<UiEventDispatcher::ActorTaskSyncChange> {
@@ -5106,7 +5106,7 @@ index 0eaf1f6c2090fb3eb7441a6cee11a2649fef9e09..f3f90b5f7ed3b29a8977212e4d6c7cb0
    } else {
      devtools_server->Stop();
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 59068f345027fa7667fb248f8c737b93e087ef8f..ff507a332f668698af1c2f1062182193464b5de1 100644
+index 850a1a5b4044f47bda2776d3e7ffc6daf9eb7261..b30d4974f400165e97e9b6388e8ef955b86ea58f 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -3,7 +3,6 @@
@@ -5149,7 +5149,7 @@ index 59068f345027fa7667fb248f8c737b93e087ef8f..ff507a332f668698af1c2f1062182193
    // Execute first run specific code after the PrefService has been initialized
    // and preferences have been registered since some of the import code depends
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index b0d34e524d386403ef7ed16f4be9835e2604cc1c..0e90b974e9e244f7bf9b441a7fd1d6d89f17e5f2 100644
+index ad562d0b7c2064d1fc397c31ae887c2c5ec5499e..0b9e7e0b15b7249529eb7b8bfdc08425454d5424 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -63,6 +63,7 @@
@@ -5275,7 +5275,7 @@ index b0d34e524d386403ef7ed16f4be9835e2604cc1c..0e90b974e9e244f7bf9b441a7fd1d6d8
  }
  
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 1463ee7dd8ae621edc11a012fd1fbbd77ffa9d58..909d79882906d08c7f6069bd5cb88886acc80df1 100644
+index 2122ec9c5b6ef0a449652381e7f0cc56e708b768..e8f295dccd61304faf369882f0de8192e1c01058 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
 @@ -148,6 +148,7 @@ static_library("devtools") {
@@ -5295,7 +5295,7 @@ index 1463ee7dd8ae621edc11a012fd1fbbd77ffa9d58..909d79882906d08c7f6069bd5cb88886
      "//chrome/test/base:chrome_render_view_host_test_harness",
      "//chrome/test/base:testing_browser_process",
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-index 6d49e2d6cde72dd2b9f98633c3da35c655c0628a..e6a76af34298aa762fccc19c90d513cf1f5d3446 100644
+index a5bc327dd5c662672cbd7354ac0d942f43fb4c18..acb09503b129b2f85c8f21572f7dcee4e0d431c3 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 @@ -461,6 +461,10 @@ bool ChromeDevToolsManagerDelegate::AllowInspectingTarget(
@@ -5310,7 +5310,7 @@ index 6d49e2d6cde72dd2b9f98633c3da35c655c0628a..e6a76af34298aa762fccc19c90d513cf
      RemoteDebuggingTargetOperation operation,
      std::string_view target_type,
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-index d65f7e041df9bbc2a027285808f1371acac41784..0ec0c56836061e1e2a277a0eede9768304411744 100644
+index 0f61e8fc5f72041f2fb5777b4e8943c5af6796b3..c3e22b4588c440af4d585585ab05e41629beb455 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 @@ -94,6 +94,7 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
@@ -5530,7 +5530,7 @@ index f4108a1ff8379729571425e1181c2cfde87dd1ad..118b2eda159de8452e934f86fa22fd7c
    base::test::ScopedFeatureList feature_list;
    feature_list.InitAndDisableFeature(
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index efe25d410e78aa94e6d81c30c2fba74e750eec7a..e5ea009179efb17dcb7bc94f18ecc297d46486bc 100644
+index a22834b48a5bad942739d5a0df45ddb8de0a4ac3..31418c559dedb63b6a0cc13a4dc4c0b305806002 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
 @@ -126,10 +126,10 @@ source_set("misc") {
@@ -5881,7 +5881,7 @@ index 0000000000000000000000000000000000000000..6c9acafac0b1b218fbdaf70d533b1a17
 +
 +}  // namespace
 diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
-index 932ff554affcf6f476613aa8a96d8f229017f1d3..2f0393a0b9e8f990cc7cb216aac5ec04eb0f2bb1 100644
+index 66ccac1cfb2f9b4e195ef6c58bf62306e23a6cfe..74b9aee3a417477c2a13c8d54b0e6a865e991d2c 100644
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -119,6 +119,7 @@ source_set("impl") {
@@ -5892,16 +5892,16 @@ index 932ff554affcf6f476613aa8a96d8f229017f1d3..2f0393a0b9e8f990cc7cb216aac5ec04
        "//chrome/browser/apps/app_service",
        "//chrome/browser/apps/platform_apps",
        "//chrome/browser/autocomplete",
-@@ -175,6 +176,7 @@ source_set("impl") {
+@@ -176,6 +177,7 @@ source_set("impl") {
        "//chrome/browser/ui/webui/history",
        "//chrome/browser/user_education",
        "//chrome/common:mojo_bindings",
 +      "//chrome/common/aegis",
        "//components/compose/core/browser",
        "//components/compose/core/browser:features",
-       "//components/guest_view/browser",
+       "//components/feature_engagement/public",
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 06e2cb2e076396518166b6d2839141d601d79524..180162812383b751441e9f03f13374d2d82c3ca0 100644
+index 6ef34c1b2fd2ca27500280678cb51a29f626f890..18d08c51d768b0b6fdf809bfed6608e84fd46e77 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -41,6 +41,7 @@
@@ -5912,7 +5912,7 @@ index 06e2cb2e076396518166b6d2839141d601d79524..180162812383b751441e9f03f13374d2
  #include "chrome/browser/aegis/agent/aegis_agent_service.h"
  #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
  #include "chrome/browser/app_mode/app_mode_utils.h"
-@@ -3026,7 +3027,7 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
+@@ -3108,7 +3109,7 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
  void RenderViewContextMenu::AppendAegisAgentItem() {
    Profile* profile = GetProfile();
    const GURL page_url = source_web_contents_->GetLastCommittedURL();
@@ -5921,7 +5921,7 @@ index 06e2cb2e076396518166b6d2839141d601d79524..180162812383b751441e9f03f13374d2
        !page_url.SchemeIsHTTPOrHTTPS() ||
        !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
        !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
-@@ -3049,7 +3050,7 @@ void RenderViewContextMenu::ExecuteAegisAgentContext() {
+@@ -3131,7 +3132,7 @@ void RenderViewContextMenu::ExecuteAegisAgentContext() {
    aegis::agent::AegisAgentService* service =
        profile ? aegis::agent::AegisAgentServiceFactory::GetForProfile(profile)
                : nullptr;
@@ -5930,7 +5930,7 @@ index 06e2cb2e076396518166b6d2839141d601d79524..180162812383b751441e9f03f13374d2
        !service || !service->IsEnabled()) {
      return;
    }
-@@ -3709,7 +3710,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3795,7 +3796,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
  
    switch (id) {
      case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
@@ -6144,7 +6144,7 @@ index 2394f2aa6d2da0f320a6b889d3ab408167c0bc61..aecda7bf51e29136b4a0e9826c3f303c
          await this.refreshTask_();
        }
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 59c227d51c453d9f0fb4333964b74ed062d440ad..a60e5e49981b7a210e6491b76e7c96780445ce5b 100644
+index c9ab03ee68bdd42fd056e9369454c1cb9d177d4c..497ca9615e3423421b7ea49c8877ab895a16ef17 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -310,6 +310,7 @@ if (!is_android) {
@@ -6164,7 +6164,7 @@ index 59c227d51c453d9f0fb4333964b74ed062d440ad..a60e5e49981b7a210e6491b76e7c9678
        "//components/commerce/core:metrics",
        "//components/multistep_filter/core:features",
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index c8d8c9dd5aac5f5f13077bc0adedb6c998efb866..d66696491afeda2251c8006e2ac0e2595933e59f 100644
+index 25d1b1539d938ed2dbfed2fbeb1ad93631f0c69f..30e47d2e26dd43f2c4301537c43b877390294498 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -25,6 +25,7 @@
@@ -6185,7 +6185,7 @@ index c8d8c9dd5aac5f5f13077bc0adedb6c998efb866..d66696491afeda2251c8006e2ac0e259
          actions::ActionItem::Builder(
              CreateToggleSidePanelActionCallback(
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index 8bb563631b54c1e0f363b7f6673c71a8b5a240a7..991b30321f46ac79dc6d3d6c2972fe499a8abfdb 100644
+index e093f576f79e585b06bff7c95246850e551beac4..e4a251e50d0f5bdeb6a29278f759b2e5858e63a1 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -184,6 +184,7 @@
@@ -6260,7 +6260,7 @@ index 8bb563631b54c1e0f363b7f6673c71a8b5a240a7..991b30321f46ac79dc6d3d6c2972fe49
    command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);
    command_updater_->UpdateCommandEnabled(IDC_CHROME_WHATS_NEW, show_main_ui);
 diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
-index d747eb72068436f9408cc02484f92780dc0993d6..64707eb7d19e15e75edb5c5cf658ed8d29b4c1ad 100644
+index ef685bab09e4f8d58a5fba3470a1a72184e38689..10373676c68e434b9871691f7b0bc1c57dc2fb94 100644
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
 @@ -557,6 +557,7 @@ if (!is_android) {
@@ -6280,7 +6280,7 @@ index d747eb72068436f9408cc02484f92780dc0993d6..64707eb7d19e15e75edb5c5cf658ed8d
        "//components/breadcrumbs/core",
        "//components/breadcrumbs/core:status",
 diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
-index b3eb4a4680c4aa554eba6bb855bf0526606e2cc4..c70532c0de828e999f5f3df44da058169091b616 100644
+index dfdcdbbf4e8669c3759f8562e4b5c2d0c2443b8e..541657e7b06ad700071438960c328b9ab4963b92 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -19,6 +19,7 @@
@@ -6319,7 +6319,7 @@ index b3eb4a4680c4aa554eba6bb855bf0526606e2cc4..c70532c0de828e999f5f3df44da05816
        // injection callbacks and as a direct constructor argument.
        actor_ui_tab_controller_ =
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index bd80e1199b481c278ffe480b6b88644e85754e73..d49e0ebc96a66f01f04272d0a56365246475ef06 100644
+index a8f113de4cf4195e88ed160911d8722a0b341ffd..82728fc920375fac39e3e853be19e3a2b786d104 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -199,6 +199,7 @@ source_set("impl") {
@@ -6343,7 +6343,7 @@ index bd80e1199b481c278ffe480b6b88644e85754e73..d49e0ebc96a66f01f04272d0a5636524
        deps += [
          "//chrome/browser/ui/webui/signin:signin_ui_error",
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index a91f5f99560544e3211cbebd6bc69b96a5d20d5e..dd294d971333b1dd29603a02140944b6d785ec83 100644
+index 29c29d8de965374817650150fe290e331bfd8102..c54a0a3f34dbe0c463d880b8577519f3a37c67cb 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -181,6 +181,7 @@
@@ -6398,7 +6398,7 @@ index a91f5f99560544e3211cbebd6bc69b96a5d20d5e..dd294d971333b1dd29603a02140944b6
    if (browser_defaults::kShowExitMenuItem) {
      AddItemWithStringIdAndVectorIcon(
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index ffaec44d479dec540174cd46a39f8d4d56bc9c96..4594562f9a577492f85bfac12301b697a7eb02b5 100644
+index 39894c58db3c4950e3c3cd339799eb8a62eb0854..2156d616d2aa05c343c9433542e48fb99c1e722b 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -98,6 +98,7 @@ source_set("side_panel") {
@@ -7606,7 +7606,7 @@ index 685ba6968590aef7094caed7dd79fd3286d82818..f05ed1ccf931d8908e34a68ad7498056
    bool aegis_link_sanitize = true;
    string aegis_paused_sites;
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index 352a7e84ff2378e9c6aab9d98fbe91f806b34dcb..d050a23e00f3892e0b716c01d0d331c42b5f2281 100644
+index 77bb3c9d94c40f676e22cfb4c13e18b5570af058..71b607e1b699939639144cbff0884001130ccaff 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -264,12 +264,18 @@ URLLoaderThrottleProviderImpl::CreateThrottles(
@@ -7885,7 +7885,7 @@ index 6b1546a6a955acf04805e5341213f6bca19d0bb9..2c6bbd4515c0457d0383f807cd21e8a8
    auto allow_target = [client, delegate](
                            DevToolsAgentHost* target,
 diff --git a/content/browser/devtools/devtools_agent_host_impl_unittest.cc b/content/browser/devtools/devtools_agent_host_impl_unittest.cc
-index a49960f8d02c268c7372bd7b1dcf469c29a6ef49..01f19bd4c28367b09d16aca5da36b2be9808c537 100644
+index e6f921153440eddd917e17110cfc89571f4248a4..bc59016c163ccd997059b0a7da880dcf8d776ab1 100644
 --- a/content/browser/devtools/devtools_agent_host_impl_unittest.cc
 +++ b/content/browser/devtools/devtools_agent_host_impl_unittest.cc
 @@ -2,6 +2,8 @@
@@ -7897,15 +7897,15 @@ index a49960f8d02c268c7372bd7b1dcf469c29a6ef49..01f19bd4c28367b09d16aca5da36b2be
  #include <map>
  #include <memory>
  #include <string>
-@@ -24,6 +26,7 @@
+@@ -25,6 +27,7 @@
  #include "content/public/browser/devtools_external_agent_proxy_delegate.h"
  #include "content/public/browser/devtools_manager_delegate.h"
  #include "content/public/browser/web_contents_delegate.h"
 +#include "content/public/test/mock_devtools_agent_host.h"
  #include "content/public/test/navigation_simulator.h"
+ #include "content/public/test/test_browser_context.h"
  #include "content/public/test/test_content_browser_client.h"
- #include "content/public/test/test_utils.h"
-@@ -32,6 +35,7 @@
+@@ -34,6 +37,7 @@
  #include "net/base/ip_address.h"
  #include "net/base/ip_endpoint.h"
  #include "testing/gtest/include/gtest/gtest.h"
@@ -7913,7 +7913,7 @@ index a49960f8d02c268c7372bd7b1dcf469c29a6ef49..01f19bd4c28367b09d16aca5da36b2be
  
  namespace content {
  namespace {
-@@ -142,6 +146,34 @@ class BrowserClient : public ContentBrowserClient {
+@@ -158,6 +162,34 @@ class BrowserClient : public ContentBrowserClient {
    }
  };
  
@@ -7948,7 +7948,7 @@ index a49960f8d02c268c7372bd7b1dcf469c29a6ef49..01f19bd4c28367b09d16aca5da36b2be
  }  // namespace
  
  class DevToolsAgentHostImplTest : public RenderViewHostImplTestHarness {
-@@ -185,6 +217,18 @@ TEST_F(DevToolsAgentHostImplTest, OpenAndManuallyCloseDevToolsClientHost) {
+@@ -201,6 +233,18 @@ TEST_F(DevToolsAgentHostImplTest, OpenAndManuallyCloseDevToolsClientHost) {
    EXPECT_FALSE(agent->IsAttached());
  }
  
@@ -7968,7 +7968,7 @@ index a49960f8d02c268c7372bd7b1dcf469c29a6ef49..01f19bd4c28367b09d16aca5da36b2be
    const GURL url("http://www.google.com");
    contents()->NavigateAndCommit(url);
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index c26588af9f0fc5049564a2897768d8afa87a1d2b..08280b1a7c3bc5c528caa37de81c5f43c43ee1b7 100644
+index 3c7e57333b8d1341792ea882871900859e7c1c60..2d4d4d770a5737b5606dec2d46e79f93c10160ca 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -1222,6 +1222,9 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
@@ -7982,7 +7982,7 @@ index c26588af9f0fc5049564a2897768d8afa87a1d2b..08280b1a7c3bc5c528caa37de81c5f43
        agent_host &&
        (frame_host->GetLastCommittedURL().is_empty() ||
 diff --git a/content/public/browser/devtools_manager_delegate.cc b/content/public/browser/devtools_manager_delegate.cc
-index bce467000b7c8fc97a43e14981080adc9efa009f..beeeb469db366944d9a0ad8b09cceae927dc8ade 100644
+index 53cd16b65e2c0221eeb80cf798ba980edc28e099..afc3510ca4af0d99299a177987cb870c7a79ebda 100644
 --- a/content/public/browser/devtools_manager_delegate.cc
 +++ b/content/public/browser/devtools_manager_delegate.cc
 @@ -69,6 +69,10 @@ DevToolsAgentHost::List DevToolsManagerDelegate::RemoteDebuggingTargets(
@@ -7997,7 +7997,7 @@ index bce467000b7c8fc97a43e14981080adc9efa009f..beeeb469db366944d9a0ad8b09cceae9
      RemoteDebuggingTargetOperation operation,
      std::string_view target_type,
 diff --git a/content/public/browser/devtools_manager_delegate.h b/content/public/browser/devtools_manager_delegate.h
-index 4970e9913cbfc8a0e0115657ecdc47f40b04d7b0..f5fd37d1cf6a3562ad140b4216b252f5b9c9006c 100644
+index f8afc058d07bb8c36dc83cbb22ad12bb8435a342..0d3a618ba1ff87bc147667e0c9a7049b6e26b823 100644
 --- a/content/public/browser/devtools_manager_delegate.h
 +++ b/content/public/browser/devtools_manager_delegate.h
 @@ -138,6 +138,12 @@ class CONTENT_EXPORT DevToolsManagerDelegate {

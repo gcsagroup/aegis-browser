@@ -6,7 +6,7 @@ Subject: [PATCH] fix(aegis): harden agent runtime and desktop integration
 ---
 
 diff --git a/chrome/browser/actor/execution_engine.cc b/chrome/browser/actor/execution_engine.cc
-index 788224edc8bbb441b39d815c866af7fce523b4ce..92bf81d65a33dde3c40d620612c75b2a1abfdbd2 100644
+index 309bace418b7908f9455936e70bd9c93da1c9ce9..0c2c5e3cd689ed64067d79a4bb02e2430cbb2eb5 100644
 --- a/chrome/browser/actor/execution_engine.cc
 +++ b/chrome/browser/actor/execution_engine.cc
 @@ -135,6 +135,7 @@ namespace actor {
@@ -78,7 +78,7 @@ index 788224edc8bbb441b39d815c866af7fce523b4ce..92bf81d65a33dde3c40d620612c75b2a
                         ActorCustomPredicate::kTabErrorDocument),
         {GateableEvent::kPageAction}},
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
-index 3111adc8dd63bcebd67218f008fc56b11bff0c38..fdedd60ae1317dab7b68e719d00d0e2eeffe0530 100644
+index 8477327bfa8ab9a1159c8a256292547cce3e8312..54ad931ebe154464a1211534b2fedb110e8e71e0 100644
 --- a/chrome/browser/actor/execution_engine_unittest.cc
 +++ b/chrome/browser/actor/execution_engine_unittest.cc
 @@ -18,6 +18,7 @@
@@ -1757,7 +1757,7 @@ index 6cccfc1ccc0c8b1b6ce523ebcc5f05403ce92692..7dc07d318cfc2a381076dc4c09f9a815
    const bool ok = task && task->mode() == AgentMode::kAutomate &&
                    service_->RemoveMonitor(task_id, monitor_id);
 diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
-index 918f760012ed46b140791175b52cd30dde5c002b..7358f30cd6ca415e2748382b899fe8506f8437ac 100644
+index 631fbe890387273504642e03bcf1df1d056c836a..a065f530f3022dc876bd59a29e62c16a4692d72b 100644
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
 @@ -238,6 +238,7 @@ template("chrome_extra_paks") {

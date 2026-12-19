@@ -15,7 +15,7 @@ import {openAppTestPage} from './support/app-page.ts';
 // Actual built UI, TCP, official Host/Client; Native facts/model are controlled.
 for(const local of [false,true])test(`a real composer reads its ${local?'local shared':'selected other-window'} A article while B is current`, {timeout:35000},async t=>{
   const body=local?'LOCAL-APP-REFERENCE':'REMOTE-APP-REFERENCE',sourceId=local?'local-A':'remote-ref';
-  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
+  const n=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     linkedReadSupported:true,linkedViewReadVersion:local?2:1,
     workspaceReply(p){assert.equal(p.operation,'control');return {version:1,operation:'control',phase:'assistant',epoch:'reference-control'};},
     bindReply(reply,p){return p.currentSource?{...reply,currentSource:{status:'ready',page:{targetId:p.currentSource.sourceId,

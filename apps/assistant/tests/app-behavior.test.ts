@@ -304,7 +304,7 @@ test('an observed later turn retires a previous live error in another sidebar wi
   for (const page of [first, second]) {
     await page.wait(async () => page.button('stop').hidden && (await h.events(id)).filter(e => e.type === 'turn/end').length === 3
       && [...page.element('messages').querySelectorAll<HTMLElement>('.turn-notice')].filter(node => !node.hidden && node.textContent?.trim()).length === 2
-      && page.element('status').classList.contains('error'), 'fresh failure is still reported', true);
+      && !page.element('status').classList.contains('error') && !page.element('status').textContent, 'fresh failure appears only at its turn in both sidebars', true);
     for (const notice of [...page.element('messages').querySelectorAll<HTMLElement>('.turn-notice')].filter(node => !node.hidden))
       assert.match(notice.textContent!, /拒绝了访问/);
   }
@@ -338,7 +338,10 @@ test('input and output limits remain distinct across official delivery, copy and
     await page.wait(async () => page.button('stop').hidden && expected[turn - 1]!.test(page.element('messages').querySelectorAll('.turn-notice')[turn - 1]?.textContent ?? '')
       && (await h.events(id)).some(event => event.type === 'turn/end' && event.data.turn === turn), `limit turn ${turn}`, true);
     assert.doesNotMatch(page.dom.window.document.body.textContent!, /PRIVATE/);
-    if (turn === 1) assert.equal(page.element('status').textContent, '这轮回答未能完成。', 'unpositioned live status cannot prescribe a retry or borrow a turn code');
+    if (turn === 1) {
+      assert.equal(page.element('messages').querySelector<HTMLElement>('.turn-notice')!.hidden, false);
+      assert.equal(page.element('status').textContent, '', 'the same context failure must not be repeated above the composer');
+    }
   }
   const notices = () => [...page.element('messages').querySelectorAll('.turn-notice')].map(element => element.textContent);
   assert.match(notices()[0]!, /上下文空间/); assert.match(notices()[1]!, /可能不完整/); assert.match(notices()[2]!, /未返回文字回答/);
@@ -481,15 +484,18 @@ test('a send receipt clears its captured editor while the same session is loadin
     } });
   page.edit('pending-question'); await page.wait(() => !page.button('send').disabled, 'pending question ready'); page.button('send').click();
   await prompting.promise;
+  assert.ok(page.rows('user').includes('pending-question'));
   page.openHistory(b);
   await page.wait(() => page.sessionId === b && page.element('status').textContent === '', 'B ready');
+  assert.ok(!page.rows('user').includes('pending-question'));
   page.edit('B-independent-draft');
   await page.wait(() => !page.button('send').disabled, 'B draft ready independently');
   assert.equal(page.button('send').disabled, false, 'A pending receipt must not block B');
   holdReturn = true;
   page.openHistory(a);
   await following.promise;
-  assert.equal(page.input.value, 'pending-question');
+  assert.equal(page.input.value, '', 'the pending bubble already owns the visible text');
+  assert.equal(JSON.parse(page.storage()[`aegis.draft.${a}`]!).text, 'pending-question');
   releasePrompt.resolve();
   await page.wait(() => JSON.parse(page.storage()[`aegis.draft.${a}`]!).text === '', 'old prompt receipt clears its draft');
   assert.equal(page.input.value, '', 'the selected editor must clear even before its new binding is ready');
@@ -498,4 +504,71 @@ test('a send receipt clears its captured editor while the same session is loadin
     && page.rows('assistant').includes('fixture-answer-3'), 'A loaded after its receipt');
   assert.equal(page.input.value, '');
   assert.equal(h.fixture.calls.length, 3, 'one send in addition to the two controlled history turns');
+});
+
+test('first text appears before admission, stays local and reconciles once', {timeout: 30000}, async t => {
+  const h = await setup(t);
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const page = await h.open({async beforeRequest(request) {
+    if (new URL(request.url).pathname === '/bridge/api/session/prompt') await gate.promise;
+  }});
+  page.edit('你好');
+  await page.wait(() => !page.button('send').disabled, 'ready');
+  page.button('send').click();
+  assert.deepEqual(page.rows('user'), ['你好']);
+  const bubble = page.element('messages').querySelector('.user-message');
+  assert.equal(bubble?.getAttribute('aria-busy'), 'true');
+  assert.equal(h.fixture.calls.length, 0);
+  assert.equal(page.input.value, '');
+  assert.ok(Object.values(page.storage()).some(value => value.includes('你好')));
+  gate.resolve();
+  await page.wait(() => page.rows('assistant').includes('fixture-answer-1'), 'answer');
+  assert.deepEqual(page.rows('user'), ['你好']);
+  assert.equal(page.element('messages').querySelector('.user-message'), bubble);
+  assert.equal(bubble?.hasAttribute('aria-busy'), false);
+  assert.equal(page.input.value, '');
+});
+
+test('a second draft survives a delayed first admission, even for identical text', {timeout:30000}, async t => {
+  const h = await setup(t);
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const page = await h.open({async beforeRequest(request) {
+    if (new URL(request.url).pathname === '/bridge/api/session/prompt') await gate.promise;
+  }});
+  page.edit('hello');
+  await page.wait(() => !page.button('send').disabled, 'ready');
+  page.button('send').click();
+  assert.equal(page.input.value, '');
+  page.edit('hello');
+  gate.resolve();
+  await page.wait(() => page.rows('assistant').includes('fixture-answer-1'), 'answer');
+  assert.equal(page.input.value, 'hello');
+  assert.deepEqual(page.rows('user'), ['hello']);
+});
+
+test('refusing admission rolls back only the local bubble and preserves the draft', {timeout: 30000}, async t => {
+  const h = await setup(t);
+  const page = await h.open({async beforeRequest(request) {
+    if (new URL(request.url).pathname === '/bridge/api/session/prompt') return new Response('', {status: 403});
+  }});
+  page.edit('保留这句');
+  await page.wait(() => !page.button('send').disabled, 'ready');
+  page.button('send').click();
+  assert.deepEqual(page.rows('user'), ['保留这句']);
+  await page.wait(() => page.rows('user').length === 0 && page.element('status').classList.contains('error'), 'refused', true);
+  assert.match(page.element('status').textContent ?? '', /输入内容已保留/);
+  assert.equal(page.input.value, '保留这句');
+  assert.equal(h.fixture.calls.length, 0);
+});
+
+test('an offline first launch can connect to the local assistant without an online event', { timeout: 20_000 }, async t => {
+  const h = await setup(t);
+  const page = await h.open({ initializeWindow(window) {
+    Object.defineProperty(window.navigator, 'onLine', { value: false });
+  } });
+  assert.equal(page.dom.window.navigator.onLine, false);
+  assert.ok(page.sessionId);
+  assert.equal(page.button('new').disabled, false);
 });

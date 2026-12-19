@@ -6,6 +6,7 @@
  */
 import { FILE_LIMITS } from '../files/formats.ts';
 import { NATIVE_ACTION_VERSION, BROWSER_ACTION_TOOLS } from '../browser/actions.ts';
+import {isWorkspaceOpenCall,readWorkspaceOpenResult} from '../browser/workspace-open-result.ts';
 type ObjectValue = Record<string, unknown>;
 const object = (value: unknown): ObjectValue => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ObjectValue : {};
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -21,7 +22,7 @@ const codes = new Set(['AUTH', 'INVALID_CREDENTIAL', 'MISSING_CREDENTIAL', 'RATE
     'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE', 'FAILED'].map(code => `AEGIS_SEARCH_${code}`)]);
 const hooks = new Set(['aegis-browser-executor-retired', 'aegis-browser-interruption']);
 const tools = new Set(['skill', 'web_search', 'find_in_page', 'read_page', 'read_history_source', 'read_document', 'read_image', 'research_documents', 'create_file',
-  ...BROWSER_ACTION_TOOLS]);
+  'browser_workspace',...BROWSER_ACTION_TOOLS]);
 const events = new Set(['turn/start', 'turn/end', 'step/start', 'step/end', 'user/message', 'developer/message', 'system/message',
   'assistant/message', 'assistant/attempt', 'tool/call', 'tool/result', 'request/header', 'request/context', 'model/selection',
   'working-directory/change', 'session/end-seed', 'image/offload', 'agent/inbox/spliced', 'llm/retry', 'llm/retry-started',
@@ -30,7 +31,7 @@ const tokenKeys = ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadToken
 const configNumbers = ['maxTokens', 'temperature', 'topP', 'topK', 'presencePenalty', 'frequencyPenalty', 'seed', 'contextWindow'] as const;
 const argumentNames = new Set(['source_id', 'sourceId', 'ref', 'node_id', 'nodeId', 'action', 'operation', 'direction', 'amount', 'offset',
   'limit', 'start', 'end', 'anchor', 'section', 'query', 'question', 'text', 'value', 'name', 'format', 'content', 'file_handle', 'image_id', 'cursor', 'tab_id', 'checked']);
-const safeOperations = new Set(['observe', 'click', 'fill', 'press-enter', 'scroll', 'select', 'switch', 'list', 'read', 'find', 'structure',
+const safeOperations = new Set(['open', 'observe', 'click', 'fill', 'press-enter', 'scroll', 'select', 'switch', 'list', 'read', 'find', 'structure',
   'up', 'down', 'left', 'right', 'txt', 'md', 'csv', 'json', 'html', 'pdf', 'docx', 'xlsx', 'pptx']);
 const resultStates = new Set(['observed', 'applied', 'not-applied', 'unknown', 'document-changed', 'observation-required', 'invalid-target',
   'ready', 'partial', 'truncated', 'failed', 'unavailable', 'listed', 'ok', 'complete', 'not-found', 'empty', 'unsupported', 'extracted', 'no-text',
@@ -48,7 +49,7 @@ export function diagnosticLog(canonical: string): string {
   const rows = canonical.trim().split('\n').map(line => JSON.parse(line) as ObjectValue), header = rows.shift();
   if (header?.type !== 'session' || header.version !== 4) throw new Error('Unsupported diagnostic source format');
   const aliases = new Map<string, string>();
-  const callTools = new Map<string, string | undefined>(); // Read-only scoped join, never execution state.
+  const callTools = new Map<string, {name:string|undefined;open:boolean}>(); // Read-only scoped join, never execution state.
   const callKey = (scope: ObjectValue, callId: unknown) => typeof callId === 'string' && Number.isSafeInteger(scope.turn) && Number.isSafeInteger(scope.step)
     ? JSON.stringify([scope.turn, scope.step, callId]) : undefined;
   const id = (value: unknown, officialRandom = false): string | undefined => {
@@ -82,7 +83,7 @@ export function diagnosticLog(canonical: string): string {
       ...['file', 'image'].includes(String(row.type)) ? { attachment: { ...numbers(attachment, ['bytes', 'width', 'height']), contentOmitted: true } } : {} };
   }) : [];
   const resultFacts = (content: unknown, toolName?: string) => {
-    if (!Array.isArray(content) || !toolName || !tools.has(toolName)) return [];
+    if (!Array.isArray(content) || !toolName || !tools.has(toolName) || toolName==='browser_workspace') return [];
     return content.flatMap(block => {
       const text = object(block).text; if (typeof text !== 'string' || text.length > 128000) return [];
       let result: ObjectValue; try { result = object(JSON.parse(text)); } catch { return []; }
@@ -154,15 +155,23 @@ export function diagnosticLog(canonical: string): string {
   const message = (value: unknown, scope: ObjectValue = {}) => {
     const row = object(value), source = object(row.source);
     const key = row.role === 'tool' && source.kind === 'tool' && source.callId === row.toolCallId ? callKey(scope, row.toolCallId) : undefined;
-    const toolName = key ? callTools.get(key) : undefined;
+    const call = key ? callTools.get(key) : undefined,toolName=call?.name;
     if (key) callTools.delete(key); // A later/reused provider ID cannot inherit this schema.
+    let facts:ObjectValue[]=[];
+    if(row.isError!==true){
+      if(call?.open){
+        const opened=readWorkspaceOpenResult(row.content,scope.meta);
+        if(opened)facts=[{operation:'open',dispatch:opened.dispatch,
+          navigationStatus:opened.navigation.status,presentationStatus:opened.presentation.status}];
+      }else facts=resultFacts(row.content,toolName);
+    }
     return { id: id(row.id, true), role: choice(row.role, kinds),
       ...row.source === undefined ? {} : { source: { kind: choice(source.kind, kinds), rpcId: id(source.rpcId, true), callId: id(source.callId),
         ...source.provider === undefined ? {} : { provider: id(source.provider) }, ...source.model === undefined ? {} : { model: id(source.model) } } },
       ...typeof row.isError === 'boolean' ? { isError: row.isError } : {},
       ...row.toolCallId === undefined ? {} : { toolCallId: id(row.toolCallId) },
       ...toolName ? { toolName } : {},
-      content: blocks(row.content), ...row.role === 'tool' ? { facts: row.isError === true ? [] : resultFacts(row.content, toolName),
+      content: blocks(row.content), ...row.role === 'tool' ? { facts,
         factsScope: row.isError === true ? 'tool-error-body-omitted' : !toolName ? 'unrecognized-tool' : Array.isArray(row.content) && row.content.some(part => typeof object(part).text === 'string' && String(object(part).text).length > 128000)
           ? 'partial-size-limit' : 'selected-protocol-fields' } : {} };
   };
@@ -212,7 +221,7 @@ export function diagnosticLog(canonical: string): string {
         ...row.usage === undefined ? {} : { usage: numbers(row.usage, tokenKeys) }, interrupted: row.interrupted === true };
       case 'tool/call': {
         const key = callKey(row, row.callId);
-        if (key) callTools.set(key, tools.has(String(row.name)) ? String(row.name) : undefined);
+        if (key) callTools.set(key,{name:tools.has(String(row.name))?String(row.name):undefined,open:isWorkspaceOpenCall(row.name,row.arguments)});
         return { ...base, callId: id(row.callId), name: tools.has(String(row.name)) ? row.name : id(row.name), arguments: argumentsShape(row.arguments) };
       }
       case 'tool/result': return { ...base, message: message(row.message, row), ...row.error === undefined ? {} : { error: failure(row.error) } };

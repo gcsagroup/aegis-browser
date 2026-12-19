@@ -1,0 +1,98 @@
+From c89cfa28bfb2b8525ec271f70db87e9d679a75cb Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:23:10 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=BF=9D=E7=95=99=20Android=20=E5=8E=86?=
+ =?UTF-8?q?=E5=8F=B2=E5=90=8C=E6=AD=A5=E5=AF=B9=E5=AE=8C=E6=95=B4=E6=9F=A5?=
+ =?UTF-8?q?=E8=AF=A2=E7=9A=84=E8=A6=81=E6=B1=82?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/aegis/link_account_handler.cc    |  4 ++--
+ .../history/core/browser/history_types.h      | 10 +++++++--
+ .../core/browser/history_types_unittest.cc    | 21 +++++++++++++++++++
+ 3 files changed, 31 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 1d5037d7db966231d80f60b09a46b1c4b703a4c6..4711a3e371c9591746cb37b6a035ab128f6d37cd 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -366,7 +366,7 @@ std::optional<base::DictValue> ReadingLinks(Profile* profile,
+ std::optional<base::DictValue> HistoryVisits(
+     Profile* profile, const base::DictValue& input, history::QueryResults& rows) {
+   auto* service = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
+-  if (!service || !rows.reached_beginning() ||
++  if (!service || !rows.is_range_complete() ||
+       profile->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled))
+     return std::nullopt;
+   base::DictValue current;
+@@ -875,7 +875,7 @@ void LinkAccountHandler::HistoryReady(std::string callback,
+                                       history::QueryResults rows) {
+   const base::Value id(callback);
+   // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
+-  if (account != user_id_ || !rows.reached_beginning()) {
++  if (account != user_id_ || !rows.is_range_complete()) {
+     RejectJavascriptCallback(
+         id, base::Value(account == user_id_ ? "unavailable" : "account"));
+     return;
+diff --git a/components/history/core/browser/history_types.h b/components/history/core/browser/history_types.h
+index 26f08001d4207a32d5c98b6e0f6f2fb4a3406079..178b8b04a2e6ed9feafa23690a65e728169016cc 100644
+--- a/components/history/core/browser/history_types.h
++++ b/components/history/core/browser/history_types.h
+@@ -281,7 +281,12 @@ class QueryResults {
+   QueryResults& operator=(QueryResults&& other) noexcept;
+ 
+   void set_has_more_results(bool has_more) { has_more_results_ = has_more; }
+-  bool has_more_results() const { return has_more_results_; }
++  bool has_more_results() const { return has_more_results_.value_or(false); }
++
++  // 只有后端明确报告没有后续页，当前查询范围才完整。
++  bool is_range_complete() const {
++    return has_more_results_.has_value() && !*has_more_results_;
++  }
+ 
+   size_t size() const { return results_.size(); }
+   bool empty() const { return results_.empty(); }
+@@ -344,7 +349,8 @@ class QueryResults {
+   // returned, i.e. the results were truncated by QueryOptions::max_count. A
+   // paged query should continue (with a smaller `end_time`) while this is
+   // true.
+-  bool has_more_results_ = false;
++  // 后端不可用时未设置分页状态，不能把这种空结果用于同步。
++  std::optional<bool> has_more_results_;
+ 
+   // The ordered list of results. The pointers inside this are owned by this
+   // QueryResults object.
+diff --git a/components/history/core/browser/history_types_unittest.cc b/components/history/core/browser/history_types_unittest.cc
+index 3185fe4e97d07104a38fadf91414efaa288d01ba..877fc694d0d3076ebe826a95bfb5d3fa23b91926 100644
+--- a/components/history/core/browser/history_types_unittest.cc
++++ b/components/history/core/browser/history_types_unittest.cc
+@@ -55,6 +55,27 @@ void AddSimpleData(QueryResults* results) {
+ 
+ }  // namespace
+ 
++TEST(HistoryQueryResult, RangeCompletionRequiresExplicitFinalPage) {
++  QueryResults unavailable;
++  EXPECT_FALSE(unavailable.has_more_results());
++  EXPECT_FALSE(unavailable.is_range_complete());
++
++  QueryResults truncated;
++  truncated.set_has_more_results(true);
++  EXPECT_TRUE(truncated.has_more_results());
++  EXPECT_FALSE(truncated.is_range_complete());
++
++  QueryResults empty;
++  empty.set_has_more_results(false);
++  EXPECT_FALSE(empty.has_more_results());
++  EXPECT_TRUE(empty.is_range_complete());
++
++  QueryResults delivered(std::move(empty));
++  EXPECT_TRUE(delivered.is_range_complete());
++  delivered = std::move(unavailable);
++  EXPECT_FALSE(delivered.is_range_complete());
++}
++
+ // Tests insertion and deletion by range.
+ TEST(HistoryQueryResult, DeleteRange) {
+   GURL url1(kURL1);

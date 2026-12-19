@@ -237,6 +237,8 @@ test('reinstalling a missing previously enabled package stays off until a new ex
  const reopened=await serviceHarness(t,root,async()=> 'new explicit call only');await reopened.install();
  assert.equal(reopened.service.state().enabled,false);assert.equal(reopened.service.available(),false);assert.equal(reopened.calls(),0);
  await assert.rejects(reopened.service.observe({image,goal:'No implicit opt-in',signal:signal()}),error('CANCELLED'));
+ // The installed state precedes backup cleanup. Drain the job before the first home teardown hook.
+ await reopened.service.dispose();
 });
 
 test('a failed owned-runtime cleanup does not undo the durable user choice to disable',{timeout:30000},async t=>{
@@ -302,7 +304,7 @@ test('the official local one-shot encoder keeps its output budget and normalizes
      const payload=JSON.parse(body);outputCap=payload.max_tokens;
      assert.match(JSON.stringify(payload.messages[0]), /使用English/);
      assert.ok(!payload.tools||payload.tools.length===0);response.setHeader('content-type','text/event-stream');
-     response.end('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',model:payload.model,choices:[{index:0,delta:{role:'assistant',content:'CONTROLLED OBSERVATION'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+     response.end('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',model:payload.model,choices:[{index:0,delta:{role:'assistant',content:requests===3||requests>=5?'INCOMPLETE':'CONTROLLED OBSERVATION'},finish_reason:requests===3||requests>=5?'length':'stop'}]})+'\n\ndata: [DONE]\n\n');
     });server.listen(Number(args[args.indexOf('--port')+1]),'127.0.0.1',()=>child.stderr.write('listening on http://127.0.0.1:'+args[args.indexOf('--port')+1]));
    })().catch(error=>child.emit('error',error));return child as unknown as ChildProcess;
   }) as typeof spawn,
@@ -314,6 +316,10 @@ test('the official local one-shot encoder keeps its output budget and normalizes
   'an authenticated running server no longer needs its bootstrap credential file');
  assert.equal(await runtime.observe(attachment,'Read the same image again.',signal()),'CONTROLLED OBSERVATION');
  assert.equal(requests,2,'the authenticated endpoint remains reusable after removing its bootstrap file');
+ assert.equal(await runtime.observe(attachment,'Read visible controls.',signal()),'CONTROLLED OBSERVATION');
+ assert.equal(requests,4,'discard truncated text and retry once on the same endpoint');
+ await assert.rejects(runtime.observe(attachment,'Read visible controls.',signal()),error('EMPTY_RESPONSE'));
+ assert.equal(requests,6,'two truncated results must not trigger a third request');
  await assert.rejects(runtime.stop(),error('RUNTIME_FAILED'));
- await assert.rejects(runtime.observe(attachment,'Do not reuse the stopping process',signal()),error('RUNTIME_FAILED'));assert.equal(requests,2);
+ await assert.rejects(runtime.observe(attachment,'Do not reuse the stopping process',signal()),error('RUNTIME_FAILED'));assert.equal(requests,6);
 });

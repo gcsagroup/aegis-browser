@@ -1,0 +1,2105 @@
+From 59cb6c96746cc017f894848601675e2ee5d83920 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:42:28 +0800
+Subject: [PATCH] Aegis: reconcile assistant workspace and model settings
+
+---
+ .../actor/actor_navigation_throttle.cc        |  28 +
+ chrome/browser/actor/actor_task.cc            |   5 +-
+ .../actor/ui/actor_overlay_web_view.cc        | 102 +++-
+ .../browser/actor/ui/actor_overlay_web_view.h |   5 +-
+ .../actor/ui/actor_ui_window_controller.cc    |   5 +-
+ .../browser/aegis/agent/agent_observation.cc  |  35 +-
+ .../aegis/agent/agent_observation_unittest.cc |  36 ++
+ .../settings/aegis_page/aegis_page.html       |   5 +-
+ .../settings/aegis_page/assistant_models.ts   |  20 +-
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   8 +
+ .../aegis_agent/assistant_browser_broker.cc   | 334 ++++++++++--
+ .../aegis_agent/assistant_browser_broker.h    |   6 +-
+ .../ui/webui/aegis_agent/assistant_capture.cc |  71 +++
+ .../aegis_agent/assistant_page_actions.cc     |  57 ++-
+ .../aegis_agent/assistant_page_actions.h      |   3 +
+ .../assistant_page_actions_browsertest.cc     |  95 ++++
+ .../assistant_workspace_browsertest.cc        | 479 +++++++++++++++++-
+ .../browser/ui/webui/settings/settings_ui.cc  |   5 +
+ 18 files changed, 1221 insertions(+), 78 deletions(-)
+
+diff --git a/chrome/browser/actor/actor_navigation_throttle.cc b/chrome/browser/actor/actor_navigation_throttle.cc
+index de133c696962c9285196901aac1ffcc88867e1be..7ddc06e0b6ec3f64cebba1ea77cde6bed9f08d0c 100644
+--- a/chrome/browser/actor/actor_navigation_throttle.cc
++++ b/chrome/browser/actor/actor_navigation_throttle.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/common/chrome_features.h"
+ #include "components/actor/core/actor_features.h"
+ #include "components/actor/core/journal_details_builder.h"
++#include "components/actor/core/task_source_info.h"
+ #include "components/actor/public/mojom/actor_types.mojom.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_handle.h"
+@@ -28,6 +29,26 @@
+ #endif
+ 
+ namespace actor {
++namespace {
++
++// Installed only for renderer navigation on an actively controlled Aegis
++// surface. The initiator is fixed at start, even across redirects or handoff.
++class AegisViewNavigationThrottle final : public content::NavigationThrottle {
++ public:
++  explicit AegisViewNavigationThrottle(
++      content::NavigationThrottleRegistry& registry)
++      : content::NavigationThrottle(registry) {}
++
++  ThrottleCheckResult WillProcessResponse() override {
++    return navigation_handle()->IsDownload() ? CANCEL_AND_IGNORE : PROCEED;
++  }
++
++  const char* GetNameForLogging() override {
++    return "AegisViewNavigationThrottle";
++  }
++};
++
++}  // namespace
+ 
+ 
+ // static
+@@ -70,6 +91,13 @@ void ActorNavigationThrottle::MaybeCreateAndAdd(
+     return;
+   }
+ 
++  if (task->source_info().type == TaskSourceInfo::Client::kAegis &&
++      navigation_handle.IsRendererInitiated() &&
++      task->IsActingOnActorSurface(actor_surface_handle)) {
++    registry.AddThrottle(
++        std::make_unique<AegisViewNavigationThrottle>(registry));
++  }
++
+   registry.AddThrottle(std::make_unique<ActorNavigationThrottle>(
+       base::PassKey<ActorNavigationThrottle>(), registry, *task));
+ }
+diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
+index 0acfdf657c28e3f038f28450fba9366d7ac06de6..7e41712ec0a4e5fb2d2882258e0b75d1944d63bd 100644
+--- a/chrome/browser/actor/actor_task.cc
++++ b/chrome/browser/actor/actor_task.cc
+@@ -1036,7 +1036,10 @@ void ActorTask::DidTabEnterActorControl(
+ void ActorTask::DidContentsEnterActorControl(
+     ActorTask::ActorControlledTabState* state,
+     content::WebContents* contents) {
+-  SetFocusState(contents, true);
++  if (source_info_.type != TaskSourceInfo::Client::kAegis ||
++      !source_info_.preserve_page_visibility) {
++    SetFocusState(contents, true);
++  }
+   state->SetContents(contents);
+   state->actuation_runner = contents->IncrementCapturerCount(
+       gfx::Size(), /*stay_hidden=*/source_info_.preserve_page_visibility,
+diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.cc b/chrome/browser/actor/ui/actor_overlay_web_view.cc
+index 5e15efbc01b2d2c1020e8d1360eba68d6c70f9f1..42a22bfa399e45d7272261fb0c1aec99cbce522d 100644
+--- a/chrome/browser/actor/ui/actor_overlay_web_view.cc
++++ b/chrome/browser/actor/ui/actor_overlay_web_view.cc
+@@ -4,7 +4,18 @@
+ 
+ #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
+ 
++#include <algorithm>
++#include <array>
++
++#include "base/auto_reset.h"
++#include "base/memory/ref_counted.h"
++#include "base/scoped_observation.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_widget_host.h"
++#include "content/public/browser/render_widget_host_observer.h"
++#include "third_party/blink/public/common/input/web_gesture_event.h"
++#include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+ #include "chrome/common/chrome_features.h"
+@@ -18,6 +29,82 @@
+ #include "ui/views/controls/webview/web_contents_set_background_color.h"
+ #include "ui/views/view_class_properties.h"
+ 
++// The overlay and the work page are separate WebContents. Forward only a
++// native unmodified wheel received by the visible overlay, never a DOM message.
++class ActorOverlayWebView::WorkspaceWheel
++    : public content::RenderWidgetHostObserver,
++      public content::RenderWidgetHost::InputEventObserver {
++ public:
++  WorkspaceWheel(content::WebContents* overlay, tabs::TabInterface* tab)
++      : overlay_(overlay->GetWeakPtr()), tab_(tab->GetWeakPtr()), target_(tab->GetContents()->GetWeakPtr()) {
++    auto* host = overlay->GetPrimaryMainFrame()->GetRenderWidgetHost();
++    lifetime_.Observe(host);
++    events_.Observe(host);
++  }
++
++  void RenderWidgetHostDestroyed(content::RenderWidgetHost*) override {
++    events_.Reset();
++    lifetime_.Reset();
++  }
++
++  void OnInputEvent(const content::RenderWidgetHost& host,
++                    const blink::WebInputEvent& event,
++                    InputEventSource) override {
++    if (event.GetType() != blink::WebInputEvent::Type::kMouseWheel ||
++        (event.GetModifiers() & blink::WebInputEvent::kKeyModifiers) ||
++        !overlay_ || !tab_ || !tab_->IsSelected() ||
++        webui::GetTabInterface(overlay_.get()) != tab_.get() ||
++        overlay_->GetVisibility() != content::Visibility::VISIBLE) {
++      return;
++    }
++    if (!target_ || target_.get() != tab_->GetContents()) return;
++    auto* from = overlay_->GetRenderWidgetHostView();
++    auto* to = tab_->GetContents()->GetRenderWidgetHostView();
++    if (!from || !to || from->GetRenderWidgetHost() != &host ||
++        from->GetViewBounds() != to->GetViewBounds()) {
++      return;
++    }
++    auto gate = forwarding;
++    auto& state = gate->data;
++    state.times[state.next++ % state.times.size()] = event.TimeStamp();
++    base::AutoReset<bool> allow(&state.sending, true);
++    to->GetRenderWidgetHost()->ForwardWheelEvent(
++        static_cast<const blink::WebMouseWheelEvent&>(event));
++  }
++
++  // Keep the input suppression token even during a scroll. No key, click,
++  // accessibility action or unrelated wheel can pass this audit.
++  // Chromium's MouseWheelEventQueue dispatches scroll gestures after the
++  // wheel ACK. They retain the original wheel timestamp, even when coalesced.
++  struct Gate {
++    bool Allows(const blink::WebInputEvent& event) const {
++      using Type = blink::WebInputEvent::Type;
++      const auto type = event.GetType();
++      if (type == Type::kMouseWheel) return sending;
++      if (type != Type::kGestureScrollBegin && type != Type::kGestureScrollUpdate &&
++          type != Type::kGestureScrollEnd) return false;
++      return !event.TimeStamp().is_null() &&
++             static_cast<const blink::WebGestureEvent&>(event).SourceDevice() ==
++                 blink::WebGestureDevice::kTouchpad &&
++             std::ranges::contains(times, event.TimeStamp());
++    }
++    bool sending = false;
++    size_t next = 0;
++    std::array<base::TimeTicks, 32> times{};
++  };
++  scoped_refptr<base::RefCountedData<Gate>> forwarding =
++      base::MakeRefCounted<base::RefCountedData<Gate>>();
++
++ private:
++  base::WeakPtr<content::WebContents> overlay_;
++  base::WeakPtr<tabs::TabInterface> tab_;
++  base::WeakPtr<content::WebContents> target_;
++  base::ScopedObservation<content::RenderWidgetHost, content::RenderWidgetHostObserver>
++      lifetime_{this};
++  base::ScopedObservation<content::RenderWidgetHost, content::RenderWidgetHost::InputEventObserver>
++      events_{this};
++};
++
+ ActorOverlayWebView::ActorOverlayWebView(BrowserWindowInterface* browser)
+     : browser_(browser) {
+   // Required to create a new web contents if one doesn't exist.
+@@ -40,6 +127,7 @@ void ActorOverlayWebView::ShowUI(tabs::TabInterface* tab,
+     // Creates a new web contents if one doesn't exist.
+     LoadInitialURL(GURL(chrome::kChromeUIActorOverlayURL));
+   }
++  workspace_wheel_.reset();
+   // Disable mouse, keyboard, and a11y input events to underlying tab
+   // contents.
+   scoped_ignore_input_events_ =
+@@ -67,6 +155,7 @@ void ActorOverlayWebView::ShowUI(tabs::TabInterface* tab,
+ }
+ 
+ void ActorOverlayWebView::CloseUI() {
++  workspace_wheel_.reset();
+   if (web_contents()) {
+     SetVisible(false);
+     // Re-enable mouse, keyboard, and a11y input events to the underlying web
+@@ -95,7 +184,18 @@ void ActorOverlayWebView::SetBorderGlowVisibility(bool is_visible) {
+ 
+   web_ui->SetBorderGlowVisibility(is_visible);
+ }
+-void ActorOverlayWebView::SetWorkspaceControlEpoch(const std::string& epoch) {
++void ActorOverlayWebView::SetWorkspaceControlEpoch(const std::string& epoch,
++                                                   bool allow_scroll) {
++  workspace_wheel_.reset();
++  auto* tab = web_contents() ? webui::GetTabInterface(web_contents()) : nullptr;
++  if (allow_scroll && !epoch.empty() && tab && tab->GetContents() && GetVisible()) {
++    workspace_wheel_ = std::make_unique<WorkspaceWheel>(web_contents(), tab);
++    scoped_ignore_input_events_ = tab->GetContents()->IgnoreInputEvents(
++        base::BindRepeating([](scoped_refptr<base::RefCountedData<WorkspaceWheel::Gate>> gate,
++                               const blink::WebInputEvent& event) {
++          return gate->data.Allows(event);
++        }, workspace_wheel_->forwarding));
++  }
+   if (auto* ui = GetWebUi()) ui->SetWorkspaceControlEpoch(epoch);
+ }
+ 
+diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.h b/chrome/browser/actor/ui/actor_overlay_web_view.h
+index da7b7a4cb81ee15ddf1211736ec81289a8b06df3..e5984c7756487c15205f8aa5445b4b299ab1e9e8 100644
+--- a/chrome/browser/actor/ui/actor_overlay_web_view.h
++++ b/chrome/browser/actor/ui/actor_overlay_web_view.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_ACTOR_UI_ACTOR_OVERLAY_WEB_VIEW_H_
+ #define CHROME_BROWSER_ACTOR_UI_ACTOR_OVERLAY_WEB_VIEW_H_
+ 
++#include <memory>
+ #include <optional>
+ #include <string>
+ 
+@@ -40,7 +41,7 @@ class ActorOverlayWebView : public views::WebView {
+ 
+   // Forwards the border glow visibility to WebUI.
+   void SetBorderGlowVisibility(bool is_visible);
+-  void SetWorkspaceControlEpoch(const std::string& epoch);
++  void SetWorkspaceControlEpoch(const std::string& epoch, bool allow_scroll);
+ 
+   // Forwards the cursor coordinates to WebUI.
+   void MoveCursorTo(const gfx::Point& point, base::OnceClosure callback);
+@@ -60,6 +61,8 @@ class ActorOverlayWebView : public views::WebView {
+   std::optional<content::WebContents::ScopedIgnoreInputEvents>
+       scoped_ignore_input_events_;
+ 
++  class WorkspaceWheel;
++  std::unique_ptr<WorkspaceWheel> workspace_wheel_;
+   raw_ptr<BrowserWindowInterface> browser_;
+ 
+   // Callbacks to pass to ActorOverlayUI once the WebUI controller is ready. We
+diff --git a/chrome/browser/actor/ui/actor_ui_window_controller.cc b/chrome/browser/actor/ui/actor_ui_window_controller.cc
+index 28c242b0746d7ec02621db32bc6abd10ef44716a..ebf272d4b400675730980db9a71e5d1932d79390 100644
+--- a/chrome/browser/actor/ui/actor_ui_window_controller.cc
++++ b/chrome/browser/actor/ui/actor_ui_window_controller.cc
+@@ -357,7 +357,10 @@ void ActorUiContentsContainerController::ApplyOverlayState(
+   auto* workspace_tab = web_contents() ? tabs::TabInterface::MaybeGetFromContents(web_contents()) : nullptr;
+   auto* workspace_controller = ActorUiTabControllerInterface::From(workspace_tab);
+   const auto workspace_epoch = workspace_controller ? workspace_controller->GetAegisWorkspaceControlEpoch() : std::string();
+-  overlay_->SetWorkspaceControlEpoch(workspace_epoch);
++  overlay_->SetWorkspaceControlEpoch(
++      workspace_epoch, workspace_controller &&
++          workspace_controller->GetAegisWorkspaceControlPhase() ==
++              AegisWorkspaceControl::Phase::kAssistant);
+   if (!workspace_epoch.empty()) {
+     // Workspace input uses the existing native paint-only cursor and must not
+     // depend on a decorative WebUI animation completing before the next tool.
+diff --git a/chrome/browser/aegis/agent/agent_observation.cc b/chrome/browser/aegis/agent/agent_observation.cc
+index ca6173c78e1c4bcf093882a59d63f69054f76773..21e39367343640c2fd48ce3e40780678fa0bab3b 100644
+--- a/chrome/browser/aegis/agent/agent_observation.cc
++++ b/chrome/browser/aegis/agent/agent_observation.cc
+@@ -697,9 +697,11 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+     bool keep;
+     bool primary;
+     bool can_hint;
++    size_t next_in_document = kNoParent;
+   };
+   struct Frame {
+     size_t entry;
++    size_t depth = 1;
+     int next_child = 0;
+   };
+ 
+@@ -717,7 +719,17 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+   std::vector<Frame> stack{{0}};
+   size_t scanned = 1;
+   bool scan_truncated = false;
+-  while (!stack.empty()) {
++  // Spend the existing scan budget on the current viewport first. An
++  // offscreen parent can still have a visible child (e.g. positioned content),
++  // so defer its descendants without dropping them or resetting their depth.
++  std::vector<Frame> deferred;
++  size_t resume = 0;
++  size_t previous = 0;
++  while (!stack.empty() || resume < deferred.size()) {
++    if (stack.empty()) {
++      stack.push_back(deferred[resume++]);
++      previous = stack.back().entry;
++    }
+     auto& frame = stack.back();
+     const auto& entry = entries[frame.entry];
+     const auto& attributes = entry.node->content_attributes();
+@@ -727,7 +739,7 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+       stack.pop_back();
+       continue;
+     }
+-    if (stack.size() >= kMaxViewportObservationDepth) {
++    if (frame.depth >= kMaxViewportObservationDepth) {
+       scan_truncated = true;
+       stack.pop_back();
+       continue;
+@@ -750,7 +762,19 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+                        IsKnownVisible(child->content_attributes()),
+                        entry.can_hint &&
+                            AllowsRootScrollHint(child->content_attributes())});
+-    stack.push_back({entries.size() - 1});
++    // Splice delayed branches after their parent, preserving document order
++    // for both output and offscreen link text, independent of scan order.
++    const size_t index = entries.size() - 1;
++    entries[index].next_in_document = entries[previous].next_in_document;
++    entries[previous].next_in_document = index;
++    previous = index;
++    if (!child->children_nodes_size())
++      continue;
++    const Frame next{index, frame.depth + 1};
++    if (entries[index].keep)
++      stack.push_back(next);
++    else
++      deferred.push_back(next);
+   }
+   // Post-order propagation retains only the ancestors required by a selected
+   // descendant. It never selects an offscreen ancestor's other descendants.
+@@ -788,7 +812,7 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+   // Preserve DOM order within each phase: visible dialogs, other known-visible
+   // nodes, then the existing unknown-geometry fallback. All caps stay intact.
+   for (int phase = 0; phase < 3; ++phase) {
+-    for (size_t i = 0; i < entries.size(); ++i) {
++    for (size_t i = 0; i != kNoParent; i = entries[i].next_in_document) {
+       const auto& entry = entries[i];
+       const int priority = dialog_priority[i] ? 0 : entry.primary ? 1 : 2;
+       if (!entry.keep || priority != phase)
+@@ -848,7 +872,8 @@ AgentObservationNodes BuildAgentViewportObservationNodes(
+       }
+       return true;
+     };
+-    for (const auto& entry : entries) {
++    for (size_t i = 0; i != kNoParent; i = entries[i].next_in_document) {
++      const auto& entry = entries[i];
+       const auto& a = entry.node->content_attributes();
+       if (a.has_anchor_data()) {
+         const int id = a.common_ancestor_dom_node_id();
+diff --git a/chrome/browser/aegis/agent/agent_observation_unittest.cc b/chrome/browser/aegis/agent/agent_observation_unittest.cc
+index a5a1ea50be64d97b9954758dc0776f8943033c71..f6a53d3eec16ac2808bccda5e895f4ae7fa6fedf 100644
+--- a/chrome/browser/aegis/agent/agent_observation_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_observation_unittest.cc
+@@ -606,6 +606,42 @@ TEST(AgentViewportObservationTest, ExistingOutputNodeAndTextBudgetsStillApply) {
+   EXPECT_LE(bytes, 128u * 1024u);
+ }
+ 
++TEST(AgentViewportObservationTest, OffscreenBranchDoesNotStarveVisibleSibling) {
++  proto::ContentNode root;
++  auto* previous = root.add_children_nodes();
++  SetViewportVisibility(previous, false);
++  for (size_t i = 0; i < kMaxViewportObservationScanNodes; ++i)
++    SetViewportVisibility(AddText(previous, static_cast<int>(i + 100), "past"), false);
++  SetViewportVisibility(AddText(&root, 42, "now"), true);
++  const auto result = BuildAgentViewportObservationNodes(root);
++  EXPECT_TRUE(result.truncated);
++  EXPECT_TRUE(FindObservationNode(result, 42));
++  EXPECT_FALSE(result.text_target_relations_complete);
++  EXPECT_EQ(Serialize(result).find("past"), std::string::npos);
++}
++
++TEST(AgentViewportObservationTest, DeferredBranchRespectsOrderPrivacyAndVisibleChildren) {
++  proto::ContentNode root;
++  auto* ancestor = root.add_children_nodes();
++  SetViewportVisibility(ancestor, false);
++  auto* nested = ancestor->add_children_nodes();
++  SetViewportVisibility(nested, false);
++  SetViewportVisibility(AddText(nested, 41, "first-visible"), true);
++  SetViewportVisibility(AddText(ancestor, 42, "second-visible"), true);
++  auto* sensitive = AddControl(ancestor, 43, proto::FORM_CONTROL_TYPE_INPUT_PASSWORD);
++  SetViewportVisibility(sensitive, false);
++  SetViewportVisibility(AddText(sensitive, 44, "private-descendant"), true);
++  SetViewportVisibility(AddText(&root, 45, "third-visible"), true);
++  const auto result = BuildAgentViewportObservationNodes(root);
++  const auto payload = Serialize(result);
++  EXPECT_FALSE(result.truncated);
++  EXPECT_NE(payload.find("third-visible"), std::string::npos);
++  EXPECT_LT(payload.find("first-visible"), payload.find("second-visible"));
++  EXPECT_LT(payload.find("second-visible"), payload.find("third-visible"));
++  EXPECT_EQ(payload.find("private-descendant"), std::string::npos);
++  EXPECT_FALSE(FindObservationNode(result, 44));
++}
++
+ TEST(AgentViewportObservationTest, ScanBudgetDoesNotSilentlyClaimCompletion) {
+   proto::ContentNode root;
+   SetViewportVisibility(AddText(&root, 1, "early visible"), true);
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index d3eedffee6a8c0987560180736021ebf1bc1125d..f36b4f882b615855d2d437f4284e1e65e41e50bd 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -111,7 +111,7 @@
+  .assistant-catalog-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-top:12px; margin-top:20px; border-top:1px solid var(--line); font-size:12px; color:var(--cr-secondary-text-color); }
+  #assistant-discover { min-inline-size:128px; height:28px; min-height:28px; padding:0 10px; font-size:12px; }
+  .assistant-catalog-actions { display:flex; align-items:center; gap:4px; }
+- #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
++ #assistant-url-error, #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
+  #assistant-discovery-dialog { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 40px); padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--background); color:inherit; }
+  #assistant-discovery-dialog::backdrop { background:rgb(0 0 0 / 35%); }
+  #assistant-discovery-title { margin:0; padding-inline-end:32px; font-size:18px; font-weight:500; }
+@@ -446,7 +446,8 @@
+       <h3 id="assistant-editor-title">添加连接</h3>
+       <label>连接名称<input id="assistant-name" aria-describedby="assistant-name-error" required maxlength="80" placeholder="Example" /></label>
+       <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
+-      <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
++      <label>服务地址<input id="assistant-url" aria-describedby="assistant-url-error" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
++      <p id="assistant-url-error" role="alert" hidden>$i18n{aegisOllamaHttpsRequired}</p>
+       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index d78624c32fe9fa5c6634b68a3ec053bcc6d9fb54..ece8ae4706d432cf39e770f273860916098e2897 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -71,7 +71,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   let state: State|undefined, source: Provider|undefined, revision = -1, edited = false, disposed = false, generation = 0;
+   let pending: {id: string; op: string}|undefined;
+   const draftModels: Model[] = [];
+-  const fallbackModel = (id: string): Model => ({id, contextWindow: 32768, maxTokens: 4096, images: false});
++  const fallbackModel = (id: string): Model => ({id, contextWindow: 131072, maxTokens: 4096, images: false});
+   const setDirty = (value: boolean) => { edited = value; dirty(value); };
+   const say = (message: string, error = false) => { status.textContent = message; status.hidden = !message; status.setAttribute('role', error ? 'alert' : 'status'); };
+   const sayDiscovery = (message: string) => {const node = element('discovery-error'); node.textContent = message; node.hidden = !message;};
+@@ -82,6 +82,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   }
+   function controls() {
+     renderValidationModels();
++    const address = field('url');
++    const urlError = element('url-error');
++    const parsed = URL.parse(address.value.trim());
++    const insecure = parsed?.protocol === 'http:' && parsed.hostname.replace(/\.$/, '') === 'ollama.com';
++    urlError.hidden = form.hidden || !insecure;
++    address.setAttribute('aria-invalid', String(insecure));
++    address.setCustomValidity(insecure ? urlError.textContent! : '');
+     const missingName = !field('name').value.trim();
+     field('name').setCustomValidity(missingName ? '请输入连接名称。' : '');
+     element('name-error').hidden = form.hidden || !missingName;
+@@ -97,7 +104,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     stop.hidden = pending?.op !== 'test' && pending?.op !== 'discover';
+     stop.textContent = pending?.op === 'discover' ? text('停止获取', '停止取得', 'Stop fetching') : text('停止验证', '停止驗證', 'Stop checking');
+     form.setAttribute('aria-busy', String(!!pending));
+-    discover.disabled = !!pending; discover.textContent = pending?.op === 'discover' ? text('正在获取模型…', '正在取得模型…', 'Fetching…') : text('获取可用模型', '取得可用模型', 'Fetch models');
++    discover.disabled = !!pending || insecure; discover.textContent = pending?.op === 'discover' ? text('正在获取模型…', '正在取得模型…', 'Fetching…') : text('获取可用模型', '取得可用模型', 'Fetch models');
+     addModel.disabled = writing || draftModels.length >= MAX_MODELS;
+     newButton.disabled = !!pending || !state?.writable; close.disabled = writing;
+     retryState.hidden = recovery !== 'retry'; reloadState.hidden = recovery !== 'reload'; retryState.disabled = reloadState.disabled = !!pending;
+@@ -231,16 +238,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       list.append(label);
+     }
+   }
+-  function openChooser(models: readonly DiscoveredModel[], notice = '') {
++  function openChooser(models: readonly DiscoveredModel[]) {
+     const unique = new Map<string, DiscoveredModel>();
+     for (const model of models) {const id = model.id.trim(); if (id && !unique.has(id)) unique.set(id, {...model, id});}
+     if (!unique.size) {sayDiscovery(text('服务未返回可用模型，可用“＋ 添加模型”手动填写。', '服務未回傳可用模型，可手動新增模型。', 'No models returned. Add a model manually.')); return;}
+     const known = new Set(draftModels.map(model => model.id.trim()).filter(Boolean));
+     chooser = {owner: generation, candidates: [...unique.values()], known, picked: new Set([...unique.keys()].filter(id => !known.has(id)))};
+     candidateSearch.value = ''; renderCandidates();
+-    const note = element('discovery-dialog-error');
+-    note.textContent = notice ? text(notice, '部分模型資訊尚未確認，會保留現有設定。',
+-        'Some model details are unconfirmed. Existing settings will be kept.') : ''; note.hidden = !notice;
+     dialog.showModal(); candidateSearch.focus({preventScroll: true});
+   }
+   function applyCandidates() {
+@@ -257,7 +261,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+         continue;
+       }
+       if (!chooser.picked.has(advertised.id)) continue;
+-      known.add(advertised.id); const contextWindow = advertised.contextWindow ?? 32768;
++      known.add(advertised.id); const contextWindow = advertised.contextWindow ?? 131072;
+       merged.push({id: advertised.id, ...advertised.name ? {name: advertised.name} : {}, contextWindow, maxTokens: Math.min(advertised.maxTokens ?? 4096, contextWindow), images: advertised.inputModalities?.includes('image') ?? false});
+       changed = true;
+     }
+@@ -451,7 +455,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       if (typeof status.scrollIntoView === 'function') status.scrollIntoView({block: 'nearest'});
+     });
+   });
+-  on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [], result.notice)));
++  on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [])));
+   on(candidateSearch, 'input', renderCandidates);
+   on(candidateToggle, 'click', () => {
+     const current = chooser;
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 053814e13f9e01e0f55ce8d32785dd735266f11b..1d095073fd5d57589cb36a6f1d56f2c9f7eb350b 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -195,6 +195,14 @@ source_set("impl") {
+   if (enable_pdf) {
+     deps += [ "//components/pdf/browser" ]
+   }
++  if (is_win) {
++    deps += [
++      "//chrome/browser/actor/ui:actor_overlay_web_view",
++      "//chrome/browser/ui/views/frame:browser_view_header",
++      "//ui/aura",
++      "//ui/events",
++    ]
++  }
+   if (!is_android) {
+     deps += [ "//chrome/browser/ui/webui:theme_source" ]
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 50af471020d8ae10cac0860a4a2c520097544c46..2afac4570a8cff002e22bcad901afeef1f944872 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -34,6 +34,12 @@
+ #include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params_utils.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
++#include "ui/views/background.h"
++#include "ui/views/border.h"
++#include "ui/views/view_class_properties.h"
++#include "ui/views/view_tracker.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+@@ -64,9 +70,11 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "mojo/public/cpp/bindings/remote.h"
++#include "net/base/net_errors.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "services/service_manager/public/cpp/interface_provider.h"
+ #include "skia/ext/image_operations.h"
++#include "third_party/blink/public/common/navigation/navigation_policy.h"
+ #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/gfx/codec/png_codec.h"
+@@ -75,6 +83,35 @@
+ namespace aegis::assistant {
+ namespace {
+ 
++// A transient outline on the browser tab, independent of page focus and CU.
++void HighlightLinkTab(BrowserWindowInterface* window, tabs::TabInterface* tab) {
++  auto* browser = BrowserView::GetBrowserViewForBrowser(window);
++  auto* strip = browser ? browser->tab_strip_view() : nullptr;
++  auto* anchor = strip ? strip->GetTabAnchorView(tab->GetHandle()) : nullptr;
++  if (!anchor || !anchor->IsDrawn()) return;
++  auto outline = std::make_unique<views::View>();
++  outline->SetProperty(views::kViewIgnoredByLayoutKey, true);
++  outline->SetCanProcessEventsWithinSubtree(false);
++  outline->SetBorder(views::CreateRoundedRectBorder(2, 8, ui::kColorFocusableBorderFocused));
++  outline->SetBackground(views::CreateRoundedRectBackground(
++      SkColorSetARGB(52, 54, 135, 255), 8));
++  auto bounds = anchor->GetLocalBounds();
++  bounds.Inset(gfx::Insets::VH(6, 12));
++  outline->SetBoundsRect(bounds);
++  auto* marker = anchor->AddChildView(std::move(outline));
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++      FROM_HERE, base::BindOnce([](std::unique_ptr<views::ViewTracker> tracker) {
++        if (auto* view = tracker->view(); view && view->parent())
++          view->parent()->RemoveChildViewT(view);
++      }, std::make_unique<views::ViewTracker>(marker)), base::Milliseconds(850));
++}
++
++bool IsWorkspaceClose(const base::DictValue& payload) {
++  const auto* operation = payload.FindString("operation");
++  return operation && (*operation == "prepare-workspace-close" ||
++      *operation == "workspace-close" || *operation == "discard-workspace-close");
++}
++
+ constexpr size_t kMaxSharedTabs = 10;
+ // Directory membership is distinct from proof/input/close batch budgets.
+ constexpr size_t kMaxSharedDirectoryTabs = 32;
+@@ -289,6 +326,14 @@ struct AssistantBrowserBroker::NavigationBinding {
+   std::string workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
+   bool workspace_control_input_stopped = false;
+   bool workspace_takeover_navigation_pending = false;
++  // One observation opportunity after an owned navigation. Never a grant:
++  // the old stamp can only yield a refusal with a current page descriptor.
++  struct FirstRead {
++    std::string original, current, epoch;
++    content::WeakDocumentPtr document;
++    GURL url;
++  };
++  std::map<std::string, FirstRead> first_reads;
+   struct WorkspaceUiProjection {base::WeakPtr<tabs::TabInterface> tab; std::string epoch;};
+   std::map<std::string, WorkspaceUiProjection> workspace_ui_epochs;
+   // Original pages involved in this RID's actual work. Display association
+@@ -306,6 +351,7 @@ struct AssistantBrowserBroker::NavigationBinding {
+   GURL pending_source_url;
+   content::WeakDocumentPtr committed_document;
+   int committed_entry = 0;
++  int committed_net_error = net::OK;
+   bool dispatched = false;
+   bool created = false;
+   bool starting = false;
+@@ -612,6 +658,7 @@ class AssistantBrowserBroker::NavigationObserver : public content::WebContentsOb
+   void DidFinishNavigation(content::NavigationHandle* handle) override {
+     if (!handle->IsInPrimaryMainFrame() || handle->GetNavigationId() != navigation_id_) return;
+     if (auto binding = binding_.lock(); binding && handle->HasCommitted()) {
++      binding->committed_net_error = handle->GetNetErrorCode();
+       if (auto* frame = handle->GetRenderFrameHost())
+         binding->committed_document = frame->GetWeakDocumentPtr();
+       if (const auto* entry = web_contents()->GetController().GetLastCommittedEntry())
+@@ -715,7 +762,11 @@ class AssistantBrowserBroker::WindowObserver : public TabStripModelObserver {
+   const std::string id_;
+ };
+ struct AssistantBrowserBroker::ReadRequest {
+-  struct Workspace {std::weak_ptr<NavigationBinding> owner; std::string stamp;};
++  struct Workspace {
++    std::weak_ptr<NavigationBinding> owner;
++    std::string stamp;
++    std::string control_epoch;
++  };
+   std::optional<Workspace> workspace;
+   struct LinkedOrigin {
+     std::string context_id, surface_id, tab_id, stamp;
+@@ -1475,7 +1526,26 @@ void AssistantBrowserBroker::InvalidateTab(const std::string& id,
+         if (binding->CanRetainPendingSourceScript(*this, context, tab_id, *source_navigation))
+           script_leases.push_back(binding);
+     }
+-    tab->second->linked_read_stamp = base::Uuid::GenerateRandomV4().AsLowercaseString();
++    const auto controller = context.workspace_control_owner.lock();
++    const auto next_stamp = base::Uuid::GenerateRandomV4().AsLowercaseString();
++    if (controller) {
++      auto& pending = controller->first_reads;
++      const auto it = pending.find(tab_id);
++      if (it != pending.end()) {
++        auto& first = it->second;
++        if (script_route && same_document_navigation && source_navigation &&
++            first.document.AsRenderFrameHostIfValid() == source_navigation->GetRenderFrameHost() &&
++            first.url == source_navigation->GetURL() &&
++            first.current == tab->second->linked_read_stamp &&
++            first.epoch == controller->workspace_control_epoch &&
++            controller->workspace_control_phase == "assistant") {
++          first.current = next_stamp;
++        } else {
++          pending.erase(it);
++        }
++      }
++    }
++    tab->second->linked_read_stamp = next_stamp;
+     // Full old-stamp ownership was checked above. Transfer only this rotation,
+     // before any invalidation callback can stop/revoke or change the owner.
+     // Later callbacks still win; no stamp is written back after they run.
+@@ -2851,10 +2921,19 @@ void AssistantBrowserBroker::HandleTabCommand(
+       !Identifier(token) || !operation) {
+     std::move(reply).Run({}, "protocol-error"); return;
+   }
++  // Only this distinct close route accepts a conversation lease. Never
++  // reinterpret a view as permission to use source-bound commands.
++  const bool workspace_close = IsWorkspaceClose(payload);
++  const auto current = [&](const NavigationBinding& owner) {
++    if (!workspace_close) return NavigationOwnerCurrent(context, owner);
++    return !owner.IsSourceBound() && RequestOwnerCurrent(context, owner) &&
++        owner.workspace_control_phase == "assistant" && !owner.workspace_control_paused &&
++        !owner.workspace_stop_pending;
++  };
+   const auto lease = context.navigations.find(*request);
+   if (lease == context.navigations.end() || lease->second->session != *session ||
+       lease->second->surface != *surface || lease->second->token != *token ||
+-      !lease->second->rpc.empty() || !NavigationOwnerCurrent(context, *lease->second)) {
++      !lease->second->rpc.empty() || !current(*lease->second)) {
+     std::move(reply).Run({}, "scope-mismatch"); return;
+   }
+   const auto binding = lease->second;
+@@ -2877,7 +2956,11 @@ void AssistantBrowserBroker::HandleTabCommand(
+     const auto* data = AssistantTabData::FromWebContents(contents);
+     const auto grant = context.grants.find(*session);
+     const auto& url = contents->GetLastCommittedURL();
+-    if (tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
++    if (workspace_close) {
++      if (!closing || !OwnedWorkspacePage(context, *session, id, stamp) ||
++          contents->GetController().GetPendingEntry() || !url.SchemeIsHTTPOrHTTPS() ||
++          url.has_username() || url.has_password()) return nullptr;
++    } else if (tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
+         !data || !data->shared().contains(*session) || grant == context.grants.end() ||
+         !grant->second.pins.contains(id) || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password()) return nullptr;
+     if (!closing) return tab;
+@@ -2899,7 +2982,7 @@ void AssistantBrowserBroker::HandleTabCommand(
+   // Closing changes the Actor's tab set. Passive DownloadManager IO does not
+   // send physical input and does not retire an otherwise valid CU task.
+   const auto physical = actions_.find(context.window_id);
+-  if (*operation == "prepare-close") {
++  if (*operation == "prepare-close" || *operation == "prepare-workspace-close") {
+     if (physical != actions_.end() && !physical->second.runner->idle()) {std::move(reply).Run({}, "unavailable"); return;}
+     const auto* call = payload.FindString("callId");
+     const auto* list = payload.FindList("targets");
+@@ -2925,20 +3008,26 @@ void AssistantBrowserBroker::HandleTabCommand(
+       previews.Append(base::DictValue().Set("title", base::UTF16ToUTF8(title))
+           .Set("origin", url::Origin::Create(tab->GetContents()->GetLastCommittedURL()).Serialize()));
+     }
+-    // Switching to an exact retained page is part of this approved close,
+-    // never permission to activate an unrelated conversation or create a tab.
+-    for (const auto& [id, row] : context.tabs) {
+-      if (ids.contains(id)) continue;
+-      auto* tab = target(id, row->linked_read_stamp, false);
+-      const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
+-      if (data && data->binding() == *session) {plan.survivor = {id, row->linked_read_stamp}; break;}
++    if (workspace_close) {
++      if (static_cast<size_t>(context.window->GetTabStripModel()->count()) <= ids.size()) {
++        std::move(reply).Run({}, "tab-close-last-page"); return;
++      }
++    } else {
++      // Switching to an exact retained page is part of this approved close,
++      // never permission to activate an unrelated conversation or create a tab.
++      for (const auto& [id, row] : context.tabs) {
++        if (ids.contains(id)) continue;
++        auto* tab = target(id, row->linked_read_stamp, false);
++        const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
++        if (data && data->binding() == *session) {plan.survivor = {id, row->linked_read_stamp}; break;}
++      }
++      if (plan.survivor.first.empty()) {std::move(reply).Run({}, "tab-close-no-survivor"); return;}
+     }
+-    if (plan.survivor.first.empty()) {std::move(reply).Run({}, "tab-close-no-survivor"); return;}
+     auto result = base::DictValue().Set("challenge", plan.challenge).Set("targets", std::move(targets))
+         .Set("preview", base::DictValue().Set("tabs", std::move(previews)));
+     binding->close_plan = std::move(plan); std::move(reply).Run(std::move(result), {}); return;
+   }
+-  if (*operation == "close" || *operation == "discard-close") {
++  if (workspace_close || *operation == "close" || *operation == "discard-close") {
+     const auto* challenge = payload.FindString("challenge");
+     const auto* call = payload.FindString("callId");
+     if (!exact_operation({"challenge", "callId"}) || !Identifier(challenge) || !Identifier(call) || !binding->close_plan ||
+@@ -2946,24 +3035,30 @@ void AssistantBrowserBroker::HandleTabCommand(
+       std::move(reply).Run({}, "tab-close-expired"); return;
+     }
+     const auto plan = std::move(*binding->close_plan); binding->close_plan.reset();
+-    if (*operation == "discard-close") {std::move(reply).Run(base::DictValue().Set("discarded", true), {}); return;}
++    if (*operation == "discard-close" || *operation == "discard-workspace-close") {std::move(reply).Run(base::DictValue().Set("discarded", true), {}); return;}
+     if (physical != actions_.end() && !physical->second.runner->idle()) {std::move(reply).Run({}, "unavailable"); return;}
+     for (const auto& [id, stamp] : plan.targets) {
+       if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+     }
+-    const auto survivor = [&]() -> tabs::TabInterface* {
+-      auto* tab = target(plan.survivor.first, plan.survivor.second, false);
+-      const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
+-      return data && data->binding() == *session ? tab : nullptr;
+-    };
+-    auto* retained = survivor();
+-    if (!retained) {std::move(reply).Run({}, "tab-close-expired"); return;}
+-    const auto selection_owner = weak_factory_.GetWeakPtr();
+-    if (!SelectNavigationTarget(context, binding, *retained)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+-    if (!selection_owner || !context.window || context.window->IsDeleteScheduled() || !survivor() ||
+-        !NavigationOwnerCurrent(context, *binding)) {std::move(reply).Run({}, "tab-close-expired"); return;}
+-    for (const auto& [id, stamp] : plan.targets) {
+-      if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
++    if (workspace_close) {
++      if (static_cast<size_t>(context.window->GetTabStripModel()->count()) <= plan.targets.size()) {
++        std::move(reply).Run({}, "tab-close-last-page"); return;
++      }
++    } else {
++      const auto survivor = [&]() -> tabs::TabInterface* {
++        auto* tab = target(plan.survivor.first, plan.survivor.second, false);
++        const auto* data = tab ? AssistantTabData::FromWebContents(tab->GetContents()) : nullptr;
++        return data && data->binding() == *session ? tab : nullptr;
++      };
++      auto* retained = survivor();
++      if (!retained) {std::move(reply).Run({}, "tab-close-expired"); return;}
++      const auto selection_owner = weak_factory_.GetWeakPtr();
++      if (!SelectNavigationTarget(context, binding, *retained)) {std::move(reply).Run({}, "tab-close-expired"); return;}
++      if (!selection_owner || !context.window || context.window->IsDeleteScheduled() || !survivor() ||
++          !NavigationOwnerCurrent(context, *binding)) {std::move(reply).Run({}, "tab-close-expired"); return;}
++      for (const auto& [id, stamp] : plan.targets) {
++        if (!target(id, stamp, true)) {std::move(reply).Run({}, "tab-close-expired"); return;}
++      }
+     }
+     base::ListValue results; const auto weak = weak_factory_.GetWeakPtr();
+     const auto window = context.window; const auto context_id = context.id;
+@@ -2972,7 +3067,7 @@ void AssistantBrowserBroker::HandleTabCommand(
+     // Closing the request's original source retires this lease, even after
+     // another tab was activated. Perform that exact target last; retain the
+     // caller's original order in the receipt.
+-    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
++    if (!workspace_close) std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+       return (plan.targets[a].first == binding->Source().source_id) < (plan.targets[b].first == binding->Source().source_id);
+     });
+     std::vector<std::string> outcomes(plan.targets.size(), "not-closed");
+@@ -2982,7 +3077,7 @@ void AssistantBrowserBroker::HandleTabCommand(
+       const char* outcome = "not-closed";
+       const auto live = weak ? weak->contexts_.find(context_id) : decltype(contexts_.find(context_id)){};
+       if (continuing && weak && live != weak->contexts_.end() && live->second.get() == &context && window &&
+-          !window->IsDeleteScheduled() && NavigationOwnerCurrent(context, *binding)) {
++          !window->IsDeleteScheduled() && current(*binding)) {
+         auto* tab = target(id, stamp, true);
+         if (tab) {
+           auto closing = tab->GetContents()->GetWeakPtr();
+@@ -2990,7 +3085,7 @@ void AssistantBrowserBroker::HandleTabCommand(
+           // registered lifecycle handler alone does not imply a dialog. Seal
+           // the source's old mutation lease before dispatch, even if the
+           // renderer later cancels closing; a new request must bind afresh.
+-          if (id == binding->Source().source_id) binding->ended = true;
++          if (!workspace_close && id == binding->Source().source_id) binding->ended = true;
+           window->GetTabStripModel()->CloseWebContents(closing.get(), TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
+           outcome = !closing ? "closed" : "close-requested";
+         }
+@@ -3221,6 +3316,7 @@ void AssistantBrowserBroker::HandleNavigation(
+   binding->dispatched = false; binding->created = false; binding->target.reset();
+   binding->target_contents.reset(); binding->target_id.clear();
+   binding->committed_document = {}; binding->committed_entry = 0;
++  binding->committed_net_error = net::OK;
+   binding->pending_source_document = {}; binding->pending_source_url = GURL();
+   binding->candidate_navigation = 0; binding->navigation_id = 0;
+   binding->reply = std::move(reply);
+@@ -3521,6 +3617,7 @@ void AssistantBrowserBroker::ChangeWorkspaceControl(
+   }
+   if (binding->workspace_control_phase != "assistant") return;
+   // Seal every later input/Load boundary before Actor/UI callbacks can run.
++  binding->first_reads.clear();
+   binding->workspace_control_phase = "taking";
+   binding->workspace_control_paused = true;
+   binding->workspace_control_epoch = base::Uuid::GenerateRandomV4().AsLowercaseString();
+@@ -3850,9 +3947,31 @@ void AssistantBrowserBroker::HandleWorkspaceScreenshot(
+   context.workspace_screenshot->capture->Start();
+   std::move(reply).Run(base::DictValue().Set("captureId", id), {});
+ }
++
++// Link reuse is a user navigation only. It never adds a preview, read or action grant.
++bool AssistantBrowserBroker::CanShowConversationLink(
++    const WindowContext& context, const std::string& session,
++    const std::string& tab_id, const std::string& stamp, const GURL& url) const {
++  const auto row = context.tabs.find(tab_id);
++  auto* tab = row == context.tabs.end() ? nullptr : row->second->tab.get();
++  if (!tab || tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != context.window.get() ||
++      row->second->linked_read_stamp != stamp) return false;
++  auto* contents = tab->GetContents();
++  if (!contents || contents->GetLastCommittedURL() != url || contents->GetVisibleURL() != url ||
++      contents->GetController().GetPendingEntry() || contents->IsCrashed()) return false;
++  if (AssociatedWorkspacePage(context, session, tab_id, stamp)) return true;
++  const auto grant = context.grants.find(session);
++  const auto* data = AssistantTabData::FromWebContents(contents);
++  return grant != context.grants.end() && grant->second.pins.contains(tab_id) &&
++      data && data->creation().kind == "user-link" && data->creation().user_initiated &&
++      data->creation().source_session_id == session && data->workspace_owner().empty() &&
++      data->workspace_source_session().empty();
++}
++
+ void AssistantBrowserBroker::HandleWorkspacePreview(
+     WindowContext& context, const std::string& rpc,
+-    const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
++    const base::DictValue& payload, AssistantNativeChannel::Reply reply,
++    const GURL* clicked_link) {
+   const auto* surface = payload.FindString("surfaceId");
+   const auto* session = payload.FindString("sessionId");
+   const auto* view_stamp = payload.FindString("viewStamp");
+@@ -3878,7 +3997,9 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
+     std::move(reply).Run(base::DictValue().Set("version", 1).Set("operation", "list")
+         .Set("selectionStamp", context.selection_stamp).Set("pages", std::move(pages)), {}); return;
+   }
+-  if (!AssociatedWorkspacePage(context, *session, *target_id, *stamp)) {
++  if (clicked_link ? (*operation != "show" ||
++          !CanShowConversationLink(context, *session, *target_id, *stamp, *clicked_link))
++      : !AssociatedWorkspacePage(context, *session, *target_id, *stamp)) {
+     std::move(reply).Run({}, "stale-document"); return;
+   }
+   const std::string cid = context.id, sid = *session, surface_id = *surface,
+@@ -3892,15 +4013,16 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
+          std::string surface, std::string session, std::string epoch,
+          std::string id, std::string stamp,
+          base::WeakPtr<tabs::TabInterface> tab,
+-         base::WeakPtr<content::WebContents> contents, content::WeakDocumentPtr document) {
++         base::WeakPtr<content::WebContents> contents, content::WeakDocumentPtr document, GURL link) {
+         if (!owner || !tab || !contents || tab->GetContents() != contents.get() ||
+             document.AsRenderFrameHostIfValid() != contents->GetPrimaryMainFrame()) return false;
+         const auto found = owner->contexts_.find(cid);
+         return found != owner->contexts_.end() &&
+             owner->WorkspaceViewCurrent(*found->second, surface, session, epoch) &&
+-            owner->AssociatedWorkspacePage(*found->second, session, id, stamp) &&
++            (link.is_empty() ? owner->AssociatedWorkspacePage(*found->second, session, id, stamp)
++                             : owner->CanShowConversationLink(*found->second, session, id, stamp, link)) &&
+             found->second->tabs.at(id)->tab.get() == tab.get();
+-      }, owner, cid, surface_id, sid, epoch, id, target_stamp, tab, contents, document);
++      }, owner, cid, surface_id, sid, epoch, id, target_stamp, tab, contents, document, clicked_link ? *clicked_link : GURL());
+   if (*operation == "show") {
+     auto* physical = PrepareActionRunner(context, false, true);
+     const bool own_actor = physical && std::ranges::any_of(context.navigations, [&](const auto& row) {
+@@ -3929,10 +4051,12 @@ void AssistantBrowserBroker::HandleWorkspacePreview(
+     auto window = context.window;
+     const int index = window->GetTabStripModel()->GetIndexOfWebContents(contents.get());
+     if (index < 0) {std::move(reply).Run({}, "stale-document"); return;}
+-    window->GetTabStripModel()->ActivateTabAt(index);
++    if (!clicked_link || window->GetActiveTabInterface() != tab.get())
++      window->GetTabStripModel()->ActivateTabAt(index);
+     if (!current.Run() || !window || window->GetActiveTabInterface() != tab.get()) {
+       std::move(reply).Run({}, "stale-document"); return;
+     }
++    if (clicked_link) HighlightLinkTab(window.get(), tab.get());
+     std::move(reply).Run(base::DictValue().Set("targetId", id).Set("targetStamp", target_stamp), {}); return;
+   }
+   if (CapturePending(context) || ActiveCaptureCount() >= 4) {std::move(reply).Run({}, "unavailable"); return;}
+@@ -4025,7 +4149,7 @@ void AssistantBrowserBroker::CommitWorkspaceClickChild(
+       binding->workspace_stop_pending || !binding->workspace_actions ||
+       physical == actions_.end() || physical->second.runner != binding->workspace_actions ||
+       !binding->workspace_actions->Owns(binding->session, binding->request) ||
+-      !binding->workspace_actions->CanUseCreatedDocument(tab_id, *tab) ||
++      !binding->workspace_actions->MatchesCreatedDocument(tab_id, *tab) ||
+       WorkspaceCreationSlots(context, *binding, tab_id) >= kMaxWorkspaceTabs) return;
+   // All identities were proved from the physical runner and its first exact
+   // document. This one-shot metadata commit may synchronously destroy owners;
+@@ -4182,6 +4306,23 @@ void AssistantBrowserBroker::AdoptCurrentWorkspacePage(
+       .Set("page", WorkspacePageInfo(*live->second, witness.tab_id)), {});
+ }
+ 
++namespace {
++// Report only a current browser error surface. Never expose its DOM or grant
++// a document capability. A URL suffix alone is not an HTTP status.
++void AppendBrowserError(content::WebContents& contents, base::DictValue& fact) {
++  auto* frame = contents.GetPrimaryMainFrame();
++  const auto* entry = contents.GetController().GetLastCommittedEntry();
++  if (!frame || !frame->IsActive() || !frame->IsErrorDocument() || !entry ||
++      contents.GetController().GetPendingEntry() ||
++      contents.GetVisibleURL() != entry->GetURL())
++    return;
++  fact.Set("browserErrorPage", true);
++  const int status = entry->GetHttpStatusCode();
++  if (status >= 400 && status <= 599)
++    fact.Set("httpStatus", status);
++}
++}  // namespace
++
+ base::DictValue AssistantBrowserBroker::WorkspacePageInfo(
+     WindowContext& context, const std::string& tab_id) {
+   const auto& row = *context.tabs.at(tab_id);
+@@ -4194,10 +4335,15 @@ base::DictValue AssistantBrowserBroker::WorkspacePageInfo(
+       contents->GetPrimaryMainFrame()->IsDOMContentLoaded();
+   std::string title = base::UTF16ToUTF8(contents->GetTitle());
+   title.resize(base::TruncateUTF8ToByteSize(title, 512).size());
+-  return base::DictValue().Set("targetId", tab_id).Set("targetStamp", row.linked_read_stamp)
+-      .Set("url", url.spec().size() <= 4096 ? url.spec() : std::string())
+-      .Set("title", title)
+-      .Set("documentId", ready ? base::Value(*document->value.FindString("documentId")) : base::Value());
++  base::DictValue page;
++  if (!document && contents->GetBrowserContext() == profile_)
++    AppendBrowserError(*contents, page);
++  page.Set("targetId", tab_id);
++  page.Set("targetStamp", row.linked_read_stamp);
++  page.Set("url", url.spec().size() <= 4096 ? url.spec() : std::string());
++  page.Set("title", title);
++  page.Set("documentId", ready ? base::Value(*document->value.FindString("documentId")) : base::Value());
++  return page;
+ }
+ 
+ void AssistantBrowserBroker::FinishWorkspaceOperation(
+@@ -4216,6 +4362,35 @@ void AssistantBrowserBroker::FinishWorkspaceOperation(
+     const char* presentation = !binding->dispatched ? "not-shown" : !actual ? "unknown"
+         : context->second->window->GetActiveTabInterface() == binding->target.get() ? "shown" : "background";
+     result = NavigationResult(*context->second, *binding, navigation, presentation, url);
++    if (actual && std::string_view(navigation) == "committed" &&
++        result.FindString("targetStamp") && context->second->workspace_control_owner.lock() == binding &&
++        binding->workspace_control_phase == "assistant" &&
++        OwnedWorkspacePage(*context->second, binding->session, binding->target_id)) {
++      const auto& stamp = *result.FindString("targetStamp");
++      if (binding->first_reads.size() < kMaxWorkspaceTabs) {
++        binding->first_reads.insert_or_assign(binding->target_id, NavigationBinding::FirstRead{
++            stamp, stamp, binding->workspace_control_epoch, binding->committed_document, GURL(url)});
++      }
++    }
++    if (actual && std::string_view(navigation) == "error" && result.contains("targetId")) {
++      auto* contents = binding->target_contents.get();
++      const auto* entry = contents->GetController().GetLastCommittedEntry();
++      if (entry && entry->GetUniqueID() == binding->committed_entry &&
++          binding->committed_document.AsRenderFrameHostIfValid() == contents->GetPrimaryMainFrame()) {
++        auto& fact = *result.FindDict("navigation");
++        AppendBrowserError(*contents, fact);
++        // This is the address shown for a failed document, never a successful
++        // navigation URL. Do not expose a pending or credential-bearing URL.
++        const GURL visible = contents->GetVisibleURL();
++        if (fact.contains("browserErrorPage") && visible.is_valid() &&
++            visible.SchemeIsHTTPOrHTTPS() && !visible.has_username() &&
++            !visible.has_password() && visible.spec().size() <= 4096) {
++          fact.Set("errorPageUrl", visible.spec());
++          if (binding->committed_net_error < net::OK)
++            fact.Set("netError", net::ErrorToShortString(binding->committed_net_error));
++        }
++      }
++    }
+   }
+   if (!binding->ended && binding->workspace_control_phase == "taking" && binding->workspace_takeover_navigation_pending) {
+     auto done = std::move(binding->reply);
+@@ -4231,6 +4406,7 @@ void AssistantBrowserBroker::FinishWorkspaceOperation(
+   binding->target_id.clear(); binding->pending_source_document = {}; binding->pending_source_url = GURL();
+   binding->workspace_target_stamp.clear();
+   binding->committed_document = {}; binding->committed_entry = 0;
++  binding->committed_net_error = net::OK;
+   binding->dispatched = false; binding->created = false;
+   CancelOwnedNavigation(std::move(handle));
+   if (done) base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
+@@ -4494,6 +4670,13 @@ void AssistantBrowserBroker::HandleWorkspace(
+   if (control_epoch && (controller != binding || *control_epoch != binding->workspace_control_epoch)) {
+     std::move(reply).Run({}, "control-changed"); return;
+   }
++  // Each tab consumes only its own proof. A second open must not overwrite
++  // the first page while the model is gathering several sources.
++  std::optional<NavigationBinding::FirstRead> first;
++  if (target_id) {
++    auto node = binding->first_reads.extract(*target_id);
++    if (!node.empty()) first.emplace(std::move(node.mapped()));
++  }
+   if (*operation == "download" || *operation == "download_status") {
+     // Readback grants no page access; item ownership survives the old page/RID.
+     auto download_reply = base::BindOnce([](std::string operation,
+@@ -4531,6 +4714,28 @@ void AssistantBrowserBroker::HandleWorkspace(
+     AdoptCurrentWorkspacePage(context, binding, std::move(reply)); return;
+   }
+   if (*operation != "open" && !WorkspaceTargetCurrent(context, *binding, *target_id, *stamp)) {
++    // An initial, unversioned read may request fresh coordinates once.
++    // Validate the new stamp independently. Extraction still requires a new
++    // RPC and passes the ordinary document, lease and control checks.
++    if (*operation == "read" && first && controller == binding && control_epoch &&
++        *control_epoch == first->epoch &&
++        *stamp == first->original && first->current != *stamp &&
++        query->FindInt("offset") == 0 && !query->contains("contentVersion") &&
++        !query->contains("sectionIndex") && !BrowserMutationPending(context) &&
++        !binding->workspace_control_paused && !binding->workspace_stop_pending &&
++        OwnedWorkspacePage(context, *session, *target_id, first->current)) {
++      auto* contents = context.tabs.at(*target_id)->tab->GetContents();
++      if (first->document.AsRenderFrameHostIfValid() == contents->GetPrimaryMainFrame() &&
++          contents->GetLastCommittedURL() == first->url && contents->GetVisibleURL() == first->url) {
++        auto page = WorkspacePageInfo(context, *target_id);
++        if (page.FindString("documentId")) {
++          std::move(reply).Run(base::DictValue().Set("version", 1).Set("operation", "read")
++              .Set("dispatch", "not-dispatched").Set("failureCode", "stale-document")
++              .Set("targetStamp", *stamp).Set("page", std::move(page)), {});
++          return;
++        }
++      }
++    }
+     if (*operation == "action" && *query->FindString("operation") != "observe") {
+       // This target preflight precedes HandleWorkspaceAction and Actor::Run.
+       // Do not generalize this fact to a later Actor error or cancellation.
+@@ -4552,7 +4757,8 @@ void AssistantBrowserBroker::HandleWorkspace(
+       std::move(reply).Run({}, "page-loading"); return;
+     }
+     auto read = std::make_unique<ReadRequest>(); read->context_id = context.id;
+-    read->session_id = *session; read->request_id = *request; read->workspace = ReadRequest::Workspace{binding, *stamp};
++    read->session_id = *session; read->request_id = *request; read->workspace =
++        ReadRequest::Workspace{binding, *stamp, control_epoch ? *control_epoch : std::string()};
+     read->document = std::move(document); read->query = query->Clone(); read->reply = std::move(reply);
+     reads_.emplace(rpc, std::move(read)); StartReadExtraction(rpc, contents); return;
+   }
+@@ -4754,6 +4960,9 @@ void AssistantBrowserBroker::StartWorkspaceOperation(
+   binding->deadline = base::TimeTicks::Now() + base::Seconds(8); binding->dispatched = true;
+   content::NavigationController::LoadURLParams params(destination);
+   params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
++  // Workspace open/navigate carries no user gesture to save a file. Keep
++  // attachment responses (including redirects) on the explicit download path.
++  params.download_policy.SetDisallowed(blink::NavigationDownloadType::kNoGesture);
+   auto handle = contents->GetController().LoadURLWithParams(params);
+   live = current();
+   if (!live || !contents || !binding->target || !handle || handle->GetWebContents() != contents.get() ||
+@@ -4966,7 +5175,7 @@ void AssistantBrowserBroker::OpenUserLink(
+         if (found != owner->actions_.end() && found->second.runner == runner)
+           found->second.ui_showing = false;
+       }, owner, window_id, runner));
+-  AssistantTabData::CreationScope creation_scope;
++  AssistantTabData::CreationScope creation_scope(window.get());
+   auto* inserted = chrome::AddAndReturnTabAt(window.get(), url, -1, true);
+   // Tab insertion/activation and metadata notification can synchronously close
+   // windows, change the selected conversation or destroy this Broker.
+@@ -4993,6 +5202,10 @@ void AssistantBrowserBroker::OpenUserLink(
+   if (data->creation().kind != "pending") {std::move(reply).Run({}, "unavailable"); return;}
+   AssistantTabData::Creation creation;
+   creation.kind = "user-link"; creation.user_initiated = true;
++  // Use the chat at click time. A tab activation may run a nested UI loop.
++  const auto& snapshot = creation_scope.conversation_snapshot();
++  if (snapshot && snapshot->context_id == cid && snapshot->session_id == sid)
++    creation.conversation_snapshot = snapshot;
+   // The entry point proves the chat; Native records the real physical opener.
+   // A conversation View may be A while the active browsing page belongs to B.
+   creation.source_tab_id = source_id; creation.source_session_id = sid;
+@@ -5026,6 +5239,9 @@ void AssistantBrowserBroker::HandleRequest(
+     HandleConversationView(context, payload, std::move(reply)); return;
+   }
+   if (method == "context/workspace") {
++    if (IsWorkspaceClose(payload)) {
++      HandleTabCommand(context, payload, std::move(reply)); return;
++    }
+     HandleWorkspace(context, id, payload, std::move(reply)); return;
+   }
+   if (method == "context/workspace-preview") {
+@@ -5628,13 +5844,14 @@ void AssistantBrowserBroker::HandleRequest(
+     std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
+   }
+   if (method == "context/open-link") {
+-    // Explicit product click: show an already-owned work page. URL selects a
++    // Explicit product click: reuse a conversation page. URL selects a
+     // candidate only; Native View, ownership and exact live identity authorize.
+     if (payload.contains("viewStamp")) {
+       const auto* surface_id = payload.FindString("surfaceId");
+       const auto* stamp = payload.FindString("viewStamp");
+       const auto* text = payload.FindString("url");
+-      if (!Exact(payload, {"contextId", "surfaceId", "sessionId", "viewStamp", "url"}) ||
++      if (!Exact(payload, {"contextId", "surfaceId", "sessionId", "viewStamp", "url"}, {"newTab"}) ||
++          (payload.contains("newTab") && !payload.FindBool("newTab").has_value()) ||
+           !Identifier(surface_id) || !Identifier(stamp) || !text || text->empty() || text->size() > 4096 ||
+           std::ranges::any_of(*text, [](unsigned char c) {return c <= 0x1f || c == 0x7f;})) {
+         std::move(reply).Run({}, "protocol-error"); return;
+@@ -5647,9 +5864,17 @@ void AssistantBrowserBroker::HandleRequest(
+         std::move(reply).Run({}, "scope-mismatch"); return;
+       }
+       std::string target_id, target_stamp;
+-      for (const auto& [candidate_id, row] : context.tabs) if (AssociatedWorkspacePage(context, *session, candidate_id) &&
+-          row->tab->GetContents()->GetLastCommittedURL() == url) {
+-        target_id = candidate_id; target_stamp = row->linked_read_stamp; break;
++      if (!payload.FindBool("newTab").value_or(false)) {
++        for (const auto& [candidate_id, row] : context.tabs) {
++          if (!CanShowConversationLink(context, *session, candidate_id, row->linked_read_stamp, url))
++            continue;
++          const bool active = context.window->GetActiveTabInterface() == row->tab.get();
++          if (target_id.empty() || active) {
++            target_id = candidate_id;
++            target_stamp = row->linked_read_stamp;
++          }
++          if (active) break;
++        }
+       }
+       if (target_id.empty()) {
+         auto current = base::BindRepeating(
+@@ -5668,7 +5893,7 @@ void AssistantBrowserBroker::HandleRequest(
+           base::BindOnce([](AssistantNativeChannel::Reply done, base::DictValue result, std::string error) {
+             const auto* tab = result.FindString("targetId");
+             std::move(done).Run(tab ? base::DictValue().Set("tabId", *tab) : base::DictValue(), error);
+-          }, std::move(reply)));
++          }, std::move(reply)), &url);
+       return;
+     }
+     const auto* source_tab_id = payload.FindString("sourceTabId");
+@@ -6338,6 +6563,15 @@ void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
+     if (!owner || !WorkspaceTargetCurrent(*context->second, *owner, tab_id, read->workspace->stamp)) {
+       std::move(read->reply).Run({}, "canceled"); return;
+     }
++    // Content extraction is asynchronous. Handoff (even with immediate
++    // return) invalidates snapshots admitted by the previous controller.
++    if (!read->workspace->control_epoch.empty() &&
++        (owner != context->second->workspace_control_owner.lock() ||
++         owner->workspace_control_phase != "assistant" ||
++         owner->workspace_control_epoch != read->workspace->control_epoch)) {
++      std::move(read->reply).Run({}, "control-changed");
++      return;
++    }
+   } else if (!read->retired_request.empty()) {
+     const auto surface = surfaces_.find(read->retired_surface);
+     if (grant == context->second->grants.end() || grant->second.revision != read->revision ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+index 7d4b658b09d5be4a6617db550768bc9039e8dbee..0b11e7a5a653730203640d20e267ae1d9e1c1a24 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+@@ -138,8 +138,12 @@ class AssistantBrowserBroker : public ProfileObserver {
+   bool WorkspaceViewCurrent(const WindowContext& context,
+       const std::string& surface, const std::string& session,
+       const std::string& stamp) const;
++  bool CanShowConversationLink(const WindowContext& context,
++      const std::string& session, const std::string& tab_id,
++      const std::string& stamp, const GURL& url) const;
+   void HandleWorkspacePreview(WindowContext& context, const std::string& rpc,
+-      const base::DictValue& payload, AssistantNativeChannel::Reply reply);
++      const base::DictValue& payload, AssistantNativeChannel::Reply reply,
++      const GURL* clicked_link = nullptr);
+   void HandleWorkspaceScreenshot(WindowContext& context, const std::string& rpc,
+       const std::string& method, const base::DictValue& payload,
+       AssistantNativeChannel::Reply reply);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+index a77b755701eb70345a943af9053649e1f32ba473..cc591b91aa1007fa9ef5988588ffe68eee379d97 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+@@ -37,7 +37,74 @@
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "base/memory/raw_ref.h"
++#include "base/scoped_observation.h"
++#include "chrome/browser/actor/ui/actor_overlay_web_view.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/webui/webui_embedding_context.h"
++#include "ui/aura/window.h"
++#include "ui/aura/window_observer.h"
++#include "ui/events/event.h"
++#endif
++
+ namespace aegis::assistant {
++#if BUILDFLAG(IS_WIN)
++namespace {
++// The actor overlay is a sibling WebContents. A selection gesture on that
++// surface belongs to the visible picker, never to the page or to takeover.
++class AssistantSelectionFlow final : public image_editor::ScreenshotFlow {
++ public:
++  explicit AssistantSelectionFlow(tabs::TabInterface* tab)
++      : ScreenshotFlow(tab->GetContents()), overlay_(*this, tab) {}
++
++ private:
++  class OverlayInput final : public ui::EventHandler, public aura::WindowObserver {
++   public:
++    OverlayInput(AssistantSelectionFlow& flow, tabs::TabInterface* tab)
++        : flow_(flow), tab_(tab->GetWeakPtr()) {
++      auto* browser = BrowserView::GetBrowserViewForBrowser(tab->GetBrowserWindowInterface());
++      auto* container = browser ? browser->GetContentsContainerViewFor(tab->GetContents()) : nullptr;
++      auto* view = container ? container->actor_overlay_web_view() : nullptr;
++      auto* contents = view ? view->web_contents() : nullptr;
++      if (!contents || !contents->GetNativeView()) return;
++      contents_ = contents->GetWeakPtr();
++      window_.Observe(contents->GetNativeView());
++      window_.GetSource()->AddPreTargetHandler(this);
++    }
++    ~OverlayInput() override { Detach(); }
++
++   private:
++    void Detach() {
++      if (!window_.IsObserving()) return;
++      window_.GetSource()->RemovePreTargetHandler(this);
++      window_.Reset();
++    }
++    void OnWindowDestroying(aura::Window*) override { Detach(); }
++    void OnMouseEvent(ui::MouseEvent* event) override {
++      if (!flow_->IsCaptureModeActive() || !tab_ || !tab_->IsSelected() ||
++          !contents_ || contents_->GetVisibility() != content::Visibility::VISIBLE ||
++          webui::GetTabInterface(contents_.get()) != tab_.get() ||
++          tab_->GetContents() != flow_->web_contents() ||
++          contents_->GetViewBounds() != tab_->GetContents()->GetViewBounds())
++        return;
++      // ScreenshotFlow converts the original target coordinates and owns
++      // clipping and document checks. Never synthesize or replay input.
++      static_cast<ui::EventHandler&>(*flow_).OnMouseEvent(event);
++      if (event->handled()) event->StopPropagation();
++    }
++
++    const raw_ref<AssistantSelectionFlow> flow_;
++    const base::WeakPtr<tabs::TabInterface> tab_;
++    base::WeakPtr<content::WebContents> contents_;
++    base::ScopedObservation<aura::Window, aura::WindowObserver> window_{this};
++  };
++  OverlayInput overlay_;
++};
++}  // namespace
++#endif
++
++
+ std::optional<gfx::Rect> AssistantCaptureRectForView(
+     const gfx::Rect& selection, const gfx::Rect& wrapper_bounds,
+     const gfx::Rect& surface_bounds) {
+@@ -168,7 +235,11 @@ void AssistantCapture::Start() {
+   if (canceled()) return;
+   if (!FreezeGeometry()) return;
+   Diagnostic(CaptureStage::kBegin, wrapper_bounds_.width(), wrapper_bounds_.height());
++#if BUILDFLAG(IS_WIN)
++  flow_ = std::make_unique<AssistantSelectionFlow>(tab_.get());
++#else
+   flow_ = std::make_unique<image_editor::ScreenshotFlow>(tab_->GetContents());
++#endif
+   if (max_regions_) {
+     flow_->StartForAssistantSelection(
+         base::BindRepeating(&AssistantCapture::AddRegion, weak_factory_.GetWeakPtr()),
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 79d5f558c5091192da21bff3057588dc42833264..02056994d9954acc52c5550edcacbcdd39c5a535 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -142,10 +142,11 @@ bool ExactQuery(const base::DictValue& query, const std::string& operation) {
+            query.FindInt("nodeId").value_or(0) > 0;
+   if (operation == "click") {
+     const auto* button = query.FindString("button");
++    const auto count = query.FindInt("clickCount");
+     return query.FindInt("nodeId").value_or(0) > 0 &&
+-        ((query.size() == 3) ||
+-         (query.size() == 4 && button &&
+-          (*button == "left" || *button == "right")));
++        query.size() == 3u + (button != nullptr) + count.has_value() &&
++        (!button || *button == "left" || *button == "right") &&
++        (!count || (*count == 2 && (!button || *button == "left")));
+   }
+   if (operation == "drag") {
+     return query.size() == 4 && query.FindInt("nodeId").value_or(0) > 0 &&
+@@ -358,9 +359,15 @@ bool AssistantPageActions::MatchesObservedTab(
+ bool AssistantPageActions::CanUseCreatedDocument(
+     const std::string& tab_id,
+     const tabs::TabInterface& tab) const {
++  return MatchesCreatedDocument(tab_id, tab) &&
++         (!tab.IsVisible() || HasApprovedForeground(tab));
++}
++bool AssistantPageActions::MatchesCreatedDocument(
++    const std::string& tab_id,
++    const tabs::TabInterface& tab) const {
+   const auto found = created_documents_.find(tab_id);
+   if (found == created_documents_.end() || stopping_ || pending_user_yield_ ||
+-      (tab.IsVisible() && !HasApprovedForeground(tab)) || !found->second.contents ||
++      !found->second.contents ||
+       tab.GetContents() != found->second.contents.get()) {
+     return false;
+   }
+@@ -1118,7 +1125,8 @@ void AssistantPageActions::Run(const std::string& rpc,
+   const auto* operation = query.FindString("operation");
+   // Only the Broker's owned-workspace path supplies this trusted caller bit.
+   // The legacy shared-page protocol must not acquire a new action implicitly.
+-  if (operation && *operation == "hover" && !workspace_hover) {
++  if (!workspace_hover && ((operation && *operation == "hover") ||
++                           query.contains("clickCount"))) {
+     std::move(reply).Run({}, "protocol-error");
+     return;
+   }
+@@ -1709,7 +1717,8 @@ void AssistantPageActions::Run(const std::string& rpc,
+       action = std::make_unique<actor::ClickToolRequest>(
+           actor::ActorSurfaceHandle::From(tab.GetHandle()), target, right ? actor::mojom::ClickType::kRight
+                                          : actor::mojom::ClickType::kLeft,
+-          actor::mojom::ClickCount::kSingle,
++          query.FindInt("clickCount") == 2 ? actor::mojom::ClickCount::kDouble
++                                           : actor::mojom::ClickCount::kSingle,
+           /*requires_opening_web_contents=*/false, std::nullopt,
+           /*allow_text_node_target=*/text_target_relations_complete_,
+           /*enforce_non_submit_target=*/true, std::nullopt, window_open_action,
+@@ -1919,6 +1928,7 @@ void AssistantPageActions::Observed(
+   // therefore is not the authority for this one-use ref's geometry.
+   owned_drag_nodes_.clear();
+   std::map<int, size_t> projected_id_counts;
++  std::set<int> icon_candidates;
+   for (const auto& item : nodes_) {
+     const int id = item.GetDict().FindInt("node_id").value_or(0);
+     if (id > 0) ++projected_id_counts[id];
+@@ -1962,6 +1972,20 @@ void AssistantPageActions::Observed(
+     *bounded.mutable_geometry() = attributes.geometry();
+     owned_drag_nodes_.emplace(id, std::move(bounded));
+     node.Set("drag_endpoint_candidate", true);
++    // Same-observation visual hints only. No independent coordinate target.
++    if (!node.contains("label") && !node.contains("text") &&
++        node.FindInt("click_target_node_id").value_or(id) == id &&
++        std::ranges::any_of(attributes.interaction_info().clickability_reasons(),
++                            [](int reason) {
++                              namespace proto = optimization_guide::proto;
++                              return reason == proto::CLICKABILITY_REASON_CLICK_HANDLER ||
++                                     reason == proto::CLICKABILITY_REASON_MOUSE_CLICK ||
++                                     reason == proto::CLICKABILITY_REASON_CLICKABLE_CONTROL ||
++                                     reason == proto::CLICKABILITY_REASON_CURSOR_POINTER ||
++                                     reason == proto::CLICKABILITY_REASON_ARIA_ROLE;
++                            })) {
++      icon_candidates.insert(id);
++    }
+   }
+   // Bound the final enriched representation, including keys and geometry
+   // facts, to the receiving protocol's existing 150 kB nodes limit.
+@@ -1978,6 +2002,27 @@ void AssistantPageActions::Observed(
+     nodes_.resize(kept);
+     truncated_ = true;
+   }
++  // Spend only spare bytes after retaining the original controls. Bounds are
++  // clipped APC units, not screenshot pixels or a guarantee of hit testing.
++  size_t hints = 0;
++  for (auto& item : nodes_) {
++    if (icon_candidates.empty() || hints == 32) break;
++    auto& node = item.GetDict();
++    const int id = node.FindInt("node_id").value_or(0);
++    if (!icon_candidates.erase(id)) continue;
++    const auto& rect = owned_drag_nodes_.at(id).geometry().visible_bounding_box();
++    auto bounds = base::DictValue()
++                      .Set("x", rect.x())
++                      .Set("y", rect.y())
++                      .Set("width", rect.width())
++                      .Set("height", rect.height());
++    const auto encoded = base::WriteJson(bounds);
++    constexpr size_t kKeyBytes = sizeof(",\"visible_click_bounds_apc\":") - 1;
++    if (!encoded || bytes + kKeyBytes + encoded->size() > 150000) break;
++    bytes += kKeyBytes + encoded->size();
++    node.Set("visible_click_bounds_apc", std::move(bounds));
++    ++hints;
++  }
+   // The final byte cap can remove candidates. Never retain an unprojected ID.
+   std::set<int> retained;
+   for (const auto& item : nodes_)
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+index 6a9e2520b5f6cc91c39489bc5ffc5109258ca2b8..803c7cc3e86c45f1c8919c8011e01e2d32ce590c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+@@ -85,6 +85,9 @@ class AssistantPageActions {
+   bool HasUnfinishedWorkOutsideActiveTab() const;
+   bool MatchesObservedTab(const tabs::TabInterface& tab,
+                           const base::DictValue& document) const;
++  // Identifies the exact first document. Never authorizes foreground input.
++  bool MatchesCreatedDocument(const std::string& tab_id,
++                              const tabs::TabInterface& tab) const;
+   bool CanUseCreatedDocument(const std::string& tab_id,
+                              const tabs::TabInterface& tab) const;
+   bool HasApprovedForeground(const tabs::TabInterface& tab) const;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+index a0a50661c92a68248708a15dc8f570518f49f866..6d25f03666902b5e573aa36538705040781328fa 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+@@ -6099,6 +6099,43 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
+ 
+ // A test-only pause exposes the pressed interval deterministically; no product
+ // request deadline or normal click delay changes.
++IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
++                       DistinguishesUnlabelledSiblingControlsByVisibleBounds) {
++  ASSERT_TRUE(content::ExecJs(page(), R"JS(
++    document.body.innerHTML = `<style>
++      .icon {position:absolute;top:40px;width:56px;height:56px;cursor:pointer}
++      #left {left:20px;background:orange} #right {left:160px;background:green}
++      </style><div id="left" class="icon"></div>
++      <div id="right" class="icon"></div>
++      <input type="password" value="private">`;
++    for (const el of document.querySelectorAll('.icon')) {
++      el.onclick = e => { if (e.isTrusted) window.clickedId = el.id; };
++    }
++  )JS"));
++  const auto observed = observe();
++  std::map<int, int> candidates;
++  for (const auto& item : *observed.FindList("nodes")) {
++    const auto& row = item.GetDict();
++    const auto* bounds = row.FindDict("visible_click_bounds_apc");
++    if (!bounds) continue;
++    EXPECT_FALSE(row.FindBool("is_sensitive_control").value_or(false));
++    EXPECT_FALSE(row.contains("form_control_type"));
++    EXPECT_TRUE(row.FindBool("in_viewport").value_or(false));
++    ASSERT_GT(bounds->FindInt("width").value_or(0), 0);
++    ASSERT_GT(bounds->FindInt("height").value_or(0), 0);
++    candidates.emplace(bounds->FindInt("x").value_or(-1),
++                       row.FindInt("node_id").value_or(0));
++  }
++  ASSERT_EQ(2u, candidates.size());
++  const int left = candidates.begin()->second;
++  ASSERT_GT(left, 0);
++  ASSERT_NE(left, candidates.rbegin()->second);
++  call(base::DictValue().Set("operation", "click")
++      .Set("ref", *observed.FindString("ref")).Set("nodeId", left));
++  EXPECT_EQ("left", content::EvalJs(page(), "window.clickedId"));
++  finish();
++}
++
+ // Real renderer/Actor tests, not the original benchmark or model acceptance.
+ class AssistantOwnedDragBrowserTest : public AssistantActionsBrowserTest {
+  protected:
+@@ -6745,10 +6782,65 @@ class AssistantTextFocusBrowserTest : public AssistantActionsBrowserTest {
+     }
+     finish();
+   }
++  void CheckMenuHandoff() {
++    ASSERT_TRUE(content::ExecJs(page(), R"JS(
++      document.body.innerHTML =
++        '<button type="button" id="toggle">Options</button>' +
++        '<section id="options" hidden>Options shown</section>';
++      window.menuClicks = 0;
++      window.focusChanges = [];
++      const menu = document.getElementById('options');
++      document.getElementById('toggle').onclick = e => {
++        if (e.isTrusted) ++window.menuClicks;
++        menu.hidden = !menu.hidden;
++      };
++      window.addEventListener('focus', () => focusChanges.push('focus'));
++      window.addEventListener('blur', () => {
++        focusChanges.push('blur');
++        menu.hidden = true;
++      });
++    )JS"));
++    auto* peer = peer_view_->web_contents();
++    ASSERT_TRUE(peer);
++    BrowserActiveStateManager::From(browser())->DidBecomeActive();
++    peer_view_->RequestFocus();
++    peer->Focus();
++    ASSERT_TRUE(content::ExecJs(peer, "document.getElementById('peer').focus()"));
++    ASSERT_TRUE(base::test::RunUntil([&] {
++      return content::EvalJs(peer,
++          "document.hasFocus() && document.activeElement.id==='peer'") == true &&
++          content::EvalJs(page(), "document.hasFocus()") == false;
++    }));
++    ASSERT_TRUE(content::ExecJs(page(), "window.focusChanges.length = 0"));
++    const auto observed = observe();
++    ASSERT_EQ("observed", *observed.FindString("status"));
++    const int button = node(observed,
++        optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
++    ASSERT_GT(button, 0);
++    const auto clicked = call(base::DictValue().Set("operation", "click")
++        .Set("ref", *observed.FindString("ref")).Set("nodeId", button));
++    ASSERT_TRUE(clicked.FindString("status"));
++    ASSERT_EQ("applied", *clicked.FindString("status"));
++    const char visible[] =
++        "document.getElementById('options').getClientRects().length > 0";
++    ASSERT_EQ(true, content::EvalJs(page(), visible));
++    finish();
++    EXPECT_EQ(true, content::EvalJs(page(), visible));
++    EXPECT_EQ(1, content::EvalJs(page(), "window.menuClicks"));
++    EXPECT_EQ("", content::EvalJs(page(), "window.focusChanges.join(',')"));
++    EXPECT_EQ(true, content::EvalJs(peer,
++        "document.hasFocus() && document.activeElement.id==='peer'"));
++    EXPECT_EQ(false, content::EvalJs(page(), "document.hasFocus()"));
++  }
+  private:
+   raw_ptr<views::WebView> peer_view_ = nullptr;
+ };
+ 
++IN_PROC_BROWSER_TEST_F(AssistantTextFocusBrowserTest,
++                       MenuRemainsVisibleAfterControlEndsWithSidebarFocused) {
++  CheckMenuHandoff();
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantTextFocusBrowserTest,
+                        OtherWebContentsFocusedTextAscii) {
+   CheckFill("text", "MX Master 3S", false);
+@@ -20642,6 +20734,9 @@ IN_PROC_BROWSER_TEST_F(AssistantConversationViewBrowserTest,
+   EXPECT_EQ("user-link", created->creation().kind);
+   EXPECT_EQ(true, created->creation().user_initiated);
+   EXPECT_EQ("chat-A", created->creation().source_session_id);
++  EXPECT_TRUE(created->CanShareCreated(context_, "chat-A", 0));
++  EXPECT_FALSE(created->CanShareCreated(context_, "page-B", 0));
++  EXPECT_FALSE(created->CanShareCreated(context_, "chat-A", 1));
+   EXPECT_EQ(source_id, created->creation().source_tab_id);
+   EXPECT_TRUE(created->workspace_owner().empty());
+   ASSERT_TRUE(source);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 64d71e7462e64e57499765d6b59eb7483eaa8318..a77ce5c4d4456a916bb500e7456b03c5bfd7015f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -10,6 +10,9 @@
+ #include "base/containers/span.h"
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
++#include "base/run_loop.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "base/functional/bind.h"
+ #include "base/json/json_writer.h"
+@@ -62,6 +65,7 @@
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/test/browser_test.h"
+ #include "content/public/test/browser_test_utils.h"
++#include "third_party/blink/public/common/input/web_mouse_wheel_event.h"
+ #include "crypto/hash.h"
+ #include "ui/views/widget/widget.h"
+ #include "ui/views/interaction/element_tracker_views.h"
+@@ -126,12 +130,43 @@ class AssistantWorkspaceBrowserTest : public InProcessBrowserTest {
+         [](const net::test_server::HttpRequest& request)
+             -> std::unique_ptr<net::test_server::HttpResponse> {
+           auto response = std::make_unique<net::test_server::BasicHttpResponse>();
++          if (request.relative_url == "/inline-image") {
++            response->set_content_type("text/plain");
++            response->AddCustomHeader("Content-Disposition", "inline");
++            response->set_content("inline");
++            return response;
++          }
++          if (request.relative_url == "/force-save" || request.relative_url == "/force-save?from-user") {
++            response->set_content_type("text/plain");
++            response->AddCustomHeader("Content-Disposition", "attachment; filename=sample.txt");
++            response->set_content("local test only");
++            return response;
++          }
++          if (request.relative_url == "/bounce-to-save") {
++            response->set_code(net::HTTP_FOUND);
++            response->AddCustomHeader("Location", "/force-save");
++            return response;
++          }
+           if (request.relative_url == "/download-source.txt") {
+             response->set_content_type("text/plain");
+             response->set_content("AEGIS-ORIGINAL-TEXT\n");
+             return response;
+           }
+           response->set_content_type("text/html");
++          if (request.relative_url == "/to-error") {
++            response->set_code(net::HTTP_FOUND);
++            response->AddCustomHeader("Location", "/missing-final");
++            return response;
++          }
++          if (request.relative_url == "/missing-final") {
++            response->set_code(net::HTTP_NOT_FOUND);
++            return response;
++          }
++          if (request.relative_url == "/double-click") {
++            response->set_content(R"HTML(<!doctype html><title>Double</title>
++<button type="button" aria-label="Double action" ondblclick="document.title='Done'">Double action</button>)HTML");
++            return response;
++          }
+           if (request.relative_url == "/hover") {
+             response->set_content(R"HTML(<!doctype html><title>Owned hover page</title>
+ <style>
+@@ -607,6 +642,290 @@ class AssistantWorkspaceDownloadBrowserTest : public AssistantWorkspaceBrowserTe
+   std::unique_ptr<net::test_server::ControllableHttpResponse> slow_, pending_;
+ };
+ 
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ViewClickDoesNotSaveAttachment) {
++  const std::string rid = "explicit-view";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  ASSERT_TRUE(content::ExecJs(work, R"JS(
++    document.body.innerHTML = '<button type="button">View file</button>';
++    window.viewClicks = 0;
++    document.querySelector('button').onclick = ()=>{++viewClicks;location.href = '/force-save'};
++  )JS"));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  const int button = Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
++  ASSERT_GT(button, 0);
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("nodeId", button));
++  ASSERT_TRUE(clicked.FindDict("action"));
++  ASSERT_EQ(1, content::EvalJs(work, "viewClicks"));
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  // Also catch late delivery to the download manager after load stops.
++  base::RunLoop wait;
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE, wait.QuitClosure(), base::Seconds(1));
++  wait.Run();
++  EXPECT_EQ(0u, Downloads());
++  EXPECT_EQ(source_.get(), browser()->tab_strip_model()->GetActiveWebContents());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, SameTabHumanCanSaveAfterTakeover) {
++  const std::string rid = "manual-save";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  const int button = Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON);
++  ASSERT_GT(button, 0);
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("nodeId", button));
++  ASSERT_TRUE(clicked.FindDict("action"));
++  EXPECT_EQ("applied", *clicked.FindDict("action")->FindString("status"));
++  auto* strip = browser()->tab_strip_model();
++  strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
++  auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
++  ASSERT_TRUE(ui);
++  ui->SetActorTaskPaused();
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
++  }));
++  ASSERT_TRUE(content::ExecJs(work, R"JS(
++    const a = document.createElement('a');a.href = '/force-save?from-user';
++    document.body.appendChild(a);a.click();
++  )JS"));
++  auto* manager = browser()->GetProfile()->GetDownloadManager();
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    std::vector<raw_ptr<download::DownloadItem, VectorExperimental>> items;
++    manager->GetAllDownloads(&items);
++    for (auto& item : items)
++      if (item->GetURL() == server_.GetURL("/force-save?from-user") && item->IsDone())
++        return item->GetState() == download::DownloadItem::COMPLETE;
++    return false;
++  }));
++  EXPECT_EQ(1u, Downloads());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshAfterScriptHistory) {
++  const std::string rid = "history-first-read";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  const auto open = Open(rid, binding, "/work");
++  ASSERT_TRUE(open.FindString("targetStamp"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  const auto original = Page(rid, binding);
++  ASSERT_TRUE(original.FindString("documentId"));
++  ASSERT_TRUE(content::ExecJs(work, R"(
++      document.body.innerText = 'First read of updated text';
++      history.replaceState({section:1}, '', location.href);
++      history.replaceState({section:2}, '', location.href);
++    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  const auto current = Page(rid, binding);
++  ASSERT_NE(*open.FindString("targetStamp"), *current.FindString("targetStamp"));
++  ASSERT_EQ(*original.FindString("documentId"), *current.FindString("documentId"));
++  const auto fresh = Work(rid, binding, Target("read", open).Set("query",
++      base::DictValue().Set("kind", "read").Set("offset", 0)));
++  ASSERT_TRUE(fresh.FindDict("page"));
++  EXPECT_EQ("not-dispatched", *fresh.FindString("dispatch"));
++  EXPECT_EQ("stale-document", *fresh.FindString("failureCode"));
++  EXPECT_EQ(current, *fresh.FindDict("page"));
++  EXPECT_FALSE(fresh.contains("text"));
++  Work(rid, binding, Target("read", open).Set("query",
++      base::DictValue().Set("kind", "read").Set("offset", 0)), "stale-document");
++  const auto body = Work(rid, binding, Target("read", current).Set("query",
++      base::DictValue().Set("kind", "read").Set("offset", 0)));
++  ASSERT_TRUE(body.FindString("text"));
++  EXPECT_NE(body.FindString("text")->find("First read of updated text"), std::string::npos);
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshDoesNotCrossBoundaries) {
++  const std::string rid = "history-read-boundaries";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  for (std::string mode : {"moved", "reload", "offset", "wrong", "observe", "gesture", "version", "takeover"}) {
++    SCOPED_TRACE(mode);
++    const auto open = Open(rid, binding, "/work");
++    ASSERT_TRUE(open.FindString("targetStamp"));
++    auto* work = LastPage();
++    ASSERT_TRUE(content::WaitForLoadStop(work));
++    if (mode == "moved") {
++      ASSERT_TRUE(content::ExecJs(work,
++          "history.replaceState({}, '', '?q=x'); history.replaceState({}, '', '/work')",
++          content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++    } else if (mode == "reload") {
++      ASSERT_TRUE(content::NavigateToURL(work, server_.GetURL("/work")));
++    } else {
++      ASSERT_TRUE(content::ExecJs(work, "history.replaceState({}, '', location.href)",
++          mode == "gesture" ? content::EXECUTE_SCRIPT_DEFAULT_OPTIONS : content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++    }
++    auto target = Target("read", open);
++    auto query = base::DictValue().Set("kind", "read").Set("offset", mode == "offset" ? 1 : 0);
++    if (mode == "version") query.Set("contentVersion", std::string(64, 'a'));
++    if (mode == "wrong") target.Set("targetStamp", "unrelated");
++    if (mode == "observe") {
++      Act(rid, binding, open, base::DictValue().Set("operation", "observe"), "stale-document");
++    }
++    if (mode == "takeover") {
++      auto* strip = browser()->tab_strip_model();
++      strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
++      auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
++      ASSERT_TRUE(ui);
++      ui->SetActorTaskPaused();
++      ASSERT_TRUE(base::test::RunUntil([&] {
++        return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
++      }));
++      Work(rid, binding, Target("read", open).Set("query", query.Clone()), "control-changed");
++      ui->SetActorTaskResume();
++      ASSERT_TRUE(base::test::RunUntil([&] {
++        return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kAssistant;
++      }));
++      ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++    }
++    target.Set("query", std::move(query));
++    Work(rid, binding, std::move(target), "stale-document");
++  }
++}
++
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshSealsInFlightReadOnTakeover) {
++  const std::string rid = "read-pending-takeover";
++  const auto binding = Bind(rid);
++  const auto control = Work(rid, binding, base::DictValue().Set("operation", "control"));
++  ASSERT_TRUE(control.FindString("epoch"));
++  const auto open = Open(rid, binding, "/work");
++  ASSERT_TRUE(open.FindString("targetStamp"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  auto* strip = browser()->tab_strip_model();
++  strip->ActivateTabAt(strip->GetIndexOfWebContents(work));
++  auto* ui = actor::ui::ActorUiTabControllerInterface::From(tabs::TabInterface::GetFromContents(work));
++  ASSERT_TRUE(ui);
++  const auto page = Page(rid, binding);
++  auto payload = Owner(rid, binding);
++  payload.Merge(Target("read", page));
++  payload.Set("controlEpoch", *control.FindString("epoch"));
++  payload.Set("query", base::DictValue().Set("kind", "read").Set("offset", 0));
++  base::test::TestFuture<base::DictValue, std::string> pending;
++  broker_->HandleRequest("read-before-handoff", "context/workspace", payload, pending.GetCallback());
++  ASSERT_FALSE(pending.IsReady());
++  ui->TakeAegisWorkspaceControl(*control.FindString("epoch"));
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    return ui->GetAegisWorkspaceControlPhase() == actor::ui::AegisWorkspaceControl::Phase::kHuman;
++  }));
++  ASSERT_TRUE(pending.Wait());
++  EXPECT_EQ("control-changed", pending.Get<1>());
++  EXPECT_TRUE(pending.Get<0>().empty());
++  ui->SetActorTaskResume();
++  const auto after = Work(rid, binding, base::DictValue().Set("operation", "control"));
++  ASSERT_EQ("assistant", *after.FindString("phase"));
++  ASSERT_NE(*control.FindString("epoch"), *after.FindString("epoch"));
++  const auto current = Page(rid, binding);
++  const auto body = Work(rid, binding, Target("read", current).Set("query",
++      base::DictValue().Set("kind", "read").Set("offset", 0)));
++  ASSERT_TRUE(body.FindString("text"));
++}
++
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InitialReadRefreshIsIndependentAcrossWorkPages) {
++  const std::string rid = "history-read-two-pages";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  const auto first = Open(rid, binding, "/work");
++  ASSERT_TRUE(first.FindString("targetStamp"));
++  auto* a = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(a));
++  const auto second = Open(rid, binding, "/work");
++  ASSERT_TRUE(second.FindString("targetStamp"));
++  auto* b = LastPage();
++  ASSERT_NE(a, b);
++  ASSERT_TRUE(content::WaitForLoadStop(b));
++  ASSERT_TRUE(content::ExecJs(b, R"(
++      document.body.innerText='Second independent page';
++      history.replaceState({}, '', location.href);
++    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  ASSERT_TRUE(content::ExecJs(a, R"(
++      document.body.innerText='First independent page';
++      history.replaceState({}, '', location.href);
++    )", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  auto read = [&](const base::DictValue& page) {
++    return Work(rid, binding, Target("read", page).Set("query",
++        base::DictValue().Set("kind", "read").Set("offset", 0)));
++  };
++  const auto x = read(first);
++  const auto y = read(second);
++  ASSERT_TRUE(x.FindDict("page"));
++  ASSERT_TRUE(y.FindDict("page"));
++  ASSERT_EQ(*first.FindString("targetId"), *x.FindDict("page")->FindString("targetId"));
++  ASSERT_EQ(*second.FindString("targetId"), *y.FindDict("page")->FindString("targetId"));
++  ASSERT_NE(*x.FindDict("page")->FindString("documentId"),
++            *y.FindDict("page")->FindString("documentId"));
++  const auto body_b = read(*y.FindDict("page"));
++  const auto body_a = read(*x.FindDict("page"));
++  ASSERT_TRUE(body_a.FindString("text"));
++  ASSERT_TRUE(body_b.FindString("text"));
++  EXPECT_NE(body_a.FindString("text")->find("First independent page"), std::string::npos);
++  EXPECT_NE(body_b.FindString("text")->find("Second independent page"), std::string::npos);
++}
++
++
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ViewOnlyNavigationDoesNotWriteOrClaimDownload) {
++  const std::string rid = "view-only";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Work(rid, binding, base::DictValue().Set("operation", "control")).FindString("epoch"));
++  const auto viewed = Open(rid, binding, "/inline-image");
++  ASSERT_TRUE(viewed.FindDict("navigation"));
++  ASSERT_EQ("committed", *viewed.FindDict("navigation")->FindString("status"));
++  ASSERT_TRUE(content::WaitForLoadStop(LastPage()));
++  EXPECT_EQ("inline", content::EvalJs(LastPage(), "document.body.textContent"));
++  auto visit = Target("navigate", Page(rid, binding));
++  visit.Set("url", server_.GetURL("/force-save").spec());
++  const auto direct = Work(rid, binding, std::move(visit));
++  ASSERT_TRUE(direct.FindDict("navigation"));
++  const auto* first = direct.FindDict("navigation")->FindString("status");
++  ASSERT_TRUE(first);
++  EXPECT_NE("committed", *first);
++  EXPECT_NE("download", *first);
++  const auto via = Open(rid, binding, "/bounce-to-save");
++  ASSERT_TRUE(via.FindDict("navigation"));
++  const auto* second = via.FindDict("navigation")->FindString("status");
++  ASSERT_TRUE(second);
++  EXPECT_NE("committed", *second);
++  EXPECT_NE("download", *second);
++  const auto ordinary = Open(rid, binding, "/still-browsing");
++  ASSERT_TRUE(ordinary.FindDict("navigation"));
++  ASSERT_EQ("committed", *ordinary.FindDict("navigation")->FindString("status"));
++  ASSERT_TRUE(content::WaitForLoadStop(LastPage()));
++  EXPECT_EQ("Workspace page", content::EvalJs(LastPage(), "document.title"));
++  EXPECT_EQ(source_.get(), browser()->tab_strip_model()->GetActiveWebContents());
++  EXPECT_EQ(0u, Downloads());
++  ASSERT_TRUE(content::ExecJs(source_.get(), R"(
++    const a = document.createElement('a');
++    a.href = '/force-save?from-user';
++    document.body.appendChild(a);
++    a.click();
++  )"));
++  auto* manager = browser()->GetProfile()->GetDownloadManager();
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    std::vector<raw_ptr<download::DownloadItem, VectorExperimental>> items;
++    manager->GetAllDownloads(&items);
++    for (auto& item : items) {
++      if (item->GetURL() == server_.GetURL("/force-save?from-user") && item->IsDone())
++        return item->GetState() == download::DownloadItem::COMPLETE;
++    }
++    return false;
++  }));
++  EXPECT_EQ(1u, Downloads());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceDownloadBrowserTest, ActualOriginalAndLateItemSurviveEndAndSourceClosure) {
+   const std::string rid = "download-original";
+   const auto binding = Bind(rid);
+@@ -737,7 +1056,8 @@ class AssistantWorkspaceChildTimingBrowserTest
+             &server_, "/timed-click-child");
+     AssistantWorkspaceBrowserTest::SetUpOnMainThread();
+   }
+-  void VerifyInitialCommit(bool end_before_commit) {
++  enum class View { kBackground, kWatch, kSwitchBack, kTakeover };
++  void VerifyInitialCommit(bool end_before_commit, View view = View::kBackground) {
+     const std::string rid = "timed-child-rid";
+     const auto binding = Bind(rid);
+     const auto opened = Open(rid, binding, "/actor-timed-child-source");
+@@ -817,6 +1137,23 @@ class AssistantWorkspaceChildTimingBrowserTest
+     EXPECT_EQ(kSession, pending->binding());
+     EXPECT_TRUE(pending->workspace_owner().empty());
+     EXPECT_NE(destination, child->GetLastCommittedURL());
++    ASSERT_EQ(source_.get(), strip->GetActiveWebContents());
++    if (view == View::kTakeover) {
++      strip->ActivateTabAt(strip->GetIndexOfWebContents(work.get()));
++      auto* ui = actor::ui::ActorUiTabControllerInterface::From(
++          tabs::TabInterface::GetFromContents(work.get()));
++      ASSERT_TRUE(ui);
++      ui->SetActorTaskPaused();
++      ASSERT_TRUE(base::test::RunUntil([&] {
++        return ui->GetAegisWorkspaceControlPhase() ==
++               actor::ui::AegisWorkspaceControl::Phase::kHuman;
++      }));
++    } else if (view != View::kBackground) {
++      strip->ActivateTabAt(strip->GetIndexOfWebContents(child.get()));
++      ASSERT_EQ(child.get(), strip->GetActiveWebContents());
++      if (view == View::kSwitchBack)
++        strip->ActivateTabAt(strip->GetIndexOfWebContents(source_.get()));
++    }
+     if (end_before_commit) {
+       auto ending = Owner(rid, binding);
+       ending.Set("expectedControlEpoch", epoch);
+@@ -833,7 +1170,9 @@ class AssistantWorkspaceChildTimingBrowserTest
+     EXPECT_EQ(before + 1, strip->count());
+     EXPECT_EQ(1, content::EvalJs(work.get(), "timingClicks"));
+     EXPECT_EQ(true, content::EvalJs(work.get(), "timingTrusted"));
+-    EXPECT_EQ(source_.get(), strip->GetActiveWebContents());
++    EXPECT_EQ(view == View::kWatch ? child.get() :
++              view == View::kTakeover ? work.get() : source_.get(),
++              strip->GetActiveWebContents());
+     const auto* data = AssistantTabData::FromWebContents(child.get());
+     ASSERT_TRUE(data);
+     EXPECT_EQ(kSession, data->creation().source_session_id);
+@@ -841,6 +1180,24 @@ class AssistantWorkspaceChildTimingBrowserTest
+     EXPECT_EQ(epoch, data->creation().workspace_control_epoch);
+     EXPECT_TRUE(data->shared().empty());
+     EXPECT_TRUE(data->workspace_source_session().empty());
++    if (view == View::kTakeover) {
++      EXPECT_TRUE(data->workspace_owner().empty());
++      auto* ui = actor::ui::ActorUiTabControllerInterface::From(
++          tabs::TabInterface::GetFromContents(work.get()));
++      ASSERT_TRUE(ui);
++      ASSERT_EQ(actor::ui::AegisWorkspaceControl::Phase::kHuman,
++                ui->GetAegisWorkspaceControlPhase());
++      ui->SetActorTaskResume();
++      const auto resumed = Work(rid, binding, base::DictValue().Set("operation", "control"));
++      ASSERT_TRUE(resumed.FindString("phase"));
++      ASSERT_EQ("assistant", *resumed.FindString("phase"));
++      const auto fresh = Act(rid, binding, page,
++          base::DictValue().Set("operation", "observe"));
++      ASSERT_TRUE(fresh.FindDict("action"));
++      EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
++      EXPECT_TRUE(data->workspace_owner().empty());
++      return;
++    }
+     if (end_before_commit) {
+       EXPECT_TRUE(data->workspace_owner().empty());
+       Work(rid, binding, base::DictValue().Set("operation", "control"), "scope-mismatch");
+@@ -883,6 +1240,18 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest,
+                        EndBeforeFirstCommitCannotGrantLateChildOwnership) {
+   VerifyInitialCommit(/*end_before_commit=*/true);
+ }
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchBeforeCommit) {
++  VerifyInitialCommit(false, View::kWatch);
++}
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchThenSwitchBack) {
++  VerifyInitialCommit(false, View::kSwitchBack);
++}
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, WatchThenEnd) {
++  VerifyInitialCommit(true, View::kWatch);
++}
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceChildTimingBrowserTest, TakeoverBeforeCommit) {
++  VerifyInitialCommit(false, View::kTakeover);
++}
+ 
+ // Proposed regression only: real workspace Broker -> Actor -> Renderer child.
+ // Same-URL private-page checks run before the positive assertions as well.
+@@ -1402,6 +1771,70 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, ChangedTargetPreflightRepo
+   Rpc("context/navigation-end", Owner(rid, binding));
+ }
+ 
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest,
++                       WorkspaceRedirectToErrorReportsVisibleAddress) {
++  const std::string rid = "owned-error-redirect";
++  const auto binding = Bind(rid);
++  const auto result = Open(rid, binding, "/to-error");
++  const auto* nav = result.FindDict("navigation");
++  ASSERT_TRUE(nav);
++  ASSERT_TRUE(nav->FindString("status"));
++  EXPECT_EQ("error", *nav->FindString("status"));
++  EXPECT_FALSE(nav->contains("url"));
++  EXPECT_EQ(404, nav->FindInt("httpStatus").value_or(0));
++  ASSERT_TRUE(nav->FindString("errorPageUrl"));
++  EXPECT_EQ(server_.GetURL("/missing-final").spec(), *nav->FindString("errorPageUrl"));
++  ASSERT_TRUE(nav->FindString("netError"));
++  EXPECT_EQ("ERR_HTTP_RESPONSE_CODE_FAILURE", *nav->FindString("netError"));
++  ASSERT_TRUE(LastPage()->GetPrimaryMainFrame()->IsErrorDocument());
++  const auto page = Page(rid, binding);
++  ASSERT_TRUE(page.Find("documentId"));
++  EXPECT_TRUE(page.Find("documentId")->is_none());
++  const auto success = Open(rid, binding, "/work");
++  const auto* next = success.FindDict("navigation");
++  ASSERT_TRUE(next);
++  EXPECT_FALSE(next->contains("errorPageUrl"));
++  EXPECT_FALSE(next->contains("netError"));
++  EXPECT_FALSE(next->contains("browserErrorPage"));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceErrorPageIsNotReadable) {
++  const std::string rid = "owned-error";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/work").FindString("targetId"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  EXPECT_FALSE(Page(rid, binding).contains("browserErrorPage"));
++  EXPECT_FALSE(content::NavigateToURL(work, GURL("http://127.0.0.1:1/blocked")));
++  ASSERT_TRUE(work->GetPrimaryMainFrame()->IsErrorDocument());
++  const auto page = Page(rid, binding);
++  EXPECT_TRUE(page.FindBool("browserErrorPage").value_or(false));
++  EXPECT_FALSE(page.contains("httpStatus"));
++  ASSERT_TRUE(page.Find("documentId"));
++  EXPECT_TRUE(page.Find("documentId")->is_none());
++  ASSERT_TRUE(content::NavigateToURL(work, server_.GetURL("/work")));
++  EXPECT_FALSE(Page(rid, binding).contains("browserErrorPage"));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceDoubleClick) {
++  const std::string rid = "owned-double";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/double-click").FindString("createdTabId"));
++  auto* work = LastPage();
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  const auto page = Page(rid, binding);
++  Work(rid, binding, base::DictValue().Set("operation", "control"));
++  auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  const int id = LabelledNode(observed, "Double action");
++  ASSERT_GT(id, 0);
++  auto input = base::DictValue().Set("operation", "click").Set("nodeId", id)
++      .Set("ref", *observed.FindDict("action")->FindString("ref")).Set("clickCount", 2);
++  const auto result = Act(rid, binding, page, std::move(input));
++  ASSERT_TRUE(result.FindDict("action"));
++  EXPECT_EQ("Done", content::EvalJs(work, "document.title"));
++  EXPECT_FALSE(work->GetRenderWidgetHostView()->HasFocus());
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest,
+                        WorkspaceHoverRevealsCssAndJsMenusWithoutForegroundOrClick) {
+   const std::string rid = "hover-background-menus";
+@@ -1610,6 +2043,48 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, WorkspaceTakeoverRetainsAc
+   content::SimulateEndOfPaintHoldingOnPrimaryMainFrame(overlay);
+   content::MainThreadFrameObserver(
+       overlay->GetPrimaryMainFrame()->GetRenderWidgetHost()).Wait();
++  // Watching can scroll the real document without activating its controls.
++  ASSERT_TRUE(content::ExecJs(work, R"JS(
++    document.body.style.minHeight = '400vh';
++    window.observedWheels = 0;
++    addEventListener('wheel', e => { if (e.isTrusted) ++observedWheels; }, {passive:true});
++  )JS"));
++  content::MainThreadFrameObserver(work->GetPrimaryMainFrame()->GetRenderWidgetHost()).Wait();
++  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(0, -360),
++      blink::WebMouseWheelEvent::Phase::kPhaseBegan);
++  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(),
++      blink::WebMouseWheelEvent::Phase::kPhaseEnded);
++  EXPECT_EQ(true, content::EvalJs(work, R"JS(
++    new Promise(resolve => {
++      const deadline = performance.now() + 3000;
++      function check() {
++        if (scrollY > 0 && observedWheels > 0) resolve(true);
++        else if (performance.now() >= deadline) resolve(false);
++        else requestAnimationFrame(check);
++      }
++      check();
++    })
++  )JS"));
++  EXPECT_EQ(old_epoch, ui->GetAegisWorkspaceControlEpoch());
++  EXPECT_FALSE(task->IsUnderUserControl());
++  EXPECT_TRUE(work->ShouldIgnoreInputEventsForTesting());
++  EXPECT_EQ(1, content::EvalJs(work, "clicks"));
++  // Scroll back through the overlay before resuming the original button test.
++  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(0, 720),
++      blink::WebMouseWheelEvent::Phase::kPhaseBegan);
++  content::SimulateMouseWheelEvent(overlay, gfx::Point(160, 160), gfx::Vector2d(),
++      blink::WebMouseWheelEvent::Phase::kPhaseEnded);
++  ASSERT_EQ(true, content::EvalJs(work, R"JS(
++    new Promise(resolve => {
++      const deadline = performance.now() + 3000;
++      function check() {
++        if (scrollY === 0 && observedWheels >= 2) resolve(true);
++        else if (performance.now() >= deadline) resolve(false);
++        else requestAnimationFrame(check);
++      }
++      check();
++    })
++  )JS"));
+   // Exercise the actual WebUI click -> Mojo -> exact Native lease route.
+   // The first full gesture must not be forwarded to the underlying page.
+   content::SimulateMouseClickAt(overlay, 0, blink::WebMouseEvent::Button::kLeft, gfx::Point(25, 25));
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index fe203874181df819696f02f5d41eae01b5644caa..46cc7bca5a924319e5b7b44e0adbc1c2589ea3a1 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -285,6 +285,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   html_source->AddString("aegisSettingsTitle", chinese ? (traditional ? "Aegis 功能設定" : "Aegis 功能设置") : "Aegis settings");
+   html_source->AddString("aegisExperimentsTitle", chinese ? (traditional ? "實驗功能" : "实验功能") : "Experimental features");
+   html_source->AddString("aegisExperimentsDescription", chinese ? (traditional ? "MINIM、PhishLang 段落分析實驗，預設關閉" : "MINIM、PhishLang 段落分析实验，默认关闭") : "MINIM and PhishLang paragraph analysis experiments, off by default");
++  html_source->AddString(
++      "aegisOllamaHttpsRequired",
++      chinese ? (traditional ? "請使用 HTTPS 連線至 Ollama，例如 https://ollama.com/v1"
++                             : "请使用 HTTPS 连接 Ollama，例如 https://ollama.com/v1")
++              : "Use HTTPS for Ollama, for example https://ollama.com/v1");
+   html_source->AddString("aegisAiTitle", chinese ? (traditional ? "AI 與模型" : "AI 与模型") : "AI and models");
+   html_source->AddString("aegisDownloadsTitle", chinese ? (traditional ? "下載增強" : "下载增强") : "Download enhancements");
+   html_source->AddString("aegisOcrTitle",

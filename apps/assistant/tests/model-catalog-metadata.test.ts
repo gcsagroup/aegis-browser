@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
 import type {Context} from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-settings';
-import type {} from '@deepseek-ai/dsh-api-session-controller';
-import type {ModelCatalog, ModelCatalogModel} from '@deepseek-ai/dsh-api-session-controller/types';
+import type {} from '@deepseek-ai/dsh-api-settings-controller';
+import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types';
 import type {PiAiProviderProfile} from '@deepseek-ai/dsh-llm-pi-ai';
 import {createModelCatalogMetadata} from '../src/host/model-catalog-metadata.ts';
 
@@ -54,7 +54,7 @@ function fixture(t: TestContext, groups: readonly Group[] = [['provider', ['a']]
     settings: {describe: () => [descriptor], mutate() {++writes; throw new Error('metadata must not write settings');}},
     credentials: {async resolve(ref: string) {credentialRefs.push(ref); const value = credentials.get(ref); return value === undefined ? undefined : {value};}},
     agentDefaultModel: {saveSelection() {++writes; throw new Error('metadata must not change the default');}},
-    sessionController: {async modelCatalog() {++freshCatalogs; return structuredClone(official);}},
+    modelController: {async catalog() {++freshCatalogs; return structuredClone(official);}},
   } as unknown as Context;
   const service = createModelCatalogMetadata(host);
   t.after(() => {service.dispose(); assert.equal(writes, 0, 'metadata lookup never changes settings or the default');});

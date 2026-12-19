@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
-import type {ModelCatalogModel, ModelSelection} from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types';
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
 import {createReasoningControl} from '../src/client/reasoning-control.ts';
 
 const info = (ids = ['low', 'medium', 'high']): ModelCatalogModel => ({id: 'model', name: 'Model', reasoning: {efforts: ids.map(id => ({id, name: id}))}});

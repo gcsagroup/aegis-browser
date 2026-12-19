@@ -29,7 +29,7 @@ index 01055db27cd7a93a8a463b586168a35367030903..a60236d17b01137ba9676df602ef2b14
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
-index cf8e5e70d8d137bf024a1d2ff47b3f744e684424..930dfd431a7fc3db9798e9a337f55e24c9905260 100644
+index 3ce03a7652d79849fe495df7bc73e7caaee40414..e53a3da3d86570321e336d118945b3fac2b5b338 100644
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
 @@ -396,6 +396,10 @@ source_set("impl") {
@@ -44,7 +44,7 @@ index cf8e5e70d8d137bf024a1d2ff47b3f744e684424..930dfd431a7fc3db9798e9a337f55e24
      deps += [
        "//ash/webui/eche_app_ui",
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 3bdb13d21a4ba5e50398d0c1b70067e69cb6cc23..1377661fc20b3479d0f7538c657b814c1ee4e83f 100644
+index 8d50533cd8b599eae2eead9fcb77de31b648afa5..c7786b000eae91c0b676320120d4aed0b68a2d02 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -19,6 +19,9 @@

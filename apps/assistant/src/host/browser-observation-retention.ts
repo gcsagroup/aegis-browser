@@ -87,3 +87,52 @@ export function retainDistinctBrowserObservations(session: Session, events: read
       { surfaceOp: { op: 'replace', startSeq: event.seq, endSeq: event.seq }, sourceEventSeqs: [event.seq, newer.seq] });
   }
 }
+
+// Expired hit boxes and anonymous layout nodes are not page evidence. Keep
+// ordered text, links, field values, control state and the complete receipt.
+export function archiveWorkspaceLayout(text: string, error: boolean): string | undefined {
+  const offset = error ? text.indexOf('\n') + 1 : 0;
+  let result: unknown;
+  try { result = JSON.parse(text.slice(offset)); } catch { return; }
+  if (!object(result)) return;
+  const observation = result.nextObservation ?? result;
+  if (!object(observation) || !object(observation.action)) return;
+  const action = observation.action;
+  if (action.status !== 'observed' || action.inputStopped !== true || !Array.isArray(action.nodes)
+    || typeof action.ref !== 'string' || action.sourceId !== observation.targetId
+    || action.documentId !== observation.documentId || action.historicalNodes !== undefined) return;
+  const historicalNodes = [];
+  for (const node of action.nodes) {
+    if (!object(node)) return;
+    const { visible_click_bounds_apc, drag_endpoint_candidate, click_target_node_id,
+      node_id, in_viewport, kind, is_disabled, ...facts } = node;
+    if (Object.keys(facts).length || is_disabled) historicalNodes.push({node_id,kind,is_disabled,...facts});
+  }
+  delete action.nodes;
+  delete action.ref;
+  action.historicalNodes = historicalNodes;
+  const archived = text.slice(0, offset) + JSON.stringify(result);
+  return archived.length < text.length ? archived : undefined;
+}
+
+const workspaceObservations = new Set(['browser_workspace_action','browser_workspace_observe','browser_workspace_hover']);
+export function archiveWorkspaceHistory(session: Session, events: readonly SessionEvent[], turn: number) {
+  const calls = new Map<string, string>();
+  const surface = new Set(session.surface.nodes);
+  for (const event of events) {
+    if (event.type === 'tool/call') calls.set(event.data.callId, event.data.name);
+    if (event.type !== 'tool/result' || event.data.turn >= turn - 1 || !surface.has(event.seq)
+      || !isAppendSurfaceEvent(event)) continue;
+    const {message} = event.data;
+    const [block] = message.content;
+    if (!workspaceObservations.has(calls.get(message.toolCallId) ?? '') || message.content.length !== 1
+      || block?.type !== 'text' || block.text.length < MIN_OBSERVATION_BYTES) continue;
+    const text = archiveWorkspaceLayout(block.text, !!message.isError);
+    if (!text) continue;
+    const range = { start: event.seq, end: event.seq };
+    session.append('compaction/prune', { shadowedRange: range, shadowedSeqs: [event.seq],
+      shadowedTokenCount: estimateMessage(message) });
+    session.append('tool/result', { ...event.data, message: { ...message, content: [{...block, text}] } },
+      { surfaceOp: { op: 'replace', startSeq: event.seq, endSeq: event.seq }, sourceEventSeqs: [event.seq] });
+  }
+}

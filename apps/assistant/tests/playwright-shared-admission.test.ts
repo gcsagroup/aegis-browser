@@ -23,6 +23,18 @@ test('shared Playwright admission follows the same tab after navigation', () => 
   assert.equal(matchesSharedPlaywrightTarget(document(), [navigated]), false);
 });
 
+test('a pending approval cannot transfer to another grant, even at the same URL', () => {
+  const current = document();
+  assert.equal(matchesSharedPlaywrightTarget(current, [{ ...target }], target), true);
+  assert.equal(matchesSharedPlaywrightTarget(current, [], target), false);
+  for (const changed of [{ documentId: 'reloaded' }, { tabId: 'replacement' }, { targetId: 'other' }]) {
+    const replacement = { ...target, ...changed };
+    const after = document({ targetId: replacement.targetId });
+    assert.equal(matchesSharedPlaywrightTarget(after, [replacement]), true);
+    assert.equal(matchesSharedPlaywrightTarget(after, [replacement], target), false);
+  }
+});
+
 test('shared Playwright tab-list parsing keeps non-current rows', () => {
   assert.deepEqual(parseSharedPlaywrightTabList([
     '### Result',

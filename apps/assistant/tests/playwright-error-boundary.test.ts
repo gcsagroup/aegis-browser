@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { ToolCallId } from '@deepseek-ai/dsh-llm';
-import { createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client';
+import { createMcpToolDefinition, McpToolError } from '@deepseek-ai/dsh-mcp-client';
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutionFailure } from '@deepseek-ai/dsh-tools';
 import { startAssistantHost } from '../src/host/host.ts';
 import { actionOutcomeUncertain } from '../src/host/playwright-workspace.ts';
@@ -40,6 +40,14 @@ test('MCP error identity survives the actual DSH tool pipeline, including a part
   const observed=await invoke('observe_action');assert.equal(observed.isError,false);
   assert.match(JSON.stringify(observed.content),/changed 1 time/);
   assert.equal(writes,1,'Observation never replays the failed action');
+  for (const code of ['MCP_TIMEOUT', 'MCP_CONNECTION_CLOSED', 'MCP_SERVER_UNAVAILABLE'] as const) {
+    const name = code.toLowerCase();
+    add(name, async () => { throw new McpToolError('MCP tool "browser_press_key" failed: REQUEST_TIMEOUT: Request timed out', code); });
+    const result = await invoke(name);
+    if (!result.isError) throw Error('Expected transport failure');
+    assert.equal(result.error.info?.code, code);
+    assert.equal(actionOutcomeUncertain(result.error), code !== 'MCP_SERVER_UNAVAILABLE', code);
+  }
   add('missing_reply',async()=>{throw Error('Request timed out');});
   const missing=await invoke('missing_reply');assert.equal(missing.isError,true);
   if(!missing.isError)throw Error('Expected transport failure');

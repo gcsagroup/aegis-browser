@@ -18,7 +18,7 @@ type FormModule = {initializeAssistantModels(root: ShadowRoot, request: (value: 
 const A = 'aegis-user-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'aegis-user-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const original: AssistantProviderView = {id: A, name: 'Original A', api: 'openai-completions', baseURL: 'https://original.example.test/v1', auth: 'key', keyConfigured: true,
-  models: [{id: 'retained-model', name: 'Original capability', contextWindow: 131072, maxTokens: 8192, images: true}]};
+  models: [{id: 'retained-model', name: 'Original capability', contextWindow: 98304, maxTokens: 8192, images: true}]};
 const updated: AssistantProviderView = {...original, name: 'External A', api: 'anthropic-messages', baseURL: 'https://updated.example.test/api', keyConfigured: false,
   models: [{id: 'retained-model', name: 'Changed capability', contextWindow: 65536, maxTokens: 1024, images: false},
     {id: 'added-model', name: 'Added capability', contextWindow: 262144, maxTokens: 16384, images: true}]};
@@ -234,7 +234,7 @@ test('an accepted refresh of a new draft creates an empty new baseline at the la
   h.edit('name', 'New after reread'); h.edit('url', 'https://explicit.example.test/v1'); h.edit('key', 'TEST_ONLY_NEW_BASELINE_KEY'); h.addModel('retained-model');
   await h.submit(); const saved = h.saves().at(-1)!; assert.ok(saved);
   assert.equal(saved.revision, 2); assert.equal(saved.draft.id, undefined);
-  assert.deepEqual(saved.draft.models, [{id: 'retained-model', contextWindow: 32768, maxTokens: 4096, images: false}], 'a fresh connection cannot inherit capabilities from a saved provider');
+  assert.deepEqual(saved.draft.models, [{id: 'retained-model', contextWindow: 131072, maxTokens: 4096, images: false}], 'a fresh connection cannot inherit capabilities from a saved provider');
 });
 
 test('the actual form refreshes through createModelSettings, while a later other-provider write is still refused by official CAS', {timeout: 30000}, async t => {

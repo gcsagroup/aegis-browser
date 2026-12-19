@@ -18,7 +18,7 @@ index 1e5b359490c2a59f987a24ebf2862d4de6919286..1a21b08f8f7fb9667e16f734d6ce82b8
    <a href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span><strong>$i18n{aegisGesturesTitle}</strong><small>$i18n{aegisGesturesDescription}</small></span></a>
    <a href="/aegisAi"><cr-icon icon="settings:person"></cr-icon><span><strong>$i18n{aegisAiTitle}</strong><small>$i18n{aegisAiDescription}</small></span></a>
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 45ca50841c22c60039b29b7d27b2ebf4d364432a..379dd6aa52e9f92b64a9c35fda54012f536821f0 100644
+index 833ea21c255c0f94c93f9868aa93575881d4eb86..2934b6c49b783ecffbcde9e665f560f30dc8a9ee 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -319,6 +319,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

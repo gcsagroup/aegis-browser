@@ -14,7 +14,9 @@
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
 #include "base/uuid.h"
+#include "base/win/access_token.h"
 #include "base/win/scoped_handle.h"
+#include "base/win/security_descriptor.h"
 #include "chrome/browser/aegis/access/access_private_files_win.h"
 #include "net/test/embedded_test_server/http_response.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
@@ -46,6 +48,12 @@ class AccessAccountWindowsTest : public testing::Test {
         .Set("token", "fixture_token"));
     ASSERT_TRUE(bytes);
     ASSERT_TRUE(base::WriteFile(File(), *bytes));
+    // 提权运行时新文件可能归管理员组。测试绑定也必须由当前用户持有。
+    auto token = base::win::AccessToken::FromCurrentProcess();
+    ASSERT_TRUE(token);
+    base::win::SecurityDescriptor owner;
+    owner.set_owner(token->User());
+    ASSERT_TRUE(owner.WriteToFile(File(), OWNER_SECURITY_INFORMATION));
   }
 
   std::unique_ptr<net::test_server::HttpResponse> Reply(

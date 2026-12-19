@@ -140,7 +140,7 @@ TEST_F(AegisServiceModelSettingsTest, HostLanguageOverridesExistingSiteDefault) 
   ASSERT_TRUE(service()->SetHostContentLanguage(shop, std::nullopt));
   EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
   ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
   EXPECT_EQ("fr", service()->HostContentLanguage(site));
   EXPECT_EQ("fr", service()->SiteContentLanguage(site));
   EXPECT_EQ("ja", service()->SiteContentLanguage(shop));

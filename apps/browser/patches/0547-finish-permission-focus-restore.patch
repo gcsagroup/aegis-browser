@@ -14,7 +14,7 @@ Subject: [PATCH] Finalize permission focus restoration on the owning popup
  7 files changed, 87 insertions(+), 15 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 66d6119718259ad14e6cf682a593c98a36cb0214..bab3b0d3a5f7f4e22066f8f0a78926b6de828871 100644
+index 4eb237ad8a75fbaf3540427a5034aaeef8d295f7..73183e0c7b9ca8fbdaf12ef9fe65a10b90b2c6af 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -995,6 +995,57 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
@@ -76,7 +76,7 @@ index 66d6119718259ad14e6cf682a593c98a36cb0214..bab3b0d3a5f7f4e22066f8f0a78926b6
  // does NOT set permission prompt showing on the presenter.
  IN_PROC_BROWSER_TEST_F(OmniboxAimPopupBrowserTest,
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
-index 89bda2ca6a0c6d4c5e0dc36ae58fa56fa7fc1984..806a7370b998d2559bc43413bc0f936d0beea215 100644
+index 18b9744563ea9522aba8df9586b4d537232936e4..a8e64c71a6d563aac06f88f0f74ca31d0d0797e4 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 @@ -126,7 +126,7 @@ void OmniboxPopupAimPresenter::OnWidgetActivationChanged(views::Widget* widget,
@@ -89,10 +89,10 @@ index 89bda2ca6a0c6d4c5e0dc36ae58fa56fa7fc1984..806a7370b998d2559bc43413bc0f936d
    }
  
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08f035943a 100644
+index 4eb6e5d2d619056d740adf33954bed668786ebee..759a05cb5b36f1282aec1ec425068c8a22395648 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-@@ -211,6 +211,7 @@ void OmniboxPopupFullPresenter::Hide() {
+@@ -266,6 +266,7 @@ void OmniboxPopupFullPresenter::OnOmniboxFocused() {
  
  void OmniboxPopupFullPresenter::RequestFocus() {
    if (views::MenuController::GetActiveInstance()) {
@@ -100,7 +100,7 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
      return;
    }
    if (ShouldPreserveRequestedFocus()) {
-@@ -218,6 +219,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
+@@ -273,6 +274,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
    }
  
    if (!GetWidget() || !ShouldReceiveFocus()) {
@@ -108,7 +108,7 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
      return;
    }
  
-@@ -230,6 +232,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
+@@ -285,6 +287,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
      // activated again, as the Views omnibox's `FocusManager` does, so that its
      // caret shows and key presses reach it. See `OnWidgetActivationChanged()`.
      refocus_on_activation_ = true;
@@ -116,7 +116,7 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
      return;
    }
    refocus_on_activation_ = false;
-@@ -255,15 +258,15 @@ void OmniboxPopupFullPresenter::RequestFocus() {
+@@ -310,15 +313,15 @@ void OmniboxPopupFullPresenter::RequestFocus() {
          // widget, and popup state remain valid, and that focus was not lost
          // (e.g., user clicked away into the web page or opened a menu) while
          // the task was queued.
@@ -137,8 +137,8 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
 +          presenter->FinishPermissionPromptFocusRestore();
            return;
          }
-         // The browser window may have been deactivated while this task was
-@@ -271,6 +274,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
+         // Don't take activation from the browser window while a touch on it
+@@ -334,6 +337,7 @@ void OmniboxPopupFullPresenter::RequestFocus() {
          // already held activation may take activation from it.
          if (was_browser_or_popup_active ? !presenter->IsBrowserOrPopupActive()
                                          : !presenter->CanTakeFocus()) {
@@ -146,7 +146,7 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
            return;
          }
          if (auto* focus_manager = presenter->GetWidget()->GetFocusManager()) {
-@@ -347,6 +351,11 @@ bool OmniboxPopupFullPresenter::ShouldReceiveFocus() const {
+@@ -378,6 +382,11 @@ bool OmniboxPopupFullPresenter::ShouldReceiveFocus() const {
    return OmniboxPopupPresenterBase::ShouldReceiveFocus();
  }
  
@@ -158,7 +158,7 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
  gfx::Insets OmniboxPopupFullPresenter::GetShadowMargin() const {
    gfx::Insets margin = RoundedOmniboxResultsFrame::GetShadowInsets();
    // While collapsed nothing is painted below the location bar, so drop the
-@@ -503,7 +512,7 @@ void OmniboxPopupFullPresenter::OnWidgetActivationChanged(views::Widget* widget,
+@@ -544,7 +553,7 @@ void OmniboxPopupFullPresenter::OnWidgetActivationChanged(views::Widget* widget,
  
    if (widget == GetWidget()) {
      if (active) {
@@ -168,19 +168,19 @@ index 83e5e788b3693e0eb940739776d1296220214233..d8603613fd37f0e9e9f829be2268eb08
        // On macOS, the popup is a separate window that only becomes key when
        // the user returns to it (e.g. swiping back to the Space), so treat that
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-index 4fb5025ba93d0f44f39150891db2904943601511..2aa7ba57296f0ff03bc47345636fdd8ad015f043 100644
+index 62f7e0168f11b03b8bce4e1c395961e6f12edaaa..f9c4d4c53c2dd28813d2f81ecc6bd310d0e99f06 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-@@ -67,6 +67,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
-   bool ShouldDrawShadowInWebUI() const override;
+@@ -100,6 +100,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+   void DeactivateAndKillFocus() override;
  
    bool ShouldReceiveFocus() const override;
 +  bool ShouldRestoreFocusAfterPermissionPromptDismissed() const override;
  
-  protected:
-   // OmniboxPopupPresenterBase:
+   // Called when a native file dialog opened from the popup's "+" menu is shown
+   // and closed. See `OnModalDialogShown()`. Selecting files opens AI Mode with
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 97bc665ba85779ad8d3b8fe883de0dcd2bc8a870..4682b976296bea8c7e6a414e82d6a71775b7408c 100644
+index 60bfdc191be3b3b904763c941e55bf73e8cbeaec..518b860eb029c79059670acb53db60c0763f7878 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 @@ -886,11 +886,15 @@ void OmniboxPopupPresenterBase::HandlePermissionPromptDismissal() {
@@ -222,7 +222,7 @@ index 97bc665ba85779ad8d3b8fe883de0dcd2bc8a870..4682b976296bea8c7e6a414e82d6a717
    return is_prompt_showing_ || is_handling_prompt_dismissal_ ||
           (requesting_prompt_observation_ &&
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index 94ff2657dab1dd8999fdf61fc3e78eeff120d52f..0a7d58e578158c429e15608757d79212ac4a42d2 100644
+index bec135dbb41cc0c2b1a84e74f9b9f5b2a8e05e6e..268c5dbeda21d2edf5d4db15bab333299d1a2cbc 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 @@ -329,7 +329,8 @@ class OmniboxPopupPresenterBase
@@ -236,7 +236,7 @@ index 94ff2657dab1dd8999fdf61fc3e78eeff120d52f..0a7d58e578158c429e15608757d79212
    // Whether focus has been explicitly requested since the popup was shown.
    bool focus_requested_ = false;
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
-index b5f6a325cbb4020857d9675ec749a2f820630da0..9bdd560ef5bcf15b06353b8cad5ee3e1f26de1ab 100644
+index 2151747bd60b2cf8ae91f31ad98b96c8cffa71d8..011fd899917e7d5952baa91d66ccff24b2db1efb 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
 @@ -596,6 +596,7 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest,

@@ -98,7 +98,7 @@ test('unknown Native outcome retains its stop facts and does not reobserve or re
   assert.equal(result.status,'unknown');assert.equal(result.inputStopped,false);
   assert.deepEqual(JSON.parse(r.texts[0]!),result,'the next model must receive the original uncertainty and stop facts');
   for(const name of [...BROWSER_ACTION_TOOLS,'browser_download','browser_close_tabs'])
-    assert.equal(r.model.calls[1]!.tools?.some(tool=>tool.name===name),false,`${name} must not revive the retired executor`);
+    assert.equal((r.model.calls[1]!.tools ?? []).some(tool=>tool.name===name),false,`${name} must not revive the retired executor`);
   assert.equal(r.events.filter(event=>event.type==='turn/start').length,1,'no replacement turn may be invented');
   const end=r.events.findLast(event=>event.type==='turn/end');
   assert.equal(end?.type==='turn/end'&&end.data.reason.kind,'completed');

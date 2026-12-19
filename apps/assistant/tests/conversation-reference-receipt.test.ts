@@ -12,7 +12,7 @@ import { FixtureModel, inProcessCarrier, publishedClientModules, waitFor } from 
 test('real Host and official Client persist a conversation reference receipt without turning its metadata into Native permission', { timeout: 30_000 }, async t => {
   // Synthetic Native facts and a controlled provider; this exercises the real
   // Host/official Client admission and journal, not Chromium or a cloud model.
-  const n = conversationNative({ workspaceVersion: 1, workspaceActionsVersion: 1,
+  const n = conversationNative({ workspaceVersion: 1, workspaceActionsVersion: 2,
     workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
     linkedReadSupported: true, linkedViewReadVersion: 1,
     workspaceReply(payload) {

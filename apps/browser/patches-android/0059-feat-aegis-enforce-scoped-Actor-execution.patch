@@ -6,7 +6,7 @@ Subject: [PATCH] feat(aegis): enforce scoped Actor execution
 ---
 
 diff --git a/chrome/browser/actor/BUILD.gn b/chrome/browser/actor/BUILD.gn
-index af54b7c214c1e3c2ebf4407efb432b14cd8cb2cc..8ac709de7dcb71f0155f7cc13e31bf19a929b523 100644
+index 51949b13a7b534c04a5abfe189cc59cda8ae285c..b2d9bb35847af0daf252832689b16981b725b748 100644
 --- a/chrome/browser/actor/BUILD.gn
 +++ b/chrome/browser/actor/BUILD.gn
 @@ -293,6 +293,7 @@ source_set("impl") {
@@ -18,7 +18,7 @@ index af54b7c214c1e3c2ebf4407efb432b14cd8cb2cc..8ac709de7dcb71f0155f7cc13e31bf19
      "//components/actor/core:logging",
      "//components/affiliations/core/browser:affiliations",
 diff --git a/chrome/browser/actor/actor_keyed_service.cc b/chrome/browser/actor/actor_keyed_service.cc
-index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be20188cc8 100644
+index 4d23dbc8b2651f45e3d08099944ae884085e4274..70c9b63e30939963f689ea04c6e7ffca548e8e59 100644
 --- a/chrome/browser/actor/actor_keyed_service.cc
 +++ b/chrome/browser/actor/actor_keyed_service.cc
 @@ -52,6 +52,8 @@
@@ -30,7 +30,7 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
  #include "components/actor/core/actor_features.h"
  #include "components/actor/core/actor_switches.h"
  #include "components/actor/core/aggregated_journal.h"
-@@ -168,7 +170,9 @@ ActorKeyedService::ActorKeyedService(Profile* profile) : profile_(profile) {
+@@ -183,7 +185,9 @@ ActorKeyedService::ActorKeyedService(Profile* profile) : profile_(profile) {
    surface_registry_ = std::make_unique<ActorSurfaceRegistry>(
        headless_web_contents_manager_.get());
    profile_observation_.Observe(profile_);
@@ -41,7 +41,7 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
  
    base::FilePath trace_path =
        base::CommandLine::ForCurrentProcess()->GetSwitchValuePath(
-@@ -546,9 +550,25 @@ TaskId ActorKeyedService::CreateTaskWithOptions(
+@@ -613,9 +617,25 @@ TaskId ActorKeyedService::CreateTaskWithOptions(
      AllowedSchemes allowed_schemes) {
    CHECK(ui_state_manager);
    return CreateTaskImpl(ui::NewUiEventDispatcher(ui_state_manager), source_info,
@@ -70,7 +70,7 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
  }
  
  TaskId ActorKeyedService::CreateTaskForTesting(
-@@ -560,8 +580,8 @@ TaskId ActorKeyedService::CreateTaskForTesting(
+@@ -627,8 +647,8 @@ TaskId ActorKeyedService::CreateTaskForTesting(
      std::optional<glic::mojom::InvocationSource> initial_invocation_source,
      AllowedSchemes allowed_schemes) {
    return CreateTaskImpl(std::move(ui_event_dispatcher), source_info,
@@ -81,7 +81,7 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
                          initial_invocation_source, allowed_schemes);
  }
  
-@@ -569,6 +589,7 @@ TaskId ActorKeyedService::CreateTaskImpl(
+@@ -636,6 +656,7 @@ TaskId ActorKeyedService::CreateTaskImpl(
      std::unique_ptr<actor::ui::UiEventDispatcher> ui_event_dispatcher,
      const TaskSourceInfo& source_info,
      const EnterprisePolicyChecker* policy_checker,
@@ -89,7 +89,7 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
      webui::mojom::TaskOptionsPtr options,
      base::WeakPtr<ActorTaskDelegate> delegate,
      actor::ui::ActorUiStateManagerInterface* ui_state_manager,
-@@ -587,8 +608,8 @@ TaskId ActorKeyedService::CreateTaskImpl(
+@@ -655,8 +676,8 @@ TaskId ActorKeyedService::CreateTaskImpl(
    auto actor_task = std::make_unique<ActorTask>(
        base::PassKey<ActorKeyedService>(), *this, task_id,
        std::move(ui_event_dispatcher), std::move(options), source_info,
@@ -98,10 +98,10 @@ index f73da1f0aeb0d5e1a8229793566c2734e26f56bc..082f8ce161b03f2930c3bdf2219ed3be
 +      policy_checker, std::move(owned_policy_checker), std::move(delegate),
 +      initial_invocation_source, allowed_schemes);
  
-   if (initial_tab_handle != tabs::TabHandle::Null()) {
-     actor_task->AddActorSurface(ActorSurfaceHandle::From(initial_tab_handle),
+   if (!initial_actor_surface.is_null()) {
+     actor_task->AddActorSurface(initial_actor_surface,
 diff --git a/chrome/browser/actor/actor_keyed_service.h b/chrome/browser/actor/actor_keyed_service.h
-index 4dbf335692527867c57e4a7b47c5850b34b83e4c..b18d349f7255f7231a42316fcf6a6bdddf74a69d 100644
+index 20f784dd950168b12e242937749b36725e79979f..e93c119ad1374aeec69b44a8c98ad74ebf5f09e0 100644
 --- a/chrome/browser/actor/actor_keyed_service.h
 +++ b/chrome/browser/actor/actor_keyed_service.h
 @@ -110,6 +110,15 @@ class ActorKeyedService : public KeyedService,
@@ -151,7 +151,7 @@ index 25bbc098f7821943bbb033036d9eef85760c35d1..2d4f7af71457dc52e0e51b78321d0ea7
    }
    Profile* profile = Profile::FromBrowserContext(context);
 diff --git a/chrome/browser/actor/actor_keyed_service_unittest.cc b/chrome/browser/actor/actor_keyed_service_unittest.cc
-index b6f88bf2c680fea813973719df9654c3400d510e..69f9685e4efb0612b9eb36fe7e309e6f0b2d8bf8 100644
+index 827c13cc84f21dd68d0af06b7d907733353cabf8..673bcbca974ab9eac3c898e07042a78174780336 100644
 --- a/chrome/browser/actor/actor_keyed_service_unittest.cc
 +++ b/chrome/browser/actor/actor_keyed_service_unittest.cc
 @@ -15,10 +15,13 @@
@@ -266,7 +266,7 @@ index b6f88bf2c680fea813973719df9654c3400d510e..69f9685e4efb0612b9eb36fe7e309e6f
    auto* actor_service = ActorKeyedService::Get(profile());
    actor_service->CreateTaskWithOptions(
 diff --git a/chrome/browser/actor/actor_navigation_throttle.cc b/chrome/browser/actor/actor_navigation_throttle.cc
-index 3e03d11ffe04b590fad25a31d93dbfc3ef8047fd..171d3e0715d205f333b147b0e62c774ef86f7c65 100644
+index f2dd28d6bdbca08343d29fb67f2dc4833949c683..ef970d5e84679fb85293625d338b8018162f5c00 100644
 --- a/chrome/browser/actor/actor_navigation_throttle.cc
 +++ b/chrome/browser/actor/actor_navigation_throttle.cc
 @@ -28,6 +28,7 @@
@@ -278,7 +278,7 @@ index 3e03d11ffe04b590fad25a31d93dbfc3ef8047fd..171d3e0715d205f333b147b0e62c774e
  void ActorNavigationThrottle::MaybeCreateAndAdd(
      content::NavigationThrottleRegistry& registry) {
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 0b3c3febb0696f87ef326641eb708d0043bfc3f8..79b96e16e092a5487a68e6085621b80aa42d79a9 100644
+index e24783961b3de57030f3b7fe40698c4e42b7d716..88fcc5cb031234883b875a2e785b26a60b048603 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -166,6 +166,7 @@ ActorTask::ActorTask(
@@ -312,7 +312,7 @@ index 0b3c3febb0696f87ef326641eb708d0043bfc3f8..79b96e16e092a5487a68e6085621b80a
  
  ExecutionEngine& ActorTask::GetExecutionEngine() const {
 diff --git a/chrome/browser/actor/actor_task.h b/chrome/browser/actor/actor_task.h
-index 748a19cedd0619291fbbf6ce37863bc732183a1a..f4094c303140bd65baddde64bbb67e169cb7c131 100644
+index 7451b7544c59eb61ab60d8e81d62517ddd5e0001..b6d148f0fcc8c4a55b127a76f2170cd4ec40d18f 100644
 --- a/chrome/browser/actor/actor_task.h
 +++ b/chrome/browser/actor/actor_task.h
 @@ -87,6 +87,7 @@ class ActorTask : public base::SupportsUserData {
@@ -336,7 +336,7 @@ index 748a19cedd0619291fbbf6ce37863bc732183a1a..f4094c303140bd65baddde64bbb67e16
  
    // Delegate for task-related events.
 diff --git a/chrome/browser/actor/actor_util.cc b/chrome/browser/actor/actor_util.cc
-index cfe21d92eaa9b2dc5401096a355cadbd16adffa3..e7f319db79e54da990f1392cf525bd4c0e67e8a6 100644
+index 2cf5579a7cbfe9cc0fa499158fc2820fd4f49726..ce988b502a9ca2f3bf9caafbae99c4f22441490b 100644
 --- a/chrome/browser/actor/actor_util.cc
 +++ b/chrome/browser/actor/actor_util.cc
 @@ -7,6 +7,7 @@
@@ -345,9 +345,9 @@ index cfe21d92eaa9b2dc5401096a355cadbd16adffa3..e7f319db79e54da990f1392cf525bd4c
  
 +#include "base/feature_list.h"
  #include "chrome/browser/actor/actor_keyed_service.h"
+ #include "chrome/browser/actor/actor_surface.h"
  #include "chrome/browser/actor/actor_surface_handle.h"
- #include "chrome/browser/actor/actor_task.h"
-@@ -16,6 +17,8 @@
+@@ -17,6 +18,8 @@
  #include "chrome/browser/glic/public/service/glic_instance_coordinator.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -356,7 +356,7 @@ index cfe21d92eaa9b2dc5401096a355cadbd16adffa3..e7f319db79e54da990f1392cf525bd4c
  #include "components/actor/core/task_source_info.h"
  #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
  #include "components/tabs/public/tab_interface.h"
-@@ -59,6 +62,11 @@ bool HasGlicInstanceForTask(const ActorTask& task) {
+@@ -73,6 +76,11 @@ bool HasGlicInstanceForTask(const ActorTask& task) {
    return GetGlicInstanceForTask(task) != nullptr;
  }
  
@@ -369,7 +369,7 @@ index cfe21d92eaa9b2dc5401096a355cadbd16adffa3..e7f319db79e54da990f1392cf525bd4c
    if (!source_contents) {
      return false;
 diff --git a/chrome/browser/actor/actor_util.h b/chrome/browser/actor/actor_util.h
-index dc7537bb9676f6b0ee002135b5d920bf76834c76..3dcc9ba41438a180bea3aa63519f95673dfaccca 100644
+index a021ce4decefac68119b46f788b39c574580be10..f6b181d63b782f74b9f404f7a96898954039f2ae 100644
 --- a/chrome/browser/actor/actor_util.h
 +++ b/chrome/browser/actor/actor_util.h
 @@ -31,6 +31,11 @@ glic::GlicInstance* GetGlicInstanceForTask(const ActorTask& task);
@@ -385,18 +385,10 @@ index dc7537bb9676f6b0ee002135b5d920bf76834c76..3dcc9ba41438a180bea3aa63519f9567
  bool HaveActiveTaskForContents(content::WebContents* source_contents);
  
 diff --git a/chrome/browser/actor/execution_engine.cc b/chrome/browser/actor/execution_engine.cc
-index 4f9192f03d80c03d2134e2fff9420e445a4a39cc..788224edc8bbb441b39d815c866af7fce523b4ce 100644
+index 1046ee8d4033f8614c0c93886db85f2efbfc5b3c..309bace418b7908f9455936e70bd9c93da1c9ce9 100644
 --- a/chrome/browser/actor/execution_engine.cc
 +++ b/chrome/browser/actor/execution_engine.cc
-@@ -45,6 +45,7 @@
- #include "chrome/browser/actor/actor_proto_conversion.h"
- #include "chrome/browser/actor/actor_surface.h"
- #include "chrome/browser/actor/actor_task.h"
-+#include "chrome/browser/actor/actor_util.h"
- #include "chrome/browser/actor/enterprise_policy_checker.h"
- #include "chrome/browser/actor/site_policy.h"
- #include "chrome/browser/actor/tools/password_manager/attempt_login/attempt_login_tool.h"
-@@ -480,11 +481,12 @@ void BlockSensitiveUrl(
+@@ -477,11 +477,12 @@ void BlockSensitiveUrl(
  }
  
  void BlockSensitiveUrlWhenNavigationGatingDisabled(
@@ -410,7 +402,7 @@ index 4f9192f03d80c03d2134e2fff9420e445a4a39cc..788224edc8bbb441b39d815c866af7fc
      std::move(callback).Run(origin_gating::Decision::kNoDecision);
      return;
    }
-@@ -892,8 +894,10 @@ std::vector<origin_gating::PredicateConfiguration> CreateOriginGatingPredicates(
+@@ -931,8 +932,10 @@ std::vector<origin_gating::PredicateConfiguration> CreateOriginGatingPredicates(
        {DecisionSource::kCacheWithUserConfirmation, GateableEventSet::All()},
        {DecisionSource::kAllowSameOrigin, {GateableEvent::kNavigationResponse}},
        {CustomPredicate(
@@ -423,7 +415,7 @@ index 4f9192f03d80c03d2134e2fff9420e445a4a39cc..788224edc8bbb441b39d815c866af7fc
             ActorCustomPredicate::kSensitiveUrl),
         {GateableEvent::kNavigationRequest}},
        {DecisionSource::kAllowByTaskPolicyConfig,
-@@ -1134,7 +1138,8 @@ void ExecutionEngine::DoesOriginRequireUserConfirmation(
+@@ -1173,7 +1176,8 @@ void ExecutionEngine::DoesOriginRequireUserConfirmation(
      const GateableEvent& event,
      DoesOriginRequireUserConfirmationCallback callback) const {
    // Navigation requests never prompt the user.
@@ -433,7 +425,7 @@ index 4f9192f03d80c03d2134e2fff9420e445a4a39cc..788224edc8bbb441b39d815c866af7fc
      std::move(callback).Run(/*requires_user_confirmation=*/false);
      return;
    }
-@@ -1434,7 +1439,7 @@ void ExecutionEngine::FailCurrentTool(mojom::ActionResultCode reason) {
+@@ -1473,7 +1477,7 @@ void ExecutionEngine::FailCurrentTool(mojom::ActionResultCode reason) {
  void ExecutionEngine::Act(std::vector<std::unique_ptr<ToolRequest>>&& actions,
                            ActorTask::ActCallback callback) {
    TRACE_EVENT0("actor", "ExecutionEngine::Act");
@@ -443,7 +435,7 @@ index 4f9192f03d80c03d2134e2fff9420e445a4a39cc..788224edc8bbb441b39d815c866af7fc
    CHECK(deferred_finish_tool_invoke_.is_null());
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
-index 86d3914f831f0a2b278b203acb49ddd4bb4b9764..3111adc8dd63bcebd67218f008fc56b11bff0c38 100644
+index 58360b96b12fe9eac04dc04e450228a4baac94a8..8477327bfa8ab9a1159c8a256292547cce3e8312 100644
 --- a/chrome/browser/actor/execution_engine_unittest.cc
 +++ b/chrome/browser/actor/execution_engine_unittest.cc
 @@ -1175,6 +1175,8 @@ class ExecutionEngineUrlGatingTest : public ChromeRenderViewHostTestHarness {
@@ -496,7 +488,7 @@ index 86d3914f831f0a2b278b203acb49ddd4bb4b9764..3111adc8dd63bcebd67218f008fc56b1
  #if BUILDFLAG(SKIP_ANDROID_UNMIGRATED_ACTOR_FILES)
  #define MAYBE_LocalhostPromptsForUserConfirmation \
 diff --git a/chrome/browser/actor/tools/tool_controller.cc b/chrome/browser/actor/tools/tool_controller.cc
-index ec3e5b380d0266b52bd75cca3bca8ab0fff5d401..454b2857c70656f4566f43f62b5fecd1c3693a47 100644
+index 1fd4207e42f16e5e7b353e66ac9170baaebfa977..6d726e9b8de1a29a5e0060546d592bf6edcb3129 100644
 --- a/chrome/browser/actor/tools/tool_controller.cc
 +++ b/chrome/browser/actor/tools/tool_controller.cc
 @@ -14,6 +14,7 @@

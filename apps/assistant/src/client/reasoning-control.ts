@@ -1,4 +1,5 @@
-import type {ModelCatalogModel, ModelSelection} from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types';
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
 import {uiText} from '../ui-locale.ts';
 
 export function isThinkingToggle(model: ModelCatalogModel | undefined): boolean {

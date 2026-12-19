@@ -89,6 +89,7 @@
 #include "content/common/trace_utils.h"
 #include "content/public/browser/back_forward_transition_animation_manager.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/content_browser_client.h"
 #include "content/public/browser/disallow_activation_reason.h"
 #include "content/public/browser/invalidate_type.h"
@@ -538,6 +539,33 @@ bool DoesSandboxNavigationStayWithinSubtree(
   return true;
 }
 
+// Returns whether `frame_entry` could belong to the document currently in
+// `render_frame_host`, such that it is safe to send the entry's URL, PageState,
+// POST data, and referenced files to that document's process in a same-document
+// history navigation. This guards against both unique-name collisions across
+// frames (e.g., a removed frame) and uncommitted early-swapped RenderFrameHosts
+// whose frame still points to a prior document's NavigationEntry.
+//
+// Entries without a SiteInstance (e.g., restored entries that have not
+// committed in this session yet) or without a committed origin (e.g., error
+// pages) are never sent as same-document history navigations. Note that this
+// does not support same-document navigations to uncommitted entries after a
+// session restore; this is already true for other reasons (e.g.,
+// GetNavigationType() treats restored entries as cross-document RESTORE
+// navigations), though we may want to support that in the future.
+bool CanSendFrameEntryToSameDocument(const FrameNavigationEntry& frame_entry,
+                                     RenderFrameHostImpl& render_frame_host) {
+  if (!render_frame_host.IsRenderFrameLive()) {
+    return false;
+  }
+  if (frame_entry.site_instance() != render_frame_host.GetSiteInstance()) {
+    return false;
+  }
+  return frame_entry.committed_origin().has_value() &&
+         frame_entry.committed_origin()->IsSameOriginWith(
+             render_frame_host.GetLastCommittedOrigin());
+}
+
 // Used for "Navigation.SessionHistoryCount" histogram.
 enum class HistoryNavTypeForHistogram {
   // A same-doc or cross-doc navigation of the main frame. We can only have one
@@ -643,19 +671,21 @@ NavigationControllerImpl::ScopedPendingEntryReentrancyGuard::
 
 NavigationControllerImpl::ScopedDeferredNavigationStateChangeNotifier::
     ScopedDeferredNavigationStateChangeNotifier(
-        raw_ptr<NavigationControllerDelegate> delegate)
-    : delegate_(delegate) {}
+        raw_ptr<NavigationControllerDelegate> delegate,
+        const GURL& previous_virtual_url)
+    : delegate_(delegate), previous_virtual_url_(previous_virtual_url) {}
 
 NavigationControllerImpl::ScopedDeferredNavigationStateChangeNotifier::
     ~ScopedDeferredNavigationStateChangeNotifier() {
-  if (requested_) {
-    delegate_->NotifyNavigationStateChangedFromController(INVALIDATE_TYPE_ALL);
+  if (changed_flags_) {
+    delegate_->NotifyNavigationStateChangedFromController(
+        static_cast<InvalidateTypes>(changed_flags_));
   }
 }
 
 void NavigationControllerImpl::ScopedDeferredNavigationStateChangeNotifier::
-    RequestDeferredNotification() {
-  requested_ = true;
+    RequestDeferredNotification(InvalidateTypes changed_flags) {
+  changed_flags_ |= changed_flags;
 }
 
 // NavigationControllerImpl ----------------------------------------------------
@@ -1930,7 +1960,8 @@ NavigationControllerImpl::RendererDidNavigate(
   // avoids redundant notifications (which can be expensive) without risking a
   // missed notification (which can cause URL spoof vulnerabilities if the
   // address bar is stale).
-  ScopedDeferredNavigationStateChangeNotifier deferred_notifier(delegate_);
+  ScopedDeferredNavigationStateChangeNotifier deferred_notifier(
+      delegate_, GetLastCommittedEntry()->GetVirtualURL());
 
   // Note: validation checks and renderer kills due to invalid commit messages
   // must happen before getting here, in
@@ -3884,11 +3915,19 @@ NavigationControllerImpl::NavigateToExistingPendingEntry(
     // need to repeat history navigations until finding the one that works.
     // Consider changing this behavior to keep looking for the first valid
     // history entry that finds frames to navigate.
+    FrameNavigationEntry* root_frame_entry =
+        pending_entry_->GetFrameEntry(root);
+    // Only send `root_frame_entry` as a same-document navigation if it could
+    // belong to the document currently in `root` (e.g., not an uncommitted
+    // early-swapped RenderFrameHost after a crash; see
+    // https://crbug.com/586072209). Otherwise, reload it cross-document.
+    const bool is_same_document = CanSendFrameEntryToSameDocument(
+        *root_frame_entry, *root->current_frame_host());
     std::unique_ptr<NavigationRequest> navigation_request =
         CreateNavigationRequestFromEntry(
-            root, pending_entry_, pending_entry_->GetFrameEntry(root),
+            root, pending_entry_, root_frame_entry,
             ReloadType::NONE /* reload_type */,
-            true /* is_same_document_history_load */,
+            is_same_document /* is_same_document_history_load */,
             false /* is_history_navigation_in_new_child */,
             initiator_frame_token, initiator_process_id,
             initiator_navigation_state, actual_navigation_start);
@@ -3899,7 +3938,11 @@ NavigationControllerImpl::NavigateToExistingPendingEntry(
       DiscardPendingEntry(false);
       return {};
     }
-    same_document_loads.push_back(std::move(navigation_request));
+    if (navigation_request->IsSameDocument()) {
+      same_document_loads.push_back(std::move(navigation_request));
+    } else {
+      different_document_loads.push_back(std::move(navigation_request));
+    }
 
     // Sanity check that we never take this branch for any kinds of reloads,
     // as those should've queued a different-document load in the main frame.
@@ -4297,12 +4340,25 @@ NavigationControllerImpl::DetermineActionForHistoryNavigation(
     return HistoryNavigationAction::kDifferentDocument;
   }
 
+  // Also schedule a different-document load if the current RenderFrameHost was
+  // early-swapped before committing a navigation (e.g., after a renderer crash)
+  // and has not yet committed. Otherwise, FindFramesToNavigate() could treat it
+  // as already on `new_item` when `item_sequence_number()` matches via the
+  // `old_item` fallback, leaving the uncommitted frame in place or recursing
+  // into its children. See https://crbug.com/586072209.
+  if (render_frame_host->committed_speculative_rfh_before_navigation_commit()) {
+    return HistoryNavigationAction::kDifferentDocument;
+  }
+
   if (new_item->item_sequence_number() != old_item->item_sequence_number()) {
     // Starting a navigation after a crash early-promotes the speculative
     // RenderFrameHost. Then we have a RenderFrameHost with no document in it
     // committed yet, so we can not possibly perform a same-document history
     // navigation. The frame would need to be reloaded with a cross-document
-    // navigation.
+    // navigation. Note that `has_committed_any_navigation_` is set when
+    // CommitNavigation or FailedNavigation is sent and survives a cancelled
+    // commit, so `committed_speculative_rfh_before_navigation_commit()` above
+    // and CanSendFrameEntryToSameDocument() below are also required.
     if (!frame->current_frame_host()->has_committed_any_navigation()) {
       return HistoryNavigationAction::kDifferentDocument;
     }
@@ -4311,6 +4367,16 @@ NavigationControllerImpl::DetermineActionForHistoryNavigation(
     // sequence number but different item sequence number.
     if (new_item->document_sequence_number() ==
         old_item->document_sequence_number()) {
+      // `new_item` and `old_item` may both belong to a different document than
+      // `render_frame_host` (e.g., if this frame reuses the unique name of a
+      // removed frame, or if `render_frame_host` is an uncommitted
+      // early-swapped frame after a crash). Only send `new_item` to this
+      // frame's process if it could belong to the current document, and
+      // otherwise load it in a new document. See https://crbug.com/584893933
+      // and https://crbug.com/586072209.
+      if (!CanSendFrameEntryToSameDocument(*new_item, *render_frame_host)) {
+        return HistoryNavigationAction::kDifferentDocument;
+      }
       return HistoryNavigationAction::kSameDocument;
     }
 
@@ -4913,7 +4979,6 @@ NavigationControllerImpl::CreateNavigationRequestFromLoadParams(
           /*commit_sent=*/base::TimeTicks(), /*srcdoc_value=*/std::string(),
           /*should_load_data_url=*/false,
           /*ancestor_or_self_has_cspee=*/node->AncestorOrSelfHasCSPEE(),
-          /*reduced_accept_language=*/std::string(),
           /*navigation_delivery_type=*/
           network::mojom::NavigationDeliveryType::kDefault,
           /*view_transition_state=*/std::nullopt,
@@ -5159,7 +5224,24 @@ void NavigationControllerImpl::NotifyNavigationEntryCommitted(
   // function to not send the notification immediately. The notification will be
   // sent when RendererDidNavigate returns.
   if (deferred_notifier) {
-    deferred_notifier->RequestDeferredNotification();
+    InvalidateTypes changed_flags = INVALIDATE_TYPE_ALL;
+    // A main frame same-document navigation that replaces the current entry
+    // without changing its URL or virtual URL (e.g. history.replaceState() to
+    // the current URL) doesn't change what the address bar shows, so don't
+    // invalidate the URL. Any other request on `deferred_notifier` (e.g. for
+    // discarding a pending entry) still invalidates it.
+    if (details->is_main_frame && details->is_same_document &&
+        details->did_replace_entry &&
+        details->entry->GetURL() == details->previous_main_frame_url &&
+        details->entry->GetVirtualURL() ==
+            deferred_notifier->previous_virtual_url() &&
+        base::FeatureList::IsEnabled(
+            features::
+                kSkipUrlInvalidationForUnchangedSameDocumentReplacement)) {
+      changed_flags = static_cast<InvalidateTypes>(INVALIDATE_TYPE_ALL &
+                                                   ~INVALIDATE_TYPE_URL);
+    }
+    deferred_notifier->RequestDeferredNotification(changed_flags);
   } else {
     delegate_->NotifyNavigationStateChangedFromController(INVALIDATE_TYPE_ALL);
   }
@@ -5176,7 +5258,30 @@ size_t NavigationControllerImpl::max_entry_count() {
 
 void NavigationControllerImpl::SetActive(bool is_active) {
   if (is_active && needs_reload_) {
-    LoadIfNecessary();
+    // We can become active in the middle of arbitrary UI or content code
+    // (e.g., a visibility change caused by a window being shown, hidden or
+    // moved). Starting a navigation there can synchronously destroy objects
+    // that are still on the stack, e.g., when the early swap of a crashed
+    // RenderFrameHost deletes it. Post the load instead. See
+    // https://crbug.com/592511776.
+    //
+    // Tabs that haven't committed anything yet (e.g., duplicated or restored
+    // tabs) only have an initial empty document, so keep loading those
+    // synchronously, since some callers (e.g., chrome.tabs.duplicate) expect
+    // the load to have started.
+    if (base::FeatureList::IsEnabled(
+            features::kPostLoadIfNecessaryOnSetActive) &&
+        !IsInitialNavigation()) {
+      if (!load_if_necessary_posted_) {
+        load_if_necessary_posted_ = true;
+        GetUIThreadTaskRunner()->PostTask(
+            FROM_HERE,
+            base::BindOnce(&NavigationControllerImpl::RunPostedLoadIfNecessary,
+                           weak_factory_.GetWeakPtr()));
+      }
+    } else {
+      LoadIfNecessary();
+    }
   }
 
 #if BUILDFLAG(IS_ANDROID)
@@ -5185,6 +5290,17 @@ void NavigationControllerImpl::SetActive(bool is_active) {
     cache->SetVisible(is_active);
   }
 #endif  // BUILDFLAG(IS_ANDROID)
+}
+
+void NavigationControllerImpl::RunPostedLoadIfNecessary() {
+  load_if_necessary_posted_ = false;
+  // Note that this intentionally doesn't check whether the controller is still
+  // active. This turns out to be important when activating a crashed tab: this
+  // shows the sad tab, which hides the WebContents' view, so SetActive(false)
+  // is called right after SetActive(true), in the same task and before this
+  // task runs. The reload still needs to happen in that case.
+  // LoadIfNecessary() returns early if a reload is no longer needed.
+  LoadIfNecessary();
 }
 
 void NavigationControllerImpl::LoadIfNecessary() {
@@ -5658,6 +5774,7 @@ namespace {
 // The caller is responsible for ensuring the entry is same-origin to the
 // origin to be committed.
 blink::mojom::NavigationApiHistoryEntryPtr ToNavigationApiHistoryEntry(
+    const url::Origin& pending_origin,
     FrameNavigationEntry* frame_entry,
     int64_t pending_document_sequence_number) {
   blink::ExplodedPageState exploded_state;
@@ -5675,6 +5792,10 @@ blink::mojom::NavigationApiHistoryEntryPtr ToNavigationApiHistoryEntry(
           frame_entry->document_sequence_number() ||
       !frame_entry->protect_url_in_navigation_api()) {
     url = frame_state.url_string.value_or(std::u16string());
+  }
+
+  if (!url.empty() && !pending_origin.CanBeDerivedFrom(GURL(url))) {
+    return nullptr;
   }
 
   return blink::mojom::NavigationApiHistoryEntry::New(
@@ -5728,14 +5849,14 @@ NavigationControllerImpl::PopulateSingleNavigationApiHistoryEntryVector(
     if (previous_item_sequence_number == frame_entry->item_sequence_number()) {
       continue;
     }
-    if (blink::mojom::NavigationApiHistoryEntryPtr entry =
-            ToNavigationApiHistoryEntry(frame_entry,
-                                        pending_document_sequence_number)) {
-      DCHECK(entry->url.empty() ||
-             pending_origin.CanBeDerivedFrom(GURL(entry->url)));
-      entries.push_back(std::move(entry));
-      previous_item_sequence_number = frame_entry->item_sequence_number();
+    blink::mojom::NavigationApiHistoryEntryPtr entry =
+        ToNavigationApiHistoryEntry(pending_origin, frame_entry,
+                                    pending_document_sequence_number);
+    if (!entry) {
+      break;
     }
+    entries.push_back(std::move(entry));
+    previous_item_sequence_number = frame_entry->item_sequence_number();
   }
   // If |entries| was constructed by iterating backwards from
   // |entry_index|, it's latest-at-the-front, but the renderer will want it
@@ -5855,7 +5976,7 @@ NavigationControllerImpl::GetNavigationApiHistoryEntryVectors(
     // cross-origin.
     if (pending_origin.IsSameOriginWith(previous_entry_origin)) {
       entry_arrays->previous_entry = ToNavigationApiHistoryEntry(
-          previous_entry, pending_document_sequence_number);
+          pending_origin, previous_entry, pending_document_sequence_number);
     }
   }
 

@@ -9,10 +9,12 @@ import { ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai
 import { startAssistantHost } from '../src/host/host.ts';
 import { parseCompanyModelConfig } from '../src/host/company-model.ts';
 import { parseFirecrawlMcpConfig } from '../src/host/firecrawl.ts';
+import {publicMapSchema} from '../src/host/firecrawl-contract.ts';
 import { FixtureModel, inProcessCarrier, publishedClientModules, waitFor } from './support/runtime.ts';
 import { createTestClient } from './support/client.ts';
 import {projectTranscript} from '../src/client/transcript.ts';
 import {publicReadOutcome} from '../src/public-read.ts';
+import {normalizeSearchSources} from '../src/search/types.ts';
 
 const prefix = 'mcp__firecrawl-public__';
 
@@ -105,7 +107,7 @@ class ResearchModel extends FixtureModel {
   }
 }
 
-async function run(t: TestContext, plan: readonly Call[], config: { search?: true; tools?: readonly string[]; stopPending?: true } = {}) {
+async function run(t: TestContext, plan: readonly Call[], config: { search?: true; indexUrls?: string[]; tools?: readonly string[]; stopPending?: true } = {}) {
   await mkdir(fileURLToPath(new URL('../.artifacts/', import.meta.url)), {recursive: true});
   const dataRoot = await mkdtemp(fileURLToPath(new URL('../.artifacts/firecrawl-host-', import.meta.url)));
   const callsFile = join(dataRoot, 'remote-calls.jsonl');
@@ -117,8 +119,10 @@ async function run(t: TestContext, plan: readonly Call[], config: { search?: tru
       env: { AEGIS_TEST_FIRECRAWL_CALLS: callsFile, ...config.stopPending ? { AEGIS_TEST_FIRECRAWL_RECEIPTS: receiptsFile } : {} },
       ...config.tools ? { tools: config.tools } : {} }),
     ...config.search ? { search: { id: 'exa-mcp' as const, async search(request: { query: string }) {
-      searches++; return { provider: 'exa-mcp' as const, query: request.query, retrievedAt: new Date().toISOString(), truncated: false,
-        sources: [{ url: 'https://public.example.test/docs', title: 'Test-only source', snippet: 'index only' }] };
+      searches++; return { provider: 'exa-mcp' as const, query: request.query, retrievedAt: new Date().toISOString(),
+          ...config.indexUrls ? normalizeSearchSources('exa-mcp',{results:config.indexUrls.map((url,i)=>({
+            url,highlights:['x'.repeat(860)+' INDEX-ONLY-'+i+' '+ 'y'.repeat(3000)+' OUTSIDE-BUDGET']
+          }))},5) : {truncated:false,sources: [{ url: 'https://public.example.test/docs', title: 'Test-only source', snippet: 'index only' }]} };
     } } } : {},
     prepare(ctx) { ctx.inject(['llm'], child => { child.llm.registerAdapter(['fixture-only'], model); }); },
   });
@@ -197,6 +201,47 @@ test('Firecrawl can own search without Exa when the deployment provides cloud se
   assert.equal(h.events.filter(event => event.type === 'tool/result' && event.data.message.isError).length, 0);
 });
 
+test('Exa recovery preserves failure and empty receipts and only supplements matching reads', {timeout:30_000}, async t=>{
+  const url='https://public.example.test/retry-body?a=1', empty='https://public.example.test/empty-markdown';
+  const scrape=(url:string)=>({name:prefix+'firecrawl_scrape',args:{url}});
+  const h=await run(t,[{name:'web_search',args:{query:'sample'}},scrape(url),scrape(url),scrape(empty+'?other'),scrape(empty),scrape(empty)],
+    {search:true,indexUrls:[url,empty]});
+  const messages=h.events.flatMap(e=>e.type==='tool/result'?[e.data.message]:[]);
+  assert.equal(h.searches,1);
+  assert.equal(h.remote.length,5);
+  assert.deepEqual(Array.from(messages.slice(1),publicReadOutcome),['failed','returned','empty','empty','empty']);
+  assert.equal(messages[1]!.isError,true);
+  assert.doesNotMatch(JSON.stringify(h.model.calls[1]!.messages),/INDEX-ONLY/);
+  assert.match(JSON.stringify(messages[1]!.content),/INDEX-ONLY-0/);
+  assert.match(JSON.stringify(messages[4]!.content),/INDEX-ONLY-1/);
+  assert.doesNotMatch(JSON.stringify([messages[2],messages[3],messages[5]]),/INDEX-ONLY/);
+  assert.doesNotMatch(JSON.stringify(messages),/OUTSIDE-BUDGET/);
+  const next=h.model.calls[2]!.messages.filter(m=>m.role==='tool');
+  assert.match(JSON.stringify(next),/INDEX-ONLY-0/);
+  assert.doesNotMatch(JSON.stringify(next),/INDEX-ONLY-1/);
+});
+
+test('Exa recovery checks original body, blocked state, error budget and unused excerpts across turns', {timeout:30000}, async t=>{
+  const urls=['/bom-empty','/challenged','/padded','/large-error','/empty-markdown'].map(path=>'https://public.example.test'+path);
+  const plan:Call[]=[{name:'web_search',args:{query:'sample'}},...urls.slice(0,4).map(url=>({name:prefix+'firecrawl_scrape',args:{url}}))];
+  const h=await run(t,plan,{search:true,indexUrls:urls});
+  const messages=h.events.flatMap(e=>e.type==='tool/result'?[e.data.message]:[]);
+  assert.equal(publicReadOutcome(messages[1]!), 'empty');
+  assert.match(JSON.stringify(messages[1]!.content),/INDEX-ONLY-0/);
+  assert.equal(publicReadOutcome(messages[2]!), 'failed');
+  assert.match(JSON.stringify(messages[2]!.content),/INDEX-ONLY-1/);
+  assert.equal(messages[3]!.isError,false);
+  assert.equal(messages[4]!.isError,true);
+  assert.doesNotMatch(JSON.stringify([messages[3],messages[4]]),/INDEX-ONLY/);
+  plan[h.model.calls.length]={name:prefix+'firecrawl_scrape',args:{url:urls[4]}};
+  assert.equal((await h.binding.session.prompt([{type:'text',text:'next question'}],'queue')).ok,true);
+  await waitFor(h.binding.eventSource,value=>value.entries.some(item=>item.event.type==='turn/end'&&item.event.data.turn===2));
+  const last=h.binding.eventSource.getSnapshot().entries.map(x=>x.event).findLast(e=>e.type==='tool/result');
+  assert.ok(last?.type==='tool/result'&&last.data.turn===2);
+  assert.equal(publicReadOutcome(last.data.message),'empty');
+  assert.doesNotMatch(JSON.stringify(last.data.message),/INDEX-ONLY/);
+});
+
 test('public read facts are required model context after upstream failure and policy denial, and retain later success', {timeout: 30_000}, async t => {
   const url = 'https://public.example.test/retry-body?token=PRIVATE-QUERY';
   const h = await run(t, [{name: prefix+'firecrawl_scrape', args: {url}},
@@ -234,6 +279,45 @@ test('Firecrawl public policy rejects interaction and persistent profiles before
   assert.equal(h.events.filter(event => event.type === 'tool/result' && event.data.message.isError).length, 6);
 });
 
+test('catalog projection preserves stricter peer bounds, extra options and unrelated definitions',()=>{
+  const properties={url:{type:'string',maxLength:512,pattern:'^https://'},search:{type:'string'},
+    limit:{type:'integer',minimum:2,maximum:20}};
+  const schema={name:prefix+'firecrawl_map',description:'peer',parameters:{properties,required:['url','search']}};
+  const before=structuredClone(schema);
+  assert.deepEqual(publicMapSchema(schema).parameters,schema.parameters);
+  assert.deepEqual(schema,before);
+  const unrelated={...schema,name:'another__firecrawl_map'};
+  assert.equal(publicMapSchema(unrelated),unrelated);
+});
+
+test('the advertised map contract agrees with actual public MCP dispatch', {timeout:30_000},async t=>{
+  const name=prefix+'firecrawl_map', url='https://public.example.test/catalog';
+  const h=await run(t,[
+    {name,args:{url:'example.com/path'}},
+    {name,args:{url,limit:101}},
+    {name,args:{url:'https://user:pass@public.example.test'}},
+    {name,args:{url,limit:100}},
+    {name,args:{url:'http://public.example.test/',limit:1}},
+  ],{tools:['firecrawl_map']});
+  assert.deepEqual(h.remote.map(c=>c.name),['firecrawl_map','firecrawl_map']);
+  assert.deepEqual([...h.events].flatMap(e=>e.type==='tool/result'?[!!e.data.message.isError]:[]),[true,true,true,false,false]);
+  assert.ok(h.model.calls.length>=6);
+  for(const request of h.model.calls){
+    const map=request.tools!.find(tool=>tool.name===name)!;
+    assert.doesNotMatch(map.description,/may omit|firecrawl_crawl/);
+    const fields=map.parameters.properties as Record<string,Record<string,unknown>>;
+    assert.ok((map.parameters.required as string[]).includes('url'));
+    const pattern=/^[Hh][Tt][Tt][Pp][Ss]?:[/][/]/;
+    assert.equal(fields.url?.pattern, '^[Hh][Tt][Tt][Pp][Ss]?://');
+    assert.ok(pattern.test(url)&&pattern.test('http://example.com')&&!pattern.test('example.com/path'));
+    assert.equal(fields.limit!.type,'integer');
+    assert.equal(fields.limit!.minimum,1);
+    assert.equal(fields.limit!.maximum,100);
+    assert.equal(fields.actions,undefined);
+    assert.equal(fields.profile,undefined);
+  }
+});
+
 test('a late official MCP tool-list update cannot advertise capabilities disabled for this deployment', { timeout: 30_000 }, async t => {
   const h = await run(t, [{ name: prefix + 'firecrawl_map', args: { url: 'https://public.example.test/late-tools' } }],
     { tools: ['firecrawl_map'] });
@@ -243,7 +327,15 @@ test('a late official MCP tool-list update cannot advertise capabilities disable
   assert.ok(h.host.tools.get(prefix + 'firecrawl_late_action'), 'the real bridge must have synchronized the new tool');
   const resolved = await h.host.sessionController.resolveAgent(h.sid); assert.ok('agent' in resolved);
   const { agent } = resolved;
-  assert.ok(!agent.ctx.tools.definitions(agent).some(tool => tool.name === prefix + 'firecrawl_late_action'));
+  assert.ok(!agent.ctx.tools.getAll(agent).some(tool => tool.name === prefix + 'firecrawl_late_action'));
+  const submission=h.binding.session.beginSubmission({mode:'queue',text:'check refreshed catalog',attachments:[]});
+  assert.ok((await h.binding.session.prompt([{type:'text',text:'check refreshed catalog'}],'queue',undefined,submission.requestId)).ok);
+  await waitFor(h.binding.eventSource,s=>s.entries.filter(e=>e.event.type==='turn/end').length===2);
+  const tools=h.model.calls.at(-1)!.tools!;
+  const map=tools.find(tool=>tool.name===prefix+'firecrawl_map')!;
+  assert.ok(map);
+  assert.doesNotMatch(map.description,/may omit|firecrawl_crawl/);
+  assert.ok(!tools.some(tool=>tool.name===prefix+'firecrawl_late_action'));
 });
 
 for (const [path, outcome] of [

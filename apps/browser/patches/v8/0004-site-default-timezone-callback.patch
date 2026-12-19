@@ -159,10 +159,10 @@ index de710c8fad334d5fc29ee0d4627b4eb370e58550..747a2f110fa2da790af9b0ea89600c95
    return default_microtask_queue_;
  }
 diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
-index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf447244e0fc 100644
+index cecce29db95b0367f366d3e0f6d8314efc5aaa9b..c4e563ec418995a1fcd53f981a835199963ba0c6 100644
 --- a/src/execution/isolate.cc
 +++ b/src/execution/isolate.cc
-@@ -7208,6 +7208,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
+@@ -7233,6 +7233,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
    return symbol;
  }
  
@@ -181,7 +181,7 @@ index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf44
  void Isolate::AddBeforeCallEnteredCallback(BeforeCallEnteredCallback callback) {
    auto pos = std::find(before_call_entered_callbacks_.begin(),
                         before_call_entered_callbacks_.end(), callback);
-@@ -8151,22 +8163,56 @@ void Isolate::CollectSourcePositionsForAllBytecodeArrays() {
+@@ -8178,22 +8190,56 @@ void Isolate::CollectSourcePositionsForAllBytecodeArrays() {
  
  namespace {
  
@@ -243,16 +243,16 @@ index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf44
    if (default_locale_.empty()) {
      icu::Locale default_locale;
      // Translate ICU's fallback locale to a well-known locale.
-@@ -8204,7 +8250,7 @@ icu::UMemory* Isolate::get_cached_icu_object(ICUObjectCacheType cache_type,
-                                              DirectHandle<Object> locales) {
+@@ -8231,7 +8277,7 @@ std::shared_ptr<icu::UMemory> Isolate::get_cached_icu_object(
+     ICUObjectCacheType cache_type, DirectHandle<Object> locales) {
    const ICUObjectCacheEntry& entry =
        icu_object_cache_[static_cast<int>(cache_type)];
--  return StringEqualsLocales(this, entry.locales, locales) ? entry.obj.get()
-+  return entry.locales == IcuLocalesCacheKey(this, locales) ? entry.obj.get()
+-  return StringEqualsLocales(this, entry.locales, locales) ? entry.obj
++  return entry.locales == IcuLocalesCacheKey(this, locales) ? entry.obj
                                                             : nullptr;
  }
  
-@@ -8212,7 +8258,7 @@ void Isolate::set_icu_object_in_cache(ICUObjectCacheType cache_type,
+@@ -8239,7 +8285,7 @@ void Isolate::set_icu_object_in_cache(ICUObjectCacheType cache_type,
                                        DirectHandle<Object> locales,
                                        std::shared_ptr<icu::UMemory> obj) {
    icu_object_cache_[static_cast<int>(cache_type)] = {

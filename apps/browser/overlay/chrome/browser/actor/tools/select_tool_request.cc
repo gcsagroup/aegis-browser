@@ -33,17 +33,26 @@ constexpr std::string_view kValueParamDescription =
 
 }  // namespace
 
-using ::tabs::TabHandle;
-
-SelectToolRequest::SelectToolRequest(ActorSurfaceHandle actor_surface_handle,
-                                     const PageTarget& target,
-                                     std::string_view value,
-                                     bool require_unique_visible_option,
-                                     std::optional<std::string> expected_background_value)
+SelectToolRequest::SelectToolRequest(
+    ActorSurfaceHandle actor_surface_handle,
+    const PageTarget& target,
+    std::string_view match_text,
+    mojom::SelectAction::OptionMatchMode match_mode)
     : PageToolRequest(actor_surface_handle, target),
-      value_(value),
-      require_unique_visible_option_(require_unique_visible_option),
-      expected_background_value_(std::move(expected_background_value)) {}
+      match_text_(match_text),
+      match_mode_(match_mode) {}
+
+SelectToolRequest::SelectToolRequest(
+    ActorSurfaceHandle actor_surface_handle,
+    const PageTarget& target,
+    std::string_view value,
+    bool require_unique_visible_option,
+    std::optional<std::string> expected_background_value)
+    : SelectToolRequest(actor_surface_handle, target, value,
+                        mojom::SelectAction::OptionMatchMode::kValue) {
+  require_unique_visible_option_ = require_unique_visible_option;
+  expected_background_value_ = std::move(expected_background_value);
+}
 
 SelectToolRequest::SelectToolRequest(const SelectToolRequest& other) = default;
 SelectToolRequest& SelectToolRequest::operator=(const SelectToolRequest& other) =
@@ -74,7 +83,8 @@ mojom::ToolActionPtr SelectToolRequest::ToMojoToolAction(
     content::RenderFrameHost& frame) const {
   auto select = mojom::SelectAction::New();
 
-  select->value = value_;
+  select->match_text = match_text_;
+  select->match_mode = match_mode_;
   select->require_unique_visible_option = require_unique_visible_option_;
   select->expected_background_value = expected_background_value_;
 

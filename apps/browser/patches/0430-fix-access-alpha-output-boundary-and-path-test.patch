@@ -7,7 +7,7 @@ Subject: [PATCH] fix(access): reject stale Alpha assets in normal build
 ---
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index b95636b8bc3ecb08dd90ee64f1a577359931e674..16d8da4e55ec0b18526a15ded37e8c9d5ad5b1eb 100644
+index ad7ea8fe3e1d35826b824c4f79ca810721800ce1..57ac7e29c0512fbe9fca7a6eb249aea0d3785cdf 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -1427,6 +1427,10 @@ if (is_win) {

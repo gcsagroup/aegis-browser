@@ -6,7 +6,7 @@ Subject: [PATCH] feat(aegis): add native site protection surface
 ---
 
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index fcc7a5305173df4d0bb99357e72fdb0b9981a7d7..a4ed795d42c5ee368012a52d7c0c38da3eb89e22 100644
+index 211453abc0698ca68de9105b653eb773de6955f2..0f3d7d5b680af830860186b237bca9c1e0866acd 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -9,6 +9,7 @@ import("//ui/webui/webui_features.gni")
@@ -379,7 +379,7 @@ index 0000000000000000000000000000000000000000..5322188f74a9b092df1b6eae86b84698
 +
 +#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_TOOLBAR_BUTTON_H_
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-index 7f404c6864ec9434f14400daddbd571ae18c617c..c8b2ab1f7dc2c2aea9ffec431ae643359f816902 100644
+index 92f0a46aa4976d206b03b5552c710d4217fe177c..a745c2c3995c0e66c0e469ec6639d49478935bcd 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
 @@ -99,6 +99,7 @@
@@ -412,18 +412,18 @@ index 7f404c6864ec9434f14400daddbd571ae18c617c..c8b2ab1f7dc2c2aea9ffec431ae64335
      reload_control->SetDevToolsStatus(
          chrome::IsDebuggerAttachedToCurrentTab(browser_));
 diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
-index e38c93e2c6631afd002349a85ce288f72c33e453..cea4b876c3741574a55218f83b91913ba8d0b42c 100644
+index be2907861d483b48576a7c7e87f8c9cc59840afc..cd4bcb02166d9fc2623326101bf84c4997030bcd 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.h
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
-@@ -48,6 +48,7 @@
- 
- class ActorTaskListBubble;
+@@ -50,6 +50,7 @@ namespace glic {
+ class GlicActivityListBubble;
+ }
  class AvatarToolbarButton;
 +class AegisToolbarButton;
  class AvatarToolbarButtonInterface;
  class BatterySaverButton;
  class BrowserAppMenuButton;
-@@ -200,6 +201,7 @@ class ToolbarView : public views::AccessiblePaneView,
+@@ -199,6 +200,7 @@ class ToolbarView : public views::AccessiblePaneView,
    }
    MediaToolbarButton* media_button() const { return media_button_; }
    HomeButton* home_button() const { return home_; }
@@ -431,7 +431,7 @@ index e38c93e2c6631afd002349a85ce288f72c33e453..cea4b876c3741574a55218f83b91913b
  
    // Returns the native Views Glic button, or nullptr if the Glic button is not
    // created or is rendered by the WebUI toolbar (`features::kWebUIGlicButton`).
-@@ -414,6 +416,7 @@ class ToolbarView : public views::AccessiblePaneView,
+@@ -393,6 +395,7 @@ class ToolbarView : public views::AccessiblePaneView,
    raw_ptr<ReloadButton> reload_ = nullptr;
    raw_ptr<WebUIToolbarWebView> toolbar_webview_ = nullptr;
    raw_ptr<HomeButton> home_ = nullptr;

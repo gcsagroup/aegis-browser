@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {decodeBrowserModelContext} from '../src/browser/model-context.ts';
 import { test, type TestContext } from 'node:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -65,7 +66,7 @@ async function setup(t: TestContext, provider: SearchProvider, narrateSearch = f
 test('official search loop persists actual sources, renders them independently of prose, and reopens without searching twice', { timeout: 35_000 }, async t => {
   let calls = 0;
   const h = await setup(t, { id: 'exa-mcp', async search(request, signal) {
-    signal?.throwIfAborted(); calls++; assert.equal(request.maxResults, 5);
+    signal?.throwIfAborted(); calls++; assert.deepEqual(request, { query: 'controlled public query', maxResults: 5 });
     return { provider: 'exa-mcp', query: request.query, retrievedAt: new Date().toISOString(), truncated: false,
       notices: ['检索范围说明', ...Array.from({ length: 8 }, () => '🧭'.repeat(400))], sources: [{ url: 'https://source.example.test/verified', title: '<img src=x onerror=bad()>真实来源', snippet: 'controlled-search-snippet', publishedAt: '2026-11-01T00:00:00Z' }] };
   } });
@@ -93,7 +94,7 @@ test('official search loop persists actual sources, renders them independently o
     if (event.type !== 'user/message') return false;
     const source = event.data.source as { kind: string; sections?: readonly { name: string; text: string }[] };
     return source.kind === 'runtime-context' && source.sections?.some(section => section.name === 'aegis.browser-turn-context'
-      && JSON.parse(section.text).capabilities.webSearch === true);
+      && (decodeBrowserModelContext(JSON.parse(section.text))?.capabilities as {webSearch?:boolean}|undefined)?.webSearch === true);
   }));
   const card = page.element('messages').querySelector('.search-sources')!;
   assert.equal(card.querySelector('a')?.getAttribute('href'), 'https://source.example.test/verified');
@@ -114,7 +115,9 @@ test('single query contract delegates to the official search and rejects batches
     queries.push(request.query); return { provider: 'exa-mcp', query: request.query, retrievedAt: new Date().toISOString(), sources: [], truncated: false };
   } });
   const official = h.host.tools.get('web_search')!; const tool = singleQuerySearch(official);
-  const exec = { signal: AbortSignal.timeout(5000) } as ToolRunContext;
+  const agent = h.host.agents.get((await h.open()).sessionId as SessionId);
+  assert.ok(agent);
+  const exec = { agent, signal: AbortSignal.timeout(5000) } as ToolRunContext;
   for (const args of [{ queries: ['a', 'b'] }, { query: ['a'] }, { query: 'a', queries: ['b'] }, null, {}]) {
     await assert.rejects(tool.execute(args, exec));
   }
@@ -140,7 +143,7 @@ test('unloading the official search after admission cannot leave an executable s
   assert.ok((await h.events(page.sessionId)).some(e => e.type === 'tool/result' && e.data.message.isError));
 });
 
-test('search failure is durable and visibly separate from answer copy, empty source dialogs and later chat', { timeout: 30_000 }, async t => {
+test('a failed search stays in the event log without a footer on completed replies, cold replay or later chat', { timeout: 30_000 }, async t => {
   let searches=0;
   const h=await setup(t,{id:'exa-mcp',async search(){searches++;throw new SearchProviderError('rate-limit',429);}});
   let page=await h.open();const id=page.sessionId;page.edit('查询');await page.wait(()=>!page.button('send').disabled,'failed search input ready');page.button('send').click();
@@ -149,7 +152,7 @@ test('search failure is durable and visibly separate from answer copy, empty sou
   const result=results[0]!;assert.ok(result.type==='tool/result'&&result.data.message.isError);assert.equal(result.data.error?.code,'AEGIS_SEARCH_RATE_LIMIT');
   const assertFeedback=()=>{
     const row=page.element('messages').querySelector<HTMLElement>('.assistant-turn')!,sources=row.querySelector<HTMLElement>('.answer-sources')!,status=row.querySelector<HTMLElement>('.search-status');
-    assert.equal(sources.hidden,false);assert.ok(status);assert.equal(status.hidden,false);assert.equal(status.textContent,'搜索遇到问题');
+    assert.equal(sources.hidden,true);assert.ok(status);assert.equal(status.hidden,true);assert.equal(status.textContent,'');
     const button=sources.querySelector<HTMLButtonElement>('.source-toggle')!;assert.equal(button.hidden,true);button.click();assert.equal(sources.querySelector('dialog')!.open,false);
     assert.equal(sources.querySelectorAll('a').length,0);assert.equal(row.querySelector<HTMLElement>('.turn-notice')!.hidden,true,'the short status is not a model/turn failure');
   };assertFeedback();
@@ -179,4 +182,21 @@ test('narrated search stays visibly busy and UI stop aborts the real pending sea
   await page.wait(async () => canceled && signal.aborted && page.button('stop').hidden
     && (await h.events(id)).some(event => event.type === 'turn/end' && event.data.reason.kind === 'aborted'), 'official search cancellation');
   assert.equal(h.model.calls.length, 1, 'a canceled tool must not resume generation');
+});
+test('model can distinguish indexed excerpts from bare links without changing UI source data', {timeout: 15_000}, async t => {
+  const sources = [{url: 'https://example.org/a', title: 'Guide', snippet: 'Sell duplicates.'},
+    {url: 'https://example.org/b', title: 'Gallery'}];
+  const h = await setup(t, {id: 'exa-mcp', async search(request) {
+    return {provider: 'exa-mcp', query: request.query, retrievedAt: new Date().toISOString(), sources, truncated: false};
+  }});
+  const tool = singleQuerySearch(h.host.tools.get('web_search')!);
+  const args = {query: 'show my collection'};
+  const agent = h.host.agents.get((await h.open()).sessionId as SessionId);
+  assert.ok(agent);
+  const result = await tool.execute(args, {agent, signal: AbortSignal.timeout(5000)} as ToolRunContext);
+  const rendered = JSON.stringify(tool.output.render(args, result as never));
+  assert.match(rendered, /索引摘要】Sell duplicates\./);
+  assert.match(rendered, /example\.org\/b\).*【仅索引条目】/);
+  assert.deepEqual((result as {sources: unknown}).sources, sources);
+  assert.doesNotMatch(JSON.stringify(tool.output.presentationMeta?.(args, result as never)), /【索引|【仅索引/);
 });

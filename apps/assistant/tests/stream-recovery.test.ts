@@ -29,7 +29,8 @@ test('stream cancellation and production idle timeouts preserve partial text and
     assert.equal(request.url, '/v1/chat/completions');
     const payload = JSON.parse(body); requests.push(payload); generated++;
     const input = payload.messages.findLast((message: any) => message.role === 'user'
-      && typeof message.content === 'string' && /^stream recovery: (cancel|silent|partial|good)$/.test(message.content))?.content;
+      && Array.isArray(message.content) && message.content.length === 1 && message.content[0]?.type === 'text'
+      && /^stream recovery: (cancel|silent|partial|good)$/.test(message.content[0].text))?.content[0].text;
     assert.ok(input, 'bind the HTTP attempt to the submitted user input');
     const current = input.slice('stream recovery: '.length) as Mode;
     const attempt = (attempts.get(current) ?? 0) + 1; attempts.set(current, attempt);

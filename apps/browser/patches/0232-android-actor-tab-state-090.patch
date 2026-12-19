@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/android/tab_features.cc b/chrome/browser/android/tab_features.cc
-index 328288c20cb6705e83f62189eba8dd1b1e4e365a..1611fb93f449c0c37cf1187623a5d982b80ec032 100644
+index 4da4ac3fb846ea134e681d9ae2b20f880e85ee37..d3ac08d3a4848dbba10ad32f4b9388b3acd2f87c 100644
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -363,7 +363,9 @@ TabFeatures::TabFeatures(content::WebContents* web_contents, Profile* profile) {

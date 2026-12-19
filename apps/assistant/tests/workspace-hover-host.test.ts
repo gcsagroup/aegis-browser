@@ -56,7 +56,7 @@ async function connect(t:TestContext,native:ReturnType<typeof conversationNative
 
 for(const version of [undefined,2,1])test(`official Host hover schema and exact dispatch use independent capability ${version??'absent'}`,{timeout:30000},async t=>{
   const epoch=randomUUID(),generation=randomUUID();let dispatches=0;
-  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceHoverVersion:version,
+  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceHoverVersion:version,
     workspaceReply(p){
       if(p.operation==='control')return {version:1,operation:'control',phase:'assistant',epoch};
       assert.equal(p.operation,'action');assert.equal(p.controlEpoch,epoch);assert.deepEqual(p.query,{operation:'hover',ref,nodeId:2});dispatches++;
@@ -69,7 +69,7 @@ for(const version of [undefined,2,1])test(`official Host hover schema and exact 
     assert.equal(!!tool,version===1,'old/unknown handshake must not advertise a pointer effect');
     const ordinary=options.tools?.find(tool=>tool.name==='browser_workspace_action');assert.ok(ordinary);
     const parameters=ordinary.parameters as {properties?:{operation?:{enum?:unknown}}};
-    assert.deepEqual(parameters.properties?.operation?.enum,['observe','click','fill','scroll']);
+    assert.deepEqual(parameters.properties?.operation?.enum,['observe','click','fill','scroll','drag']);
     if(version!==1){yield* answer('仍可普通回答');return;}
     assert.ok(tool);assert.deepEqual(Object.keys(tool.parameters.properties??{}).sort(),['node_id','ref','target_id','target_stamp']);
     if(step===0){yield* call('old-tool-hover','browser_workspace_action',{operation:'hover',...args()});return;}
@@ -93,7 +93,7 @@ for(const version of [undefined,2,1])test(`official Host hover schema and exact 
 for(const mode of ['human','cap-retired','taking-stop'] as const)test(`hover preparation respects ${mode} and the next ordinary question`,{timeout:30000},async t=>{
   let phase:'assistant'|'taking'|'human'='assistant',epoch=randomUUID(),controlOwner:string|undefined,enabled=true,dispatches=0;
   const waiting=Promise.withResolvers<void>();
-  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,workspaceHoverVersion:1,
+  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,workspaceHoverVersion:1,
     workspaceReply(p){
       dispatches+=p.operation==='action'?1:0;
       assert.equal(p.operation,'control','a refused hover must never reach Native action dispatch');

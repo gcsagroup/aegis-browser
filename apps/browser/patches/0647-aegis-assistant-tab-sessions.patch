@@ -22,7 +22,7 @@ Subject: [PATCH] aegis assistant tab sessions
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 
 diff --git a/chrome/browser/ui/bookmarks/BUILD.gn b/chrome/browser/ui/bookmarks/BUILD.gn
-index 4f044b94a517e526b1a88e125f0d3f8ecc656312..6eed7a47f7c0aa48dc0eb9af53f584cbeba091c8 100644
+index e438704ee79c1c24cdf4b1eacdf5a8b8c3cc68df..aa621c83e139c5018d04773516bd12b52d241396 100644
 --- a/chrome/browser/ui/bookmarks/BUILD.gn
 +++ b/chrome/browser/ui/bookmarks/BUILD.gn
 @@ -95,6 +95,7 @@ source_set("impl") {
@@ -34,10 +34,10 @@ index 4f044b94a517e526b1a88e125f0d3f8ecc656312..6eed7a47f7c0aa48dc0eb9af53f584cb
      "//chrome/browser/ui/webui/new_tab_page_third_party",
      "//chrome/browser/ui/webui/ntp",
 diff --git a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-index 1ea324c91042a7c5bc0a90f6e09d0c9a33807999..153b46cbba21427afd46bf97ec6741421a3d180f 100644
+index 8111eff2348a5a46165362a20d054bc454513e9a..c2e0b42e4daffc5b855a36f6d9516b52ab5cad35 100644
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-@@ -38,6 +38,7 @@
+@@ -42,6 +42,7 @@
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -45,7 +45,7 @@ index 1ea324c91042a7c5bc0a90f6e09d0c9a33807999..153b46cbba21427afd46bf97ec674142
  #include "chrome/grit/branded_strings.h"
  #include "chrome/grit/generated_resources.h"
  #include "components/bookmarks/browser/bookmark_model.h"
-@@ -50,6 +51,7 @@
+@@ -54,6 +55,7 @@
  #include "components/split_tabs/split_tab_visual_data.h"
  #include "components/tab_groups/tab_group_id.h"
  #include "components/tabs/public/tab_group.h"
@@ -53,10 +53,10 @@ index 1ea324c91042a7c5bc0a90f6e09d0c9a33807999..153b46cbba21427afd46bf97ec674142
  #include "content/public/browser/navigation_handle.h"
  #include "content/public/browser/page_navigator.h"
  #include "content/public/browser/web_contents.h"
-@@ -150,8 +152,26 @@ OpenedWebContentsSet OpenAllHelper(
-                           ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-     params.disposition = disposition;
-     params.browser = browser_to_use;
+@@ -180,8 +182,26 @@ OpenedWebContentsSet OpenAllHelper(
+     if (on_bookmarks_opened) {
+       std::move(on_bookmarks_opened).Run();
+     }
 +    aegis::assistant::AssistantTabData::CreationScope creation_scope;
      base::WeakPtr<content::NavigationHandle> handle =
          nav_wrapper.NavigateTo(&params);
@@ -81,7 +81,7 @@ index 1ea324c91042a7c5bc0a90f6e09d0c9a33807999..153b46cbba21427afd46bf97ec674142
        page_load_metrics::NavigationInitiatorHolder::CreateForNavigationHandle(
            *handle, *navigation_initiator);
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index 2e13a5b1a48197a0685ab206c25764018b18dffc..58ff0c12205c75de6eb7d9e4cc12de4364db8254 100644
+index 6812f484ccc7423316fee8feb61f80dfd0440ac5..509c009cb4a036559e77a7901f8e510fa419bdbe 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -3,6 +3,7 @@
@@ -185,10 +185,10 @@ index 7dbf9fb2fdb74c29b8f149ab7c7bbc098d95a371..7f089b3ffad2c74891f36a77821fa662
        "//components/headless/console_message_logger",
        "//components/javascript_dialogs",
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index 3c3aaff4f9561fd0025cb31fb6c170569bf97f03..0ac6390ed773b0d8a9cb053d993cf8966667e865 100644
+index f36f7bd32829c68f1f10b84377b22f1412c0367e..faf032671107699edce7116f57f21d2309e69cf7 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -31,6 +31,7 @@
+@@ -32,6 +32,7 @@
  #include "chrome/browser/ui/blocked_content/framebust_block_tab_helper.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
@@ -204,9 +204,9 @@ index 3c3aaff4f9561fd0025cb31fb6c170569bf97f03..0ac6390ed773b0d8a9cb053d993cf896
  #include "content/public/browser/page_navigator.h"
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/render_widget_host_view.h"
-@@ -601,6 +603,19 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
-     }
-   }
+@@ -622,6 +624,19 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+       params.disposition == ui::mojom::WindowOpenDisposition::kNewSplitView &&
+       source_tab && source_tab->IsSplit();
  
 +  aegis::assistant::AssistantTabData::CreationScope creation_scope;
 +  // Capture before Navigate can insert/activate a tab or run callbacks.
@@ -221,10 +221,10 @@ index 3c3aaff4f9561fd0025cb31fb6c170569bf97f03..0ac6390ed773b0d8a9cb053d993cf896
 +      params.disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
 +      params.disposition == WindowOpenDisposition::NEW_WINDOW ||
 +      params.disposition == WindowOpenDisposition::NEW_POPUP;
-   NavigateParams nav_params(&*browser_, params.url, params.transition);
-   nav_params.FillNavigateParamsFromOpenURLParams(params);
-   nav_params.source_contents = source;
-@@ -630,6 +645,18 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+   auto popup_delegate =
+       MaybeBlockPopupOrGetDelegate(&browser_.get(), source, params);
+   if (!popup_delegate) {
+@@ -637,6 +652,18 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
    base::WeakPtr<content::NavigationHandle> navigation_handle =
        Navigate(popup_delegate->nav_params());
  
@@ -243,7 +243,7 @@ index 3c3aaff4f9561fd0025cb31fb6c170569bf97f03..0ac6390ed773b0d8a9cb053d993cf896
    if (navigation_handle_callback && navigation_handle) {
      std::move(navigation_handle_callback).Run(*navigation_handle);
    }
-@@ -721,6 +748,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+@@ -740,6 +767,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
      }
    }
  

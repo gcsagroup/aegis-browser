@@ -5,7 +5,6 @@
 #include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h"
 
 #include "ui/events/event.h"
-#include "ui/views/cocoa/native_widget_mac_event_monitor.h"
 #include "ui/views/cocoa/native_widget_mac_ns_window_host.h"
 #include "ui/views/widget/widget.h"
 

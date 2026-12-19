@@ -344,7 +344,7 @@ index 2246fccf97563f65775ccdfda9809ac0ef7b5667..47a92581250bad7ed996c52735895549
  // They must never be exposed to a renderer or embedded in ResourceRequest.
  enum AegisAccessChannel { kDev, kAlpha, kBeta, kRelease };
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 13e6b1e4f1b327dde7a34ea927eb9c39656bf357..f0da408e0f7817d698cd6c09ca9c5a02cb2e0e3b 100644
+index 8412fdfb70eebe781c171d799f2b03cef35ea38b..48ea11b7ea519d1990cc5e568377322171b7e88a 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -995,7 +995,8 @@

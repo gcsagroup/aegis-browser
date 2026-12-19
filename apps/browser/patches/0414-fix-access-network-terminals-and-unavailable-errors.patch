@@ -7,7 +7,7 @@ Subject: [PATCH] fix(access): restrict private terminals to network factories
 ---
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 0c775a2c231a1c31c732357565bb46ad2327d92f..ce14e3eacaf7f4833b3acfab771c8a2432ed3946 100644
+index d1f3db26d217fd4ad142dcfb0f04b4aae3d73cac..a777839397481a4c84f5c387792b46b2a9bd0e36 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -7048,46 +7048,50 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
@@ -97,7 +97,7 @@ index 0c775a2c231a1c31c732357565bb46ad2327d92f..ce14e3eacaf7f4833b3acfab771c8a24
  
  #if BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
 diff --git a/content/browser/loader/url_loader_factory_utils.cc b/content/browser/loader/url_loader_factory_utils.cc
-index 1d7bcd00122d1fafca22fa070295aa4dad2e934c..403a62744e0792dc5cf1cdec46234c9e7f058774 100644
+index 4581a6b3bbe84804fb9bc994bb3511a6edcce78f..914b831d62ed099cb65ece3b67243b011337eeaa 100644
 --- a/content/browser/loader/url_loader_factory_utils.cc
 +++ b/content/browser/loader/url_loader_factory_utils.cc
 @@ -196,7 +196,8 @@ void ContentClientParams::Run(

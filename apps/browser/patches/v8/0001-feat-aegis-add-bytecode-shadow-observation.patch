@@ -244,11 +244,11 @@ index 3c3bcbaacada8ee140bc1f40d8966feddd85be69..12619f0577ba058df5671005637d7989
      StdoutStream os;
      std::unique_ptr<char[]> name =
 diff --git a/test/unittests/BUILD.gn b/test/unittests/BUILD.gn
-index 56dd2dea3625ce2d5b7f383bad3174b2fc5fc248..57c139cce5febf14a21aeebed27944355ec9b70d 100644
+index 28391abe316673fd0233757bae8a83215266d255..82e2ecac5f755e650d2d36077c2030e727256ccf 100644
 --- a/test/unittests/BUILD.gn
 +++ b/test/unittests/BUILD.gn
-@@ -416,6 +416,7 @@ v8_cluster_source_set("v8_unittests_sources") {
-     "heap/strong-root-allocator-unittest.cc",
+@@ -431,6 +431,7 @@ v8_cluster_source_set("v8_unittests_sources") {
+     "heap/verifiers-unittest.cc",
      "heap/weak-references-unittest.cc",
      "heap/write-barrier-unittest.cc",
 +    "interpreter/aegis-bytecode-shadow-unittest.cc",

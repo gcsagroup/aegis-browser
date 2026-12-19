@@ -6,7 +6,7 @@ import {parseBrowserSurfaceState} from '../src/client/browser-context.ts';
 
 function fixture(t:TestContext, catalogReply?:NonNullable<Parameters<typeof conversationNative>[0]>['catalogReply']) {
   const h=conversationNative({conversationLifecycleVersion:1,workspaceVersion:1,workspaceCurrentSourceVersion:1,
-    workspaceActionsVersion:1,workspaceControlVersion:1,catalogReply});
+    workspaceActionsVersion:2,workspaceControlVersion:1,catalogReply});
   t.after(()=>h.native.close());
   const candidates:(string|undefined)[]=[],sessions=new Set(['page-B','chat-Z']);
   let gate:{entered:ReturnType<typeof Promise.withResolvers<void>>;release:ReturnType<typeof Promise.withResolvers<void>>}|undefined;

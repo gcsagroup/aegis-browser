@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index 1f6f297a9de78a7734bf8b1ed029e4cad71a2f08..0a677b1b14cf87c5ae06eb5683206723fcef40c5 100644
+index 84ddf937ee907ecacfd64e3a70d86ca97e594e92..3931532c0f47df8a8c068eea97edab82cfbf8e0e 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -1773,7 +1773,14 @@ void TargetHandler::DevToolsAgentHostCreated(DevToolsAgentHost* host) {
@@ -30,7 +30,7 @@ index 1f6f297a9de78a7734bf8b1ed029e4cad71a2f08..0a677b1b14cf87c5ae06eb5683206723
  
  void TargetHandler::DevToolsAgentHostDestroyed(DevToolsAgentHost* host) {
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index 08280b1a7c3bc5c528caa37de81c5f43c43ee1b7..59f761cbe1f88574504e5382c29fa72a76ac7103 100644
+index 2d4d4d770a5737b5606dec2d46e79f93c10160ca..39b215fa98231b53ba7384ccb93b42f6ef602b3b 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -668,9 +668,35 @@ scoped_refptr<RenderFrameDevToolsAgentHost>
@@ -71,7 +71,7 @@ index 08280b1a7c3bc5c528caa37de81c5f43c43ee1b7..59f761cbe1f88574504e5382c29fa72a
      }
    }
 diff --git a/content/browser/devtools/web_contents_devtools_agent_host.cc b/content/browser/devtools/web_contents_devtools_agent_host.cc
-index c49f985bba985afc86caa21266e474bb38ea26bd..1c30cee1a0247ec226f6c19aaa60c1bb8b8660b7 100644
+index 4f5c80cea69962103a9286acb3904501fa192e53..40980318b4e8597af9613520de489ee2b9f88bc9 100644
 --- a/content/browser/devtools/web_contents_devtools_agent_host.cc
 +++ b/content/browser/devtools/web_contents_devtools_agent_host.cc
 @@ -4,8 +4,10 @@

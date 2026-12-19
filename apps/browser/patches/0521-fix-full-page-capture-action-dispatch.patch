@@ -143,7 +143,7 @@ index 0000000000000000000000000000000000000000..29f344c721daaeb0bc8611d09cd145cd
 +
 +}  // namespace aegis
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 4f72558fcde246e0f0eca805c2fc990ad2ac9bfd..e8644aa2bdadb93606630f9443dc7c83cc299177 100644
+index fa437a8600829e1c87ba906f8041a3895105bab3..4583f7047b2e7cb57d443b883b01ab8c766034d2 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -296,6 +296,7 @@ if (!is_android) {
@@ -155,7 +155,7 @@ index 4f72558fcde246e0f0eca805c2fc990ad2ac9bfd..e8644aa2bdadb93606630f9443dc7c83
        ":browser_command_controller",
        ":browser_commands",
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index e5841aaa54f816d7d6169abf2282c4a3e67733e2..8c60519ec07caedf7ad5a9a1c2b17e394bc8349c 100644
+index 3983c7dcb0803862178aac700b3db77b0cdad8a3..993c8333131135f9214fdefae47547cfb1b7829e 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
 @@ -163,6 +163,7 @@
@@ -167,7 +167,7 @@ index e5841aaa54f816d7d6169abf2282c4a3e67733e2..8c60519ec07caedf7ad5a9a1c2b17e39
    E(kActionViewPasswords, IDC_VIEW_PASSWORDS) \
    E(kActionAbout, IDC_ABOUT) \
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index c1fbfc60357fff265b54e2ada0d2c7816a51f11f..891500ebcf2ae7417e7bd0ad3a44697abc5838b6 100644
+index 403598e524a12f051755cd948b967480fbffa9e1..31cf0baf6179c7ac43fab1154e7af47b6b2f0ab3 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -23,6 +23,7 @@

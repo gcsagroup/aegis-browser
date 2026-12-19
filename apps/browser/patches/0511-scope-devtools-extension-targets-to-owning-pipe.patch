@@ -233,7 +233,7 @@ index 2c6bbd4515c0457d0383f807cd21e8a87970338c..3b6de9180d55519816cbe1de10879bd7
  
    if (!allow_target(target, operation, allow_creation_claim)) {
 diff --git a/content/browser/devtools/devtools_pipe_handler.cc b/content/browser/devtools/devtools_pipe_handler.cc
-index 29bff9caf8f3ecaf5a86f132ceb4184ac215c3cb..6dd3efa9f639643aa2a3258a6dcd7fd4ff81b3b5 100644
+index 353e34b018a645013ee004f1878c9ca2b96fdd06..5fc5fa1bc8f5a722eacf35cf2cb79a369865e3cd 100644
 --- a/content/browser/devtools/devtools_pipe_handler.cc
 +++ b/content/browser/devtools/devtools_pipe_handler.cc
 @@ -428,10 +428,26 @@ DevToolsPipeHandler::DevToolsPipeHandler(int read_fd,
@@ -297,7 +297,7 @@ index 6f9cc5746465ade25892ed010e013f1168b4e5b1..8fc5d0ae090e46985723011e4f3e8ea2
    std::vector<std::map<std::string, WeakDocumentPtr>>
        provisional_target_document_scopes_;
 diff --git a/content/browser/devtools/protocol/page_handler.cc b/content/browser/devtools/protocol/page_handler.cc
-index 4db62672e04fa93aac2db10c2e8b4f0ee474dc5e..119c70b279bac16ab506275086d4b1ac6104422d 100644
+index a2ebbfb2d15fe22ba7d5479dad5a9a4d4708ed5d..dbf946492d993c556180e000903c9e4a77a72aa4 100644
 --- a/content/browser/devtools/protocol/page_handler.cc
 +++ b/content/browser/devtools/protocol/page_handler.cc
 @@ -57,6 +57,7 @@
@@ -325,18 +325,18 @@ index 4db62672e04fa93aac2db10c2e8b4f0ee474dc5e..119c70b279bac16ab506275086d4b1ac
  
  using BitmapEncoder =
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index c635313d27d9877ee8cf39a6294542d5531df071..5db96e1d7cf87cd2646ad2a5655da14241dbaf7a 100644
+index c41c9d119482bb25a16518bd857246d9dc13a722..b3c75f95f5a7a6963b7fbaf8294ba904f102ff97 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
-@@ -71,6 +71,7 @@
- #include "content/public/browser/browser_task_traits.h"
+@@ -72,6 +72,7 @@
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/devtools_manager_delegate.h"
 +#include "content/public/browser/devtools_remote_extension_access.h"
  #include "content/public/browser/navigation_handle.h"
  #include "content/public/browser/network_service_instance.h"
  #include "content/public/browser/render_frame_host.h"
-@@ -421,8 +422,8 @@ bool RenderFrameDevToolsAgentHost::AttachSession(DevToolsSession* session) {
+@@ -435,8 +436,8 @@ bool RenderFrameDevToolsAgentHost::AttachSession(DevToolsSession* session) {
            policy_url = origin.GetURL();
          }
        }
@@ -347,7 +347,7 @@ index c635313d27d9877ee8cf39a6294542d5531df071..5db96e1d7cf87cd2646ad2a5655da142
                DevToolsManagerDelegate::RemoteDebuggingTargetOperation::kAttach,
                DevToolsAgentHost::kTypeFrame, policy_url)) {
          descendants_allowed = false;
-@@ -1269,7 +1270,9 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+@@ -1288,7 +1289,9 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
            agent_host->GetId(), frame_host->GetWeakDocumentPtr());
    return owns_initial_blank_target || !manager->delegate() ||
           (agent_host &&
@@ -358,7 +358,7 @@ index c635313d27d9877ee8cf39a6294542d5531df071..5db96e1d7cf87cd2646ad2a5655da142
                DevToolsManagerDelegate::RemoteDebuggingTargetOperation::kAttach,
                agent_host->GetType(), frame_host->GetLastCommittedURL()));
  }
-@@ -1288,10 +1291,11 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSessionForNavigation(
+@@ -1307,10 +1310,11 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSessionForNavigation(
        DevToolsManager::GetInstance()->delegate();
    DevToolsAgentHost* agent_host = session->GetAgentHost();
    return !delegate ||
@@ -375,7 +375,7 @@ index c635313d27d9877ee8cf39a6294542d5531df071..5db96e1d7cf87cd2646ad2a5655da142
  
  void RenderFrameDevToolsAgentHost::UpdateResourceLoaderFactories() {
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 12b5c5e209716455e9c7077ca8842ac821f1e366..71911ca209bad418bdb3b1eb42c8d907cd5e9277 100644
+index 08510753e671aefae3e57b11b25ef7de999a68c5..b9af039c2646f10fdcf451290f02ce40669b855c 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -152,6 +152,7 @@ source_set("browser_sources") {

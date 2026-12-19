@@ -7,7 +7,7 @@ Subject: [PATCH] fix(aegis): migrate WebUI browser selection for Chromium 153
 ---
 
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index 991b30321f46ac79dc6d3d6c2972fe499a8abfdb..e4baa4107a4267e391e959eec18e2e5b1ffc2b77 100644
+index e4a251e50d0f5bdeb6a29278f759b2e5858e63a1..9a0ee489ab676a8cb8f657a82d6051e4d244a18c 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -1364,7 +1364,7 @@ void BrowserCommandController::HandleCommandWithDisposition(

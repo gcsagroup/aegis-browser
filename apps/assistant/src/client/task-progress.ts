@@ -3,7 +3,8 @@ import {PLAYWRIGHT_WORKSPACE_TOOL_PREFIX} from '../browser/actions.ts';
 
 /** Display of received facts only; never interprets the question or starts work. */
 export const shortLabel = (value: string, limit = 40) => Array.from(value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, limit).join('');
-export interface ToolProgressDetails { sourceId?: string; operation?: 'click' | 'fill' | 'scroll'; hostname?: string }
+const visibleOperations = ['click','fill','scroll','open','navigate','show','list','read','observe','adopt_current','download','download_status'] as const;
+export interface ToolProgressDetails { sourceId?: string; operation?: typeof visibleOperations[number]; hostname?: string }
 export function toolProgressDetails(args: unknown): ToolProgressDetails {
   if (typeof args !== 'string' || args.length > 8192) return {};
   try {
@@ -14,11 +15,38 @@ export function toolProgressDetails(args: unknown): ToolProgressDetails {
       try { const url = new URL(value.url); if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) hostname = shortLabel(url.hostname, 80); } catch { /* Untrusted tool arguments are display data only. */ }
     }
     return { ...hostname ? { hostname } : {}, ...typeof value.source_id === 'string' && value.source_id.length > 0 && value.source_id.length <= 256 ? { sourceId: value.source_id } : {},
-      ...['click', 'fill', 'scroll'].includes(value.operation) ? { operation: value.operation } : {} };
+      ...visibleOperations.includes(value.operation) ? { operation: value.operation } : {} };
   } catch { return {}; }
 }
 interface Source { sourceId?: string; title: string; url: string }
-interface PendingTool extends ToolProgressDetails { name: string; skill?: string; approvalNotGranted?: boolean }
+interface PendingTool extends ToolProgressDetails { name: string; navigationCount?: number; skill?: string; approvalNotGranted?: boolean }
+export function isDownloadRequest(name: string, operation: unknown): boolean {
+  return name === 'browser_download' || (name === 'browser_workspace_download' && operation === 'download');
+}
+function workspaceProgress({name,operation}:PendingTool){
+  if(name==='browser_workspace_download'){
+    if(operation==='download')return {key:'progress.downloading',phase:'tool'} as const;
+    if(operation==='download_status')return {key:'progress.checkDownload',phase:'tool'} as const;
+    return;
+  }
+  if(name==='browser_workspace_observe'||(name==='browser_workspace_action'&&operation==='observe')||
+    (name==='browser_workspace'&&operation==='read'))return {key:'progress.viewPage',phase:'read'} as const;
+  if (name === 'browser_workspace_hover') return {key:'progress.hover', phase:'tool'} as const;
+  if (name === 'browser_workspace_action') {
+    switch (operation) {
+      case 'click': return {key:'progress.click', phase:'tool'} as const;
+      case 'fill': return {key:'progress.fill', phase:'tool'} as const;
+      case 'scroll': return {key:'progress.scroll', phase:'tool'} as const;
+      default: return {key:'progress.controlPage', phase:'tool'} as const;
+    }
+  }
+  if(name!=='browser_workspace')return;
+  switch(operation){
+    case 'list':return {key:'progress.viewTabs',phase:'tool'} as const;
+    case 'open':case 'navigate':return {key:'progress.openPage',phase:'tool'} as const;
+    case 'show':case 'adopt_current':return {key:'progress.manageTabs',phase:'tool'} as const;
+  }
+}
 export interface ModelRetryProgress { phase: 'waiting' | 'requesting'; retry: number; maxRetries?: number; code?: string }
 interface ProgressFacts {
   pages?: readonly Source[];
@@ -62,7 +90,10 @@ export function taskProgress(facts: ProgressFacts): string {
       : retry.code === 'TRANSPORT' ? uiText('model.disconnected') : retry.code === 'EMPTY_RESPONSE' ? uiText('model.empty') : uiText('model.serviceUnavailable');
     return uiText('progress.retryScheduled', {'0': reason, '1': count});
   }
-  if (facts.awaitingApproval) return uiText('progress.awaitingApproval');
+  if (facts.awaitingApproval) {
+    const only = facts.tools.length === 1 && facts.tools[0];
+    return uiText(only && isDownloadRequest(only.name, only.operation) ? 'progress.confirmDownload' : 'progress.awaitingApproval');
+  }
   if (facts.tools.length > 1) return uiText('progress.calls', {'0': facts.tools.length});
   if (facts.searches.length) return facts.searches.length === 1 && facts.searches[0]?.query
     ? uiText('progress.searchQuery', {'0': facts.searches[0].query}) : uiText('progress.search');
@@ -75,6 +106,8 @@ export function taskProgress(facts: ProgressFacts): string {
   const tool = facts.tools[0];
   if (tool) {
     if (tool.approvalNotGranted) return uiText('progress.finishing');
+    const workspace=workspaceProgress(tool);
+    if(workspace)return uiText(workspace.key);
     const page = sourceTitle(tool.sourceId);
     if (tool.name.startsWith(PLAYWRIGHT_WORKSPACE_TOOL_PREFIX)) {
       switch (tool.name.slice(PLAYWRIGHT_WORKSPACE_TOOL_PREFIX.length)) {
@@ -84,7 +117,10 @@ export function taskProgress(facts: ProgressFacts): string {
         case 'browser_read_pdf': return uiText('progress.readPdf');
         case 'browser_save_link': return uiText('progress.saveOriginal');
         case 'browser_tabs': return uiText('progress.manageTabs');
-        case 'browser_navigate': return uiText('progress.openPage');
+        case 'browser_navigate': return tool.hostname && tool.navigationCount
+          ? uiText('progress.openingSite', {site: tool.hostname, count: tool.navigationCount})
+          : uiText('progress.openPage');
+        case 'browser_take_screenshot': return uiText('progress.viewPage');
         case 'browser_navigate_back': return uiText('progress.back');
         default: return uiText('progress.controlPage');
       }
@@ -95,7 +131,7 @@ export function taskProgress(facts: ProgressFacts): string {
       case 'read_image': return uiText('progress.viewImage');
       case 'research_documents': return uiText('progress.research');
       case 'create_file': return uiText('progress.generateFile');
-      case 'browser_download':return uiText('progress.download');
+      case 'browser_download':return uiText('progress.downloading');
       case 'browser_download_status':return uiText('progress.checkDownload');
       case 'browser_close_tabs':return uiText('progress.closeTabs');
       case 'browser_tabs':return uiText('progress.viewTabs');
@@ -147,7 +183,7 @@ export function taskProgressPhase(facts: ProgressFacts): ProgressPhase {
   if (facts.searches.length) return 'search';
   if (facts.reads.length) return 'read';
   if (facts.tools[0]?.approvalNotGranted) return 'tool';
-  if (facts.tools[0]) return toolProgressCategory(facts.tools[0].name) ?? 'tool';
+  if (facts.tools[0]) return workspaceProgress(facts.tools[0])?.phase ?? toolProgressCategory(facts.tools[0].name) ?? 'tool';
   if (facts.preparingTools?.length) return 'preparing';
   if (facts.browserTask && !facts.modelPending) return 'tool';
   return facts.thinking ? 'thinking' : 'model';

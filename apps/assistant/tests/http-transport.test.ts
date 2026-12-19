@@ -134,7 +134,11 @@ test('model directory discovers missing thinking controls without changing the a
   const state=await(await post('/bridge/browser/state',{},view)).json();const resolved=await h.host.sessionController.resolveAgent(state.sessionId);assert.ok('agent'in resolved);
   resolved.agent.model.select({provider,model:'surface-model'});await h.host.agentDefaultModel.saveSelection({provider,model:'different-default'});
   const before=resolved.agent.session.snapshotEvents(),revision=h.host.settings.describe().find(row=>row.ns==='model-providers')!.revision;requested.length=0;enriched=true;
-  const catalog=()=>post('/bridge/api/session/modelCatalog',{type:'client-request',rpcId:'metadata-directory',method:'session/modelCatalog',payload:{args:{}}},view);
+  for(const method of ['models/initializeDefaultModel','settings/describe','credentials/list','session/modelCatalog']){
+    const response=await post('/bridge/api/'+method,{type:'client-request',rpcId:'blocked',method,payload:{args:{}}},view);
+    assert.equal(response.status,403,method);
+  }
+  const catalog=()=>post('/bridge/api/models/catalog',{type:'client-request',rpcId:'metadata-directory',method:'models/catalog',payload:{args:{}}},view);
   const response=await catalog();assert.equal(response.status,200);const result=await response.json();assert.equal(result.result.ok,true);
   assert.deepEqual(requested.sort(),['different-default','surface-model']);
   const models=result.result.value.groups.find((group:{id:string})=>group.id===provider).models;
@@ -348,7 +352,7 @@ test('official Client works through HTTP envelopes and logical streams; closing 
   let binding = await reference.ready;
   const request = binding.session.beginSubmission({ mode: 'queue', text: 'hold-for-stop', attachments: [] });
   assert.equal((await binding.session.prompt([{ type: 'text', text: 'hold-for-stop' }], 'queue', undefined, request.requestId)).ok, true);
-  await waitFor(binding.session, state => state.running && harness.fixture.calls.length === 1);
+  await waitFor(binding.eventSource, () => binding.session.getSnapshot().running && harness.fixture.calls.length === 1);
   reference.release(); reference = undefined;
   await client.dispose(); await transport.dispose();
   assert.equal(harness.fixture.calls[0]?.signal?.aborted, false);
@@ -529,7 +533,13 @@ test('a view reads past a slow stream and cancels it without ending its sibling'
   assert.equal(slowPursuits, 1, 'idle reads must not start another upstream next');
   assert.equal((await post('/bridge/stream/cancel', { id: 'late-open' }, view)).status, 200);
   assert.equal((await open('late-open')).status, 409, 'a late open cannot revive a retired ID');
+  // During first binding, the browser watch may already own the only pending read.
+  const previous = read('slow');
+  await delay(10);
   assert.equal((await open('fast')).status, 200);
+  const stale = await Promise.race([previous, delay(500, undefined, { ref: false })]);
+  assert.ok(stale, 'new stream data must wake the old read before its idle timeout');
+  assert.deepEqual(await stale.json(), [], 'the earlier request cannot consume a new stream');
   const first = await (await read('slow', 'fast')).json();
   assert.equal(first.length, 1); assert.equal(first[0].id, 'fast'); assert.equal(first[0].type, 'data');
   assert.deepEqual(first[0].values ?? [first[0].value], ['first']);

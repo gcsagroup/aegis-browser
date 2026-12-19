@@ -203,8 +203,13 @@ for(const phase of ['image','empty-text-image','interrupted-image','interrupted-
     if(admitsLocal){
       const body=JSON.parse(result.data.message.content.filter(block=>block.type==='text').map(block=>block.text).join(''));
       assert.equal(body.kind,'local-observation');assert.equal(body.visualObservation.text,'CONTROLLED VISUAL DESCRIPTION');
-      assert.equal(body.visualObservation.captureSha256,createHash('sha256').update(png).digest('hex'));
-      assert.equal(body.documentId,'D');assert.ok(body.visualObservation.screenshotAttachmentId);
+      const proof=JSON.parse(JSON.stringify(result.data.meta));
+      assert.equal(proof.kind,'aegis-source-screenshot-result');assert.equal(proof.version,1);
+      assert.equal(proof.receipt.visualObservation.captureSha256,createHash('sha256').update(png).digest('hex'));
+      assert.equal(proof.receipt.documentId,'D');assert.ok(proof.receipt.visualObservation.screenshotAttachmentId);
+      assert.equal(body.documentId,'D');assert.deepEqual(body.visualObservation,{text:'CONTROLLED VISUAL DESCRIPTION'});
+      const inputText=model.calls.at(-1)!.messages.flatMap(message=>message.content).filter(block=>block.type==='text').map(block=>block.text).join('\n');
+      assert.doesNotMatch(inputText,/screenshotAttachmentId|captureSha256|sha256:[a-f0-9]{64}/,'internal screenshot proof stays out of model-facing text');
       assert.match(body.interpretation,/可能有误/);
       assert.ok(model.calls.at(-1)!.messages.some(message=>message.role==='tool'&&message.content.some(block=>block.type==='text'&&block.text.includes('CONTROLLED VISUAL DESCRIPTION'))),
         'the admitted description reaches the next official generation through its durable tool result');

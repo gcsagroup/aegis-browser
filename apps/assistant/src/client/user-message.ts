@@ -107,8 +107,8 @@ export function createUserMessage(document: Document, initial: UserRow, options:
     reveal() {
       if (typeof bubble.animate !== 'function' || document.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
       // Animate the inner bubble; the viewport's outer anchor keeps its geometry.
-      bubble.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
-        { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      bubble.animate([{ opacity: .45, transform: 'translateY(14px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' });
     },
     dispose() { lifetime.abort(); compactEditor.dispose(); questionBlock?.dispose(); for (const image of images) image.view.dispose(); for (const file of files) file.dispose(); } };
 }

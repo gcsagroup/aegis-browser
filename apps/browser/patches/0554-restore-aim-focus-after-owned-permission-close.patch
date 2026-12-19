@@ -10,7 +10,7 @@ Subject: [PATCH] Restore AIM activation when its key embedded permission
  2 files changed, 50 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 933957c0d5f73ead0af82f405c7ea20f87b6e565..d48c0b308897f68b4de190e6dad9b60356f976a6 100644
+index 5c8b74a5c8c0d64ec333cc911a826a4515a0254a..5f37ce952884e2d7377dac5226feb5b44b190c45 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -13,7 +13,9 @@
@@ -54,7 +54,7 @@ index 933957c0d5f73ead0af82f405c7ea20f87b6e565..d48c0b308897f68b4de190e6dad9b603
             << (current_presenter
                     ? current_presenter->get_minimum_size().ToString()
 diff --git a/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc b/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
-index cccd60f3db86975ac306721be92c916a25308f44..a730b5aa51cf6a117644fd234884f04e912bee24 100644
+index 7bb354faee87d392aebec883b1a7f6fc5edb4e04..429e639a6e1844a910f8693ab4e25469f1a33e55 100644
 --- a/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
 +++ b/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
 @@ -5,6 +5,7 @@
@@ -79,10 +79,10 @@ index cccd60f3db86975ac306721be92c916a25308f44..a730b5aa51cf6a117644fd234884f04e
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(EmbeddedPermissionPromptBaseView,
                                        kMainViewId);
  DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(EmbeddedPermissionPromptBaseView,
-@@ -259,6 +267,32 @@ void EmbeddedPermissionPromptBaseView::OnWidgetVisibilityChanged(
- 
+@@ -264,6 +272,32 @@ void EmbeddedPermissionPromptBaseView::OnWidgetVisibilityChanged(
  // For clicking a button in the PEPC permission prompt:
  void EmbeddedPermissionPromptBaseView::ClosingPermission() {
+   ResetMediaPreview();
 +#if BUILDFLAG(IS_MAC)
 +  // Views has marked this widget closed, but it can still be the native key
 +  // window. Hand activation back to its AIM popup before Dismiss() removes the

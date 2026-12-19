@@ -109,7 +109,7 @@ Subject: [PATCH] fix(access): integrate Android A-3 Manual and Automatic
  create mode 100644 chrome/browser/page_info/aegis_website_acceleration_page_info_android.cc
 
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index ff3def859d5f49c6b6365ca29fdb0bca9ecc5baf..488d9844bd9e8da487fa1ada3bc7c30338280306 100644
+index e1d532bdd2eda23314bca0a3b73202e63fcabd7c..018cb07a4abd7c7802f6dc61b979213602ffb6f9 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -2911,6 +2911,7 @@ if (_is_default_toolchain) {
@@ -121,11 +121,11 @@ index ff3def859d5f49c6b6365ca29fdb0bca9ecc5baf..488d9844bd9e8da487fa1ada3bc7c303
        "java/src/org/chromium/chrome/browser/password_manager/AutoSigninFirstRunDialog.java",
        "java/src/org/chromium/chrome/browser/password_manager/AutoSigninSnackbarController.java",
 diff --git a/chrome/android/chrome_java_resources.gni b/chrome/android/chrome_java_resources.gni
-index d9cc65582f75276c2fe2da71d1d3372d5bb408c1..3dd55ffb1b3ef325801a53ded226b6d113c7a47d 100644
+index 48196550beda6664e08b90702f51e4db7c3eaa0e..92774a98dc5443a6d141529e9f9a5e563c1e1156 100644
 --- a/chrome/android/chrome_java_resources.gni
 +++ b/chrome/android/chrome_java_resources.gni
-@@ -417,6 +417,7 @@ chrome_java_resources = [
-   "java/res/layout/account_management_account_row.xml",
+@@ -431,6 +431,7 @@ chrome_java_resources = [
+   "java/res/layout/account_management_account_row_with_ai_tier_ring.xml",
    "java/res/layout/aegis_agent_bottom_sheet.xml",
    "java/res/layout/aegis_agent_ntp_card.xml",
 +  "java/res/layout/page_info_aegis_acceleration.xml",
@@ -133,7 +133,7 @@ index d9cc65582f75276c2fe2da71d1d3372d5bb408c1..3dd55ffb1b3ef325801a53ded226b6d1
    "java/res/layout/auto_sign_in_first_run_dialog.xml",
    "java/res/layout/autofill_ai_loading_dialog.xml",
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index 57b01d9e7171f1d84a3ad61753f2ae6a8a4dab7a..43b7e240a264d498cef7b2edf8ba24049e11b6d8 100644
+index d426447fd674a68da026f61f3a0145820ccb65ff..71827d26a6867aac9b4659c5df1ed4e18184441c 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -954,6 +954,7 @@ chrome_java_sources = [
@@ -794,7 +794,7 @@ index e0c1f282fd5d0bf608950efc1614b8db8b3bb549..4f17dc8e1d8b1266aa92c4e735c17e5f
          boolean isSettingsUrl =
                  ("chrome".equals(restored.getScheme()) && "aegis".equals(restored.getHost()))
 diff --git a/chrome/android/junit/BUILD.gn b/chrome/android/junit/BUILD.gn
-index b96c847234d43f548fce60b99ce62f8fc62dc781..784e3fb1d8d12caad48bf6c04a4be3ff63d7c382 100644
+index 255093fd87432f4d2be036265f3a9f355d238993..234d117c7ad22d5ddce497fa8c4fc1e002f5b23f 100644
 --- a/chrome/android/junit/BUILD.gn
 +++ b/chrome/android/junit/BUILD.gn
 @@ -1113,6 +1113,7 @@ if (is_android) {
@@ -7727,7 +7727,7 @@ index 45902731bc1cd91d23350b20b1efde0090014184..80195e80b0cce737f505f86dba07e092
      }
  #endif
 diff --git a/chrome/browser/android/customtabs/detached_resource_request.cc b/chrome/browser/android/customtabs/detached_resource_request.cc
-index b8a23422fa49c592ca0661992c403f78421ddc1d..7c0ec9a2cc49e44a25ac05e297dce3cf59b175dc 100644
+index 7ad0ded8dae5aeed30ec38d93861b464fb604775..c1890ae8e1c65307fc6fba7c41a8eab005cb6320 100644
 --- a/chrome/browser/android/customtabs/detached_resource_request.cc
 +++ b/chrome/browser/android/customtabs/detached_resource_request.cc
 @@ -119,6 +119,7 @@ DetachedResourceRequest::DetachedResourceRequest(
@@ -7739,7 +7739,7 @@ index b8a23422fa49c592ca0661992c403f78421ddc1d..7c0ec9a2cc49e44a25ac05e297dce3cf
        net::IsolationInfo::RequestType::kOther, site_for_referrer_origin,
        site_for_referrer_origin,
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index b50bd5319afbd68a5187d23f08cae369bab8cfb0..25252962867d6cc473a1c9579cf398e8684cbcd9 100644
+index 472747334559a1f4ffcc731975108031d29f00ac..9c672c74f2f2e4c7562267a9638187ed167d92b5 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -187,6 +187,10 @@
@@ -7904,7 +7904,7 @@ index b50bd5319afbd68a5187d23f08cae369bab8cfb0..25252962867d6cc473a1c9579cf398e8
  }
  
 diff --git a/chrome/browser/net/BUILD.gn b/chrome/browser/net/BUILD.gn
-index 98d725e2ee57998513273d88bf9ea22632dd8043..7e10d3333adab77ba9372cb19dbdd88c088e6058 100644
+index d2753cce844b90658345adcce9c3ff567988656d..365c7816d8be9980188aa0abf29edb360ef7243d 100644
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
 @@ -183,6 +183,7 @@ source_set("impl") {
@@ -8700,7 +8700,7 @@ index 5f3fb35e998c2bde9dd4c660397462ce0c5fe83e..c06ca88bae5e803e43bbfc10bbfd09c1
      }] : []),
      {id: 'privacy', title: text('隐私与防护', 'Privacy and protection', '隱私與防護'),
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index 986bee9c5d0b1a35739a21d54be4fa589778bf94..cee794d4ba744337bee9607930d8b123e0d40198 100644
+index 99a4857c6bbcd971c7a177c1eb9e710dc4b13e28..712024df71ec05a584b45854fd37addd035d5156 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -4599,6 +4599,69 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
@@ -8774,7 +8774,7 @@ index 986bee9c5d0b1a35739a21d54be4fa589778bf94..cee794d4ba744337bee9607930d8b123
          Customize new tab page
        </message>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
-index 6dd3591e96b54915129e8a883fef7a51baf0fb27..ca259efd27e0d5be2a8c5eec5925497d65538199 100644
+index 44580cc6846150427de43830168b2d860811120c..17284d9e8f56d958389932ee37c8f68596701c84 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 @@ -2209,4 +2209,25 @@
@@ -8804,7 +8804,7 @@ index 6dd3591e96b54915129e8a883fef7a51baf0fb27..ca259efd27e0d5be2a8c5eec5925497d
 +<translation id="1446730504313358169">自动模式</translation>
  </translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index 93747eb5894c452f6059f14e0fd813b17ad0bfdf..017ff82aeb69b4104b20afdadae3dd2550802db0 100644
+index 81dce0773a8cabe109e24c6e69565e64b4db18b3..3e21635557b9479b90696437fc62778b3052d164 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2211,4 +2211,25 @@
@@ -9076,11 +9076,11 @@ index 49b9b32d7b908d0ae5058624be0c67056fdad92d..eec62d5d489205fb5f0f5bfb2d445902
  };
  
 diff --git a/chrome/renderer/net/net_error_helper_core.cc b/chrome/renderer/net/net_error_helper_core.cc
-index 3a173c4b3a13b46282c592bd56096070532f0a69..d946519f8b5e924604f78d91a25c820215ffbe7d 100644
+index c445f11978ff4df665579df72a42368174c3bd97..f742a72fddb52f30a16cd3901d2b39ed2b462c52 100644
 --- a/chrome/renderer/net/net_error_helper_core.cc
 +++ b/chrome/renderer/net/net_error_helper_core.cc
-@@ -203,8 +203,16 @@ void NetErrorHelperCore::PrepareErrorPageForMainFrame(
-   std::string error_param;
+@@ -202,8 +202,16 @@ void NetErrorHelperCore::PrepareErrorPageForMainFrame(
+     std::string* error_html) {
    error_page::Error error = pending_error_page_info->error;
  
 -  if (!alternative_error_page_info &&
@@ -9157,7 +9157,7 @@ index 95beca0b0723640f62474c1229c864404c9d907e..a4337adba92d3e46d9c50fa62477511d
    // Execute a "Details" button click.
    bool DetailsButtonClick();
 diff --git a/components/download/internal/common/download_utils.cc b/components/download/internal/common/download_utils.cc
-index 320e2eadf7bd1f31caa843564d03b11a9aaed4f7..6dc8bf70c6b5178a9e854d5fa524d739d08c7ade 100644
+index 945609be41a55aaa108666ac15e1df92e9918473..e781a648dd7b174600c5583bee5c99f4882d0003 100644
 --- a/components/download/internal/common/download_utils.cc
 +++ b/components/download/internal/common/download_utils.cc
 @@ -456,6 +456,9 @@ std::unique_ptr<network::ResourceRequest> CreateResourceRequest(
@@ -9389,7 +9389,7 @@ index c638ccd028a6f78901ec398f6d759aea033eecc6..83e8151d71d8ac273978b058af800f82
              <button id="reload-button"
                  class="blue-button text-button"
 diff --git a/content/browser/download/download_manager_impl.cc b/content/browser/download/download_manager_impl.cc
-index 6465a372e9598a2c4db03c1a261a658521f8ae29..31d4513808695e99d8ba67e4f4b14047e4c5c2c7 100644
+index 0697a8663ae7c47692459c976a5ddbb1d38fe9ed..b49ac1a389d855b9dbdd7024f0fca7b6ef12807c 100644
 --- a/content/browser/download/download_manager_impl.cc
 +++ b/content/browser/download/download_manager_impl.cc
 @@ -421,6 +421,13 @@ CreatePendingSharedURLLoaderFactory(StoragePartitionImpl* storage_partition,
@@ -9446,10 +9446,10 @@ index 2d60d442f38b8b2163b77011cf2d0da7208ae3a4..4c727a3cb32aa87a0894dbc568000852
  }
  
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index 7d057d956ed5c0c7c652329fe4599600beb1035b..726d15b5de7a5b3c38f057f1ce55d1ee015f7e23 100644
+index 479c42b120affb55fedd32f5fc43f0cd94a0d04a..aac4a5c3f9e66f9aaa4c7ede4d2d744a541898d8 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -3835,6 +3835,14 @@ void RenderFrameHostImpl::RequestVideoFrameAtWithBoundsHint(
+@@ -3825,6 +3825,14 @@ void RenderFrameHostImpl::RequestVideoFrameAtWithBoundsHint(
  bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactory(
      mojo::PendingReceiver<network::mojom::URLLoaderFactory>
          default_factory_receiver) {
@@ -9464,7 +9464,7 @@ index 7d057d956ed5c0c7c652329fe4599600beb1035b..726d15b5de7a5b3c38f057f1ce55d1ee
    // Factory config below is based on the last committed navigation, under the
    // assumptions that the caller wants a factory that acts on behalf of the
    // *currently* committed document.  This assumption is typically valid for
-@@ -3845,10 +3853,14 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactory(
+@@ -3835,10 +3843,14 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactory(
    auto subresource_loader_factories_config =
        SubresourceLoaderFactoriesConfig::ForLastCommittedNavigation(*this);
  
@@ -9481,8 +9481,8 @@ index 7d057d956ed5c0c7c652329fe4599600beb1035b..726d15b5de7a5b3c38f057f1ce55d1ee
 +      std::move(params),
        subresource_loader_factories_config.ukm_source_id(),
        std::move(default_factory_receiver),
-       subresource_loader_factories_config.document_context());
-@@ -10813,6 +10825,10 @@ RenderFrameHostImpl::CreateCrossOriginPrefetchLoaderFactoryBundle() {
+       subresource_loader_factories_config.document_context(),
+@@ -10928,6 +10940,10 @@ RenderFrameHostImpl::CreateCrossOriginPrefetchLoaderFactoryBundle() {
            subresource_loader_factories_config.cookie_setting_overrides(),
            subresource_loader_factories_config.network_restrictions_id());
  
@@ -9494,7 +9494,7 @@ index 7d057d956ed5c0c7c652329fe4599600beb1035b..726d15b5de7a5b3c38f057f1ce55d1ee
    bool bypass_redirect_checks = false;
    // Passing an empty IsolationInfo ensures the factory is not initialized with
 diff --git a/content/browser/renderer_host/render_frame_host_impl.h b/content/browser/renderer_host/render_frame_host_impl.h
-index d3325a6679c926736d8b76c43db39ec8fca241cf..e419bef26abaa46a2d2f37101f5ec25cf26db611 100644
+index f30d89ab790547154d6b35c9f6edf93872c5bbe0..d54f18345ac411e95bb1f5983774aff412b0681a 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.h
 +++ b/content/browser/renderer_host/render_frame_host_impl.h
 @@ -592,6 +592,10 @@ class CONTENT_EXPORT RenderFrameHostImpl
@@ -9540,7 +9540,7 @@ index 9d407183aa0db015ee873188622d54b9cd01c4b0..86ed40f915e24266414f65823b9e9945
  HttpStreamFactory::StreamRequestInfo::StreamRequestInfo(
      const StreamRequestInfo& other) = default;
 diff --git a/net/http/http_stream_factory.h b/net/http/http_stream_factory.h
-index 3f70b0242367a5795bfe031364354e2e9ced6d2b..167593bb7fb6e72ac8229b1000c11830e35a85a9 100644
+index 72221489754a1e288979e879c6c90876c3b517fb..cf392b7f3ebf8221ca7c37880fe45ebff2e00a02 100644
 --- a/net/http/http_stream_factory.h
 +++ b/net/http/http_stream_factory.h
 @@ -107,6 +107,7 @@ class NET_EXPORT HttpStreamFactory {
@@ -9552,7 +9552,7 @@ index 3f70b0242367a5795bfe031364354e2e9ced6d2b..167593bb7fb6e72ac8229b1000c11830
  
    // Calculates an appropriate SPDY session key for the given parameters.
 diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
-index e5868b6fa57e7b3c44a68ba8f0c2b07bea053a0b..99e2cd933fdd13555cd5f8e45f26bf22188502aa 100644
+index a03cc536fdf3dbaa32b18c9e3e997141a1e8b85e..5ef89e82d4a72ffb79a767d69788206e1255f3c3 100644
 --- a/net/http/http_stream_factory_job_controller.cc
 +++ b/net/http/http_stream_factory_job_controller.cc
 @@ -840,7 +840,8 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
@@ -9580,7 +9580,7 @@ index e5868b6fa57e7b3c44a68ba8f0c2b07bea053a0b..99e2cd933fdd13555cd5f8e45f26bf22
    int supported_proxies = ProxyServer::SCHEME_HTTP | ProxyServer::SCHEME_HTTPS |
                            ProxyServer::SCHEME_SOCKS4 |
 diff --git a/net/http/http_stream_factory_job_controller_unittest.cc b/net/http/http_stream_factory_job_controller_unittest.cc
-index de43639fd3dcf730c728a3bbf96d5b6928d0b7ff..a71278f49e5e389382c2028b1fa11fb6e944844f 100644
+index c8786a3a774ba261ede693df0977145940fb4603..6de304f48b1386246e24916395f1557ee521c065 100644
 --- a/net/http/http_stream_factory_job_controller_unittest.cc
 +++ b/net/http/http_stream_factory_job_controller_unittest.cc
 @@ -2512,6 +2512,125 @@ TEST_F(JobControllerReconsiderProxyAfterErrorTest,
@@ -9710,7 +9710,7 @@ index de43639fd3dcf730c728a3bbf96d5b6928d0b7ff..a71278f49e5e389382c2028b1fa11fb6
      // These largely correspond to the list of errors in
      // CanFalloverToNextProxy() which can occur with an HTTPS proxy.
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.cc b/net/proxy_resolution/proxy_host_matching_rules.cc
-index 17cf050d4dabdc17a28df392a976012e93f50b77..431b72aeec9e8cdccaa4da821552aaaf5ebbe336 100644
+index e9dd24a63cedae0e7b970f353b88478edadffdb6..b91205c704ccab9f959318eec4f7009349f47df9 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules.cc
 @@ -76,25 +76,38 @@ bool IsIPv4MappedLoopback(const GURL& url) {
@@ -9796,7 +9796,7 @@ index 17cf050d4dabdc17a28df392a976012e93f50b77..431b72aeec9e8cdccaa4da821552aaaf
  
  void ProxyHostMatchingRules::AddRulesToSubtractImplicit() {
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.h b/net/proxy_resolution/proxy_host_matching_rules.h
-index 3b3f114f42ee83033dbd0d47991daa3125a60ba3..cde37da8007751be5114c8580d57a9b763fa20b6 100644
+index 0dc720d740d297f799b4bbada36c6b1c11ab85a6..7f1e437a2514e4b10f322cad7a751b3e020a6b0d 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.h
 +++ b/net/proxy_resolution/proxy_host_matching_rules.h
 @@ -92,6 +92,10 @@ class NET_EXPORT ProxyHostMatchingRules {
@@ -9811,7 +9811,7 @@ index 3b3f114f42ee83033dbd0d47991daa3125a60ba3..cde37da8007751be5114c8580d57a9b7
    // GetRulesToSubtractImplicit() for details.
    void AddRulesToSubtractImplicit();
 diff --git a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
-index f13158cec063497639447570bc342182e83cbc1e..8fac1e6b5c8b694f01bd8ad01dfa506a4cfc5803 100644
+index a793bfbe86f02ecdb91d70b1b0463c2fb255d977..2462506f724b9a5f1757339d8d55b81f30858167 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 @@ -21,6 +21,18 @@
@@ -9834,7 +9834,7 @@ index f13158cec063497639447570bc342182e83cbc1e..8fac1e6b5c8b694f01bd8ad01dfa506a
    ProxyHostMatchingRules rules;
    ASSERT_TRUE(rules.AddRuleFromString(
 diff --git a/net/url_request/url_request.h b/net/url_request/url_request.h
-index 28a4aac68151c9c08d576c237648841bfb5e55ec..f5d095b810e00a0c80528b12214b807d0491ef58 100644
+index 460212448b8b7dd06a4b3bd3f6fa39dd3913d78e..9c1790640238d87b48937abd5df96ca3113df1d9 100644
 --- a/net/url_request/url_request.h
 +++ b/net/url_request/url_request.h
 @@ -458,6 +458,13 @@ class NET_EXPORT URLRequest : public base::SupportsUserData {
@@ -9860,7 +9860,7 @@ index 28a4aac68151c9c08d576c237648841bfb5e55ec..f5d095b810e00a0c80528b12214b807d
  
    CookieAccessResultList maybe_sent_cookies_;
 diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
-index c909310d202002b724941bd4e2b4fede56b69d45..e1a157d487f62597f0346bb7763034021ad93cdc 100644
+index 3c8bd18bb51758d5ae7a2efa6f4c2a4b953650b3..8aa430ef9ae31ae1f2c94584a01ddb5388cd99ca 100644
 --- a/net/url_request/url_request_http_job.cc
 +++ b/net/url_request/url_request_http_job.cc
 @@ -454,6 +454,8 @@ void URLRequestHttpJob::Start() {
@@ -9873,7 +9873,7 @@ index c909310d202002b724941bd4e2b4fede56b69d45..e1a157d487f62597f0346bb776303402
  
    // Privacy mode could still be disabled in SetCookieHeaderAndStart if we are
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 79228066252aa0c2ce52ab8471af37ce95a0e2d1..2975f8e2ebd3e7dba2e1cdaf834fdc3ed6cc6490 100644
+index 240bbeedba81c748ef01a5466b0154c1c19d5a78..cf457458948e2ce2b199875f87e476c765b021b7 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -611,6 +611,9 @@ mojom::URLLoaderFactoryParamsPtr CreateURLLoaderFactoryParamsForPrefetch() {
@@ -10131,7 +10131,7 @@ index f9569880651968224c0425a9938c517ad19f69c0..68146e625db6531faa538b93a1cd5a36
        network::ResourceRequest::TrustedParams::EnabledClientHints>&
    enabled_client_hints(
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index b8be21cebc570e3e5b66e0c9a3694b971dec066f..8b5796037da4301111a9e82d9519cbc682f8be50 100644
+index 188524376941aca9ee58b55ced7207497f38c45c..5392f37b2dce21bd10951eca84cf6e5fc6d8df6d 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -118,6 +118,10 @@ const uint32 kWebSocketOptionBlockThirdPartyCookies = 2;
@@ -10172,7 +10172,7 @@ index 6885d6fb6ad69b5e5bcb090fe2910260e88a8e55..21224c54707ac5d04b621eb5833f2ffc
    // when it receives the AcceptCHFrame.
    EnabledClientHints? enabled_client_hints;
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 395fb61bf946a2b038bca7f1eba1337b1401f417..917523cf4f154df2956b2d8b12aced7a7b06692d 100644
+index 79b2b25479b3425877c247e9a5d89b016bfdfd9f..eaadc0a0a440d4e44852c31adfcc3c14b48b1541 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -533,6 +533,11 @@ URLLoader::URLLoader(
@@ -10188,7 +10188,7 @@ index 395fb61bf946a2b038bca7f1eba1337b1401f417..917523cf4f154df2956b2d8b12aced7a
      DCHECK(!url_request_->isolation_info().IsEmpty());
    }
 diff --git a/services/network/websocket.cc b/services/network/websocket.cc
-index 09a816c3759a53bdcf3d989df86d836ee8c0f503..e67e3b6ebb5f8c33f41affd0f56472a76391c749 100644
+index 016192d3ec088b6003add5dc03071ba68163ba8b..37b3253cc5a600599001c9e289ba3522de3cfaa1 100644
 --- a/services/network/websocket.cc
 +++ b/services/network/websocket.cc
 @@ -202,6 +202,9 @@ void WebSocket::WebSocketEventHandler::OnCreateURLRequest(
@@ -10202,7 +10202,7 @@ index 09a816c3759a53bdcf3d989df86d836ee8c0f503..e67e3b6ebb5f8c33f41affd0f56472a7
    if (impl_->throttling_profile_id_) {
      impl_->frame_interceptor_ = std::make_unique<WebSocketInterceptor>(
 diff --git a/services/network/websocket.h b/services/network/websocket.h
-index 707d8837d3ff3138cc4170053546c16b8eb8578c..04c54c5fe53bacf2799e97c10ee4783f706b9901 100644
+index 57bd6512af9d5977654bfd69ee62a02a32493026..9c1f2760e9c2a8779fb2346f055f513d1762ed60 100644
 --- a/services/network/websocket.h
 +++ b/services/network/websocket.h
 @@ -100,6 +100,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocket : public mojom::WebSocket {

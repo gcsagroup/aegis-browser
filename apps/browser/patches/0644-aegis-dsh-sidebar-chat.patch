@@ -24,7 +24,7 @@ Subject: [PATCH] aegis dsh sidebar chat
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index c3e513a9b1449ab83b9672a7a6778e700703ce0c..f0f036d3995b0ee1200b98c5af50d06b32251cc6 100644
+index 1efc42708b2effac96299384bd31a9e5368ec427..2ecfa07378c0a73c3b2e14f65d215e8e54012e57 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -109,6 +109,7 @@
@@ -56,7 +56,7 @@ index c3e513a9b1449ab83b9672a7a6778e700703ce0c..f0f036d3995b0ee1200b98c5af50d06b
    glic::GlicGuestNavigationThrottle::MaybeCreateAndAdd(registry);
  
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index 4594562f9a577492f85bfac12301b697a7eb02b5..65e9dabba6d6f2c46f59678b25ee1d48f5cf7d88 100644
+index 2156d616d2aa05c343c9433542e48fb99c1e722b..1aa72e7cb8095686467584e48d06b66f2d9cfe3f 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -11,6 +11,10 @@ source_set("side_panel") {

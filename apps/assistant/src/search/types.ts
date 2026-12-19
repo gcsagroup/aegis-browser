@@ -1,7 +1,8 @@
 import { normalizeBrowserLink } from '../browser/links.ts';
+import {searchTails} from './excerpt-recovery.ts';
 
 export type SearchProviderId = 'tavily' | 'exa' | 'exa-mcp';
-export type SearchProviderConfig = { readonly provider: 'tavily' | 'exa'; readonly apiKey: string } | { readonly provider: 'exa-mcp' };
+export type SearchProviderConfig = { readonly provider: 'tavily' | 'exa'; readonly apiKey: string } | { readonly provider: 'exa-mcp'; readonly recoverPublicResults?: boolean };
 export interface SearchRequest { readonly query: string; readonly maxResults?: number }
 export interface SearchSource {
   /** Provider-returned image candidate; not a retrieved image or a model-authored URL. */
@@ -97,6 +98,14 @@ export function normalizeSearchSources(provider: SearchProviderId, payload: unkn
       excerpt = raw.highlights.join('\n');
     }
     const snippet = capText(excerpt, SEARCH_SNIPPET_CHARS);
+    const tails = searchTails.getStore();
+    if (tails && provider !== 'tavily') {
+      // Include a short overlap so a split sentence or table row keeps its context.
+      const extended = snippet.cut ? capText(excerpt, 2400).text : '';
+      let start = Math.max(0, snippet.text.length - 81);
+      if (/[\uDC00-\uDFFF]/.test(extended.charAt(start))) --start;
+      tails.set(url, {tail: extended.slice(start)});
+    }
     const publishedAt = publication(provider === 'tavily' ? raw.published_date : raw.publishedDate);
     truncated ||= title.cut || snippet.cut;
     const image = provider === 'exa' || provider === 'exa-mcp' ? normalizeBrowserLink(raw.image) : undefined;

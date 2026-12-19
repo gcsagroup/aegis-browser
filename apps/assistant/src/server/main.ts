@@ -109,6 +109,9 @@ try {
   mark('module-load/end');
   browserPreparationSink = createBrowserPreparationSink(dataRoot, browserDiagnosticRoot);
   native = nativeMode === 'stdio-v2' ? new NativeBrowserClient({ input: process.stdin, output: process.stdout,
+    ...playwrightEndpoint ? {
+      observer:new (await import('../browser/workpage-observer.ts')).WorkpageObserver(playwrightEndpoint,resolve(dataRoot,'../..'))
+    } : {},
     onPreparationFact: browserPreparationSink,
     onClose: () => { if (!stopping) { process.exitCode = 1; requestStop(); } } }) : undefined;
   startupPhase = 'configuration';
@@ -119,7 +122,7 @@ try {
   let hostOptions: AssistantHostOptions = {dataRoot};
   if (!stopRequested) {
     hostOptions = {...config ? deploymentHostOptions(dataRoot, config) : {dataRoot},
-      ...playwrightEndpoint === undefined ? {} : {playwrightEndpoint}};
+      ...native || playwrightEndpoint === undefined ? {} : {playwrightEndpoint}};
     host = await startAssistantHost({ ...hostOptions, uiLocale, browserContext: native,
       onBudgetFact: createBudgetDiagnosticSink(dataRoot, budgetDiagnosticRoot),
       onModelRequestFact: modelRequestSink,

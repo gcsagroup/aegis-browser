@@ -5,7 +5,7 @@ import {createNativeFixture} from './support/native.ts';
 // Real Node client + framed bytes; Native facts controlled, no browser/Host E2E.
 const modern = {conversationViewVersion:1,conversationLifecycleVersion:1,quoteSharingVersion:1,
   requestOwnerVersion:1,navigationVersion:3,workspaceVersion:1,workspaceCurrentSourceVersion:1,
-  workspaceActionsVersion:1,workspaceControlVersion:1};
+  workspaceActionsVersion:2,workspaceControlVersion:1};
 
 test('created sharing requires the exact version and the existing lifecycle/manual-denial contracts',async t=>{
   for(const options of [{createdTabSharingVersion:2},{createdTabSharingVersion:1},

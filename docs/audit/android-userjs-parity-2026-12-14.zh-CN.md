@@ -25,10 +25,10 @@
 
 ## 复核依据
 
-- [桌面工具栏](../../apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc)、[Android 面板](../../apps/browser/patches-android/0410-site-controls-tabs.patch)、[iOS 网站增强](../../apps/ios/AegisApp/WebsiteEnhancementsView.swift)及 [iOS 城市配置](../../apps/ios/BrowserKit/BrowserPreferences.swift)。
-- [脚本补丁](../../apps/browser/patches-android/0411-android-userjs.patch)和[回归用例](../../apps/browser/tests/enhancements/android-userjs.test.mjs)直接比较桌面和 Android 的规则解析、脚本存储和运行时。支持与 Mac 相同的五项 GM 接口，不承诺兼容任意第三方脚本管理器的全部 API。
+- [桌面工具栏](../../apps/browser/overlay/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc)、[Android 面板](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0410-site-controls-tabs.patch)、[iOS 网站增强](../../apps/ios/AegisApp/WebsiteEnhancementsView.swift)及 [iOS 城市配置](../../apps/ios/BrowserKit/BrowserPreferences.swift)。
+- [脚本补丁](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0411-android-userjs.patch)和[回归用例](../../apps/browser/tests/enhancements/android-userjs.test.mjs)直接比较桌面和 Android 的规则解析、脚本存储和运行时。支持与 Mac 相同的五项 GM 接口，不承诺兼容任意第三方脚本管理器的全部 API。
 - [桌面构建条件](../../apps/browser/overlay/chrome/browser/aegis/BUILD.gn)只在 `is_mac` 时纳入 `aegis_torrent_client.cc`。[状态返回逻辑](../../apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc)对其他平台返回 `torrentSupported = false`。Android 补丁回放后的同名构建文件也仅在 Mac 编入客户端。
-- 根据[本次 Android 参数](../../apps/browser/args/aegis-android.gn)生成的 `gen/extensions/buildflags/buildflags.h` 中，`ENABLE_EXTENSIONS`、`ENABLE_EXTENSIONS_CORE`、`ENABLE_DESKTOP_ANDROID_EXTENSIONS` 均为 0。[文件路由](../../apps/browser/patches-android/0403-finish-file-routing-399.patch)已覆盖 Markdown。
+- 根据[本次 Android 参数](../../apps/browser/args/aegis-android.gn)生成的 `gen/extensions/buildflags/buildflags.h` 中，`ENABLE_EXTENSIONS`、`ENABLE_EXTENSIONS_CORE`、`ENABLE_DESKTOP_ANDROID_EXTENSIONS` 均为 0。[文件路由](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0403-finish-file-routing-399.patch)已覆盖 Markdown。
 
 ## Android 运行证据与限制
 

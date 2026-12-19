@@ -10,11 +10,16 @@
 #include "base/test/bind.h"
 #include "base/test/scoped_command_line.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
 #include "chrome/browser/image_editor/screenshot_flow.h"
 #include "chrome/test/base/browser_with_test_window_test.h"
+#include "chrome/test/base/test_browser_window.h"
+#include "chrome/test/base/testing_profile.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/render_frame_host.h"
@@ -27,24 +32,57 @@
 
 namespace aegis::assistant {
 namespace {
-// Exercise the real broker transaction; no model, subprocess or live webpage.
-class AssistantConversationTest : public BrowserWithTestWindowTest {
+// 159 的基础夹具只提供配置和任务环境，两个用例都需要真实的标签模型。
+class AssistantWindowTest : public BrowserWithTestWindowTest {
  protected:
   void SetUp() override {
-    BrowserWithTestWindowTest::SetUp();
+    ASSERT_NO_FATAL_FAILURE(BrowserWithTestWindowTest::SetUp());
+    window_ = CreateBrowserWithTestWindowForParams(
+        BrowserWindowCreateParams(*profile(), /*from_user_gesture=*/true));
+    ASSERT_TRUE(window_);
+  }
+
+  void TearDown() override {
+    if (window_) {
+      window_->GetTabStripModel()->CloseAllTabs();
+      window_.reset();
+    }
+    BrowserWithTestWindowTest::TearDown();
+  }
+
+  BrowserWindowInterface* browser() { return window_.get(); }
+
+  void AddBlankTab() {
+    NavigateParams params(browser(), GURL("about:blank"),
+                          ui::PAGE_TRANSITION_TYPED);
+    params.disposition = WindowOpenDisposition::kNewForegroundTab;
+    Navigate(&params);
+    ASSERT_TRUE(params.navigated_or_inserted_contents);
+    CommitPendingLoad(&params.navigated_or_inserted_contents->GetController());
+  }
+
+ private:
+  std::unique_ptr<BrowserWindowInterface> window_;
+};
+
+// Exercise the real broker transaction; no model, subprocess or live webpage.
+class AssistantConversationTest : public AssistantWindowTest {
+ protected:
+  void SetUp() override {
+    ASSERT_NO_FATAL_FAILURE(AssistantWindowTest::SetUp());
     command_.GetProcessCommandLine()->AppendSwitchASCII(
         "aegis-assistant-native-channel", "stdio-v2");
-    AddTab(browser(), GURL("about:blank"));
-    AddTab(browser(), GURL("about:blank"));
+    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
+    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
     for (int i = 0; i < 2; ++i) {
       auto* data = AssistantTabData::GetOrCreateForWebContents(
-          browser()->tab_strip_model()->GetWebContentsAt(i));
+          browser()->GetTabStripModel()->GetWebContentsAt(i));
       data->SetBinding("X"); data->SetShared("X", true);
     }
   }
   void TearDown() override {
     broker_.reset();
-    BrowserWithTestWindowTest::TearDown();
+    AssistantWindowTest::TearDown();
   }
   void Open() {
     broker_ = std::make_unique<AssistantBrowserBroker>(profile(),
@@ -213,7 +251,7 @@ TEST_F(AssistantConversationTest, StaleSelectionAndCollisionRejectWithoutMutatio
   auto stale = Change(before); stale.Set("catalogRevision", 0);
   std::string error; Call("context/rebind", std::move(stale), &error);
   EXPECT_EQ("stale-document", error); EXPECT_EQ(before, Catalog());
-  auto* model = browser()->tab_strip_model();
+  auto* model = browser()->GetTabStripModel();
   auto* other = model->GetWebContentsAt(model->active_index() == 0 ? 1 : 0);
   AssistantTabData::FromWebContents(other)->SetShared("Y", true);
   const auto collision = Catalog();
@@ -222,7 +260,7 @@ TEST_F(AssistantConversationTest, StaleSelectionAndCollisionRejectWithoutMutatio
 }
 
 TEST_F(AssistantConversationTest, HistoryMovesOnlyBindingWithoutNewTabOrNewPageGrant) {
-  auto* model = browser()->tab_strip_model();
+  auto* model = browser()->GetTabStripModel();
   auto* current = AssistantTabData::GetOrCreateForWebContents(browser()->GetActiveTabInterface()->GetContents());
   current->SetShared("Z", true);
   auto* other = AssistantTabData::GetOrCreateForWebContents(model->GetWebContentsAt(0));
@@ -368,13 +406,13 @@ TEST(AssistantCaptureURLTest, SandboxedRasterImageIsEligibleForPixelsOnly) {
 
 // Synthetic pixels exercise the real native PNG/buffer lifecycle without
 // launching capture UI or claiming an actual user screenshot was taken.
-class AssistantCaptureTest : public BrowserWithTestWindowTest {
+class AssistantCaptureTest : public AssistantWindowTest {
  protected:
   void SetUp() override {
-    BrowserWithTestWindowTest::SetUp();
+    ASSERT_NO_FATAL_FAILURE(AssistantWindowTest::SetUp());
     command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
     command_.GetProcessCommandLine()->AppendSwitchASCII("aegis-assistant-native-channel", "stdio-v2");
-    AddTab(browser(), GURL("about:blank"));
+    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
     auto* tab = browser()->GetActiveTabInterface();
     content::RenderFrameHostTester::For(tab->GetContents()->GetPrimaryMainFrame())->InitializeRenderFrameIfNeeded();
     AssistantTabData::GetOrCreateForWebContents(tab->GetContents())->SetBinding("X");
@@ -386,7 +424,7 @@ class AssistantCaptureTest : public BrowserWithTestWindowTest {
   }
   void TearDown() override {
     capture_.reset(); task_environment()->RunUntilIdle();
-    BrowserWithTestWindowTest::TearDown();
+    AssistantWindowTest::TearDown();
   }
   void Pixels(int width = 256, int height = 256) {
     SkBitmap bitmap; bitmap.allocN32Pixels(width, height);

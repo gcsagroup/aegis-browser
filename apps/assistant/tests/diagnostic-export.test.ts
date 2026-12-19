@@ -54,7 +54,7 @@ test('diagnostic download omits private content, preserves official correlation 
   assert.equal((await host.sessionQuery.readSession(id)).events.filter(event => event.type === 'user/message' && event.data.source.kind === 'user').length, 2);
   const held = binding.session.beginSubmission({ mode: 'queue', text: 'hold-for-stop', attachments: [] });
   assert.equal((await binding.session.prompt([{ type: 'text', text: 'hold-for-stop' }], 'queue', undefined, held.requestId)).ok, true);
-  await waitFor(binding.session, state => state.running && model.calls.length === 3);
+  await waitFor(binding.eventSource, () => binding.session.getSnapshot().running && model.calls.length === 3, 'generation active before export');
   await transport.sessionLog(id, new AbortController().signal);
   assert.equal(binding.session.getSnapshot().running, true, 'export cannot stop or complete the running task');
   assert.equal(model.calls.length, 3, 'an active export cannot generate a replacement request');

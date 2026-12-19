@@ -1,0 +1,77 @@
+From 4f2f657a32c2decde8f8827882f39029e08068f1 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:56:02 +0800
+Subject: [PATCH] =?UTF-8?q?=E8=A1=A5=E9=BD=90=E6=A1=8C=E9=9D=A2=E5=AF=86?=
+ =?UTF-8?q?=E7=A0=81=E4=B8=8E=E5=8A=A9=E6=89=8B=E7=AA=97=E5=8F=A3=E4=BE=9D?=
+ =?UTF-8?q?=E8=B5=96=EF=BC=8C=E6=9E=84=E5=BB=BA=20491?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/passwords/BUILD.gn               | 6 ++----
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn       | 9 ++++++---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 3 files changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/chrome/browser/ui/passwords/BUILD.gn b/chrome/browser/ui/passwords/BUILD.gn
+index c59e4f3261ad5d851ac702b13130fe73610103ad..1bf102a12c373e40e651b1527ae82fcebbc1b80a 100644
+--- a/chrome/browser/ui/passwords/BUILD.gn
++++ b/chrome/browser/ui/passwords/BUILD.gn
+@@ -120,13 +120,11 @@ source_set("impl") {
+   # 只连接原生保存与更新按钮。普通构建不链接 Rust 内核。
+   deps += [ "//chrome/common/aegis:link_vault_enabled" ]
+   if (aegis_build_vault) {
+-    deps += [
+-      "//chrome/browser/ui/webui/aegis:link_browser_login",
+-      "//chrome/browser/ui/webui/aegis:link_vault_dialog",
+-    ]
++    deps += [ "//chrome/browser/ui/webui/aegis:link_vault_dialog" ]
+   }
+ 
+   if (!is_android) {
++    deps += [ "//chrome/browser/ui/webui/aegis:link_browser_login" ]
+     sources += [
+       "credential_leak_dialog_controller_impl.cc",
+       "credential_manager_dialog_controller_impl.cc",
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 314c7beaa7d2d00443a7324a5c21704239ad38e2..24db37b93835678cd45fb0015ef771079e8aedad 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -198,13 +198,16 @@ source_set("impl") {
+   }
+   if (is_win) {
+     deps += [
+-      "//chrome/browser/actor/ui:actor_overlay_web_view",
+-      "//chrome/browser/ui/views/frame:browser_view_header",
+       "//ui/aura",
+       "//ui/events",
+     ]
+   }
+   if (!is_android) {
+-    deps += [ "//chrome/browser/ui/webui:theme_source" ]
++    deps += [
++      "//chrome/browser/actor/ui:actor_overlay_web_view",
++      "//chrome/browser/ui/views/frame",
++      "//chrome/browser/ui/views/frame:browser_view_header",
++      "//chrome/browser/ui/webui:theme_source",
++    ]
+   }
+ }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b20b54233e38a42cb764503f0e88b34b5defb06f..04b631919ce83bfc744192da41cd91a7fc4098b4 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.490";
+-inline constexpr unsigned kMacInstallSerial = 490;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (490)";
++inline constexpr char kProductVersion[] = "12.0.0.491";
++inline constexpr unsigned kMacInstallSerial = 491;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (491)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -177,8 +177,8 @@ for (const first of ['cancelled', 'failed'] as const) test(`the first successful
   if (first === 'cancelled') {
     await page.wait(() => !page.button('stop').hidden && page.rows('assistant').length === 1, 'initial partial answer'); page.button('stop').click();
   }
-  await page.wait(() => page.button('stop').hidden && model.calls.length === 1 && (first !== 'failed' || page.element('status').classList.contains('error')), 'initial unsuccessful turn settles', first === 'failed');
-  if (first === 'failed') assert.equal(page.element('status').classList.contains('error'), true);
+  await page.wait(() => page.button('stop').hidden && model.calls.length === 1 && (first !== 'failed' || !!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error')), 'initial unsuccessful turn settles', first === 'failed');
+  if (first === 'failed') assert.equal(!!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error'), true);
   assert.equal(model.titles.length, 0);
   page.edit('继续讨论GTA6的PC版本'); await page.wait(() => !page.button('send').disabled, 'successful follow-up ready', first === 'failed'); page.button('send').click();
   await page.wait(() => page.button('stop').hidden && model.calls.length === 2 && !page.element('status').classList.contains('error'), 'follow-up completed and prior error cleared', first === 'failed');
@@ -209,8 +209,8 @@ test('a failed title is retried only after a later successful answer, never imme
 for (const pin of [false, true]) test(`overlapping successful turns share one recovery title${pin ? ' and a user rename rejects its late result' : ''}`, { timeout: 35_000 }, async t => {
   const h = await setup(t); const { page, model, host } = await h.open(); model.failMain = true;
   page.edit('尚未回答的问题'); await page.wait(() => !page.button('send').disabled, 'failed seed ready'); page.button('send').click();
-  await page.wait(() => page.button('stop').hidden && model.calls.length === 1 && page.element('status').classList.contains('error'), 'failed seed settles', true);
-  assert.equal(page.element('status').classList.contains('error'), true);
+  await page.wait(() => page.button('stop').hidden && model.calls.length === 1 && !!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error'), 'failed seed settles', true);
+  assert.equal(!!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error'), true);
   page.edit('继续讨论GTA6'); await page.wait(() => !page.button('send').disabled, 'recovery ready', true); page.button('send').click();
   await page.wait(() => page.button('stop').hidden && model.titles.length === 1 && !page.element('status').classList.contains('error'), 'recovery title held and prior error cleared', true);
   page.edit('再说明一下'); await page.wait(() => !page.button('send').disabled, 'overlapping turn ready'); page.button('send').click();
@@ -252,7 +252,7 @@ test('a successful regenerated answer repairs an absent title without a second h
   const h = await setup(t); const { page, model, host } = await h.open(); model.failMain = true; model.gate.resolve();
   page.edit('pc版什么时候出'); await page.wait(() => !page.button('send').disabled, 'regenerated title seed ready'); page.button('send').click();
   const retry = () => page.element('messages').querySelector<HTMLButtonElement>('[aria-label="重新回答"]');
-  await page.wait(() => page.button('stop').hidden && page.element('status').classList.contains('error') && !!retry() && !retry()!.disabled, 'failed turn offers regeneration', true);
+  await page.wait(() => page.button('stop').hidden && !!page.element('messages').querySelector('.turn-notice:not([hidden])')?.textContent?.trim() && !page.element('status').classList.contains('error') && !!retry() && !retry()!.disabled, 'failed turn offers regeneration', true);
   assert.equal(model.titles.length, 0); retry()!.click();
   await page.wait(() => page.button('stop').hidden && page.element('conversation-title').textContent === 'GTA6 PC版发售时间', 'regeneration supplies the absent title', true);
   assert.equal(model.calls.length, 2); assert.equal(model.titles.length, 1);

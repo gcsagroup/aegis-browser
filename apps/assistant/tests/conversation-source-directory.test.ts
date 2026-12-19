@@ -5,7 +5,7 @@ import type {BrowserContextPreparation} from '../src/host/browser-context.ts';
 
 async function setup(t: TestContext, version = 3, long = false, empty = false) {
   const text = 'ACTUAL-CONTROLLED-NATIVE-PAGE';
-  const n = conversationNative({workspaceVersion: 1, workspaceActionsVersion: 1, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
+  const n = conversationNative({workspaceVersion: 1, workspaceActionsVersion: 2, workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
     linkedReadSupported: true, linkedViewReadVersion: version,
     pageReply() {return {text, page: {contentVersion: 'd'.repeat(64), totalBytes: text.length, scanTruncated: false,
       offset: 0, endOffset: text.length, nextOffset: null, text, matchCount: 0, matches: [], sections: [], nextSectionIndex: null, status: 'complete'}};}});

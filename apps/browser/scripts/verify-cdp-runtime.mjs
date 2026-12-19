@@ -876,7 +876,7 @@ async function runVerification(options, chromiumExecutable) {
     await fixture.close();
     await terminateProcess(browserProcess);
     if (succeeded && !options.keepProfile) {
-      await rm(tempRoot, {force: true, recursive: true});
+      await rm(tempRoot, {force: true, recursive: true, maxRetries: 5, retryDelay: 200});
     } else {
       process.stderr.write(`保留运行证据：${tempRoot}\n`);
     }

@@ -6,10 +6,10 @@ Subject: [PATCH] feat(aegis): simplify browser agent v2 onboarding
 ---
 
 diff --git a/chrome/browser/actor/actor_keyed_service_fake.cc b/chrome/browser/actor/actor_keyed_service_fake.cc
-index cbd7b362259965754ea90a1d9209b4365894292d..7b3fe3ccf1d6b67dc3a5ce09dcf8b363dfc2fc30 100644
+index ffd42f69f7acacc2915ea3a8ffb02261b084e678..971348a5e2615a679926ad6ac8b018f67efec551 100644
 --- a/chrome/browser/actor/actor_keyed_service_fake.cc
 +++ b/chrome/browser/actor/actor_keyed_service_fake.cc
-@@ -26,31 +26,40 @@ ActorKeyedServiceFake::~ActorKeyedServiceFake() = default;
+@@ -26,19 +26,27 @@ ActorKeyedServiceFake::~ActorKeyedServiceFake() = default;
  TaskId ActorKeyedServiceFake::CreateTaskForTesting() {
    return CreateTaskWithDurationAndFeatureModeForTesting(  // IN-TEST
        actor::webui::mojom::TaskDuration::kDefault,
@@ -39,6 +39,16 @@ index cbd7b362259965754ea90a1d9209b4365894292d..7b3fe3ccf1d6b67dc3a5ce09dcf8b363
 +      TestTaskSourceInfo());
  }
  
+ TaskId
+@@ -46,19 +54,21 @@ ActorKeyedServiceFake::CreateExperimentalTriggeringTaskWithTitleForTesting(
+     const std::string& title) {
+   return CreateTaskWithDurationAndFeatureModeForTesting(  // IN-TEST
+       actor::webui::mojom::TaskDuration::kDefault,
+-      glic::mojom::FeatureMode::kExperimentalTriggering, title);
++      glic::mojom::FeatureMode::kExperimentalTriggering, TestTaskSourceInfo(),
++      title);
+ }
+ 
  TaskId ActorKeyedServiceFake::CreateTaskWithDurationForTesting(  // IN-TEST
      actor::webui::mojom::TaskDuration duration) {
    return CreateTaskWithDurationAndFeatureModeForTesting(  // IN-TEST
@@ -49,13 +59,12 @@ index cbd7b362259965754ea90a1d9209b4365894292d..7b3fe3ccf1d6b67dc3a5ce09dcf8b363
  TaskId ActorKeyedServiceFake::
      CreateTaskWithDurationAndFeatureModeForTesting(  // IN-TEST
          actor::webui::mojom::TaskDuration duration,
--        glic::mojom::FeatureMode feature_mode) {
-+        glic::mojom::FeatureMode feature_mode,
-+        const TaskSourceInfo& source_info) {
+         glic::mojom::FeatureMode feature_mode,
++        const TaskSourceInfo& source_info,
+         const std::string& title) {
    std::unique_ptr<ui::UiEventDispatcher> ui_event_dispatcher =
        ui::NewMockUiEventDispatcher();
-   auto* mock_ui_dispatcher =
-@@ -73,7 +82,7 @@ TaskId ActorKeyedServiceFake::
+@@ -82,7 +92,7 @@ TaskId ActorKeyedServiceFake::
    task_options->duration = duration;
    task_options->feature_mode = feature_mode;
    return ActorKeyedService::CreateTaskForTesting(  // IN-TEST
@@ -65,29 +74,27 @@ index cbd7b362259965754ea90a1d9209b4365894292d..7b3fe3ccf1d6b67dc3a5ce09dcf8b363
        /*delegate=*/nullptr);
  }
 diff --git a/chrome/browser/actor/actor_keyed_service_fake.h b/chrome/browser/actor/actor_keyed_service_fake.h
-index ecc65a32b8346e0d593b58f0ca80f82d4643080d..51e3bb9c95fa6b5188e7ce25111a6f65e8221313 100644
+index b1921f3b0bde621967655b6d07b039c8c121f546..e90a4b547a73b9dbd17ddbaf6ca994e1c51352e4 100644
 --- a/chrome/browser/actor/actor_keyed_service_fake.h
 +++ b/chrome/browser/actor/actor_keyed_service_fake.h
-@@ -21,6 +21,7 @@ class ActorKeyedServiceFake : public ActorKeyedService {
+@@ -23,6 +23,7 @@ class ActorKeyedServiceFake : public ActorKeyedService {
    ~ActorKeyedServiceFake() override;
  
    TaskId CreateTaskForTesting();
 +  TaskId CreateAegisTaskForTesting();
    TaskId CreateTransientTaskForTesting();
    TaskId CreateExperimentalTriggeringTaskForTesting();
-   void PauseTaskForTesting(TaskId task_id, bool from_actor);
-@@ -30,7 +31,8 @@ class ActorKeyedServiceFake : public ActorKeyedService {
-  private:
+   // Same as CreateExperimentalTriggeringTaskForTesting(), but with the given
+@@ -37,6 +38,7 @@ class ActorKeyedServiceFake : public ActorKeyedService {
    TaskId CreateTaskWithDurationAndFeatureModeForTesting(
        actor::webui::mojom::TaskDuration duration,
--      glic::mojom::FeatureMode feature_mode);
-+      glic::mojom::FeatureMode feature_mode,
-+      const TaskSourceInfo& source_info);
+       glic::mojom::FeatureMode feature_mode,
++      const TaskSourceInfo& source_info,
+       const std::string& title = "Test Task");
  
    TaskId CreateTaskWithDurationForTesting(
-       actor::webui::mojom::TaskDuration duration);
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 79b96e16e092a5487a68e6085621b80aa42d79a9..84ba6c74c7229dd3a0bbe46d7a5783e779fc7b53 100644
+index 88fcc5cb031234883b875a2e785b26a60b048603..aea35c0469850a3fd0509339aa1883ef810c78ab 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -506,7 +506,8 @@ void ActorTask::Stop(StoppedReason stop_reason) {
@@ -101,7 +108,7 @@ index 79b96e16e092a5487a68e6085621b80aa42d79a9..84ba6c74c7229dd3a0bbe46d7a5783e7
  
  void ActorTask::Pause(bool from_actor) {
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
-index 5edf0a2b2e59f82b9d89a2cd6b190e17ed58436c..8062eeb8be5856c14df94ebd5ca469cafd2c39c6 100644
+index 7415a770292665431dc442d112c5b686fe87a723..d7b8150317b4135c229d7ee7556b60c67d2f49c8 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
 @@ -177,19 +177,37 @@ ActorTask::TaskDuration ActorUiStateManager::GetDuration(
@@ -201,7 +208,7 @@ index 5edf0a2b2e59f82b9d89a2cd6b190e17ed58436c..8062eeb8be5856c14df94ebd5ca469ca
    actor_task_removed_callback_list_.Notify(task_id);
  }
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.h b/chrome/browser/actor/ui/actor_ui_state_manager.h
-index 4f035ecb6ddb498291789f70bd0bced8c96e779e..34ec4c566fa9728f5ad6da85929d1a93677390b9 100644
+index 1854877a222c6ad4baa05f2e35b2c2b99fca5a2d..a12d01b300c16c2a1a03b26c0552151156d51c38 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager.h
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager.h
 @@ -18,6 +18,7 @@
@@ -233,7 +240,7 @@ index 4f035ecb6ddb498291789f70bd0bced8c96e779e..34ec4c566fa9728f5ad6da85929d1a93
  
    // Tracks tabs currently in a pending actuation state prior to an ActorTask
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
-index 91bef0eeb33c32f2c5944c140895043ed4111f16..36b4adfe6f0442934bebab77c255f518e42a7dfb 100644
+index dd5478b56980ac2c1692aadb549be9ce473ca567..cfa0e0a71371a2ff397c68210540040c4c1d045b 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
 @@ -206,6 +206,46 @@ TEST_F(ActorUiStateManagerTest, SingleTask_RapidTaskStateChanges_Debounced) {
@@ -305,7 +312,7 @@ index 91bef0eeb33c32f2c5944c140895043ed4111f16..36b4adfe6f0442934bebab77c255f518
         OnStoppedActingOnTab_UpdatesUiCorrectly) {
    UiTabState expected_ui_tab_state{
 diff --git a/chrome/browser/actor/ui/event_dispatcher.cc b/chrome/browser/actor/ui/event_dispatcher.cc
-index 5ad59310cec731a5bbb512ccf6e25dcb2b12e13e..32452ad4e3fd2f73c4f083c25ecbf4365838d40d 100644
+index 5145f2900a85a51fcd120a8c8c7f8d16f92ffda5..e0344b19d3b6bc36a5cfc4e961cf39a20a6c7298 100644
 --- a/chrome/browser/actor/ui/event_dispatcher.cc
 +++ b/chrome/browser/actor/ui/event_dispatcher.cc
 @@ -214,7 +214,8 @@ constexpr absl::Overload ActorTaskSyncChangeFn{

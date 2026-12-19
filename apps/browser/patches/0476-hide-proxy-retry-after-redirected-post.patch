@@ -7,7 +7,7 @@ Subject: [PATCH] fix(access): hide proxy retry after a redirected form
 ---
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index ce14e3eacaf7f4833b3acfab771c8a2432ed3946..9312712f132469e40faabba9e7169b60fa5153fd 100644
+index a777839397481a4c84f5c387792b46b2a9bd0e36..8d5c33f962bd3d828dfd19e889927f75c17c0faa 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -9174,6 +9174,17 @@ ChromeContentBrowserClient::GetAlternativeErrorPageOverrideInfo(
@@ -72,11 +72,11 @@ index e8b0f228cea36ab757ab65ba7c6e68d90bdf6f0b..ca3af7659c36a5dcad5f6acdcd3c7a3f
  
    std::string js = "if (window.updateForDnsProbe) "
 diff --git a/chrome/renderer/net/net_error_helper_core.cc b/chrome/renderer/net/net_error_helper_core.cc
-index 3a173c4b3a13b46282c592bd56096070532f0a69..5e1dbd74c5c748483b20f626ce8d8dcce3562882 100644
+index c445f11978ff4df665579df72a42368174c3bd97..2d72dbbce263ae186825e6e1993568e60700201f 100644
 --- a/chrome/renderer/net/net_error_helper_core.cc
 +++ b/chrome/renderer/net/net_error_helper_core.cc
-@@ -203,8 +203,13 @@ void NetErrorHelperCore::PrepareErrorPageForMainFrame(
-   std::string error_param;
+@@ -202,8 +202,13 @@ void NetErrorHelperCore::PrepareErrorPageForMainFrame(
+     std::string* error_html) {
    error_page::Error error = pending_error_page_info->error;
  
 -  if (!alternative_error_page_info &&

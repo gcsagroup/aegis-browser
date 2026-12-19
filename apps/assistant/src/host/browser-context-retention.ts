@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session';
 import { joinContextSections } from '@deepseek-ai/dsh-system-prompt';
 import { BROWSER_CAPTURE_RECEIPT, BROWSER_EVIDENCE_PROJECTION, BROWSER_TURN_SCHEMA, BROWSER_TURN_SECTION, type BrowserTurnContext, type BrowserTurnPayload } from '../browser/turn-context.ts';
+import {decodeBrowserModelContext,projectBrowserModelContext} from '../browser/model-context.ts';
 
 const HISTORY_SCHEMA = 'aegis.browser-history.v1';
 const SOURCE = 'aegis-browser-context-retention';
@@ -39,6 +40,21 @@ export function capturedBrowserContext(source: unknown, validate: (value: unknow
   try { return { ...value, ...validate(value) } as unknown as BrowserTurnPayload; } catch { return; }
 }
 
+// Persisted rc.1 snapshots used joinContextSections. The rc.2 loop writes
+// reminders instead, escaping closing tags inside the untrusted section text.
+// Compare complete renderings, never strip wrappers from arbitrary messages.
+function matchesSnapshot(text: string, sections: {name: string; text: string}[]): boolean {
+  if (text === joinContextSections(sections)) return true;
+  const body = sections.map(section => section.text).join('\n\n')
+    .replace(/<\/system-reminder\s*>/gi, tag => '<\\' + tag.slice(1));
+  const lines = text.split('\n');
+  if (lines.shift() !== '<system-reminder>' || lines.pop() !== '</system-reminder>') return false;
+  const heading = lines.shift();
+  return (heading === 'The following information describes your current session:'
+    || heading === 'The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries.')
+    && lines.shift() === '' && lines.length > 0 && lines.join('\n') === body;
+}
+
 export function decodeBrowserSnapshot(event: SessionEvent, validate: (value: unknown) => BrowserTurnContext): Snapshot | undefined {
   if (event.type !== 'user/message') return;
   // The loop's runtime producer is a structural persisted contract, not part
@@ -58,12 +74,12 @@ export function decodeBrowserSnapshot(event: SessionEvent, validate: (value: unk
     } else {
       sections = source.sections ?? [];
       if (event.data.content.length !== 1 || event.data.content[0]?.type !== 'text'
-        || event.data.content[0].text !== joinContextSections(sections)) return;
+        || !matchesSnapshot(event.data.content[0].text, sections)) return;
     }
     if (!sections.every(section => object(section) && typeof section.name === 'string' && typeof section.text === 'string')) return;
     const section = sections.find(section => section.name === BROWSER_TURN_SECTION);
     if (!section || section.text.length > 262_144) return;
-    payload = JSON.parse(section.text);
+    payload = decodeBrowserModelContext(JSON.parse(section.text));
     if (!object(payload) || payload.schema !== BROWSER_TURN_SCHEMA || !Array.isArray(payload.sources)) return;
     const projected = payload.evidenceProjection === BROWSER_EVIDENCE_PROJECTION;
     if (payload.sources.some(item => !object(item) || (item.textOmitted === true
@@ -102,7 +118,7 @@ export function planBrowserEvidence(agent: Pick<Agent, 'session'>, current: Brow
  */
 export function renderBrowserEvidence(agent: Pick<Agent, 'session'>, current: BrowserTurnPayload, plan: BrowserEvidencePlan,
   validate: (value: unknown) => BrowserTurnContext): string {
-  if (current.sources.length === 0 && !current.linkedSources?.length) return JSON.stringify(current);
+  if (current.sources.length === 0 && !current.linkedSources?.length) return JSON.stringify(projectBrowserModelContext(current));
   const nodes = new Set(agent.session.surface.nodes.map(Number));
   const sources = current.sources.map(source => {
     const witness = plan.get(source.id), event = witness && nodes.has(witness.eventSeq)
@@ -117,8 +133,8 @@ export function renderBrowserEvidence(agent: Pick<Agent, 'session'>, current: Br
     const { text: _text, ...metadata } = source;
     return { ...metadata, textOmitted: true as const, bodyRef: witness };
   });
-  return JSON.stringify({ ...current, evidenceProjection: BROWSER_EVIDENCE_PROJECTION,
-    evidenceNote: 'textOmitted仅表示本消息省略相同节选；bodyRef对应本会话此前实际提供的正文，不代表当前读取权限、整页覆盖或已核实。', sources });
+  return JSON.stringify(projectBrowserModelContext({ ...current, evidenceProjection: BROWSER_EVIDENCE_PROJECTION,
+    evidenceNote: 'textOmitted仅表示本消息省略相同节选；bodyRef对应本会话此前实际提供的正文，不代表当前读取权限、整页覆盖或已核实。', sources }));
 }
 
 /** Recover an omitted projected source from an earlier, directly delivered

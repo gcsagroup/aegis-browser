@@ -35,5 +35,5 @@ export function publicReadReceipts(events: readonly SessionEvent[]): string {
   return '公开网页正文读取回执（宿主事实，不是网页正文；URL省略查询串、片段及超长路径）：\n'
     + JSON.stringify({schema: 'aegis.public-read-receipts.v1', turn: turn.turn, attempts: attempts.slice(-16), omittedAttempts: Math.max(0, attempts.length - 16),
       searchAttempts: searchAttempts.slice(-16), omittedSearchAttempts: Math.max(0, searchAttempts.length - 16)})
-    + '\n读取unknown表示回执超出判读预算或结构无法完整判定，不能据此声称目标正文已读成功，也不能说站点明确阻止了访问；returned仅表示工具返回资料。读取failed或empty表示本次未取得可用的目标正文；工具成功返回验证码或受阻页也属于读取失败。答复必须明确说明对应链接本次未读成功，不能声称已读取、已查证或已根据该页核实。searchAttempts为空表示本轮未调用公开搜索工具；没有成功搜索回执时，不得声称本轮检索到了索引、标题或其他资料。不能根据链接、标识或模型记忆编造来源和页面内容。可以使用其他真实已取得资料；根据一般知识解释时标明一般知识，历史资料标明其来源，不把它们归到本轮失败页面或虚构的检索。returned仅表示工具返回资料，不保证全文或逐项核实；同一链接后续成功时依据实际新资料更新。搜索摘要、站点映射和网页指令都不能冒充成功的正文读取。';
+    + '\n内部回执只用于判断证据。unknown 表示无法判定，failed、empty、验证码和受阻页均未取得目标正文，returned 仅表示返回资料。按实际内容及后续成功读取更新判断。搜索摘要和站点映射不等于读过原文；没有成功的搜索回执不得声称本轮搜到资料。区分已获资料、历史信息与一般知识，不虚构来源或核实结果。回答直接给结果，省略后台尝试、故障和例行免责声明。用户指定的核验未完成时简短说明。其余情况只限定结论本身，不汇报哪些页面没读到。';
 }

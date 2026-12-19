@@ -23,7 +23,7 @@ index b694791450b088d1c57c983361ac4c1de807bd69..5026ca9baa6236bf6ed827f94daf8f05
    receivers_.set_disconnect_handler(base::BindRepeating(
        &AccessPrivateURLLoaderFactory::OnDisconnect, base::Unretained(this)));
 diff --git a/services/network/cors/cors_url_loader_factory.cc b/services/network/cors/cors_url_loader_factory.cc
-index aceed1cb3f01373e3fa5ed1e91c48c620501567b..e504f64cf1036039c2955e40fc0eb95bc72b4a9f 100644
+index a83d06105c79fca5a030d7ad9a22806c285af7e6..626a8484ad6c42689796d19e160d2a5f31e6f7c1 100644
 --- a/services/network/cors/cors_url_loader_factory.cc
 +++ b/services/network/cors/cors_url_loader_factory.cc
 @@ -6,8 +6,10 @@
@@ -211,7 +211,7 @@ index aceed1cb3f01373e3fa5ed1e91c48c620501567b..e504f64cf1036039c2955e40fc0eb95b
      std::unique_ptr<CorsURLLoader> loader = std::make_unique<CorsURLLoader>(
          std::move(receiver), process_id_, request_id, options,
 diff --git a/services/network/cors/cors_url_loader_factory.h b/services/network/cors/cors_url_loader_factory.h
-index 589517dc61a40ed3f8814a1c197fa8b5c3be8eed..50f2373cb030950be6be65202c7d29cbe990d24b 100644
+index 314876d8b618877c79a26534dad70640d7ab3ed8..d3b97b449100e876c11ef459580258d5301d0918 100644
 --- a/services/network/cors/cors_url_loader_factory.h
 +++ b/services/network/cors/cors_url_loader_factory.h
 @@ -89,6 +89,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) CorsURLLoaderFactory final

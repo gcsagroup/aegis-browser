@@ -92,7 +92,7 @@ test('successful-accept cleanup checkpoints the official admitted message; a fai
   const writing = patch(sid, initial, 'hold-for-stop'); await read(await h.post('/bridge/editor/draft/write', writing, view));
   const submission = binding.session.beginSubmission({ mode: 'queue', text: 'hold-for-stop', attachments: [] });
   assert.equal((await binding.session.prompt([{ type: 'text', text: 'hold-for-stop' }], 'queue', undefined, submission.requestId)).ok, true);
-  await waitFor(binding.session, state => state.running && h.model.calls.length === 1);
+  await waitFor(binding.eventSource, () => binding.session.getSnapshot().running && h.model.calls.length === 1, 'generation active before draft cleanup');
   const accept = { sessionId: sid, version: initial.version, revision: writing.revision };
   const release = h.host.on('session/flush', () => { throw new Error('PRIVATE-FLUSH-CANARY'); });
   try {

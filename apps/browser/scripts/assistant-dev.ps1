@@ -178,6 +178,7 @@ $nativeFiles = @(
     'content/browser/renderer_host/navigation_controller_impl.h',
     'content/browser/renderer_host/navigation_request.cc',
     'content/public/browser/BUILD.gn',
+    'content/public/browser/aegis_workpage_input.h',
     'content/public/browser/navigation_controller_with_handles.h',
     'content/public/renderer/window_features_converter.cc',
     'content/public/browser/web_contents_delegate.cc',

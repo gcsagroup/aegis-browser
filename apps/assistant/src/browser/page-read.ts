@@ -59,6 +59,15 @@ export interface BrowserPageReadRequest {
   /** Host-driven read of the exact task-created tab after the main frame is parsed. */
   readonly afterDOMContentLoaded?: true;
 }
+// Presentation of a native snapshot only. Never a new read or input grant.
+export function pageReadMeta(value: BrowserPageReadResult, operation: 'find' | 'read') {
+  const {sourceId, documentId, title, url, capturedAt, view} = value;
+  return {kind: 'aegis-page-read.v1', operation, matchCount: view.matchCount,
+    sourceId, documentId, title, url, capturedAt, offset: view.offset, endOffset: view.endOffset,
+    contentVersion: view.contentVersion, scanTruncated: view.scanTruncated,
+    snippet: Array.from(view.text || view.sections[0]?.title || view.matches[0]?.text || '').slice(0, 240).join('')};
+}
+
 export interface BrowserPageReadResult {
   readonly sourceId: string;
   readonly documentId: string;
@@ -70,8 +79,11 @@ export interface BrowserPageReadResult {
 
 const integer = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+// This validator runs both in the host and when the browser replays tool results.
+const encoder = new TextEncoder();
+const byteLength = (value: string) => encoder.encode(value).byteLength;
 const text = (value: unknown, limit: number): value is string => typeof value === 'string'
-  && Buffer.byteLength(value, 'utf8') <= limit && Buffer.from(value, 'utf8').toString('utf8') === value;
+  && value.length <= limit && value.isWellFormed() && byteLength(value) <= limit;
 
 export function parseBrowserPageReference(value: unknown): BrowserPageReference {
   if (!object(value) || !text(value.documentId, 256) || !value.documentId
@@ -161,7 +173,7 @@ export function parseBrowserPageView(value: unknown, query: BrowserPageQuery): B
     if (matches.length || value.matchCount || value.nextSectionIndex !== null
       || sections.length !== (query.sectionIndex === undefined ? 0 : 1)
       || section && (section.index !== query.sectionIndex || query.offset < section.start || query.offset > section.availableEnd)
-      || value.endOffset !== query.offset + Buffer.byteLength(value.text, 'utf8')) return invalid();
+      || value.endOffset !== query.offset + byteLength(value.text)) return invalid();
     const end = section?.availableEnd ?? total, start = section?.start ?? 0;
     const known = section ? section.end !== null : !value.scanTruncated;
     const limited = section ? section.boundary === 'scan-limit' : value.scanTruncated;
@@ -188,7 +200,7 @@ export function parseBrowserPageView(value: unknown, query: BrowserPageQuery): B
     const before = value.contextBefore;
     if (query.kind !== 'read' || !object(before) || Object.keys(before).length !== 3
       || !integer(before.offset) || before.endOffset !== query.offset || before.offset > query.offset
-      || !text(before.text, MAX_PAGE_CONTEXT_BYTES) || before.offset + Buffer.byteLength(before.text, 'utf8') !== query.offset) return invalid();
+      || !text(before.text, MAX_PAGE_CONTEXT_BYTES) || before.offset + byteLength(before.text) !== query.offset) return invalid();
     contextBefore = Object.freeze({ offset: before.offset, endOffset: query.offset, text: before.text });
   }
   return Object.freeze({ contentVersion: value.contentVersion, totalBytes: total, scanTruncated: value.scanTruncated,

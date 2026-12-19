@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type {Context} from '@deepseek-ai/cordis';
 import type {ImageAttachmentRef} from '@deepseek-ai/dsh-attachment';
 import {defineTool} from '@deepseek-ai/dsh-tools';
@@ -17,7 +18,7 @@ export function installImageTools(ctx:Context){
       const boundary=agent.session.snapshotEvents().findLast(event=>event.type==='turn/start'||event.type==='turn/end');
       return proposed?.hasImages===true&&boundary?.type==='turn/start'&&boundary.data.turn===proposed.turn;
     };
-    agent.ctx.tools.register(defineTool({name:'read_image',
+    registerConditionalTool(agent.ctx, defineTool({name:'read_image',
       description:'按需查看本会话已经提供的图片或历史截图。list列出当前仍保留的图片完整image_id和尺寸，不做视觉推理；占位文字的短hash不是完整ID。observe使用list中的精确image_id和question回答图片细节；不读取其他会话、文件路径或URL。主模型支持图片时返回原图，否则仅在用户已开启本地视觉辅助时返回有损观察，可能较慢或有误。历史截图不是当前网页的新观察，不表示已点击或完成网页操作。',
       parameters:{operation:{type:'string',enum:['list','observe'],required:true},image_id:{type:'string'},question:{type:'string'},offset:{type:'integer'}},
       output:{schema:{type:'object',additionalProperties:false,properties:{result:{type:'string',required:true},image:{type:'object',additionalProperties:false,properties:{
@@ -36,10 +37,12 @@ export function installImageTools(ctx:Context){
         }
         if(args.offset!==undefined||typeof args.image_id!=='string'||!args.image_id||args.image_id.length>256
           ||typeof args.question!=='string'||!args.question.trim()||args.question.length>2000)throw Error('请使用完整的图片ID和不超过2000字的观察问题。');
-        const image=retainedSessionImages(agent).get(args.image_id);
+        // A full digest identifies the same attachment. Only the live session grants access.
+        const id=/^[a-f0-9]{64}$/.test(args.image_id)?'sha256:'+args.image_id:args.image_id;
+        const image=retainedSessionImages(agent).get(id);
         if(!image)throw Error('这张图片不在当前会话仍可读取的材料中。');
         const expected=imageKey(image),validateLive=()=>{
-          exec.signal.throwIfAborted();const current=retainedSessionImages(agent).get(args.image_id!);
+          exec.signal.throwIfAborted();const current=retainedSessionImages(agent).get(id);
           if(!current||imageKey(current)!==expected)throw Error('图片已不在当前会话可读取的材料中，请重新确认。');
         };
         const selection=agent.model.current();if(!selection)throw Error('当前没有可用的模型。');

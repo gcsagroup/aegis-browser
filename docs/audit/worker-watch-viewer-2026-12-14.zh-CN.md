@@ -16,7 +16,7 @@
 | 专用 Worker 同源跳转后的脚本 | en-US,en;q=0.9、设备标识 | fr-FR、自定义标识 |
 | 主文档跨站后在对照页加载上述脚本 | 未对比 | 恢复默认 |
 
-改动在[桌面 0729](../../apps/browser/patches/0729-worker-site-headers.patch)和[Android 0413](../../apps/browser/patches-android/0413-worker-site-headers.patch)。按脚本自身地址取值。脚本跨源重定向会清除前站标识并按新目标重新选择。浏览器可能直接拒绝跨源 Worker，实测完成的是同源脚本跳转及主文档跨站后重新加载，不能推断任意跨源脚本都能运行。也未将初始脚本请求测试扩大为所有 Worker 内发起的网络访问。
+改动在[桌面 0729](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches/0729-worker-site-headers.patch)和[Android 0413](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0413-worker-site-headers.patch)。按脚本自身地址取值。脚本跨源重定向会清除前站标识并按新目标重新选择。浏览器可能直接拒绝跨源 Worker，实测完成的是同源脚本跳转及主文档跨站后重新加载，不能推断任意跨源脚本都能运行。也未将初始脚本请求测试扩大为所有 Worker 内发起的网络访问。
 
 [复验工具](../../apps/browser/scripts/verify-worker-site-headers.py)只使用模拟器、本机临时端口和 .localhost 测试站。先在测试域名选择与设备不同的语言和标识，保持对照域 aegis-control.localhost 未设置例外。执行后关闭测试标签并恢复本站设置。
 
@@ -37,7 +37,7 @@ python3 apps/browser/scripts/verify-worker-site-headers.py --device emulator-558
 
 ## 文件阅读器
 
-[桌面 0730](../../apps/browser/patches/0730-file-viewer-language.patch)、[Android 0414](../../apps/browser/patches-android/0414-file-viewer-language.patch)与 [iOS](../../apps/ios/AegisApp/FilePreviewView.swift)使用同一份阅读器。语言取应用界面偏好，与网页按站点语言分开。提供简中、繁中及英文控件，其它界面语言回退到英文。只翻译预设标签和提示，保留文件名、正文、工作表名称及单元格原文。
+[桌面 0730](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches/0730-file-viewer-language.patch)、[Android 0414](https://github.com/gcsagroup/aegis-browser/blob/1720631c466f318fbda1e4a3a657dab285d7e6f5/apps/browser/patches-android/0414-file-viewer-language.patch)与 [iOS](../../apps/ios/AegisApp/FilePreviewView.swift)使用同一份阅读器。语言取应用界面偏好，与网页按站点语言分开。提供简中、繁中及英文控件，其它界面语言回退到英文。只翻译预设标签和提示，保留文件名、正文、工作表名称及单元格原文。
 
 ## 成品与测试
 

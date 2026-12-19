@@ -606,6 +606,42 @@ TEST(AgentViewportObservationTest, ExistingOutputNodeAndTextBudgetsStillApply) {
   EXPECT_LE(bytes, 128u * 1024u);
 }
 
+TEST(AgentViewportObservationTest, OffscreenBranchDoesNotStarveVisibleSibling) {
+  proto::ContentNode root;
+  auto* previous = root.add_children_nodes();
+  SetViewportVisibility(previous, false);
+  for (size_t i = 0; i < kMaxViewportObservationScanNodes; ++i)
+    SetViewportVisibility(AddText(previous, static_cast<int>(i + 100), "past"), false);
+  SetViewportVisibility(AddText(&root, 42, "now"), true);
+  const auto result = BuildAgentViewportObservationNodes(root);
+  EXPECT_TRUE(result.truncated);
+  EXPECT_TRUE(FindObservationNode(result, 42));
+  EXPECT_FALSE(result.text_target_relations_complete);
+  EXPECT_EQ(Serialize(result).find("past"), std::string::npos);
+}
+
+TEST(AgentViewportObservationTest, DeferredBranchRespectsOrderPrivacyAndVisibleChildren) {
+  proto::ContentNode root;
+  auto* ancestor = root.add_children_nodes();
+  SetViewportVisibility(ancestor, false);
+  auto* nested = ancestor->add_children_nodes();
+  SetViewportVisibility(nested, false);
+  SetViewportVisibility(AddText(nested, 41, "first-visible"), true);
+  SetViewportVisibility(AddText(ancestor, 42, "second-visible"), true);
+  auto* sensitive = AddControl(ancestor, 43, proto::FORM_CONTROL_TYPE_INPUT_PASSWORD);
+  SetViewportVisibility(sensitive, false);
+  SetViewportVisibility(AddText(sensitive, 44, "private-descendant"), true);
+  SetViewportVisibility(AddText(&root, 45, "third-visible"), true);
+  const auto result = BuildAgentViewportObservationNodes(root);
+  const auto payload = Serialize(result);
+  EXPECT_FALSE(result.truncated);
+  EXPECT_NE(payload.find("third-visible"), std::string::npos);
+  EXPECT_LT(payload.find("first-visible"), payload.find("second-visible"));
+  EXPECT_LT(payload.find("second-visible"), payload.find("third-visible"));
+  EXPECT_EQ(payload.find("private-descendant"), std::string::npos);
+  EXPECT_FALSE(FindObservationNode(result, 44));
+}
+
 TEST(AgentViewportObservationTest, ScanBudgetDoesNotSilentlyClaimCompletion) {
   proto::ContentNode root;
   SetViewportVisibility(AddText(&root, 1, "early visible"), true);
