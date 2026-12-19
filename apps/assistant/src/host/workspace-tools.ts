@@ -147,7 +147,10 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       await provider.workspaceGesture!({sessionId:session,requestId:rid as SessionRequestId,workspaceControlEpoch:epoch,signal:exec.signal},args.target_id,args.target_stamp,gesture);
       return JSON.stringify({operation:args.operation,targetId:args.target_id,dispatch:'sent',effect:'unverified'});
     },
-  }),{when:({agent})=>actionsAvailable(agent.id)&&!!provider.workspaceScreenshotAvailable?.(agent.id,claimed()!)});
+  }),{when:({agent})=>{
+    const rid=claimed();
+    return !!rid&&actionsAvailable(agent.id)&&!!provider.workspaceScreenshotAvailable?.(agent.id,rid);
+  }});
   const hoverAvailable = (sid: string) => {const rid = claimed(); return !!rid && actionsAvailable(sid)
     && provider.workspaceHoverAvailable?.(sid, rid) === true;};
   // Native can retire a ref when another tab is observed, even if neither URL

@@ -272,7 +272,10 @@ export function installFirecrawlPolicy(ctx: Context, tools: readonly FirecrawlTo
     for (const [url,entry] of tails) {
       state.excerpts.delete(url);
       if (entry.tail || entry.readPublicCopy) state.excerpts.set(url,entry);
-      if (state.excerpts.size > MAX_RECOVERY_SOURCES) state.excerpts.delete(state.excerpts.keys().next().value!);
+      if (state.excerpts.size > MAX_RECOVERY_SOURCES) {
+      const oldest = state.excerpts.keys().next();
+      if (!oldest.done) state.excerpts.delete(oldest.value);
+    }
     }
   });
   ctx.on('tools/post-execute', async (exec, result, next) => {

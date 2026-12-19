@@ -92,7 +92,10 @@ export function workspacePopupIndex(){
     }
     pages.delete(targetId);
     if(ids.size){
-      if(pages.size>=32)pages.delete(pages.keys().next().value!);
+      if(pages.size>=32){
+      const oldest=pages.keys().next();
+      if(!oldest.done)pages.delete(oldest.value);
+    }
       pages.set(targetId,{session,epoch,stamp:targetStamp,ref:action.ref,ids});
       turns.set(turn,pages);
     }
@@ -115,8 +118,9 @@ export function workspacePopupIndex(){
       after.action.status!=='observed'||!after.action.inputStopped)return;
     const hash=prior.links.get(q.nodeId);
     const nodes=after.action.nodes.filter(n=>n.node_id===q.nodeId);
-    if(!hash||nodes.length!==1||anchor(nodes[0]!)!==hash)return;
-    const url=nodes[0]!.text;
+    const [node]=nodes;
+    if(!hash||nodes.length!==1||!node||anchor(node)!==hash)return;
+    const url=node.text;
     if(typeof url!=='string'||!requestedDestination(after,url))return;
     return {source:'reobserved-anchor',dispatchScope:'alternative-navigation',dispatch:'not-dispatched',
       ...destinations(after,url)};

@@ -90,7 +90,7 @@ test(`refused ${failureCode} ${operation} supplies fresh observation without rep
   const refusal=first.find(e=>e.type==='tool/result');assert.ok(refusal&&refusal.type==='tool/result');
   assert.equal(refusal.data.message.isError,true,'the refused input remains a formal error');
   assert.equal(refusal.data.error?.code,failureCode);
-  assert.match(refusal.data.message.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'),new RegExp(`"nativeError":\\{"code":"${failureCode}","delivery":"refused"`));
+  assert.ok(refusal.data.message.content.filter(b=>b.type==='text').map(b=>b.text).join('\n').includes(`"nativeError":{"code":"${failureCode}","delivery":"refused"`));
   assert.match(refusal.data.message.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'),/"nextObservation"/,'the correction opportunity must contain real fresh observation, not only tell the model to obtain one');
   assert.equal(applied,1,'only the subsequent model-selected corrected input may execute');
   assert.deepEqual(operations,['refused-'+operation,'list','observe',operation,'observe']);

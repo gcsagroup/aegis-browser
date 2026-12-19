@@ -49,8 +49,8 @@ async function resolve(page:Page,node:number){
 }
 export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Record<string,unknown>,signal:AbortSignal,live:()=>Promise<boolean>,finish:()=>Promise<{inputStopped:boolean;acknowledged:boolean;pageAlerts?:readonly WorkspaceDialog[]}>,cu?:import("./workpage-cu.ts").Click,workpageId=cu?.target??"workpage"){
   let dispatched=false,completed=false,moved=false;
-  const interrupted=Promise.withResolvers<void>();
-  const dialog=()=>interrupted.resolve();
+  const interrupted=Promise.withResolvers<undefined>();
+  const dialog=()=>{interrupted.resolve(undefined);};
   page.on('dialog',dialog);
   const timer=setTimeout(dialog,5500);
   const guard=async<T>(op:Promise<T>)=>Promise.race([op,interrupted.promise.then(()=>{throw Error('Input interrupted')})]);

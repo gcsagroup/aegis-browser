@@ -307,7 +307,8 @@ test('the advertised map contract agrees with actual public MCP dispatch', {time
     assert.doesNotMatch(map.description,/may omit|firecrawl_crawl/);
     const fields=map.parameters.properties as Record<string,Record<string,unknown>>;
     assert.ok((map.parameters.required as string[]).includes('url'));
-    const pattern=new RegExp(String(fields.url!.pattern));
+    const pattern=/^[Hh][Tt][Tt][Pp][Ss]?:[/][/]/;
+    assert.equal(fields.url?.pattern, '^[Hh][Tt][Tt][Pp][Ss]?://');
     assert.ok(pattern.test(url)&&pattern.test('http://example.com')&&!pattern.test('example.com/path'));
     assert.equal(fields.limit!.type,'integer');
     assert.equal(fields.limit!.minimum,1);

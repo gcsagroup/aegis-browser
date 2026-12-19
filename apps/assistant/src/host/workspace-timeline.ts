@@ -31,10 +31,19 @@ export function workspaceTimeline(requestId: string, epoch: string | undefined, 
   emit('start', {target:'targetId' in query ? label(query.targetId) : undefined});
   return {
     receipt(result:WorkspaceResult) {
-      if ('navigation' in result) return emit('receipt', {dispatch:result.dispatch, navigation:result.navigation.status,
+      if ('navigation' in result) {
+        emit('receipt', {dispatch:result.dispatch, navigation:result.navigation.status,
         presentation:result.presentation.status, target:label(result.targetId), child:label(result.createdTabId)});
-      if (result.operation !== 'action') return emit('receipt', {target:result.operation==='read'?label(result.sourceId):undefined});
-      if (!('action' in result)) return emit('receipt', {dispatch:result.dispatch, code:code(result.failureCode)});
+        return;
+      }
+      if (result.operation !== 'action') {
+        emit('receipt', {target:result.operation==='read'?label(result.sourceId):undefined});
+        return;
+      }
+      if (!('action' in result)) {
+        emit('receipt', {dispatch:result.dispatch, code:code(result.failureCode)});
+        return;
+      }
       const action=result.action;
       emit('receipt', {status:action.status, code:code(action.failureCode), child:label(action.createdTabId),
         document:label(result.documentId), currentDocument:label(result.page?.documentId??undefined), inputStopped:action.inputStopped});

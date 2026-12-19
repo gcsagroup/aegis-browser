@@ -40,8 +40,9 @@ export class WorkpageObserver {
   async input(target:string,url:string,signal:AbortSignal){
     const connection=new WorkpageObserver(this.endpoint,this.portFile,this.transport);
     const close=()=>connection.pending?.then(browser=>browser.close()).catch(()=>{});
-    signal.addEventListener('abort',close,{once:true});
-    const dispose=()=>{signal.removeEventListener('abort',close);return close()};
+    const onAbort=()=>{void close();};
+    signal.addEventListener('abort',onAbort,{once:true});
+    const dispose=()=>{signal.removeEventListener('abort',onAbort);return close()};
     try {
       const page=await connection.boundPage(target,url,signal);
       const browser=page?.context().browser();
@@ -55,7 +56,7 @@ export class WorkpageObserver {
   async boundPage(target:string,url:string,signal:AbortSignal){
     signal.throwIfAborted();
     const canceled=Promise.withResolvers<undefined>();
-    const stop=()=>canceled.resolve(undefined);
+    const stop=()=>{canceled.resolve(undefined);};
     signal.addEventListener('abort',stop,{once:true});
     try{return await Promise.race([this.resolveTarget(target,url,signal),canceled.promise]);}
     finally{signal.removeEventListener('abort',stop);}
@@ -102,7 +103,7 @@ export class WorkpageObserver {
   async measure(target:string,action:BrowserActionResult,signal:AbortSignal){
     signal.throwIfAborted();
     const canceled=Promise.withResolvers<undefined>();
-    const stop=()=>canceled.resolve(undefined);
+    const stop=()=>{canceled.resolve(undefined);};
     signal.addEventListener('abort',stop,{once:true});
     try{return await Promise.race([this.inspect(target,action,signal),canceled.promise]);}
     finally{signal.removeEventListener('abort',stop);}

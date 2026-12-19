@@ -12,10 +12,10 @@ export function publicMapSchema(schema: ToolSchema): ToolSchema {
   if (schema.name !== PUBLIC_MAP) return schema;
   const {properties, required} = schema.parameters;
   if (!properties || typeof properties !== 'object' || Array.isArray(properties)) return schema;
-  const fields = {...properties} as Record<string, unknown>;
+  const fields = Object.fromEntries(Object.entries(properties).filter(
+    ([key]) => !PRIVATE_OPTIONS.some(option => option === key))) as Record<string, unknown>;
   const url = fields.url;
   if (!url || typeof url !== 'object' || Array.isArray(url)) return schema;
-  for (const key of PRIVATE_OPTIONS) delete fields[key];
   fields.url = {pattern:'^[Hh][Tt][Tt][Pp][Ss]?://', ...url,
     maxLength:'maxLength' in url && typeof url.maxLength === 'number' ? Math.min(url.maxLength, MAX_URL_CHARS) : MAX_URL_CHARS};
   const limit = fields.limit;

@@ -27,15 +27,15 @@ export function assertAssistantRuntimeIntegrity(appPackage: URL, mode: 'host'|'b
       ['@deepseek-ai/dsh-token-meter',require.resolve('@deepseek-ai/dsh-token-meter')],
       ['@deepseek-ai/dsh-compaction-basic',require.resolve('@deepseek-ai/dsh-compaction-basic')],
     ]);
-    for(const name of runtimePaths.keys()) {
+    for(const [name,entryPath] of runtimePaths) {
       const entry=contract.packages.find(value=>value.name===name);
       if(!entry||entry.version!=='0.3.0-rc.2'||manifest.dependencies[name]!==entry.version||!Array.isArray(entry.files)) fail();
       const packagePath=require.resolve(name+'/package.json');
       if(JSON.parse(readFileSync(packagePath,'utf8')).version!==entry.version) fail();
       const runtime=entry.files.filter(file=>file.runtime);
-      const paths = [runtimePaths.get(name)!];
+      const paths = [entryPath];
       if(name==='@deepseek-ai/dsh-tools') paths.push(require.resolve('@deepseek-ai/dsh-tools/pipeline'),
-        resolve(dirname(paths[0]!), 'shared-DQyaYz78.js'));
+        resolve(dirname(entryPath), 'shared-DQyaYz78.js'));
       if(runtime.length!==paths.length || paths.some(path => !runtime.some(file =>
         resolve(dirname(packagePath),file.path)===path && file.sha256===hash(path)))) fail();
       if(mode==='build') {

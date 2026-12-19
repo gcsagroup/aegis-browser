@@ -72,7 +72,7 @@ export async function sample(page:Page,rows:Candidate[],url:string,signal:AbortS
   if(!frame||signal.aborted||page.url()!==url||frame.boxes.length!==rows.length)return null;
   const budget=AbortSignal.any([signal,AbortSignal.timeout(150)]);
   const pending=Promise.withResolvers<null>();
-  const stop=()=>pending.resolve(null);
+  const stop=()=>{pending.resolve(null);};
   budget.addEventListener('abort',stop,{once:true});
   try{return await Promise.race([matchHits(page,rows,url,frame,budget).catch(()=>null),pending.promise]);}
   finally{budget.removeEventListener('abort',stop);}
