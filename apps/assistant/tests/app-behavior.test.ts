@@ -304,7 +304,7 @@ test('an observed later turn retires a previous live error in another sidebar wi
   for (const page of [first, second]) {
     await page.wait(async () => page.button('stop').hidden && (await h.events(id)).filter(e => e.type === 'turn/end').length === 3
       && [...page.element('messages').querySelectorAll<HTMLElement>('.turn-notice')].filter(node => !node.hidden && node.textContent?.trim()).length === 2
-      && page.element('status').classList.contains('error'), 'fresh failure is still reported', true);
+      && !page.element('status').classList.contains('error') && !page.element('status').textContent, 'fresh failure appears only at its turn in both sidebars', true);
     for (const notice of [...page.element('messages').querySelectorAll<HTMLElement>('.turn-notice')].filter(node => !node.hidden))
       assert.match(notice.textContent!, /拒绝了访问/);
   }
@@ -338,7 +338,10 @@ test('input and output limits remain distinct across official delivery, copy and
     await page.wait(async () => page.button('stop').hidden && expected[turn - 1]!.test(page.element('messages').querySelectorAll('.turn-notice')[turn - 1]?.textContent ?? '')
       && (await h.events(id)).some(event => event.type === 'turn/end' && event.data.turn === turn), `limit turn ${turn}`, true);
     assert.doesNotMatch(page.dom.window.document.body.textContent!, /PRIVATE/);
-    if (turn === 1) assert.equal(page.element('status').textContent, '这轮回答未能完成。', 'unpositioned live status cannot prescribe a retry or borrow a turn code');
+    if (turn === 1) {
+      assert.equal(page.element('messages').querySelector<HTMLElement>('.turn-notice')!.hidden, false);
+      assert.equal(page.element('status').textContent, '', 'the same context failure must not be repeated above the composer');
+    }
   }
   const notices = () => [...page.element('messages').querySelectorAll('.turn-notice')].map(element => element.textContent);
   assert.match(notices()[0]!, /上下文空间/); assert.match(notices()[1]!, /可能不完整/); assert.match(notices()[2]!, /未返回文字回答/);
