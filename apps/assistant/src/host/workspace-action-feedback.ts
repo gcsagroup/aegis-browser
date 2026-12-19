@@ -10,11 +10,12 @@ interface WorkspaceObservationRecovery {
 }
 
 async function observationInvalidated(provider:BrowserContextProvider,request:BrowserContextPreparation,current:()=>boolean) {
+  const live=()=>current()&&!request.signal.aborted;
   if (request.workspaceControlEpoch) {
-    if (!current() || request.signal.aborted) return 'request-ended';
+    if (!live()) return 'request-ended';
     try {
       const control=await provider.workspaceControl?.(request);
-      if (!current() || request.signal.aborted) return 'request-ended';
+      if (!live()) return 'request-ended';
       if (control?.phase==='human') return 'workspace-human-controlled';
       if (control?.phase!=='assistant' || control.epoch!==request.workspaceControlEpoch) return 'control-changed';
     } catch { return 'control-check-failed'; }
@@ -25,22 +26,24 @@ async function observationInvalidated(provider:BrowserContextProvider,request:Br
  * exception is not a receipt: callers retain its original code and delivery. */
 export async function observeWorkspaceTarget(provider:BrowserContextProvider,request:BrowserContextPreparation,
   targetId:string,current:()=>boolean,page?:WorkspacePage):Promise<WorkspaceObservationRecovery>{
+  const aborted=()=>request.signal.aborted;
+  const live=()=>!aborted()&&current();
   const unavailable=(code:string)=>({observationError:{code}});
-  if(request.signal.aborted||!current())return unavailable('request-ended');
+  if(!live())return unavailable('request-ended');
   try{
     const control=await provider.workspaceControl?.(request);
-    if(request.signal.aborted||!current())return unavailable('request-ended');
+    if(!live())return unavailable('request-ended');
     if(control?.phase==='human')return unavailable('workspace-human-controlled');
     if(control&&(control.phase!=='assistant'||control.epoch!==request.workspaceControlEpoch))return unavailable('control-changed');
     if(!provider.workspace)return unavailable('unavailable');
     if(!page){
       const listed=await provider.workspace(request,{operation:'list'});
-      if(request.signal.aborted||!current())return unavailable('request-ended');
+      if(!live())return unavailable('request-ended');
       page=listed.operation==='list'?listed.pages.find(candidate=>candidate.targetId===targetId):undefined;
     }
     if(!page||page.targetId!==targetId||!page.documentId)return unavailable('stale-document');
     const fresh=await provider.workspace(request,{operation:'action',targetId:page.targetId,targetStamp:page.targetStamp,query:{operation:'observe'}});
-    if(request.signal.aborted||!current())return unavailable('request-ended');
+    if(!live())return unavailable('request-ended');
     if(fresh.operation!=='action'||!('action'in fresh)||fresh.action.status!=='observed'||fresh.action.inputStopped!==true
       ||fresh.targetId!==page.targetId||fresh.targetStamp!==page.targetStamp||fresh.documentId!==page.documentId
       ||fresh.action.documentId!==page.documentId||fresh.action.sourceId!==page.targetId||fresh.action.url!==page.url||!fresh.action.ref)return unavailable('stale-document');
@@ -53,7 +56,7 @@ export async function observeWorkspaceTarget(provider:BrowserContextProvider,req
     // Only the sampled control state above is evidence of a handoff.
     if(error instanceof NativeChannelError&&error.code==='control-changed')
       return unavailable('observation-guard-rejected');
-    return unavailable(error instanceof NativeChannelError?error.code:request.signal.aborted?'request-ended':'unavailable');
+    return unavailable(error instanceof NativeChannelError?error.code:aborted()?'request-ended':'unavailable');
   }
 }
 
@@ -75,7 +78,10 @@ async function otherPagesAfterUncertainClick(provider:BrowserContextProvider,req
     const pages=list.pages.filter(p=>p.targetId!==source.targetId && p.documentId && !p.browserErrorPage);
     // Keep the snapshot complete or omit it. Never truncate URLs or imply a partial list is exhaustive.
     return pages.length && Buffer.byteLength(JSON.stringify(pages)) <= 8192 ? pages : undefined;
-  } catch { return 'inventory-unavailable'; }
+  } catch {
+    if (!live()) return 'request-ended';
+    return 'inventory-unavailable';
+  }
 }
 
 /** Follow-up facts belong to this tool execution. They never replace its
@@ -128,6 +134,8 @@ export async function observeAfterWorkspaceAction(provider:BrowserContextProvide
     :action.status==='document-changed'?'Native 已报告文档变化；后续使用新观察的页面身份和引用。'
     :action.status==='not-applied'?'本次请求的改变未应用。可依据新观察调整参数或目标。'
     :'该操作需要用户完成。';
+  const aborted=()=>request.signal.aborted;
+  const live=()=>!aborted()&&current();
   const unavailable=(code:string)=>({...receipt,observationError:{code},
     feedback:feedback+' 后续观察未完成，原动作回执保持原样；不能据此宣布成功或自动重试输入。'});
   // A blocking page dialog suspends renderer reads. Return the actual input
@@ -156,7 +164,7 @@ export async function observeAfterWorkspaceAction(provider:BrowserContextProvide
   if(recovery.nextObservation){
     const others=query.operation==='click' && action?.status==='unknown' && !denied && !action.inputStopped
       ? await otherPagesAfterUncertainClick(provider,request,recovery.nextObservation,current) : undefined;
-    if (!current() || request.signal.aborted) return unavailable('request-ended');
+    if (!live()) return unavailable('request-ended');
     if (typeof others==='string') return unavailable(others);
     const after=recovery.nextObservation;
     if(windowRequest && appliedClick && 'action' in result && result.action.inputStopped &&

@@ -7,7 +7,7 @@ import type {ToolExecution,ToolExecutionResult} from '@deepseek-ai/dsh-tools';
 import type {ContentBlock} from '@deepseek-ai/dsh-llm';
 
 const listCall='browser_workspace（参数 {"operation":"list"}）';
-const actionFields:Readonly<Record<string,{required:readonly string[];optional?:readonly string[]}>>={
+const actionFields:Readonly<Partial<Record<string,{required:readonly string[];optional?:readonly string[]}>>>={
   observe:{required:['operation','target_id','target_stamp']},
   click:{required:['operation','target_id','target_stamp','ref','node_id'],optional:['button','click_count']},
   drag:{required:['operation','target_id','target_stamp','ref','node_id','to_node_id']},
@@ -22,21 +22,22 @@ export function workspaceActionArguments(args:unknown):string|undefined{
   const visual=(args.operation==='click'||args.operation==='fill')&&('image_ref'in args||'x'in args||'y'in args);
   const spec=visual?{required:['operation','target_id','target_stamp','image_ref','x','y',...args.operation==='fill'?['text']:[]],optional:[]}:actionFields[args.operation];
   if(!spec)return;
-  const record=args as Record<string,unknown>,allowed=[...spec.required,...spec.optional??[]];
-  const missing=spec.required.filter(key=>record[key]===undefined);
-  const extra=Object.keys(record).filter(key=>record[key]!==undefined&&!allowed.includes(key));
+  const fields=new Set(Object.entries(args).filter(([,v])=>v!==undefined).map(([key])=>key));
+  const allowed=[...spec.required,...spec.optional??[]];
+  const missing=spec.required.filter(key=>!fields.has(key));
+  const extra=[...fields].filter(key=>!allowed.includes(key));
   return `${args.operation}${missing.length?` 缺少参数：${missing.join('、')}。`:''}${extra.length?` 不接受参数：${extra.slice(0,8).map(key=>key.slice(0,64)).join('、')}。`:''}`
     +`只接受 ${allowed.join('、')}。身份和 ref 使用真实回执；修正参数后可再次调用，不改变权限。`
     +(args.operation==='scroll'?'direction 为 up/down/left/right，amount 为 1–2000 的整数 DIP。':'');
 }
-const parameterHelp:Readonly<Record<string,string>>={
+const parameterHelp=new Map(Object.entries({
   open:'open 只接受 operation、url；url 使用完整 HTTP(S) 地址，不传 query、target_id 或 target_stamp。',
   list:`list 是 browser_workspace 的 operation 值，不是独立工具；调用 ${listCall}，不传 url、目标或 query。`,
   adopt_current:'adopt_current 只接受 operation；候选由本轮 Native 冻结，不自行传目标或网址。',
   read:`read 需要 operation、target_id、target_stamp，可选 query；query 使用 kind 和 offset，仅 find 需要 text、可带 headingsOnly；read 和 outline 可带 sectionIndex，outline 的 offset 为 0。contentVersion 取回执中的完整版本。目标身份取真实回执或通过 ${listCall} 获取。`,
   navigate:`navigate 需要 operation、target_id、target_stamp、完整 HTTP(S) url，不传 query。目标身份取真实回执或通过 ${listCall} 获取。`,
   show:'show 需要 operation、target_id、target_stamp，不传 url 或 query；只用于用户明确要求切到该标签时。',
-};
+}));
 /** This also covers SDK schema failures before execute. Append only field
  * guidance; the original error, policy text, flags and metadata remain SDK-owned. */
 export function workspaceArgumentFeedback(exec:Pick<Readonly<ToolExecution>,'arguments'>&Partial<Pick<Readonly<ToolExecution>,'name'>>,result:Readonly<ToolExecutionResult>):ContentBlock[]|undefined {
@@ -46,7 +47,7 @@ export function workspaceArgumentFeedback(exec:Pick<Readonly<ToolExecution>,'arg
   const operation=args.operation;
   if(typeof operation!=='string')return;
   const help=exec.name==='browser_workspace_action'?workspaceActionArguments(args)
-    :Object.hasOwn(parameterHelp,operation)?parameterHelp[operation]:undefined;if(!help)return;
+    :parameterHelp.get(operation);if(!help)return;
   return [...result.content,{type:'text',text:'\n参数结构：'+help}];
 }
 
@@ -95,10 +96,11 @@ async function inspectCandidates(provider:WorkspaceInspector,request:BrowserCont
   if(!epoch||!provider.workspaceControl||!provider.workspace||request.signal.aborted||!current())return;
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(500)]);
   const bounded={...request,signal};
+  const live=()=>!signal.aborted&&current();
   const owns=async()=>{
-    if(signal.aborted||!current())return false;
+    if(!live())return false;
     const state=await provider.workspaceControl?.(bounded);
-    return state?.phase==='assistant'&&state.epoch===epoch&&!signal.aborted&&current();
+    return state?.phase==='assistant'&&state.epoch===epoch&&live();
   };
   try{
     if(!await owns())return;
@@ -106,7 +108,7 @@ async function inspectCandidates(provider:WorkspaceInspector,request:BrowserCont
     if(list.operation!=='list')return;
     const pages=list.pages.filter(page=>page.targetId===targetId);
     if(pages.length>1)return;
-    return {page:pages[0],empty:list.pages.length===0,owns,bounded};
+    return {page:pages.at(0),empty:list.pages.length===0,owns,bounded};
   }catch{return;}
 }
 

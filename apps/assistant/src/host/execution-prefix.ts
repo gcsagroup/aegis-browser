@@ -5,7 +5,7 @@ function beforeLastGroup(messages:unknown[]) {
   let i = messages.length - 1;
   const replies = new Set<string>();
   for (; i > 0; --i) {
-    const m = messages[i];
+    const m = messages.at(i);
     if (!row(m)) return;
     if (m.role === 'user' && !replies.size) return i;
     if (m.role === 'assistant' && replies.size && Array.isArray(m.tool_calls)
@@ -24,14 +24,14 @@ export function positionExecutionEvidence(route:unknown,header:unknown,payload:u
     || !Array.isArray(header.content) || !row(payload) || !Array.isArray(payload.messages)) return payload;
   const sections = header.source.sections.filter(s=>row(s) && s.name === 'aegis.workspace-open-evidence' && s.state === 'active');
   const index = sections[0]?.contentIndex;
-  if (sections.length !== 1 || !Number.isSafeInteger(index)) return payload;
+  if (sections.length !== 1 || !Number.isSafeInteger(index) || index < 0) return payload;
   const blocks = header.content;
   const messages:unknown[] = payload.messages;
   const first = messages[0], at = beforeLastGroup(messages);
   if (!at || at < 2 || !row(first) || first.role !== 'system' || !blocks.every(b=>row(b) && b.type === 'text' && typeof b.text === 'string')
     || messages.slice(1).some(m=>row(m) && (m.role==='system' || m.role==='developer'))) return payload;
   const parts:string[] = blocks.map(b=>b.text);
-  const evidence = parts[index];
+  const evidence = parts.at(index);
   const stable = parts.filter((_,i)=>i!==index).join('\n\n').trim();
   if (!stable || !evidence || first.content !== parts.join('\n\n').trim()) return payload;
   // Keep the original role and a single snapshot. Never split a tool batch or

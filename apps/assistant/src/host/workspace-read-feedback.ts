@@ -1,11 +1,16 @@
 import {pageReadMeta,type BrowserPageQuery,type BrowserPageSection} from '../browser/page-read.ts';
 import type {WorkspaceReadResult} from '../browser/workspace.ts';
 
+function isRead(value:unknown):value is WorkspaceReadResult {
+  return !!value && typeof value==='object' && 'operation' in value && value.operation==='read'
+    && 'view' in value && !!value.view && typeof value.view==='object';
+}
+
 export function workspaceReadMeta(value:string,target:string|undefined,kind?:string) {
   if (!target || (kind !== undefined && kind !== 'read')) return null;
   try {
-    const page:WorkspaceReadResult = JSON.parse(value);
-    if (page.operation !== 'read' || page.sourceId !== target || !page.view.text.trim()) return null;
+    const page:unknown = JSON.parse(value);
+    if (!isRead(page) || page.sourceId !== target || !page.view.text.trim()) return null;
     return pageReadMeta(page,'read');
   } catch { return null; }
 }
@@ -17,9 +22,10 @@ export function sectionReadQuery(section:BrowserPageSection,contentVersion:strin
 /** Model-only projection of native-client's validated snapshot. A section
  * locator cannot grant access or advance the target to another document. */
 export function workspaceReadFeedback(value:string,kind?:string,target?:{target_id?:string;target_stamp?:string}):string {
-  let page:WorkspaceReadResult;
-  try { page=JSON.parse(value); } catch { return value; }
-  if(page?.operation!=='read' || !Array.isArray(page.view?.sections))return value;
+  let parsed:unknown;
+  try { parsed=JSON.parse(value); } catch { return value; }
+  if(!isRead(parsed) || !Array.isArray(parsed.view.sections))return value;
+  let page=parsed;
   // A successful read attests the requested snapshot, never a previous tab's controls.
   if(target?.target_id && target.target_id===page.sourceId && target.target_stamp){
     const observeQuery={target_id:page.sourceId,target_stamp:page.refreshedTargetStamp ?? target.target_stamp};

@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import type {Browser, Page} from 'playwright-core';
 import type {BrowserActionResult} from './actions.ts';
 
@@ -36,9 +37,9 @@ export function checkTextGeometry(body: HTMLElement, candidates: string[]) {
 export class WorkpageObserver {
   private pending?:Promise<Browser>;
   private ids=new WeakMap<Page,string>();
-  constructor(private readonly endpoint:string,private readonly portFile:string, private readonly transport?: import('playwright-core').ConnectOverCDPTransport){}
+  constructor(private readonly endpoint:string,private readonly profileRoot:string, private readonly transport?: import('playwright-core').ConnectOverCDPTransport){}
   async input(target:string,url:string,signal:AbortSignal){
-    const connection=new WorkpageObserver(this.endpoint,this.portFile,this.transport);
+    const connection=new WorkpageObserver(this.endpoint,this.profileRoot,this.transport);
     const close=()=>connection.pending?.then(browser=>browser.close()).catch(()=>{});
     const onAbort=()=>{void close();};
     signal.addEventListener('abort',onAbort,{once:true});
@@ -64,8 +65,9 @@ export class WorkpageObserver {
   private async resolveTarget(target:string,url:string,signal:AbortSignal){
     const browser=await (this.pending??=this.connect().catch(error=>{this.pending=undefined;throw error;}));
     signal.throwIfAborted();
-    const context=browser.contexts()[0];
-    for(const page of context?.pages()??[]){
+    const context=browser.contexts().at(0);
+    if(!context)return;
+    for(const page of context.pages()){
       signal.throwIfAborted();
       if(page.url()!==url)continue;
       let id=this.ids.get(page);
@@ -86,7 +88,7 @@ export class WorkpageObserver {
       for(const context of browser.contexts())context.on('dialog',()=>{});
       return browser;
     }
-    const [port,path]=(await readFile(this.portFile,'utf8')).trim().split(/\r?\n/);
+    const [port,path]=(await readFile(join(this.profileRoot,'DevToolsActivePort'),'utf8')).trim().split(/\r?\n/);
     if(!/^[1-9]\d{0,4}$/.test(port)||!/^\/devtools\/browser\/[a-f0-9-]{36}$/i.test(path))throw Error('Invalid local browser identity');
     const local=new URL(this.endpoint);
     if(!['127.0.0.1','[::1]'].includes(local.hostname)||local.protocol!=='http:'||local.port!==port)

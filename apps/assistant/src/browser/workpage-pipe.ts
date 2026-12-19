@@ -13,8 +13,9 @@ export function workpagePipe(lease:{workspace(query:Readonly<Record<string,unkno
   const id=randomUUID();
   const queue:object[]=[];
   let closed=false,begin=true,busy=false,timer:NodeJS.Timeout|undefined;
+  const isClosed=()=>closed;
   const close=()=>{
-    if(closed)return;
+    if(isClosed())return;
     closed=true;
     signal.removeEventListener('abort',close);
     clearTimeout(timer);
@@ -42,12 +43,12 @@ export function workpagePipe(lease:{workspace(query:Readonly<Record<string,unkno
       if(Buffer.byteLength(JSON.stringify(query))>384*1024)throw Error('Oversized input');
       begin=false;
       const reply=await lease.workspace({...scope,query},signal);
-      if(closed)return;
+      if(isClosed())return;
       if(!reply||typeof reply!=='object'||!('batch' in reply)||!Array.isArray(reply.batch))throw Error('Missing CDP reply');
       // Let frame initialization complete before delivering the next CDP
       // event, exactly as independent transport messages would arrive.
       for(const message of reply.batch){
-        if(closed)break;
+        if(isClosed())break;
         if(mouseSession && message?.sessionId===mouseSession){
           if(message.method==='Page.windowOpen'){
             const params=message.params;
@@ -61,12 +62,12 @@ export function workpagePipe(lease:{workspace(query:Readonly<Record<string,unkno
     }catch{close();}
     finally{
       busy=false;
-      if(!closed)timer=setTimeout(()=>void pump(),queue.length?0:12);
+      if(!isClosed())timer=setTimeout(()=>void pump(),queue.length?0:12);
     }
   };
   const pipe:ConnectOverCDPTransport={
     send(message){
-      if(closed)return;
+      if(isClosed())return;
       if(queue.length>=128){close();return;}
       queue.push(message);
       clearTimeout(timer);

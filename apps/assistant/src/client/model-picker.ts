@@ -381,11 +381,12 @@ export function createModelPicker(options: {
     if (disposed || !binding || !needsConfiguration()) return;
     stopSetupWatch();
     const owner = binding;
+    const watching = () => !disposed && owner === binding && needsConfiguration();
     const until = Date.now() + 120_000;
     const check = async () => {
-      if (disposed || owner !== binding || !needsConfiguration()) return;
+      if (!watching()) return;
       if (document.visibilityState !== 'hidden') await load(true);
-      if (!disposed && owner === binding && !failure && needsConfiguration() && Date.now() < until && setupTimer === ticket)
+      if (watching() && !failure && Date.now() < until && setupTimer === ticket)
         setupTimer = ticket = window.setTimeout(() => { void check(); }, 2000);
     };
     let ticket = window.setTimeout(() => { void check(); }, 2000);

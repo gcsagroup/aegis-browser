@@ -47,9 +47,12 @@ function matchesSnapshot(text: string, sections: {name: string; text: string}[])
   if (text === joinContextSections(sections)) return true;
   const body = sections.map(section => section.text).join('\n\n')
     .replace(/<\/system-reminder\s*>/gi, tag => '<\\' + tag.slice(1));
-  const suffix = '\n\n' + body + '\n</system-reminder>';
-  return text === '<system-reminder>\nThe following information describes your current session:' + suffix
-    || text === '<system-reminder>\nThe following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries.' + suffix;
+  const header = '<system-reminder>\nThe following information describes your current session';
+  const footer = '\n</system-reminder>';
+  if (!text.startsWith(header) || !text.endsWith(footer)) return false;
+  const inner = text.slice(header.length, -footer.length);
+  return [':', '. It replaces earlier versions of this context, including any retained in conversation summaries.']
+    .some(ending => inner === [ending, body].join('\n\n'));
 }
 
 export function decodeBrowserSnapshot(event: SessionEvent, validate: (value: unknown) => BrowserTurnContext): Snapshot | undefined {

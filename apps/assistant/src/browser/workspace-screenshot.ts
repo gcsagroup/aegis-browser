@@ -44,7 +44,15 @@ export function readWorkspaceScreenshotPresentation(value:unknown,content:readon
     if(!object(meta)||Object.keys(meta).length!==3||meta.kind!=='aegis-workspace-screenshot-result'||meta.version!==1
       ||!object(meta.receipt)||meta.receipt.kind!=='local-observation'||!object(value))return;
     const receipt=meta.receipt,proof=readWorkspaceScreenshotReceipt(receipt,content);
-    if(!proof||['operation','targetId','targetStamp','sourceId','documentId','url','capturedAt','kind'].some(key=>value[key]!==receipt[key])
+    if(!proof||
+      value.operation!==receipt.operation
+      ||value.targetId!==receipt.targetId
+      ||value.targetStamp!==receipt.targetStamp
+      ||value.sourceId!==receipt.sourceId
+      ||value.documentId!==receipt.documentId
+      ||value.url!==receipt.url
+      ||value.capturedAt!==receipt.capturedAt
+      ||value.kind!==receipt.kind
       ||!object(value.visualObservation)||Object.keys(value.visualObservation).length!==1
       ||!object(receipt.visualObservation)||value.visualObservation.text!==receipt.visualObservation.text)return;
     return proof;

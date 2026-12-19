@@ -39,7 +39,7 @@ export function align(rows:Candidate[],a:Frame,b:Frame,m:WorkspaceScreenshotMani
     Math.abs(a.w*a.dpr-m.width)>2||Math.abs(a.h*a.dpr-m.height)>2||
     !Array.isArray(a.boxes)||a.boxes.length!==rows.length||JSON.stringify(a)!==JSON.stringify(b))return [];
   return rows.flatMap((r,i)=>{
-    const box=a.boxes[i];
+    const box=a.boxes.at(i);
     if(!Array.isArray(box)||box.length!==4||!box.every(Number.isFinite))return [];
     const [l,t,x,y]=box;
     if(l<0||t<0||x>a.w||y>a.h||l>=x||t>=y)return [];
@@ -49,10 +49,11 @@ export function align(rows:Candidate[],a:Frame,b:Frame,m:WorkspaceScreenshotMani
 }
 // APC and Blink expose the same DOM node ID. A selector match at the
 // same coordinates is not identity when a page replaces a control.
+function samePage(page:Page,url:string,signal:AbortSignal){return !signal.aborted && page.url()===url;}
 async function matchHits(page:Page,rows:Candidate[],url:string,frame:NonNullable<Frame>,signal:AbortSignal){
   const session=await page.context().newCDPSession(page);
   try{
-    if(signal.aborted||page.url()!==url)return null;
+    if(!samePage(page,url,signal))return null;
     const boxes=await Promise.all(frame.boxes.map(async (box,i)=>{
       if(!box)return null;
       const [l,t,r,b]=box;
@@ -61,15 +62,15 @@ async function matchHits(page:Page,rows:Candidate[],url:string,frame:NonNullable
         // point. Keep screenshot boxes viewport-relative and unscaled.
         x:Math.floor(frame.x+(l+r)/2),y:Math.floor(frame.y+(t+b)/2),
       }).catch(()=>null);
-      return hit&&hit.backendNodeId===rows[i]?.id?box:null;
+      return hit&&hit.backendNodeId===rows.at(i)?.id?box:null;
     }));
-    return signal.aborted||page.url()!==url?null:{...frame,boxes};
-  }finally{await session.detach().catch(()=>{});}
+    return !samePage(page,url,signal)?null:{...frame,boxes};
+  }catch{return null;}finally{await session.detach().catch(()=>{});}
 }
 export async function sample(page:Page,rows:Candidate[],url:string,signal:AbortSignal){
-  if(!rows.length||rows.length>32||signal.aborted||page.url()!==url)return null;
+  if(!rows.length||rows.length>32||!samePage(page,url,signal))return null;
   const frame=await page.locator('body').evaluate(geometry,rows,{timeout:300}).catch(()=>null);
-  if(!frame||signal.aborted||page.url()!==url||frame.boxes.length!==rows.length)return null;
+  if(!frame||!samePage(page,url,signal)||frame.boxes.length!==rows.length)return null;
   const budget=AbortSignal.any([signal,AbortSignal.timeout(150)]);
   const pending=Promise.withResolvers<null>();
   const stop=()=>{pending.resolve(null);};

@@ -36,7 +36,8 @@ export function consume(owner:object,scope:Scope,key:string,x:number,y:number):V
   return {ref:slot.ref,click:{view,box:hits[0],x:px,y:py,target:scope.target}};
 }
 export async function sampleFrame(page:Page,source:Source,signal:AbortSignal,point?:{x:number;y:number}):Promise<Frame|undefined>{
-  if(signal.aborted||page.url()!==source.url)return;
+  const current=()=>!signal.aborted&&page.url()===source.url;
+  if(!current())return;
   const session=await page.context().newCDPSession(page);
   try{
     const {frameTree:{frame}}=await session.send('Page.getFrameTree');
@@ -45,7 +46,7 @@ export async function sampleFrame(page:Page,source:Source,signal:AbortSignal,poi
       const resolved=await session.send('DOM.resolveNode',{backendNodeId:id,executionContextId}).catch(()=>undefined);
       return resolved?.object.objectId;
     }));
-    if(signal.aborted||page.url()!==source.url)return;
+    if(!current())return;
     const {result}=await session.send('Runtime.callFunctionOn',{executionContextId,returnByValue:true,
       arguments:[{value:point??null},...handles.map(objectId=>objectId?{objectId}:{value:null})],
       functionDeclaration:String(function(only:{x:number;y:number}|null,...els:(HTMLElement|null)[]){
@@ -109,11 +110,14 @@ export async function sampleFrame(page:Page,source:Source,signal:AbortSignal,poi
         })};
       })});
     if(!result.value)return;
-    const {view,rows}=result.value as {view:View;rows:({rect:number[],identity:string,points:number[]}|null)[]};
+    const {view,rows}=result.value as {view?:View;rows:({rect:number[],identity:string,points:number[]}|null)[]};
     if(!view||!Object.values(view).every(Number.isFinite)||view.w<=0||view.h<=0||view.dpr<=0||rows.length!==source.ids.length)return;
-    const boxes=rows.flatMap((row,i)=>row&&row.rect.every(Number.isFinite)?
-      [{id:source.ids[i],rect:row.rect,points:row.points,digest:createHash('sha256').update(row.identity).digest('hex')}]:[]);
-    if(!signal.aborted&&page.url()===source.url)return {view,boxes};
+    const boxes=rows.flatMap((row,i)=>{
+      const id=source.ids.at(i);
+      return id!==undefined&&row&&row.rect.every(Number.isFinite)?
+      [{id,rect:row.rect,points:row.points,digest:createHash('sha256').update(row.identity).digest('hex')}]:[];
+    });
+    if(current())return {view,boxes};
   }finally{await session.detach().catch(()=>{});}
 }
 export function paired(a:Frame|undefined,b:Frame|undefined,width:number,height:number){
@@ -160,13 +164,15 @@ export function consumeGesture(owner:object,scope:Scope,args:{operation:string;i
     return {...common,operation:'wheel',x,y,dx,dy};
 }
 type Input=({method:'drag';toX:number;toY:number}&Point)|{method:'pressKey';target:string;key:string}|({method:'scroll';dx:number;dy:number}&Point)|{method:'typeText';target:string;text:string}|({method:'mouseMove'|'click'}&Point);
+function confirmedDispatch(ack:unknown){return !!ack && typeof ack==='object' && 'dispatched' in ack && ack.dispatched===true;}
 async function scopedInput(input:Input,send:()=>Promise<void>){
   let used=false;
+  const wasUsed=()=>used;
   const api=createCuaApi(async(op):ReturnType<CuaDispatch>=>{
     if(op.method==='getCapabilities')return {platform:'aegis-workpage',permissions:{accessibility:false,screenRecording:false},
       appLevelAccessibility:false,systemInput:false,keyboard:['window'],sessionLocked:null,methods:[input.method],coordinateSpace:'screenshot-pixels',browser:false};
     if(op.method==='getApp'&&op.params.selector==='Aegis')return {appHandle:'workpage',name:'Aegis',running:true};
-    if(used||op.method!==input.method||op.params.appHandle!=='workpage'||op.params.windowId!==input.target)throw Error('Unexpected CU target');
+    if(wasUsed()||op.method!==input.method||op.params.appHandle!=='workpage'||op.params.windowId!==input.target)throw Error('Unexpected CU target');
     switch(op.method){
       case 'drag':
         if(input.method!=='drag'||!('fromX'in op.params)||op.params.fromX!==input.x||op.params.fromY!==input.y||
@@ -192,7 +198,7 @@ async function scopedInput(input:Input,send:()=>Promise<void>){
     input.method==='pressKey'?await win.pressKey(input.key):
     input.method==='scroll'?await win.scroll({x:input.x,y:input.y,deltaLinesX:input.dx,deltaLinesY:input.dy}):
     input.method==='typeText'?await win.typeText(input.text):input.method==='click'?await win.click([input.x,input.y]):await win.mouseMove([input.x,input.y]);
-  if(!used||!ack.dispatched)throw Error('No CU dispatch');
+  if(!wasUsed()||!confirmedDispatch(ack))throw Error('No CU dispatch');
 }
 export function cuaType(target:string,text:string,send:(text:string)=>Promise<void>){
   return scopedInput({method:'typeText',target,text},()=>send(text));

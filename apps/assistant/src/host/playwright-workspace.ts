@@ -286,6 +286,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
     if (id === refused) return denied(stopped);
     const signal = browser?.workspaceActionSignal?.(agent.id, id);
     if (!signal || signal.aborted) return denied(inactive);
+    const cancelled = () => signal.aborted || exec.signal.aborted;
     if (sharedOnly && !sharedAvailable()) return denied(inactive);
     const args = exec.arguments as Record<string, unknown> | undefined;
     const listOnly = name === 'browser_tabs' && args?.action === 'list';
@@ -300,7 +301,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
         try {
           sharedTargets = await browser.sharedPlaywrightTargets(agent.id, AbortSignal.any([exec.signal, signal]));
         } catch (error) {
-          if (exec.signal.aborted || signal.aborted) return { kind: 'cancel' };
+          if (cancelled()) return { kind: 'cancel' };
           return denied('无法核对当前 Playwright 标签是否属于本轮共享页面，已拒绝这一步操作。');
         }
         sharedTarget = sharedTargetFor(target, sharedTargets);
@@ -342,6 +343,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
     if (!isRead(name, args)) {
       if (!browser?.requestActionApproval) return denied('网页操作确认界面不可用。');
       const pending = AbortSignal.any([exec.signal, signal]);
+      const approvalCancelled = () => pending.aborted;
       const createsTab = name === 'browser_tabs' && args?.action === 'new';
       const index = name === 'browser_tabs' && !createsTab ? args?.index : undefined;
       if ((index !== undefined || name === 'browser_tabs' && args?.action === 'select')
@@ -349,7 +351,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
         return denied('请指定有效的工作区标签序号。');
       const identityUnavailable = '无法核对本次操作的目标文档。请重新观察工作区后再申请操作。';
       const document = createsTab ? undefined : await documentProbe.read(pending, index, coordinate);
-      if (pending.aborted) return { kind: 'cancel' };
+      if (approvalCancelled()) return { kind: 'cancel' };
       if (!createsTab && !document) return denied(identityUnavailable);
       if (sharedOnly && (!sharedTarget || !matchesSharedPlaywrightTarget(document, [sharedTarget])))
         return denied(inactive);
@@ -375,7 +377,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
           }
         } finally { remove(); }
       }
-      if (pending.aborted) return { kind: 'cancel' };
+      if (approvalCancelled()) return { kind: 'cancel' };
       if (document) {
         // Sharing may change during approval without cancelling the request or changing the URL.
         // Refresh native ownership first so the final browser probe follows the asynchronous lookup.
@@ -385,12 +387,12 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
           try {
             latest = await browser.sharedPlaywrightTargets(agent.id, pending);
           } catch {
-            return pending.aborted ? { kind: 'cancel' } : denied(inactive);
+            return approvalCancelled() ? { kind: 'cancel' } : denied(inactive);
           }
-          if (pending.aborted) return { kind: 'cancel' };
+          if (approvalCancelled()) return { kind: 'cancel' };
         }
         const current = await documentProbe.read(pending, index, coordinate);
-        if (pending.aborted) return { kind: 'cancel' };
+        if (approvalCancelled()) return { kind: 'cancel' };
         if (!current) return denied(identityUnavailable);
         if (sharedOnly && (!sharedAvailable() || !matchesSharedPlaywrightTarget(current, latest, sharedTarget)))
           return denied(inactive);
@@ -399,7 +401,7 @@ function installPolicy(ctx: Context, agent: Agent, browser: BrowserContextProvid
         if (coordinate && !sameWorkspaceViewport(document, current)) return denied(staleCoordinates);
       }
     }
-    if (signal.aborted || exec.signal.aborted || id !== requestId()) return { kind: 'cancel' };
+    if (cancelled() || id !== requestId()) return { kind: 'cancel' };
     admitted.set(exec.token, { id, signal, startedAt:Date.now(), observation });
     return next();
   }, { prepend: true });

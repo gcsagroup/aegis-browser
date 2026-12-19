@@ -62,7 +62,7 @@ export function currentFieldReadback(session:WorkspaceEvidenceSession,requestId:
  * results. Native's RPC operation "action" is not a claim that input ran. */
 function actionEvidence(events:readonly SessionEvent[],requestId:string|undefined,pending?:PendingFill){
   const boundary=events.findLastIndex(event=>event.type==='user/message'&&event.data.source?.kind==='user');
-  const human=events[boundary];
+  const human=boundary<0?undefined:events.at(boundary);
   // DSH may render context for the new pending input before that input reaches
   // the durable surface. The last recorded human is not necessarily current.
   if(!requestId||human?.type!=='user/message'||human.data.source?.kind!=='user'
@@ -119,8 +119,13 @@ function actionEvidence(events:readonly SessionEvent[],requestId:string|undefine
   }
   if(pending){
     const candidates=[...calls.values()].filter(c=>!c.result&&c.callId===pending.id&&c.operation==='fill');
-    const args=candidates[0]?.args;
-    if(candidates.length===1&&args&&['target_id','target_stamp','ref','node_id','text'].every(k=>args[k]===pending.args[k]))
+    const args=candidates.at(0)?.args;
+    if(candidates.length===1&&args&&
+        args.target_id===pending.args.target_id
+        &&args.target_stamp===pending.args.target_stamp
+        &&args.ref===pending.args.ref
+        &&args.node_id===pending.args.node_id
+        &&args.text===pending.args.text)
       pending.field=fieldReadback(previous,pending.args,pending.receipt);
     return;
   }

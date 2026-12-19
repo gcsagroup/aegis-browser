@@ -91,7 +91,7 @@ export function createWorkspacePreview(document: Document, port: {
         const frame = document.createElement('img');
         frame.src = next;
         try {
-          if (frame.decode) await frame.decode();
+          if (typeof frame.decode === 'function') await frame.decode();
           if (!current()) return;
           const previous = url;
           image.src = next; url = next; image.hidden = false; placeholder.hidden = true;

@@ -19,8 +19,8 @@ export function decodeBrowserModelContext(value:unknown):Record<string,unknown>|
     ||typeof value.searchConfigured!=='boolean'||!object(value.sourceScope))return;
   const scope=value.sourceScope,access=scope.capabilities;
   if(Object.keys(scope).length!==2||!['ready','not-shared','unavailable'].includes(String(scope.status))||!object(access)
-    ||!['webpage','selection','screenshot','pageActions'].every(key=>typeof access[key]==='boolean')
-    ||Object.keys(access).some(key=>!['webpage','selection','screenshot','pageActions','pageRead','linkedActions'].includes(key)||typeof access[key]!=='boolean'))return;
+    ||![access.webpage,access.selection,access.screenshot,access.pageActions].every(flag=>typeof flag==='boolean')
+    ||Object.entries(access).some(([key,flag])=>!['webpage','selection','screenshot','pageActions','pageRead','linkedActions'].includes(key)||typeof flag!=='boolean'))return;
   const {schema:_schema,sourceScope:_scope,searchConfigured,...material}=value;
   return {schema:BROWSER_TURN_SCHEMA,...material,status:scope.status,capabilities:{...access,webSearch:searchConfigured}};
 }

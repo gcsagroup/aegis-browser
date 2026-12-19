@@ -15,7 +15,7 @@ function compatible(original: unknown, delivered: unknown, nested = false): bool
   const {page: shown, nextObservation: after, ...rest} = delivered;
   if (!isDeepStrictEqual(receipt, rest)) return false;
   if (shown !== undefined && (!object(page) || !object(shown) ||
-      Object.keys(shown).some(key => !Object.hasOwn(page, key) || !isDeepStrictEqual(page[key], shown[key])))) return false;
+      Object.entries(shown).some(([key, value]) => !Object.hasOwn(page, key) || !isDeepStrictEqual(Object.getOwnPropertyDescriptor(page, key)?.value, value)))) return false;
   return isDeepStrictEqual(nextObservation, after) || (!nested && compatible(nextObservation, after, true));
 }
 

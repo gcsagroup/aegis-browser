@@ -17,7 +17,7 @@ async function resolve(page:Page,node:number){
       functionDeclaration:String(function(this:Element){
         if(!(this instanceof Element)||!this.isConnected)return;
         const path:number[]=[];
-        for(let el:Element|null=this;el;){
+        for(let el:Element=this;;){
           let i=0;
           for(let prev=el.previousElementSibling;prev;prev=prev.previousElementSibling)i++;
           path.unshift(i);
@@ -45,10 +45,14 @@ async function resolve(page:Page,node:number){
     const {node:actual}=await impl._context.delegate._client.send('DOM.describeNode',{objectId:impl._objectId,depth:0});
     if(actual.backendNodeId!==node)throw new WorkpageInputRefusal('identity-mismatch');
     return target;
+  } catch(error) {
+    if(error instanceof NativeChannelError || error instanceof WorkpageInputRefusal)throw error;
+    throw new Error('Cannot resolve workpage target',{cause:error});
   } finally {await session.detach().catch(()=>{});}
 }
 export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Record<string,unknown>,signal:AbortSignal,live:()=>Promise<boolean>,finish:()=>Promise<{inputStopped:boolean;acknowledged:boolean;pageAlerts?:readonly WorkspaceDialog[]}>,cu?:import("./workpage-cu.ts").Click,workpageId=cu?.target??"workpage"){
-  let dispatched=false,completed=false,moved=false;
+  let inputStarted=false,completed=false;
+  const hasStarted=()=>inputStarted;
   const interrupted=Promise.withResolvers<undefined>();
   const dialog=()=>{interrupted.resolve(undefined);};
   page.on('dialog',dialog);
@@ -71,7 +75,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
         if(!await currentPoint(page,cu,signal))throw new WorkpageInputRefusal('identity-mismatch');
         return {x:cu.x,y:cu.y,reason:undefined,blocker:undefined};
       }
-      return subject.evaluate(el=>{
+      const sampled=await subject.evaluate(el=>{
       const {left,top,right,bottom}=el.getBoundingClientRect();
       const x=(Math.max(0,left)+Math.min(innerWidth,right))/2;
       const y=(Math.max(0,top)+Math.min(innerHeight,bottom))/2;
@@ -117,6 +121,8 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
       if(button?.form&&button.type==='submit')return {reason:'restricted-target' as const};
       return {x,y};
     });
+      if(typeof sampled!=='object' || sampled===null)invalid();
+      return sampled;
     };
     const initial=q.operation==='click'||q.operation==='drag'?await point():undefined;
     if(q.operation==='click'||q.operation==='drag'){
@@ -126,7 +132,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
       const {cuaMove,movePointer}=await import('./workpage-cu.ts');
       await cuaMove(workpageId,initial.x,initial.y,async(x,y)=>{
         signal.throwIfAborted();
-        moved=true;await guard(movePointer(page,x,y,signal));
+        inputStarted=true;await guard(movePointer(page,x,y,signal));
       });
     }
     const valid=await target.evaluate((el,expected)=>{
@@ -163,13 +169,13 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
           if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement)
             return !el.readOnly&&el.value===expected&&
               (el.selectionStart===null?el.type==='email':el.selectionStart===0&&el.selectionEnd===el.value.length);
-          const selection=(root as Document).getSelection?.()??window.getSelection();
+          const selection=(root as Document | (ShadowRoot & {getSelection?:()=>Selection|null})).getSelection?.()??window.getSelection();
           return el instanceof HTMLElement&&el.isContentEditable&&el.textContent===expected&&
             !el.querySelector('img,video,[contenteditable=false]')&&selection?.toString()===expected;
         },ticket.expectedValue));
         if(!selected)throw new WorkpageInputRefusal('input-state-changed');
         signal.throwIfAborted();
-        dispatched=true;
+        inputStarted=true;
         await guard(page.keyboard.insertText(text));
       });
       const actual=await guard(target.evaluate(el=>el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement?el.value:el.textContent));
@@ -186,7 +192,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
         const [a,b]=await guard(Promise.all([point(),point(end)]));
         if(a.reason||b.reason||a.x!==initial.x||a.y!==initial.y||b.x!==to.x||b.y!==to.y)invalid();
         signal.throwIfAborted();
-        dispatched=true;
+        inputStarted=true;
         // The browser stages the complete sequence before delivering the press.
         // Playwright mouse.move probes drag interception asynchronously; mouse.up
         // can overtake that probe. Queue the triplet on one Playwright session.
@@ -202,7 +208,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
       });
     } else if(q.operation==='click') {
       const final=await point();
-      if(!initial||initial.reason||!final||final.reason||final.x!==initial.x||final.y!==initial.y)invalid();
+      if(!initial||initial.reason||final.reason||final.x!==initial.x||final.y!==initial.y)invalid();
       signal.throwIfAborted();
       if(!q.button&&!q.clickCount){
         const {cuaClick}=await import('./workpage-cu.ts');
@@ -211,17 +217,17 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
           const livePoint=await guard(point());
           if(livePoint.reason||x!==livePoint.x||y!==livePoint.y)invalid();
           signal.throwIfAborted();
-          dispatched=true;
+          inputStarted=true;
           await guard(Promise.all([page.mouse.down({button:'left'}),page.mouse.up({button:'left'})]));
         });
       }else{
-      dispatched=true;
+      inputStarted=true;
       const button=q.button??'left';
       for(let count=1;count<=(q.clickCount??1);count++){
         if(count>1){
           if(!await live())throw Error('Control changed');
           const hit=await guard(point());
-          if(!hit||hit.reason||hit.x!==final.x||hit.y!==final.y)throw Error('Target changed');
+          if(hit.reason||hit.x!==final.x||hit.y!==final.y)throw Error('Target changed');
         }
         await guard(Promise.all([
           page.mouse.down({button,clickCount:count}),
@@ -233,7 +239,7 @@ export async function performInput(page:Page,q:WorkspaceActionQuery,ticket:Recor
     if(!await live())throw new NativeChannelError('control-changed');
     completed=true;
   } catch(e) {
-    if(!dispatched&&!moved){
+    if(!hasStarted()){
       const ack=await done();
       signal.throwIfAborted();
       if(e instanceof NativeChannelError && e.code==='control-changed')throw e;

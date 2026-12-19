@@ -103,7 +103,7 @@ export function normalizeSearchSources(provider: SearchProviderId, payload: unkn
       // Include a short overlap so a split sentence or table row keeps its context.
       const extended = snippet.cut ? capText(excerpt, 2400).text : '';
       let start = Math.max(0, snippet.text.length - 81);
-      if (/[\uDC00-\uDFFF]/.test(extended[start] ?? '')) --start;
+      if (/[\uDC00-\uDFFF]/.test(extended.charAt(start))) --start;
       tails.set(url, {tail: extended.slice(start)});
     }
     const publishedAt = publication(provider === 'tavily' ? raw.published_date : raw.publishedDate);

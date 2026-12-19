@@ -110,7 +110,7 @@ try {
   browserPreparationSink = createBrowserPreparationSink(dataRoot, browserDiagnosticRoot);
   native = nativeMode === 'stdio-v2' ? new NativeBrowserClient({ input: process.stdin, output: process.stdout,
     ...playwrightEndpoint ? {
-      observer:new (await import('../browser/workpage-observer.ts')).WorkpageObserver(playwrightEndpoint,resolve(dataRoot,'../../DevToolsActivePort'))
+      observer:new (await import('../browser/workpage-observer.ts')).WorkpageObserver(playwrightEndpoint,resolve(dataRoot,'../..'))
     } : {},
     onPreparationFact: browserPreparationSink,
     onClose: () => { if (!stopping) { process.exitCode = 1; requestStop(); } } }) : undefined;

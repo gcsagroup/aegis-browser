@@ -33,11 +33,11 @@ export function installToolPolicy(agent: Agent, policy: ToolPolicy) {
   const prepare = async (input: StepInput) => {
     if (input.agent !== agent) throw new Error('Tool policy scope mismatch');
     const visible = await Promise.all(input.definitions.map(async tool => {
-      const when = (tool as ToolDefinition & { [admission]?: Admission })[admission];
+      const when = Object.getOwnPropertyDescriptor(tool, admission)?.value as Admission | undefined;
       return when === undefined || await when(input);
     }));
     input.signal.throwIfAborted();
-    const allowed = new Set(policy.select(input.definitions.filter((_, index) => visible[index])));
+    const allowed = new Set(policy.select(input.definitions.filter((_, index) => visible.at(index))));
     if (![...allowed].some(tool => tool.name === PUBLIC_MAP)) return { ...policy, allowed };
     return { ...policy, allowed, project(schema: ToolSchema) {
       return publicMapSchema(policy.project?.(schema) ?? schema);

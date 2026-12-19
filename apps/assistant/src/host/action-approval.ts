@@ -22,22 +22,23 @@ export async function requestAuditedApproval(ctx: Context, exec: ToolExecution, 
   requireChoice: boolean): Promise<ActionApprovalDecision> {
   const {agent} = exec;
   if (!agent) return {outcome: 'unavailable'};
-  if (preparing.aborted) return {outcome: 'cancelled'};
+  const cancelled = () => preparing.aborted;
+  if (cancelled()) return {outcome: 'cancelled'};
   let choice: ActionApprovalDecision | undefined;
   const remove = ctx.on('approval/request', async (req, next) => {
     if (req.agent !== agent || req.toolName !== toolName || req.callId !== exec.callId) return next();
     choice = await answer();
-    if (preparing.aborted) return 'cancelled';
+    if (cancelled()) return 'cancelled';
     return choice.outcome;
   }, { prepend: true });
   try {
     const outcome = await ctx.approval.request({ agent, toolName, callId: exec.callId, signal: preparing, reason });
-    if (preparing.aborted) return { outcome: 'cancelled' };
+    if (cancelled()) return { outcome: 'cancelled' };
     if (outcome !== 'allowed-once') return { outcome };
     if (requireChoice && choice?.outcome !== 'allowed-once') return { outcome: 'unavailable' };
     return { outcome, ...choice?.outcome === 'allowed-once' && choice.grantScope ? { grantScope: choice.grantScope } : {} };
   } catch (error) {
-    if (!exec.signal.aborted && preparing.aborted) return { outcome: 'cancelled' };
+    if (!exec.signal.aborted && cancelled()) return { outcome: 'cancelled' };
     throw error;
   }
   finally { remove(); }

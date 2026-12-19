@@ -208,9 +208,17 @@ export function createExaGateway(options: { fetch?: typeof globalThis.fetch; tim
     const tails = searchTails.getStore();
     if (options.recoverPublicResults === true && tails) for (const {url} of mapped.sources) {
       const entry = tails.get(url);
-      if (!entry || url.length > 1024 || !/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[^?#]*$/i.test(url)) continue;
+      if (!entry || url.length > 1024 || !publicCopyAddress(url)) continue;
       entry.readPublicCopy = async signal => publicCopy(await call({url}, signal), url);
     }
     return Object.freeze({ provider: 'exa-mcp', query: accepted.query, retrievedAt: new Date().toISOString(), ...mapped });
   } });
+}
+
+function publicCopyAddress(url:string):boolean {
+  const match=/^https:\/\/([^/]+)\/[^?#]*$/i.exec(url);
+  if(!match)return false;
+  const labels=match[1].split('.');
+  const suffix=labels.pop();
+  return labels.length>0 && !!suffix && /^[a-z]{2,63}$/i.test(suffix) && labels.every(label=>/^[a-z0-9-]+$/i.test(label));
 }

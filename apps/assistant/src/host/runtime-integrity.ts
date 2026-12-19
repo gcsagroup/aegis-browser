@@ -29,7 +29,7 @@ export function assertAssistantRuntimeIntegrity(appPackage: URL, mode: 'host'|'b
     ]);
     for(const [name,entryPath] of runtimePaths) {
       const entry=contract.packages.find(value=>value.name===name);
-      if(!entry||entry.version!=='0.3.0-rc.2'||manifest.dependencies[name]!==entry.version||!Array.isArray(entry.files)) fail();
+      if(!entry||entry.version!=='0.3.0-rc.2'||Object.getOwnPropertyDescriptor(manifest.dependencies,name)?.value!==entry.version||!Array.isArray(entry.files)) fail();
       const packagePath=require.resolve(name+'/package.json');
       if(JSON.parse(readFileSync(packagePath,'utf8')).version!==entry.version) fail();
       const runtime=entry.files.filter(file=>file.runtime);

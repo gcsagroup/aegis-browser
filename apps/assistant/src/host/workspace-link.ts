@@ -35,7 +35,7 @@ export function workspaceViewport<T extends BrowserActionResult>(result:T, page:
   let remaining=2048;
   const newTabLinks=view.newTabLinks.map(link=>{
     const matches=view.nodes.filter(node=>node.node_id===link.node_id);
-    const node=matches[0];
+    const node=matches.at(0);
     if(typeof link.node_id!=='number'||matches.length!==1||!node||node.kind!==APC_ANCHOR||node.link_url_complete!==true
       ||node.is_disabled===true||!isPublicFirecrawlUrl(node.text))return link;
     const target=new URL(node.text);
@@ -118,7 +118,7 @@ export function workspacePopupIndex(){
       after.action.status!=='observed'||!after.action.inputStopped)return;
     const hash=prior.links.get(q.nodeId);
     const nodes=after.action.nodes.filter(n=>n.node_id===q.nodeId);
-    const [node]=nodes;
+    const node=nodes.at(0);
     if(!hash||nodes.length!==1||!node||anchor(node)!==hash)return;
     const url=node.text;
     if(typeof url!=='string'||!requestedDestination(after,url))return;

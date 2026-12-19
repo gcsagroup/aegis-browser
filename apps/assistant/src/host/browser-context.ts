@@ -585,7 +585,7 @@ export function installBrowserContext(ctx: Context, provider?: BrowserContextPro
       // changing summary as user context inserts a new user message after each
       // real tool result and needlessly re-admits the whole page snapshot.
       installToolPolicy(agent, installModelToolCatalog(agent.ctx,finalizer.wrap(policyExecutor),
-        provider?.workspace&&!capabilities.playwrightWorkspace?[{name:'aegis.workspace-open-evidence',order:215,interpolate:false,
+        provider?.workspace ?[{name:'aegis.workspace-open-evidence',order:215,interpolate:false,
           text:()=>workspaceOpenEvidence(agent.session,claimedRequest)}]:[]));
     }
     const rememberNavigationViewport = actionTools?.rememberNavigationViewport;
