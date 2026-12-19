@@ -6,6 +6,7 @@ import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ToolCallId,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm';
+import {McpToolError} from '@deepseek-ai/dsh-mcp-client';
 import {defineTool} from '@deepseek-ai/dsh-tools';
 import {startAssistantHost} from '../src/host/host.ts';
 import {snapshotContext,type BrowserTurnContext} from '../src/host/browser-context.ts';
@@ -27,13 +28,14 @@ class NaturalFixture extends FixtureModel {
     yield {type:'finish',reason:{kind:call?'tool-calls':'stop'}};
   }
 }
-async function fixture(t:TestContext,approvalOutcome:'allowed-once'|'rejected'|'unavailable'='allowed-once',sharedOnly=false,stepBudget?:number){
+async function fixture(t:TestContext,approvalOutcome:'allowed-once'|'rejected'|'unavailable'='allowed-once',sharedOnly=false,stepBudget?:number,loseClickReply=false,isolated=false){
   let effects=0,loads=0;
   const server=createServer((req,res)=>{if(req.url==='/effect'){effects++;return res.writeHead(204).end();}
     loads++;res.writeHead(200,{'content-type':'text/html'}).end('<title>Natural entry</title><button id="advance" onclick="fetch(\'/effect\')">Advance</button>');});
   await once(server.listen(0,'127.0.0.1'),'listening');const url='http://127.0.0.1:'+(server.address() as {port:number}).port;
   const base=fileURLToPath(new URL('../.artifacts/playwright-natural-entry/',import.meta.url));await mkdir(base,{recursive:true});
   const root=await mkdtemp(join(base,'profile-')),model=new NaturalFixture(),authority=new Map<string,AbortController>();
+  const presented:string[]=[];
   const prepared:string[]=[],retired:string[]=[],approvals:string[]=[],failures=new Set<string>();
   const scopes=new Map<string,BrowserTurnContext>(),pause=Promise.withResolvers<void>(),paused=Promise.withResolvers<void>();
   const holdPreparation=new Set<string>(),preparing=Promise.withResolvers<void>(),resumePreparation=Promise.withResolvers<void>();
@@ -42,11 +44,33 @@ async function fixture(t:TestContext,approvalOutcome:'allowed-once'|'rejected'|'
     browserContext:{async prepare(request){prepared.push(request.requestId);if(failures.has(request.requestId))throw Error('PRIVATE fixture detail');
       if(holdPreparation.has(request.requestId)){preparing.resolve();await resumePreparation.promise;}
       return scopes.get(request.requestId)??{status:'not-shared',sources:[]};},
+      workspaceAvailable(_session,id){return isolated && authority.get(id)?.signal.aborted===false;},
+      workspacePreviewAvailable(_session,id){return isolated && authority.get(id)?.signal.aborted===false;},
+      async workspace(request,query){
+        presented.push(request.requestId+':'+query.operation);
+        if(query.operation!=='list')throw Error('unexpected dispatch');
+        return {version:1,operation:'list',selectionStamp:'selection',pages:[]} as const;
+      },
+      isolatedInteractionAllowed(_session,id){return isolated && authority.get(id)?.signal.aborted===false;},
       workspaceActionSignal(_session,id){return authority.get(id)?.signal;},
       workspaceSharedPagesAvailable(_session,id){return authority.get(id)?.signal.aborted===false&&!!scopes.get(id)?.sources.length;},
       async endActions(_session,id){retired.push(id);authority.get(id)?.abort();},
       async requestActionApproval(request){approvals.push(request.requestId);return {outcome:approvalOutcome};}},
     prepare(ctx){ctx.inject(['llm'],child=>child.llm.registerAdapter(['fixture-only'],model));
+      if(loseClickReply)ctx.inject(['tools'],child=>{
+        child.on('tools/execute',async(exec,next)=>{
+          if(exec.name===prefix+'navigate'){
+            const click=child.tools.get(prefix+'click',exec.agent)!;
+            const original=click.execute;
+            click.execute=async(args,actual)=>{
+              click.execute=original;
+              await original(args,actual);
+              throw new McpToolError('MCP tool "browser_click" failed: REQUEST_TIMEOUT: Request timed out','MCP_TIMEOUT');
+            };
+          }
+          return next();
+        });
+      });
       ctx.inject(['tools'],child=>child.tools.register(defineTool({name:'fixture_pause',description:'CONTROLLED TEST ONLY',parameters:{},
         output:{schema:{type:'string'},render:(_args:unknown,value:string)=>[{type:'text',text:value}]},
         async execute(){paused.resolve();await pause.promise;return 'continue';}})));
@@ -73,7 +97,7 @@ async function fixture(t:TestContext,approvalOutcome:'allowed-once'|'rejected'|'
     assert.equal(end?.data.reason.kind,kind,'model assertions and errors must not masquerade as successful completion');
     if(kind==='completed')assert.ok(events().some(e=>e.type==='assistant/message'&&e.data.turn===end?.data.turn
       &&e.data.message.content.some(b=>b.type==='text'&&b.text==='Controlled request-boundary check complete.')),'the expected final generation must actually run');};
-  return {host,model,url,send,ended,events,prepared,retired,approvals,failures,authority,scopes,sid,pause,paused,binding,
+  return {host,model,url,send,ended,events,presented,prepared,retired,approvals,failures,authority,scopes,sid,pause,paused,binding,
     holdPreparation,preparing,resumePreparation,effects:()=>effects,loads:()=>loads};
 }
 
@@ -110,6 +134,51 @@ test('withdrawing shared scope during preparation rejects a tool from the alread
   await f.ended();assert.equal(f.model.calls.length,2);assert.equal(f.approvals.length,0);assert.equal(f.loads(),0);
   const call=f.events().find(e=>e.type==='tool/call'&&e.data.name===prefix+'tabs');assert.ok(call?.type==='tool/call');
   assert.ok(f.events().some(e=>e.type==='tool/result'&&e.data.message.toolCallId===call.data.callId&&e.data.message.isError));
+});
+
+test('presentation is in the first catalog on both turns and never grants a native action tool',
+  {skip:!executablePath,timeout:40_000},async t=>{
+    const f=await fixture(t,'unavailable',false,undefined,false,true);
+    for(const message of ['What pages are open?', 'Check again']){
+      let first=true;
+      f.model.decide=options=>{
+        const names=options.tools?.map(tool=>tool.name)??[];
+        assert.ok(names.includes('browser_workspace'));
+        assert.ok(!names.includes('browser_workspace_action')&&!names.includes('browser_workspace_download'));
+        if(!first)return;first=false;
+        return {name:'browser_workspace',args:{operation:'list'}};
+      };
+      const turns=f.presented.length+1;
+      const id=await f.send(message);await f.ended(turns);
+      assert.equal(f.presented.length,turns);assert.equal(f.presented.at(-1),id+':list');
+    }
+  });
+
+for(const restriction of ['selection-only','attachments-only','withdrawn','shared'] as const)
+  test('isolated presentation cannot dispatch after '+restriction,{skip:!executablePath,timeout:40_000},async t=>{
+    const f=await fixture(t,'unavailable',restriction==='shared',undefined,false,true);
+    let rid='';
+    f.model.decide=(options,index)=>{
+      if(index!==1)return;
+      if(restriction==='withdrawn') f.authority.get(rid)!.abort();
+      if(restriction==='shared')assert.ok(!options.tools?.some(tool=>tool.name==='browser_workspace'));
+      return {name:'browser_workspace',args:{operation:'open',url:f.url}};
+    };
+    await f.send('Check this','queue',id=>{
+      rid=id;
+      if(restriction==='selection-only'||restriction==='attachments-only')
+        f.scopes.set(id,{status:'not-shared',sources:[],inputScope:restriction});
+    });
+    await f.ended();
+    assert.deepEqual(f.presented,[]);assert.equal(f.loads(),0);
+    assert.ok(f.events().some(e=>e.type==='tool/result'&&e.data.message.isError));
+  });
+
+test('isolated interaction performs the requested click without approval UI',{skip:!executablePath,timeout:40_000},async t=>{
+  const f=await fixture(t,'unavailable',false,undefined,false,true);
+  f.model.decide=(_,index)=>index===1?{name:prefix+'navigate',args:{url:f.url}}:index===2?{name:prefix+'click',args:{target:'#advance'}}:undefined;
+  await f.send('Open the page and click Advance');await f.ended();
+  assert.deepEqual(f.approvals,[]);assert.equal(f.effects(),1);
 });
 
 test('ordinary user request can navigate and click with its own approvals',{skip:!executablePath,timeout:40_000},async t=>{
@@ -276,3 +345,25 @@ test('launch workspace keeps its supported original-file catalog without startin
   await f.send('你好。');await f.ended();
   assert.equal(f.approvals.length,0);assert.equal(f.loads(),0);assert.equal(f.effects(),0);
 });
+
+test('lost click reply ends only the affected request, without repeating an applied effect',
+  {skip:!executablePath,timeout:40_000},async t=>{
+    const f=await fixture(t,'allowed-once',false,undefined,true);
+    f.model.decide=(options,index)=>{
+      if(index===1)return {name:prefix+'navigate',args:{url:f.url}};
+      if(index===2)return {name:prefix+'click',args:{target:'#advance'}};
+      if(index===3&&hasBrowser(options))return {name:prefix+'click',args:{target:'#advance'}};
+      return undefined;
+    };
+    const id=await f.send('Open the example and advance once.');await f.ended();
+    assert.ok(f.events().some(e=>e.type==='tool/result'&&e.data.error?.code==='MCP_TIMEOUT'));
+    assert.equal(f.effects(),1);
+    assert.deepEqual(f.approvals,[id,id]);
+    const before=f.model.calls.length;
+    f.model.decide=(options,index)=>index===before+1&&hasBrowser(options)?{name:prefix+'snapshot',args:{}}:undefined;
+    await f.send('What is on the page now?');await f.ended(2);
+    const last=f.events().findLast(e=>e.type==='tool/result');
+    assert.ok(last?.type==='tool/result'&&last.data.turn===2&&!last.data.message.isError);
+    assert.match(JSON.stringify(last.data.message.content),/Advance/);
+    assert.equal(f.effects(),1);
+  });

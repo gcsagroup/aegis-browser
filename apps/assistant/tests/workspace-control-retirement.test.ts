@@ -25,6 +25,15 @@ test('a stable human owner returns to the official loop without waiting for Done
   assert.deepEqual(f.reads,['human']);assert.deepEqual(f.ends,[]);
 });
 
+test('Done winning a conditional End race is offered to the same task before another retirement',{timeout:2000},async()=>{
+  const f=fixture('human',AbortSignal.timeout(1000));let returned=false;const attempts:string[]=[];
+  f.provider.workspaceControl=async()=>({version:1,operation:'control',phase:returned?'assistant':'human',epoch:returned?'done-epoch':'human-epoch'});
+  f.provider.releaseWorkspaceControl=async(_request,epoch)=>{attempts.push(epoch);returned=true;return false;};
+  const retired=await retireWorkspaceControl(f.provider,f.request,state=>state.phase==='assistant'&&state.epoch==='done-epoch');
+  assert.equal(retired,false,'a real return keeps the existing request live for DSH continuation');
+  assert.deepEqual(attempts,['human-epoch'],'the new assistant epoch must not be retired before it can be observed by the model');
+});
+
 test('an in-flight takeover still waits for Native stop acknowledgement and is cancellable',{timeout:2000},async()=>{
   const f=fixture('taking',AbortSignal.timeout(50));
   await assert.rejects(awaitWorkspaceControl(f.provider,f.request),{name:'AbortError'});

@@ -135,11 +135,11 @@ test('插话和继续请求的原始状态保持不变，显示时按界面语�
 });
 
 test('导出异常和嵌套操作都不能覆盖其它窗口的语言', () => {
-  const render = () => uiText('prompt.translate');
+  const render = () => uiText('chat.send');
   assert.equal(renderExportText('en', () => {
-    assert.equal(renderExportText('zh-TW', render), '翻譯');
+    assert.equal(renderExportText('zh-TW', render), '傳送');
     assert.throws(() => renderExportText('zh-CN', () => { throw Error('导出中断'); }));
     return render();
-  }), 'Translate');
-  assert.equal(render(), '翻译');
+  }), 'Send');
+  assert.equal(render(), '发送');
 });

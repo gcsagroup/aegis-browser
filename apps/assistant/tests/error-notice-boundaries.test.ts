@@ -66,15 +66,16 @@ function pickerFixture(errorCode: string) {
   let selection = { provider: 'fixture-only', model: 'old' }, attempts = 0, releases = 0;
   const listeners = new Set<() => void>(), notices: string[] = [];
   const face = { getSnapshot: () => ({ next: selection, lastUsed: selection }), subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; } };
-  const binding = { sessionId: 'fixture-A', session: { getSnapshot:()=>({running:false,pendingSubmissions:[]}),projections: { faceOf: (key:string) => key==='inbox'?{getSnapshot:()=>({'next-step':[],'next-turn':[]})}:face } }, ctx: { remote: { session: {
-    modelCatalog: async () => ({ ok: true, value: { default: selection, routableProviders: ['fixture-only'], failures: [], groups: [
+  const binding = { sessionId: 'fixture-A', session: { getSnapshot:()=>({running:false,pendingSubmissions:[]}),projections: { faceOf: (key:string) => key==='inbox'?{getSnapshot:()=>({'next-step':[],'next-turn':[]})}:face } }, ctx: { remote: { models: {
+    catalog: async () => ({ ok: true, value: { default: selection, routableProviders: ['fixture-only'], failures: [], groups: [
       { id: 'fixture-only', name: 'fixture', models: [{ id: 'old', name: '原模型' }, { id: 'new', name: '备选模型' }] },
     ] } }),
+  }, session: {
     selectModel: async () => { attempts++; return { ok: false, error: { code: errorCode, message: privateText, details: {} } }; },
   } } } } as unknown as SessionBinding;
   const sessions = { retain: () => ({ ready: Promise.resolve(binding), release() { releases++; } }) } as unknown as ISessions;
   const button = dom.window.document.getElementById('model') as HTMLButtonElement, panel = dom.window.document.getElementById('panel')!;
-  const picker = createModelPicker({ button, panel, sessions, busy: () => false, available: () => true, changed() {}, opened() {} });
+  const picker = createModelPicker({ catalog: () => binding.ctx.remote.models.catalog(), button, panel, sessions, busy: () => false, available: () => true, changed() {}, opened() {} });
   return { picker, dom, binding, button, notices, get attempts() { return attempts; }, get releases() { return releases; },
     async apply() { picker.bind(binding); await settle(); button.click(); panel.querySelector<HTMLButtonElement>('[data-model-key="fixture-only/new"]')!.click(); await settle();assert.equal(attempts,0,'selection is local until the caller prepares a send');try{await picker.applySelection(binding);}catch(error){assert.ok(error instanceof AssistantUiError);notices.push(formatUiError(error));}await settle(); },
     confirm() { selection = { provider: 'fixture-only', model: 'new' }; for (const fn of [...listeners]) fn(); },

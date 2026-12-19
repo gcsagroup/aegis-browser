@@ -109,6 +109,13 @@ async function setup(t:TestContext,{stopAck=true,select=false,priorNavigation=fa
   await waitFor(client.connection.generation,value=>value!==undefined);
   native.browser.configureSessions({createSession:()=>client.sessions.create(),verifySession:async()=>{}});
   const surface=await native.open(),state=await native.browser.state(surface.id),sid=state.sessionId!;
+  const origin=allowDownload?{id:'retirement-download-view',signal:new AbortController().signal}:undefined;
+  if(origin)native.browser.setActionApprovalResponder(async(id,view,prompt)=>{
+    assert.equal(id,origin.id);assert.equal(view,surface.id);
+    assert.equal(prompt.workspaceAction?.operation,'download');
+    assert.equal(prompt.workspaceAction.detail,'https://example.test/after-navigation');
+    return {outcome:'allowed-once'};
+  });
   const reference=client.sessions.retain(sid as Parameters<typeof client.sessions.retain>[0],{source:'assistantView'});
   const binding=await reference.ready;
   t.after(async()=>{reference.release();await client.dispose();await carrier.dispose();await host.fiber.dispose();await native.close();await rm(home,{recursive:true,force:true});});
@@ -118,7 +125,7 @@ async function setup(t:TestContext,{stopAck=true,select=false,priorNavigation=fa
     const latest=await native.browser.state(surface.id);
     assert.equal(latest.sessionId,sid,'a fresh prompt must stay in the selected conversation');
     const submission=binding.session.beginSubmission({mode:'queue',text,attachments:[]});
-    await native.browser.bindPrompt(surface.id,sid,submission.requestId,latest.selectionKey!);
+    await native.browser.bindPrompt(surface.id,sid,submission.requestId,latest.selectionKey!,false,origin);
     assert.equal((await binding.session.prompt([{type:'text',text}],
       'queue',undefined,submission.requestId)).ok,true);
     await waitFor(binding.eventSource,()=>events().some(event=>event.type==='turn/end'&&event.data.turn===previous+1),'recovery turn');
@@ -302,6 +309,7 @@ test('an independent navigation without a failed CU still admits its existing do
   s.model.plans.push(()=>[{name:'browser_navigate',args:{source_id:'A',url:'https://example.test/after-navigation',target:'current'}}],
     ()=>[{name:'browser_download',args:{source_id:'A'}}]);
   await s.run();assert.deepEqual(s.counters(),{unclassifiedCalls:0,commandCalls:1});
+  assert.equal(s.events().filter(event=>event.type==='approval/asked').length,1);
   assert.equal(s.native.requests.filter(packet=>packet.method==='context/action').length,0);
   const results=s.results('browser_download');assert.equal(results.length,1);
   assert.ok(results.every(event=>event.type==='tool/result'&&!event.data.message.isError));

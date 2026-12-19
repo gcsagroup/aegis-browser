@@ -13,6 +13,10 @@ function view() {
 test('bare URL boundaries leave Chinese punctuation and following sentences outside the link',t=>{
  const h=view();t.after(()=>h.dom.window.close());
  const sources=[
+  ['https://xkcd.com/1054/（标题来自归档）','https://xkcd.com/1054/'],
+  ['https://example.org/a_(b)（附注还没写完','https://example.org/a_(b)'],
+  ['https://example.org/中文【出处】','https://example.org/%E4%B8%AD%E6%96%87'],
+  ['www.example.org/search?q=1&v=2（索引）','http://www.example.org/search?q=1&v=2'],
   ['已在后台打开百度首页（https://www.baidu.com/）。如果需要把页面切到前台，请告诉我。','https://www.baidu.com/'],
   ['页面仍停留在原来的 https://www.baidu.com/，未发生导航。','https://www.baidu.com/'],
   ['看 https://example.org/a)。后面是说明。','https://example.org/a'],
@@ -241,4 +245,17 @@ test('an open list marker cannot flash a thematic break, while final breaks and 
     renderMarkdown(h.target,source,{openLink:()=>{}},true);assert.equal(h.target.querySelector('hr'),null);
     renderMarkdown(h.target,source,{openLink:()=>{}},false);assert.ok(h.target.querySelector('hr'));
   }
+});
+
+test('conversation links distinguish plain activation from explicit new tabs', t => {
+  const h = view(); t.after(() => h.dom.window.close());
+  const requested: boolean[] = [];
+  renderMarkdown(h.target, 'https://melvor2wiki.github.io/skill-cooking/', {
+    openLink: (_, newTab) => requested.push(!!newTab),
+  });
+  const link = h.target.querySelector('a')!;
+  for (const init of [{button: 0}, {button: 0, ctrlKey: true}, {button: 0, metaKey: true}, {button: 1}]) {
+    link.dispatchEvent(new h.dom.window.MouseEvent(init.button ? 'auxclick' : 'click', init));
+  }
+  assert.deepEqual(requested, [false, true, true, true]);
 });

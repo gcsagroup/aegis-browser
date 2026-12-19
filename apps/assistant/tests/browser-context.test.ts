@@ -379,7 +379,7 @@ test('official Host/Client persists unavailable capability facts without changin
   assert.deepEqual(questions[0]!.content, [{ type: 'text', text: 'What page do you actually have?' }]);
   assert.ok('rpcId' in questions[0]!.source && questions[0]!.source.rpcId === requestId);
   assert.ok(h.fixture.calls[0]!.messages.some(message => message.content.some(block => block.type === 'text'
-    && block.text.includes(BROWSER_TURN_SCHEMA) && block.text.includes('"status":"unavailable"'))));
+    && block.text.includes('aegis.browser-model-context.v2') && block.text.includes('"sourceScope":{"status":"unavailable"'))));
   assert.deepEqual(h.fixture.calls[0]!.tools?.map(tool => tool.name), ['create_file', 'skill']);
   const before = facts(binding);
   const id = binding.sessionId;

@@ -20,7 +20,7 @@ for (const baseURL of ['https://api.deepseek.com', 'https://api.deepseek.com/', 
     const budgetField = baseURL === 'https://gateway.example.test/v1' ? 'max_completion_tokens' : 'max_tokens';
     assert.deepEqual(['max_tokens', 'max_completion_tokens'].filter(field => field in body), [budgetField]);
     assert.equal(body[budgetField], 64);
-    assert.deepEqual(body.messages, [{role: 'user', content: 'Reply with OK.'}]);
+    assert.deepEqual(body.messages, [{role: 'user', content: [{type: 'text', text: 'Reply with OK.'}]}]);
     if (baseURL.replace(/\/$/, '') === 'https://api.deepseek.com') {
       assert.deepEqual(body.thinking, {type: 'enabled'}); assert.equal(body.reasoning_effort, 'low');
     } else {

@@ -6,6 +6,9 @@ import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic';
 import * as Skills from './skills.ts';
 import { installBrowserHistory } from './browser-history.ts';
 
+// Loader must wait for the query dependencies before the session controller starts.
+export const inject = AssistantHistoryQuery.inject;
+
 /** One package/Loader identity for the Host composition and its official Client face. */
 export async function apply(ctx: Context, config: { historyQuery: Config; compaction?: BasicCompactionConfig; skills?: { directory?: string } }): Promise<void> {
   await ctx.plugin(AssistantHistoryQuery, config.historyQuery).await();

@@ -510,7 +510,7 @@ test('context overflow uses official failure codes while preserving earlier text
 });
 
 test('network and service notices follow formal codes, preserve partial output, and do not leak provider prose', () => {
-  const cases = [['INVALID_CREDENTIAL', /Key.*格式/], ['MISSING_CREDENTIAL', /Key|凭据/], ['AUTH', /访问权限/], ['RATE_LIMIT', /模型服务已达调用上限/], ['SERVER', /暂时不可用/],
+  const cases = [['INVALID_CREDENTIAL', /Key.*格式/], ['MISSING_CREDENTIAL', /Key|凭据/], ['AUTH', /访问权限/], ['RATE_LIMIT', /调用上限.*额度/], ['SERVER', /暂时不可用/],
     ['TRANSPORT', /网络或代理/], ['STREAM_CLOSED', /网络或代理/], ['EMPTY_RESPONSE', /正文/], ['PI_AI_ERROR', /服务配置/]] as const;
   for (const [code, expected] of cases) {
     const events = [event('turn/start', { turn: 1 }), answer(1, 1, '已收到的部分'),
@@ -911,4 +911,15 @@ test('retained writing activity does not replace a current approval, retry or to
   const retry = [start, step, text, event('llm/retry', {turn: 1, step: 2, retryId: 'retry-writing', retry: 1, maxRetries: 1, mode: 'normal', failure: {code: 'TIMEOUT'}}, 5)];
   const retrying = projectTranscript(retry, {live: true}); assert.equal(retrying.progressPhase, 'retry');
   assert.equal(presentTurnProgress(retry.map(event => ({event})), retrying, keep).text, retrying.progressText);
+});
+
+test('Playwright navigation reports the per-turn request ordinal without URL details', () => {
+  const visit = (turn: number, step: number) => event('tool/call', {turn, step, callId: String(step),
+    name: 'mcp__playwright-mcp__browser_navigate', arguments: JSON.stringify({url: 'https://example.test/private?q=secret'})});
+  const first = [event('turn/start', {turn: 1}), visit(1, 1)];
+  const second = [...first, mcpProgressResult(1, 1, '1', 3), visit(1, 2)];
+  assert.equal(projectTranscript(first).progressText, '第 1 次打开网页 · example.test…');
+  assert.equal(projectTranscript(second).progressText, '第 2 次打开网页 · example.test…');
+  assert.equal(projectTranscript([...second, event('turn/end', {turn: 1, reason: {kind: 'aborted'}}),
+    event('turn/start', {turn: 2}), visit(2, 1)]).progressText, projectTranscript(first).progressText);
 });

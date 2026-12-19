@@ -457,6 +457,18 @@ export class BrowserSessionService {
       document: record.documentId === null ? null : this.tab(record) as BrowserDocument,
       shared: sessionId !== undefined && this.registry.isShared(sessionId, record.tabId) };
   }
+  /** A click may show a private work tab instead of creating a user-link.
+   * Freeze only this chat's existing, unshared documents before the native call. */
+  workspaceLinkCandidates(sessionId: string, url: string): Map<string, string> {
+    const targets = new Map<string, string>();
+    if (!this.createdTabSharingSupported || this.unconfirmedPins.has(sessionId)) return targets;
+    for (const tab of this.records.values()) {
+      if (tab.creation.sourceKind !== 'browser-workspace' || this.registry.isShared(sessionId, tab.tabId)) continue;
+      const document = this.createdDocumentState(sessionId, tab.tabId, url);
+      if (document && document !== 'pending') targets.set(tab.tabId, document.documentId);
+    }
+    return targets;
+  }
   createdDocumentState(sessionId: string, tabId: string, url: string): BrowserDocument | 'pending' | undefined {
     const tab = this.records.get(tabId);
     if (tab?.creation.kind !== 'assistant-task' || tab.creation.sourceSessionId !== sessionId) return;

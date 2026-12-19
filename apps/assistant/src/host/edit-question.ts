@@ -8,6 +8,7 @@ import { regenerationInputs } from '../regeneration.ts';
 import { quotedQuestion, selectionPrompt } from '../browser/selection.ts';
 import { BROWSER_TURN_SCHEMA, BROWSER_TURN_SECTION, type BrowserTurnPayload } from '../browser/turn-context.ts';
 import { BROWSER_EVIDENCE_PROJECTION } from '../browser/turn-context.ts';
+import {decodeBrowserModelContext} from '../browser/model-context.ts';
 import { capturedBrowserContext } from './browser-context-retention.ts';
 import { snapshotContext } from './browser-context.ts';
 import { fileReference } from '../files/references.ts';
@@ -52,8 +53,8 @@ export function originalBrowserSnapshot(events: readonly SessionEvent[], message
     const source = event.data.source as unknown as { kind: string; form?: string; sections?: { name: string; text: string }[] };
     if (source.kind === 'runtime-context' && source.form === 'snapshot') {
       const section = source.sections?.find(section => section.name === BROWSER_TURN_SECTION);
-      if (section) try { const parsed = JSON.parse(section.text);
-        if (parsed.evidenceProjection !== BROWSER_EVIDENCE_PROJECTION) snapshots.set(turn, parsed);
+      if (section) try { const parsed = decodeBrowserModelContext(JSON.parse(section.text));
+        if (parsed && parsed.evidenceProjection !== BROWSER_EVIDENCE_PROJECTION) snapshots.set(turn, parsed);
       } catch { /* Invalid material is unavailable. */ }
     }
   }

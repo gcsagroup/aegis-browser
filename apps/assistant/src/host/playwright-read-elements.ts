@@ -1,3 +1,4 @@
+import { registerConditionalTool } from './tool-step.ts';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
 import { defineTool } from '@deepseek-ai/dsh-tools';
@@ -61,7 +62,7 @@ function workspaceReadCode(input: { url: string; selector: string; offset: numbe
 }
 
 export function installPlaywrightElementReader(ctx: Context, agent: Agent): void {
-  ctx.tools.register(defineTool({
+  registerConditionalTool(ctx, defineTool({
     name: prefix + readElementsTool,
     description: '读取当前独立浏览器主文档的可见元素、文本及 class、role、aria-label、title、alt。适合星级、图标状态等快照没有的字段。使用观察所得的页面 URL 与 CSS 选择器。属性只来自匹配元素本身，可用逗号合并多个选择器一次读取相关字段，结果按文档顺序排列。每次最多 20 条，用 nextOffset 继续。',
     parameters: { url: { type: 'string', required: true }, selector: { type: 'string', required: true }, offset: { type: 'number' } },

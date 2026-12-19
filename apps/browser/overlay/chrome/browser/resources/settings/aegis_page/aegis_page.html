@@ -111,7 +111,7 @@
  .assistant-catalog-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-top:12px; margin-top:20px; border-top:1px solid var(--line); font-size:12px; color:var(--cr-secondary-text-color); }
  #assistant-discover { min-inline-size:128px; height:28px; min-height:28px; padding:0 10px; font-size:12px; }
  .assistant-catalog-actions { display:flex; align-items:center; gap:4px; }
- #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
+ #assistant-url-error, #assistant-key-error, #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
  #assistant-discovery-dialog { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 40px); padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--background); color:inherit; }
  #assistant-discovery-dialog::backdrop { background:rgb(0 0 0 / 35%); }
  #assistant-discovery-title { margin:0; padding-inline-end:32px; font-size:18px; font-weight:500; }
@@ -446,13 +446,23 @@
       <h3 id="assistant-editor-title">添加连接</h3>
       <label>连接名称<input id="assistant-name" aria-describedby="assistant-name-error" required maxlength="80" placeholder="Example" /></label>
       <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
-      <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
+      <label>服务地址<input id="assistant-url" aria-describedby="assistant-url-error" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
+      <div id="assistant-url-error" hidden role="alert"><span data-locale="cn">此地址需要使用 HTTPS，请修改后重试。</span><span data-locale="tw">此位址需要使用 HTTPS，請修改後重試。</span><span data-locale="en">Use HTTPS for this address and try again.</span> <button type="button" id="assistant-use-https"><span data-locale="cn">改用 HTTPS</span><span data-locale="tw">改用 HTTPS</span><span data-locale="en">Use HTTPS</span></button></div>
       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
-      <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+      <label>API Key<input id="assistant-key" aria-describedby="assistant-key-error assistant-key-hint" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+      <p id="assistant-key-error" role="alert" hidden></p>
+      <div id="assistant-key-messages" hidden>
+        <span data-kind="missing" data-cn="请填写 API Key。更换地址或协议后需要重新输入。" data-tw="請填寫 API Key。變更位址或協定後需要重新輸入。" data-en="Enter your API key again after changing the URL or protocol."></span>
+        <span data-kind="invalid" data-cn="无法使用此 API Key。请从服务商复制密钥原文后重新粘贴。" data-tw="無法使用此 API Key。請從服務商複製金鑰原文後重新貼上。" data-en="Copy the original API key from your provider and paste it again."></span>
+        <span data-kind="space" data-cn="第 {n} 个字符是空格，请删除密钥中间的空格。" data-tw="第 {n} 個字元是空格，請刪除金鑰中間的空格。" data-en="Remove the space at position {n} in the API key."></span>
+        <span data-kind="hidden" data-cn="第 {n} 个字符不可见，请重新复制纯文本密钥。" data-tw="第 {n} 個字元不可見，請重新複製純文字金鑰。" data-en="Invisible character at position {n}. Paste the API key as plain text."></span>
+        <span data-kind="unsupported" data-cn="第 {n} 个字符不受支持，请检查是否混入中文或全角符号。" data-tw="第 {n} 個字元不受支援，請檢查是否含有中文或全形符號。" data-en="Unsupported character at position {n}. Check for non-ASCII characters."></span>
+      </div>
       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
       <div class="assistant-catalog-heading"><span><span id="assistant-catalog-title">模型目录</span> <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
       <p id="assistant-discovery-error" role="alert" hidden></p>
       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
+      <div id="assistant-catalog-problem" role="status" hidden></div>
       <div id="assistant-model-list" aria-label="已添加的模型"></div>
       <button id="assistant-add-model" type="button">＋ 添加模型</button>
       <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>

@@ -15,6 +15,7 @@
 #include "chrome/common/chrome_features.h"
 #include "components/actor/core/actor_features.h"
 #include "components/actor/core/journal_details_builder.h"
+#include "components/actor/core/task_source_info.h"
 #include "components/actor/public/mojom/actor_types.mojom.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/navigation_handle.h"
@@ -28,6 +29,26 @@
 #endif
 
 namespace actor {
+namespace {
+
+// Installed only for renderer navigation on an actively controlled Aegis
+// surface. The initiator is fixed at start, even across redirects or handoff.
+class AegisViewNavigationThrottle final : public content::NavigationThrottle {
+ public:
+  explicit AegisViewNavigationThrottle(
+      content::NavigationThrottleRegistry& registry)
+      : content::NavigationThrottle(registry) {}
+
+  ThrottleCheckResult WillProcessResponse() override {
+    return navigation_handle()->IsDownload() ? CANCEL_AND_IGNORE : PROCEED;
+  }
+
+  const char* GetNameForLogging() override {
+    return "AegisViewNavigationThrottle";
+  }
+};
+
+}  // namespace
 
 
 // static
@@ -68,6 +89,13 @@ void ActorNavigationThrottle::MaybeCreateAndAdd(
           kGlicAttachNavigationThrottleToPausedTasks) &&
       !task->IsActingOnActorSurface(actor_surface_handle)) {
     return;
+  }
+
+  if (task->source_info().type == TaskSourceInfo::Client::kAegis &&
+      navigation_handle.IsRendererInitiated() &&
+      task->IsActingOnActorSurface(actor_surface_handle)) {
+    registry.AddThrottle(
+        std::make_unique<AegisViewNavigationThrottle>(registry));
   }
 
   registry.AddThrottle(std::make_unique<ActorNavigationThrottle>(

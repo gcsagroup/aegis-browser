@@ -2,25 +2,37 @@ import {getBuiltinModels, getBuiltinProviders} from '@earendil-works/pi-ai/provi
 import {getSupportedThinkingLevels, type Model, type Api} from '@earendil-works/pi-ai';
 import type {PiAiModelProfile} from '@deepseek-ai/dsh-llm-pi-ai';
 
-let installed: readonly Model<Api>[] | undefined;
+// DSH keys its catalog by provider. User connections have independent route
+// IDs, so recover the original identity only when all three facts agree.
+const installed = new Map<string, Model<Api> | null>();
+const identity = (api: string, endpoint: string, id: string) =>
+  JSON.stringify([api, new URL(endpoint).href.replace(/\/$/, ''), id]);
 
-/** A user-named route has no catalog provider ID. Reuse reasoning metadata only
- * for one exact installed endpoint/protocol/model, never for a name or URL prefix.
- * Other protocols keep their adapter defaults; their model-specific reasoning
- * contracts are not all representable by a declared Completions profile. */
-export function catalogReasoning(api: string, baseURL: string, model: string): Pick<PiAiModelProfile, 'reasoningEfforts'|'compat'> {
-  if (api !== 'openai-completions') return {};
-  const endpoint = new URL(baseURL).href.replace(/\/$/, '');
-  const matches = (installed ??= getBuiltinProviders().flatMap(provider => getBuiltinModels(provider))).filter(entry =>
-    entry.api === api && entry.id === model && new URL(entry.baseUrl).href.replace(/\/$/, '') === endpoint);
-  if (matches.length !== 1 || !matches[0]!.reasoning) return {};
-  const entry = matches[0]!, reasoningEfforts: Exclude<PiAiModelProfile['reasoningEfforts'], false|undefined> = {};
+export function catalogModel(api: string, baseURL: string, model: string): Model<Api> | undefined {
+  if (!installed.size) {
+    for (const provider of getBuiltinProviders()) for (const entry of getBuiltinModels(provider)) {
+      if (!URL.canParse(entry.baseUrl) || /[{}]/.test(entry.baseUrl)) continue;
+      const key = identity(entry.api, entry.baseUrl, entry.id);
+      installed.set(key, installed.has(key) ? null : entry);
+    }
+  }
+  return installed.get(identity(api, baseURL, model)) ?? undefined;
+}
+
+export function catalogReasoning(protocol: string, baseURL: string, model: string): Pick<PiAiModelProfile, 'reasoningEfforts'|'compat'> {
+  const entry = catalogModel(protocol, baseURL, model);
+  if (!entry?.reasoning) return {};
+  const reasoningEfforts: Exclude<PiAiModelProfile['reasoningEfforts'], false|undefined> = {};
   for (const level of getSupportedThinkingLevels(entry)) {
     // pi-ai treats an absent off mapping as 'omit the field'; the DSH profile
     // spells that as null. Other absent supported mappings use their own level.
     reasoningEfforts[level] = entry.thinkingLevelMap?.[level] ?? (level === 'off' ? null : level);
   }
   const compat = entry.compat as PiAiModelProfile['compat'];
+  // Only pass protocol-specific switches accepted by the DSH profile.
+  if (protocol === 'anthropic-messages' && compat?.forceAdaptiveThinking !== undefined)
+    return {reasoningEfforts, compat: {forceAdaptiveThinking: compat.forceAdaptiveThinking}};
+  if (protocol !== 'openai-completions') return {reasoningEfforts};
   return {reasoningEfforts, ...compat ? {compat: {
     supportsReasoningEffort: compat.supportsReasoningEffort, thinkingFormat: compat.thinkingFormat,
     requiresReasoningContentOnAssistantMessages: compat.requiresReasoningContentOnAssistantMessages,

@@ -40,7 +40,7 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
 /** Select an explicit HTTP API or the fixed anonymous SDK gateway; never arbitrary retrieval. */
 export function createSearchProvider(input: SearchProviderConfig, options: { fetch?: typeof globalThis.fetch; timeoutMs?: number } = {}): SearchProvider {
   const config = parseSearchProviderConfig(input);
-  if (config.provider === 'exa-mcp') return createExaGateway(options);
+  if (config.provider === 'exa-mcp') return createExaGateway({...options, recoverPublicResults: config.recoverPublicResults});
   const timeoutMs = options.timeoutMs ?? 15_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) throw new SearchProviderError('invalid-request');
   const fetch = options.fetch ?? globalThis.fetch.bind(globalThis);

@@ -30,6 +30,7 @@ source_set("browser_sources") {
   sources = [
     "active_url_message_filter.cc",
     "active_url_message_filter.h",
+    "aegis_workpage_input.h",
     "allow_service_worker_result.cc",
     "allow_service_worker_result.h",
     "anchor_element_preconnect_delegate.h",

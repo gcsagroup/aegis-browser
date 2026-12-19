@@ -117,10 +117,12 @@ test('built UI keeps historical page evidence with its own turn through unshare,
   fail = true;
   const failedQuestion = '资料准备失败时也不能丢掉这个问题';
   visible.edit(failedQuestion); await visible.wait(() => !visible.button('send').disabled, 'preparation-failure question ready to send'); visible.button('send').click();
-  await visible.wait(() => visible.element('status').classList.contains('error') && visible.button('stop').hidden
+  await visible.wait(() => visible.button('stop').hidden
     && visible.rows('user').includes(failedQuestion)
     && visible.element('messages').querySelector('.assistant-turn[data-turn="4"] .turn-notice')?.textContent === '这轮回答未能完成，请重试。',
     'formal failure notice rendered with its accepted question and cleared sources', true);
+  assert.equal(visible.element('status').classList.contains('error'), false, 'a terminal failure must not repeat above the composer');
+  assert.equal(visible.element('messages').querySelector<HTMLElement>('.assistant-turn[data-turn="4"] .turn-notice')?.hidden, false);
   assert.ok(visible.rows('user').includes(failedQuestion));
   assert.equal(visible.rows('user').filter(text => text === failedQuestion).length, 1);
   assert.equal(visible.element('messages').querySelector('.assistant-turn[data-turn="4"] .page-sources'), null, 'failed preparation must not acquire the previous turn sources');

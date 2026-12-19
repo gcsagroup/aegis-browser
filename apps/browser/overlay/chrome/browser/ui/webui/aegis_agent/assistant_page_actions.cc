@@ -142,10 +142,11 @@ bool ExactQuery(const base::DictValue& query, const std::string& operation) {
            query.FindInt("nodeId").value_or(0) > 0;
   if (operation == "click") {
     const auto* button = query.FindString("button");
+    const auto count = query.FindInt("clickCount");
     return query.FindInt("nodeId").value_or(0) > 0 &&
-        ((query.size() == 3) ||
-         (query.size() == 4 && button &&
-          (*button == "left" || *button == "right")));
+        query.size() == 3u + (button != nullptr) + count.has_value() &&
+        (!button || *button == "left" || *button == "right") &&
+        (!count || (*count == 2 && (!button || *button == "left")));
   }
   if (operation == "drag") {
     return query.size() == 4 && query.FindInt("nodeId").value_or(0) > 0 &&
@@ -340,7 +341,7 @@ bool AssistantPageActions::TargetsTab(const tabs::TabInterface& tab) const {
 bool AssistantPageActions::ValidWorkspaceQuery(const base::DictValue& query) {
   const auto* operation = query.FindString("operation");
   return operation && (*operation == "observe" || *operation == "click" ||
-      *operation == "fill" || *operation == "hover" ||
+      *operation == "fill" || *operation == "hover" || *operation == "drag" ||
       (*operation == "scroll" && !query.contains("nodeId"))) &&
       ExactQuery(query, *operation);
 }
@@ -358,9 +359,15 @@ bool AssistantPageActions::MatchesObservedTab(
 bool AssistantPageActions::CanUseCreatedDocument(
     const std::string& tab_id,
     const tabs::TabInterface& tab) const {
+  return MatchesCreatedDocument(tab_id, tab) &&
+         (!tab.IsVisible() || HasApprovedForeground(tab));
+}
+bool AssistantPageActions::MatchesCreatedDocument(
+    const std::string& tab_id,
+    const tabs::TabInterface& tab) const {
   const auto found = created_documents_.find(tab_id);
   if (found == created_documents_.end() || stopping_ || pending_user_yield_ ||
-      (tab.IsVisible() && !HasApprovedForeground(tab)) || !found->second.contents ||
+      !found->second.contents ||
       tab.GetContents() != found->second.contents.get()) {
     return false;
   }
@@ -1118,7 +1125,8 @@ void AssistantPageActions::Run(const std::string& rpc,
   const auto* operation = query.FindString("operation");
   // Only the Broker's owned-workspace path supplies this trusted caller bit.
   // The legacy shared-page protocol must not acquire a new action implicitly.
-  if (operation && *operation == "hover" && !workspace_hover) {
+  if (!workspace_hover && ((operation && *operation == "hover") ||
+                           query.contains("clickCount"))) {
     std::move(reply).Run({}, "protocol-error");
     return;
   }
@@ -1473,6 +1481,7 @@ void AssistantPageActions::Run(const std::string& rpc,
       std::move(reply).Run({}, "submission-expired");
       return;
     }
+    if (workspace_hover) { std::move(reply).Run({}, "submission-unavailable");return; }
     if (approved->method == "POST")
       approved_post_destination_.emplace(approved->destination);
     if (enter_node_id) {
@@ -1692,6 +1701,19 @@ void AssistantPageActions::Run(const std::string& rpc,
         return;
       }
     }
+    if (workspace_hover && (*operation=="click" || *operation=="fill")) {
+      auto ticket=base::DictValue().Set("playwrightNode",id);
+      if (*operation=="fill") {
+        const auto* previous=value.FindString("field_value");
+        if (!IsBackgroundTextControl(type) || !previous || value.FindBool("field_value_incomplete").value_or(false) ||
+            value.FindBool("is_disabled").value_or(false)) {
+          std::move(reply).Run({}, "invalid-target");return;
+        }
+        ticket.Set("expectedValue",*previous);
+      }
+      ClearObservedReference();
+      std::move(reply).Run(std::move(ticket),{});return;
+    }
     const actor::PageTarget target(actor::DomNode{id, document_token_});
     if (*operation == "click") {
       const bool right = query.FindString("button") &&
@@ -1709,7 +1731,8 @@ void AssistantPageActions::Run(const std::string& rpc,
       action = std::make_unique<actor::ClickToolRequest>(
           actor::ActorSurfaceHandle::From(tab.GetHandle()), target, right ? actor::mojom::ClickType::kRight
                                          : actor::mojom::ClickType::kLeft,
-          actor::mojom::ClickCount::kSingle,
+          query.FindInt("clickCount") == 2 ? actor::mojom::ClickCount::kDouble
+                                           : actor::mojom::ClickCount::kSingle,
           /*requires_opening_web_contents=*/false, std::nullopt,
           /*allow_text_node_target=*/text_target_relations_complete_,
           /*enforce_non_submit_target=*/true, std::nullopt, window_open_action,
@@ -1754,6 +1777,15 @@ void AssistantPageActions::Run(const std::string& rpc,
     const auto to = owned_drag_nodes_.find(to_id);
     if (from == owned_drag_nodes_.end() || to == owned_drag_nodes_.end()) {
       std::move(reply).Run({}, "invalid-target");
+      return;
+    }
+    if (workspace_hover) {
+      if (click_restrictions_.contains(from_id) || click_restrictions_.contains(to_id)) {
+        std::move(reply).Run({}, "invalid-target");return;
+      }
+      ClearObservedReference();
+      std::move(reply).Run(base::DictValue().Set("playwrightNode",from_id)
+          .Set("playwrightDestination",to_id),{});
       return;
     }
     actor::DragAndReleaseToolRequest::OwnedEndpoints endpoints{
@@ -1919,6 +1951,7 @@ void AssistantPageActions::Observed(
   // therefore is not the authority for this one-use ref's geometry.
   owned_drag_nodes_.clear();
   std::map<int, size_t> projected_id_counts;
+  std::set<int> icon_candidates;
   for (const auto& item : nodes_) {
     const int id = item.GetDict().FindInt("node_id").value_or(0);
     if (id > 0) ++projected_id_counts[id];
@@ -1962,6 +1995,20 @@ void AssistantPageActions::Observed(
     *bounded.mutable_geometry() = attributes.geometry();
     owned_drag_nodes_.emplace(id, std::move(bounded));
     node.Set("drag_endpoint_candidate", true);
+    // Same-observation visual hints only. No independent coordinate target.
+    if (!node.contains("label") && !node.contains("text") &&
+        node.FindInt("click_target_node_id").value_or(id) == id &&
+        std::ranges::any_of(attributes.interaction_info().clickability_reasons(),
+                            [](int reason) {
+                              namespace proto = optimization_guide::proto;
+                              return reason == proto::CLICKABILITY_REASON_CLICK_HANDLER ||
+                                     reason == proto::CLICKABILITY_REASON_MOUSE_CLICK ||
+                                     reason == proto::CLICKABILITY_REASON_CLICKABLE_CONTROL ||
+                                     reason == proto::CLICKABILITY_REASON_CURSOR_POINTER ||
+                                     reason == proto::CLICKABILITY_REASON_ARIA_ROLE;
+                            })) {
+      icon_candidates.insert(id);
+    }
   }
   // Bound the final enriched representation, including keys and geometry
   // facts, to the receiving protocol's existing 150 kB nodes limit.
@@ -1977,6 +2024,63 @@ void AssistantPageActions::Observed(
   if (kept < nodes_.size()) {
     nodes_.resize(kept);
     truncated_ = true;
+  }
+  // Spend only spare bytes after retaining the original controls. Bounds are
+  // clipped APC units, not screenshot pixels or a guarantee of hit testing.
+  size_t hints = 0;
+  for (auto& item : nodes_) {
+    if (icon_candidates.empty() || hints == 32) break;
+    auto& node = item.GetDict();
+    const int id = node.FindInt("node_id").value_or(0);
+    if (!icon_candidates.erase(id)) continue;
+    const auto& rect = owned_drag_nodes_.at(id).geometry().visible_bounding_box();
+    auto bounds = base::DictValue()
+                      .Set("x", rect.x())
+                      .Set("y", rect.y())
+                      .Set("width", rect.width())
+                      .Set("height", rect.height());
+    const auto encoded = base::WriteJson(bounds);
+    constexpr size_t kKeyBytes = sizeof(",\"visible_click_bounds_apc\":") - 1;
+    if (!encoded || bytes + kKeyBytes + encoded->size() > 150000) break;
+    bytes += kKeyBytes + encoded->size();
+    node.Set("visible_click_bounds_apc", std::move(bounds));
+    ++hints;
+  }
+  // Negative information only. A missing annotation never grants authority.
+  // Spend spare bytes after geometry; do not displace controls or their IDs.
+  if (workspace_takeover_) {
+    std::map<int, std::optional<ActionPolicyReason>> policy;
+    for (const auto& item : nodes_) {
+      const auto& node = item.GetDict();
+      const int id = node.FindInt("node_id").value_or(0);
+      if (id <= 0 || projected_id_counts[id] != 1) continue;
+      auto reason = ClickPolicyReason(node);
+      const auto restriction = click_restrictions_.find(id);
+      if (restriction != click_restrictions_.end()) {
+        if (restriction->second == agent::ObservedClickRestriction::kSensitiveControl)
+          reason = ActionPolicyReason::kSensitiveControl;
+        else if (!reason)
+          reason = ActionPolicyReason::kSubmitControl;
+      }
+      policy.emplace(id, reason);
+    }
+    for (auto& item : nodes_) {
+      auto& node = item.GetDict();
+      const int id = node.FindInt("node_id").value_or(0);
+      const auto own = policy.find(id);
+      const auto target = policy.find(node.FindInt("click_target_node_id").value_or(id));
+      if (own == policy.end() || target == policy.end()) continue;
+      auto reason = target->second;
+      if (!reason || own->second == ActionPolicyReason::kSensitiveControl)
+        reason = own->second;
+      if (!reason) continue;
+      const std::string_view value = *reason == ActionPolicyReason::kSensitiveControl
+          ? "sensitive-control" : "submit-control";
+      const size_t cost = sizeof(",\"assistant_click_blocked\":\"\"") - 1 + value.size();
+      if (bytes + cost > 150000) continue;
+      node.Set("assistant_click_blocked", std::string(value));
+      bytes += cost;
+    }
   }
   // The final byte cap can remove candidates. Never retain an unprojected ID.
   std::set<int> retained;

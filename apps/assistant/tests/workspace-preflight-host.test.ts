@@ -8,7 +8,7 @@ import {ToolCallId,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh
 import {startAssistantHost} from '../src/host/host.ts';
 import {createTestClient} from './support/client.ts';
 import {FixtureModel,inProcessCarrier,publishedClientModules,waitFor} from './support/runtime.ts';
-import {conversationNative} from './support/conversation-native.ts';
+import {inputPreparation} from './support/input-preparation.ts';
 import {projectExecutionRecords} from '../src/client/execution-records.ts';
 
 for(const mode of ['observation-required','stale-target'] as const)test('official workspace preflight persists structured no-dispatch and continues through fresh observation: '+mode, {timeout:30000},async t=>{
@@ -16,18 +16,19 @@ for(const mode of ['observation-required','stale-target'] as const)test('officia
   const dataRoot=await mkdtemp(join(root,'profile-'));
   const page={targetId:'owned-work',targetStamp:'work-stamp',url:'https://example.test/work',title:'Work',documentId:'work-document'};
   const ref=randomUUID(),generation=randomUUID();let actionCalls=0;
-  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceReply(p){
-    if(p.operation==='list') return {version:1,operation:'list',selectionStamp:'selection',pages:[page]};
+  const native=inputPreparation(t,page,{workspaceVersion:1,workspaceActionsVersion:2,workspaceReply(p){
+    if(p.operation==='finish-input') return {inputStopped:true,acknowledged:true};
     assert.equal(p.operation,'action');actionCalls++;
     if(actionCalls===2){
       if(mode==='observation-required')throw Error('observation-required');
       return {version:1,operation:'action',dispatch:'not-dispatched',failureCode:'stale-document',targetId:p.targetId,targetStamp:p.targetStamp};
     }
-    const status=p.query.operation==='observe'?'observed':'applied';
+    const status='observed';
+    const ticket={playwrightNode:2,expectedValue:''};
     return {version:1,operation:'action',actorGeneration:generation,page,
       document:{profileId:'fixture-profile',windowId:'fixture-window',tabId:page.targetId,documentId:page.documentId,url:page.url,title:page.title},
-      action:{sourceId:page.targetId,documentId:page.documentId,url:page.url,status,inputStopped:true,
-        ref:status==='observed'?ref:null,nodes:[],truncated:false,view:status==='observed'?{active:false,rootScroller:null}:null}};
+      action:p.query.operation!=='observe'?ticket:{sourceId:page.targetId,documentId:page.documentId,url:page.url,status,inputStopped:true,
+        ref,nodes:[],truncated:false,view:{active:false,rootScroller:null}}};
   }});
   const model=new class extends FixtureModel {override async *stream(options:GenerateOptions){
     const step=this.calls.push(options)-1;
@@ -69,7 +70,13 @@ for(const mode of ['observation-required','stale-target'] as const)test('officia
     assert.equal(refusals[0]!.data.error?.code,'observation-required');
   }else{
     const fact=JSON.parse(results[1]!.data.message.content.filter(b=>b.type==='text').map(b=>b.text).join(''));
-    assert.deepEqual(fact,{version:1,operation:'action',dispatch:'not-dispatched',failureCode:'stale-document',targetId:page.targetId,targetStamp:page.targetStamp});
+    const {requestedOperation,feedback,nextObservation,observationError,...original}=fact;
+    assert.deepEqual(original,{version:1,operation:'action',dispatch:'not-dispatched',failureCode:'stale-document',targetId:page.targetId,targetStamp:page.targetStamp});
+    assert.equal(requestedOperation,'fill');assert.equal(observationError,undefined);
+    assert.equal(nextObservation.action.status,'observed');assert.equal(nextObservation.targetId,page.targetId);
+    assert.equal(nextObservation.targetStamp,page.targetStamp);assert.equal(nextObservation.documentId,page.documentId);
+    assert.equal(nextObservation.action.ref,ref);assert.equal(nextObservation.action.inputStopped,true);
+    assert.match(feedback,/未派发/);
     const records=projectExecutionRecords(events).get(1)!;
     assert.equal(records[1]!.state,'not-dispatched');assert.equal(records[1]!.resolved,true);
   }
@@ -77,6 +84,12 @@ for(const mode of ['observation-required','stale-target'] as const)test('officia
   assert.equal(successful.length,3);
   assert.ok(JSON.stringify(successful.at(-1)).includes('applied'));
   assert.equal(events.filter(row=>row.type==='turn/end').every(row=>row.data.reason.kind==='completed'),true);
-  assert.equal(actionCalls,4);assert.equal(native.leases.get(input.requestId)?.ended,true);
+  const actual=native.native.requests.filter(row=>row.method==='context/workspace'&&['action','list','finish-input'].includes(String(row.payload.operation)))
+    .map(row=>row.payload.operation==='action'?'action:'+row.payload.query.operation:row.payload.operation);
+  assert.deepEqual(native.effects,['fill']);
+  assert.deepEqual(actual,['action:observe','list','action:fill','list','action:observe','action:observe',
+    'list','action:fill','finish-input','action:observe'],
+    'only the two model-proposed fills may be requested; recovery and readback add observations, not hidden input retries');
+  assert.equal(actionCalls,6);assert.equal(native.leases.get(input.requestId)?.ended,true);
   assert.equal(native.native.requests.some(row=>['context/action','context/action-begin','context/pins'].includes(row.method)),false);
 });

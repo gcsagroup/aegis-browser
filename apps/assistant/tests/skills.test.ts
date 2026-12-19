@@ -49,7 +49,7 @@ test('Skills can resume an old Session whose original directory disappeared, wit
   await h.restart(true); const events = await h.send(id, '/read-evidence 继续');
   assert.equal(h.host.agents.get(id)!.session.header.cwd, old);
   assert.equal(h.model.calls.length, 2); assert.equal(await realpath(h.host.workingDirectory.get(h.host.agents.get(id)!.session)), await realpath(h.root));
-  assert.equal(events.filter(e => e.type === 'working-directory/change').length, 1);
+  assert.deepEqual(events.filter(e => e.type === 'workspace-root/change').map(e => e.data.cwd), [h.root]);
   assert.equal(h.host.agents.get(id)!.inbox.nextStep.length, 0);
   await h.restart(); await h.send(id, '普通后续'); assert.equal(h.model.calls.length, 3);
 });
@@ -75,7 +75,8 @@ test('native catalog is durable and lazy; explicit injection survives cold conti
   assert.ok(JSON.stringify(h.model.calls[1]!.messages).includes('<skill_content'));
   await h.restart(); const three = await h.send(id, '先不看资料，聊两句');
   assert.equal(three.filter(e => e.type === 'user/message' && e.data.source.kind === 'skill-invocation').length, 1);
-  assert.equal(three.filter(e => e.type === 'working-directory/change').length, one.filter(e => e.type === 'working-directory/change').length);
+  const roots = (events: typeof one) => events.filter(e => e.type === 'working-directory/change' || e.type === 'workspace-root/change');
+  assert.deepEqual(roots(three), roots(one));
 });
 test('real native manual loading honors quote provenance, and unknown Skills remain ordinary input', { timeout: 25_000 }, async t => {
   const h = await setup(t); const id = (await h.host.sessionController.create({})).sessionId;

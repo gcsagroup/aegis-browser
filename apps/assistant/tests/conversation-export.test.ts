@@ -11,7 +11,7 @@ test('complete copy traverses older official pages at the captured cursor and ex
     data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] }) });
   const all = [event(0, '最早的问题'), event(1, '中间的问题'), event(2, '最后的问题')];
   const requests: { beforeSeq?: number; throughSeq?: number }[] = [];
-  const binding = { sessionId: 'captured-chat', eventSource: { getSnapshot: () => ({ entries: [{ type: 'event', event: all.at(-1) }] }) },
+  const binding = { sessionId: 'captured-chat', session: { projections: { faceOf: () => ({ getSnapshot: () => undefined }) } }, eventSource: { getSnapshot: () => ({ entries: [{ type: 'event', event: all.at(-1) }] }) },
     ctx: { remote: { session: { async page(request: { beforeSeq?: number; throughSeq?: number }) {
       requests.push(request);
       if (requests.length === 1) all.push(event(3, '复制点击后的新消息'));

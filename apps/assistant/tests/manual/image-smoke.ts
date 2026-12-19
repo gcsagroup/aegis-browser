@@ -16,7 +16,8 @@ import { createAssistantHttpTransport } from '../../src/client/http-transport.ts
 import { createTestClient, type TestAssistantClient } from '../support/client.ts';
 import { publishedClientModules, type Observable } from '../support/runtime.ts';
 
-const repository = resolve(dirname(fileURLToPath(import.meta.resolve('@gcsa-aegis/assistant/package.json'))), '../..');
+const appRoot = dirname(fileURLToPath(import.meta.resolve('@gcsa-aegis/assistant/package.json')));
+const repository = resolve(appRoot, '../..');
 const expectedConfig = resolve(repository, '.artifacts/reviews/assistant-search-history-2026-11-08/company-with-search.json');
 const imagePath = resolve(repository, '.artifacts/reviews/assistant-vision-feasibility-2026-11-09/a.png');
 const artifactRoot = resolve(repository, '.artifacts/reviews/assistant-image-official-real-2026-11-09');
@@ -155,7 +156,8 @@ try {
   const result = {
     status: qualityMatch ? 'passed' : 'chain-passed-quality-failed',
     scope: 'public synthetic image; real 26B provider; official Node Client factories, TCP, Host attachment and prompt; no native window or screenshot capture',
-    model: config.model, runtime: 'DSH 0.2.2-rc.1', fixture: 'assistant-vision-feasibility-2026-11-09/a.png', fixtureSha256: imageSha256,
+    model: config.model, runtime: 'DSH ' + JSON.parse(await readFile(resolve(appRoot, 'runtime-version.json'), 'utf8')).release,
+    fixture: 'assistant-vision-feasibility-2026-11-09/a.png', fixtureSha256: imageSha256,
     sessionId, terminal, answer, expected, actual, qualityMatch, providerRequests,
     image: { ...imageReference, originalBytesMatchStored: imageSha256 === storedSha256 },
     clientReadMatchesOfficialStore: true, coldReopenHistoryRead: true, coldReopenAddedModelRequests: 0,

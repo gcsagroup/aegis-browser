@@ -90,7 +90,8 @@ test(`stopped history preserves identity, ${offloaded?'offloaded':'live'} image,
   using cold=await h.host.sessionQuery.observeSession(id,{projectionMode:'none'});assert.equal(cold.events.filter(isHistory).length,2,'cold recovery does not duplicate decisions');
   assert.equal(h.model.calls[0]!.messages.find(message=>message.id===original.data.id)?.content.find(block=>block.type==='image')?.offloaded,offloaded||undefined);
   assert.equal((await binding.session.readAttachment(image.attachment)).ok,true);
-  const fork=h.host.sessions.fork(id);
+  const {sessionId:forkId}=await h.host.sessionController.fork({sessionId:id,atSeq:cold.events.at(-1)!.seq});
+  const fork=h.host.sessions.get(forkId);assert.ok(fork);
   assert.deepEqual(fork.deriveMessages(),h.host.sessions.get(id)!.deriveMessages(),'official fork preserves the current model history');
   using forked=await h.host.sessionQuery.observeSession(fork.id,{projectionMode:'none'});assert.equal(forked.events.filter(isHistory).length,2,'fork must not reactivate or duplicate inherited stopped inputs');
   const other=await h.client.sessions.create(),otherBinding=await h.retain(other);

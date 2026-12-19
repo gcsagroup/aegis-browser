@@ -37,7 +37,74 @@
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
+#if BUILDFLAG(IS_WIN)
+#include "base/memory/raw_ref.h"
+#include "base/scoped_observation.h"
+#include "chrome/browser/actor/ui/actor_overlay_web_view.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/webui/webui_embedding_context.h"
+#include "ui/aura/window.h"
+#include "ui/aura/window_observer.h"
+#include "ui/events/event.h"
+#endif
+
 namespace aegis::assistant {
+#if BUILDFLAG(IS_WIN)
+namespace {
+// The actor overlay is a sibling WebContents. A selection gesture on that
+// surface belongs to the visible picker, never to the page or to takeover.
+class AssistantSelectionFlow final : public image_editor::ScreenshotFlow {
+ public:
+  explicit AssistantSelectionFlow(tabs::TabInterface* tab)
+      : ScreenshotFlow(tab->GetContents()), overlay_(*this, tab) {}
+
+ private:
+  class OverlayInput final : public ui::EventHandler, public aura::WindowObserver {
+   public:
+    OverlayInput(AssistantSelectionFlow& flow, tabs::TabInterface* tab)
+        : flow_(flow), tab_(tab->GetWeakPtr()) {
+      auto* browser = BrowserView::GetBrowserViewForBrowser(tab->GetBrowserWindowInterface());
+      auto* container = browser ? browser->GetContentsContainerViewFor(tab->GetContents()) : nullptr;
+      auto* view = container ? container->actor_overlay_web_view() : nullptr;
+      auto* contents = view ? view->web_contents() : nullptr;
+      if (!contents || !contents->GetNativeView()) return;
+      contents_ = contents->GetWeakPtr();
+      window_.Observe(contents->GetNativeView());
+      window_.GetSource()->AddPreTargetHandler(this);
+    }
+    ~OverlayInput() override { Detach(); }
+
+   private:
+    void Detach() {
+      if (!window_.IsObserving()) return;
+      window_.GetSource()->RemovePreTargetHandler(this);
+      window_.Reset();
+    }
+    void OnWindowDestroying(aura::Window*) override { Detach(); }
+    void OnMouseEvent(ui::MouseEvent* event) override {
+      if (!flow_->IsCaptureModeActive() || !tab_ || !tab_->IsSelected() ||
+          !contents_ || contents_->GetVisibility() != content::Visibility::VISIBLE ||
+          webui::GetTabInterface(contents_.get()) != tab_.get() ||
+          tab_->GetContents() != flow_->web_contents() ||
+          contents_->GetViewBounds() != tab_->GetContents()->GetViewBounds())
+        return;
+      // ScreenshotFlow converts the original target coordinates and owns
+      // clipping and document checks. Never synthesize or replay input.
+      static_cast<ui::EventHandler&>(*flow_).OnMouseEvent(event);
+      if (event->handled()) event->StopPropagation();
+    }
+
+    const raw_ref<AssistantSelectionFlow> flow_;
+    const base::WeakPtr<tabs::TabInterface> tab_;
+    base::WeakPtr<content::WebContents> contents_;
+    base::ScopedObservation<aura::Window, aura::WindowObserver> window_{this};
+  };
+  OverlayInput overlay_;
+};
+}  // namespace
+#endif
+
+
 std::optional<gfx::Rect> AssistantCaptureRectForView(
     const gfx::Rect& selection, const gfx::Rect& wrapper_bounds,
     const gfx::Rect& surface_bounds) {
@@ -168,7 +235,11 @@ void AssistantCapture::Start() {
   if (canceled()) return;
   if (!FreezeGeometry()) return;
   Diagnostic(CaptureStage::kBegin, wrapper_bounds_.width(), wrapper_bounds_.height());
+#if BUILDFLAG(IS_WIN)
+  flow_ = std::make_unique<AssistantSelectionFlow>(tab_.get());
+#else
   flow_ = std::make_unique<image_editor::ScreenshotFlow>(tab_->GetContents());
+#endif
   if (max_regions_) {
     flow_->StartForAssistantSelection(
         base::BindRepeating(&AssistantCapture::AddRegion, weak_factory_.GetWeakPtr()),

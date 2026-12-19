@@ -1,7 +1,9 @@
 import {uiText} from '../ui-locale.ts';
 import type { SessionBinding, ISessions } from '@deepseek-ai/dsh-api-session-controller/client';
-import type { ModelCatalog, ModelCatalogModel, ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-settings-controller/types';
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
 import type {} from '@deepseek-ai/dsh-api-session-controller/remote';
+import type {} from '@deepseek-ai/dsh-api-settings-controller/remote';
 import { icon } from './icons.ts';
 import { AssistantUiError, modelSelectionFailure } from './error-notice.ts';
 import {createReasoningControl, isThinkingToggle, reasoningLabel} from './reasoning-control.ts';
@@ -13,6 +15,7 @@ const SELECTION_NOTICE_MS = 10_000, SELECTION_CONFIRMATION_MS = 30_000;
 
 /** The view stages preferences; only an explicit send may commit them. */
 export function createModelPicker(options: {
+  catalog: import('./client.ts').AssistantClientServices['catalog'];
   button: HTMLButtonElement; panel: HTMLElement; sessions: ISessions;
   busy(): boolean; available(): boolean; changed(): void; opened(): void;
   openSettings?: () => Promise<void>;
@@ -228,10 +231,10 @@ export function createModelPicker(options: {
   async function load(force = false) {
     if (loading) return loading;
     if (!binding || disposed || catalog && !force) return;
-    const source = binding, generation = ++catalogGeneration; failure = false;
+    const generation = ++catalogGeneration; failure = false;
     loading = (async () => {
       try {
-        const result = await source.ctx.remote.session.modelCatalog();
+        const result = await options.catalog();
         if (disposed || generation !== catalogGeneration) return;
         if (!result.ok) throw new Error(result.error.message);
         catalog = result.value;
@@ -365,6 +368,30 @@ export function createModelPicker(options: {
   };
   search.addEventListener('input', render);
   button.addEventListener('click', toggle); document.addEventListener('click', outside); document.addEventListener('focusin', outside); panel.addEventListener('keydown', key); button.addEventListener('keydown', key); window.addEventListener('resize', position);
+  const needsConfiguration = () => !loading && !failure && !!catalog && catalog.failures.length === 0
+    && catalog.routableProviders.length === 0 && !catalog.groups.some(group => group.models.length > 0);
+  // Settings opens in a separate tab. Its save does not focus this side panel.
+  // Only watch first setup, never send a probe or submit the retained draft.
+  let setupTimer: number | undefined;
+  function stopSetupWatch() {
+    window.clearTimeout(setupTimer);
+    setupTimer = undefined;
+  }
+  function watchFirstSetup() {
+    if (disposed || !binding || !needsConfiguration()) return;
+    stopSetupWatch();
+    const owner = binding;
+    const watching = () => !disposed && owner === binding && needsConfiguration();
+    const until = Date.now() + 120_000;
+    const check = async () => {
+      if (!watching()) return;
+      if (document.visibilityState !== 'hidden') await load(true);
+      if (watching() && !failure && Date.now() < until && setupTimer === ticket)
+        setupTimer = ticket = window.setTimeout(() => { void check(); }, 2000);
+    };
+    let ticket = window.setTimeout(() => { void check(); }, 2000);
+    setupTimer = ticket;
+  }
   const refresh = () => { if (document.visibilityState !== 'hidden') void load(true); };
   const blur = () => close();
   window.addEventListener('focus', refresh); window.addEventListener('blur', blur);
@@ -372,15 +399,15 @@ export function createModelPicker(options: {
     selection: selected,
     applySelection, selectionReady, confirmedSelection,
     captureSelection,
-    needsConfiguration: () => !loading && !failure && !!catalog && catalog.failures.length === 0 && catalog.routableProviders.length === 0 && !catalog.groups.some(group => group.models.length > 0),
+    needsConfiguration, watchFirstSetup,
     ready(mode: 'next'|'current' = 'next') { const selection = mode === 'current' ? selected() : staged(); return !!selection?.provider && !!modelOf(selection) && !!binding && (mode === 'current' || selectionReady(binding)); },
     pending: (id: string) => pending.has(id),
     pendingNotice: (id: string) => pending.has(id) && waiting.has(id) ? uiText('model.confirming') : undefined,
     update: render, close,
     bind(next: SessionBinding | undefined) {
-      close(); removeProjection?.(); ++catalogGeneration; loading = undefined; catalog = undefined; failure = false; binding = next;
+      stopSetupWatch(); close(); removeProjection?.(); ++catalogGeneration; loading = undefined; catalog = undefined; failure = false; binding = next;
       removeProjection = next?.session.projections.faceOf('modelSelection').subscribe(render); render(); void load(true);
     },
-    dispose() { disposed = true; for (const finish of [...pending.values()]) finish(new AssistantUiError('MODEL_SELECTION_UNAVAILABLE')); selectionDrafts.clear(); close(); reasoning.dispose(); removeProjection?.(); button.removeEventListener('click', toggle); document.removeEventListener('click', outside); document.removeEventListener('focusin', outside); panel.removeEventListener('keydown', key); button.removeEventListener('keydown', key); window.removeEventListener('resize', position); window.removeEventListener('focus', refresh); window.removeEventListener('blur', blur); },
+    dispose() { stopSetupWatch(); disposed = true; for (const finish of [...pending.values()]) finish(new AssistantUiError('MODEL_SELECTION_UNAVAILABLE')); selectionDrafts.clear(); close(); reasoning.dispose(); removeProjection?.(); button.removeEventListener('click', toggle); document.removeEventListener('click', outside); document.removeEventListener('focusin', outside); panel.removeEventListener('keydown', key); button.removeEventListener('keydown', key); window.removeEventListener('resize', position); window.removeEventListener('focus', refresh); window.removeEventListener('blur', blur); },
   };
 }

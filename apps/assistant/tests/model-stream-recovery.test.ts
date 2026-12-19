@@ -68,7 +68,8 @@ async function fixture(t: TestContext, scenario: Scenario) {
   const adapter = new PiAiAdapter({profiles: () => new Map([[providerId, {provider: providerId, displayName: 'CONTROLLED TEST ONLY', baseURL,
     timeoutMs: defaults.timeoutMs, streamIdleTimeoutMs: defaults.streamIdleTimeoutMs!,
     maxRequestImageBytes: defaults.maxRequestImageBytes!, maxRequestImages: defaults.maxRequestImages!,
-    imageOffloadCountQuantum: 10, requestImagePixelBudget: defaults.requestImagePixelBudget!, requestImageMaxBytes: defaults.requestImageMaxBytes!,
+    imageOffloadCountQuantum: 10, requestImagePixelBudget: defaults.requestImagePixelBudget!, requestImageBudgetCount: defaults.requestImageBudgetCount ?? 20,
+      ...defaults.requestImageMaxBytes === undefined ? {} : {maxImageBytes: defaults.requestImageMaxBytes},
     retryPolicy: resolveRetryPolicy({mode: 'normal', maxRetries: 1, backoff: {initialDelayMs: backoff, maxDelayMs: backoff, jitterRatio: 0}}, 'controlled'),
     configuredMaxTokens: new Map(), modelErrors: new Map(), piProvider}]]), resolveApiKey: async () => 'fixture-only',
     auth: {credentials: new InMemoryCredentialStore(), authContext: {async env() {return undefined;}, async fileExists() {return false;}}}});

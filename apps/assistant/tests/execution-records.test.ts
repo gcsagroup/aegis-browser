@@ -7,7 +7,7 @@ import {JSDOM} from 'jsdom';
 import {ToolCallId, type GenerateOptions, type StreamChunk} from '@deepseek-ai/dsh-llm';
 import {defineTool} from '@deepseek-ai/dsh-tools';
 import type {SessionId} from '@deepseek-ai/dsh-session/types';
-import {projectExecutionRecords, type ExecutionRecord, type ExecutionState} from '../src/client/execution-records.ts';
+import {projectExecutionFacts, projectExecutionRecords, type ExecutionRecord, type ExecutionState} from '../src/client/execution-records.ts';
 import {answerVersions, projectTranscript, type TranscriptEvent, type TranscriptRow} from '../src/client/transcript.ts';
 import {conversationText} from '../src/client/conversation-export.ts';
 import {createTurnEvidence} from '../src/client/turn-evidence.ts';
@@ -61,6 +61,36 @@ function timeline() {
 }
 const question = (id: string, text: string) => ({id, role: 'user', source: {kind: 'user', rpcId: 'rpc-' + id}, content: [{type: 'text', text}]});
 
+test('only the immediately preceding verified read can qualify a live model wait',()=>{
+  const h=timeline();
+  const live=()=>projectTranscript(h.events,{live:true,includeOperationHistory:false});
+  h.start();h.step(1,1);
+  const generic=live().progressText;
+  h.call(1,1,'s','web_search',{query:privateValue});
+  h.result(1,1,'s',{meta:{sources:[{url:'https://source.test/item',title:privateValue}],truncated:false}});
+  h.step(1,2);
+  assert.match(live().progressText,/收到搜索结果/);
+  assert.equal(live().progressPhase,'model');
+  assert.doesNotMatch(live().progressText,/成功|完成|PRIVATE|正在搜索/);
+  h.add('user/message',question('next','换一个问题'));
+  assert.equal(live().progressText,generic);
+  h.end();
+  assert.equal(live().progressText,'');
+});
+test('missing, empty, failed or mixed receipts and stale samples never masquerade as progress',()=>{
+  for(const mode of ['unknown','empty','failed','mixed','skipped','steer-before-reply'] as const){
+    const h=timeline(),live=()=>projectTranscript(h.events,{live:true}).progressText;
+    h.start();h.step(1,1);const generic=live();
+    h.call(1,1,'s','web_search');
+    if(mode==='steer-before-reply')h.add('user/message',question('next','换一个'));
+    if(mode==='mixed'){h.call(1,1,'f','web_search');h.result(1,1,'f',{isError:true});}
+    h.result(1,1,'s',{isError:mode==='failed',meta:mode==='unknown'?{}:{
+      sources:mode==='empty'?[]:[{url:'https://source.test/item',title:'Source'}],truncated:false}});
+    h.step(1,mode==='skipped'?3:2);
+    assert.equal(live(),generic,mode);
+  }
+});
+
 test('workspace download projection preserves actual file state and never reopens an old preview target',()=>{
   for(const operation of ['download','download_status'])for(const [status,state] of [
     ['in-progress','succeeded'],['complete','succeeded'],['requires-user','not-approved'],['interrupted','failed'],['cancelled','failed'],
@@ -105,6 +135,90 @@ test('workspace open argument rejection is undispatched and only its matching su
   const rows=records(h.events);assert.equal(rows[0]!.state,scenario==='unknown-effect'?'unknown':'not-dispatched');
   assert.equal(rows[1]!.state,'succeeded');assert.equal(rows[0]!.resolved===true,scenario==='corrected',scenario);
  }
+});
+
+test('dedicated workspace observation stays read-only and produces the same preview target on replay',()=>{
+  const h=timeline();h.start();h.add('user/message',question('observe-user','随便点一下'));h.step(1,1);
+  h.call(1,1,'observe-entry','browser_workspace_observe',{target_id:'work',target_stamp:'stamp'});
+  h.result(1,1,'observe-entry',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'doc-A',actorGeneration:'generation',
+    page:{targetId:'work',targetStamp:'stamp',url:'https://example.test/',title:'Work',documentId:'doc-A'},
+    action:{status:'observed',sourceId:'work',documentId:'doc-A',url:'https://example.test/',inputStopped:true,ref:'ref',nodes:[]}}});
+  h.end();
+  const record=records(h.events)[0]!;
+  assert.equal(record?.state,'succeeded');assert.equal(record.readOnly,true);assert.equal(record.label,'查看网页');
+  const turn=projectTranscript(h.events).rows.find((row):row is TurnRow=>row.kind==='turn');
+  assert.deepEqual(turn?.workspaceTargets,['work']);
+  assert.equal(turn?.actionNotice,undefined);
+});
+
+test('invalid dedicated observation arguments cannot borrow a successful observation receipt on replay',()=>{
+  for(const extra of [{operation:'click'},{ref:'invented'},{node_id:1},{text:'not an observation argument'}]){
+    const h=timeline();h.start();h.step(1,1);
+    h.call(1,1,'bad-observation','browser_workspace_observe',{target_id:'work',target_stamp:'stamp',...extra});
+    h.result(1,1,'bad-observation',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'doc-A',actorGeneration:'generation',
+      page:{targetId:'work',targetStamp:'stamp',url:'https://example.test/',title:'Work',documentId:'doc-A'},
+      action:{status:'observed',sourceId:'work',documentId:'doc-A',url:'https://example.test/',inputStopped:true,ref:'ref',nodes:[]}}});
+    h.end();assert.equal(records(h.events)[0]?.state,'unknown','a result cannot certify an invocation the entry point does not accept');
+  }
+});
+
+test('fresh post-action observation never promotes an unknown input to success on replay',()=>{
+  const h=timeline();h.start();h.step(1,1);
+  h.call(1,1,'input','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'before',ref:'before-ref',node_id:2});
+  h.result(1,1,'input',{body:{operation:'action',targetId:'work',targetStamp:'before',actorGeneration:'generation',documentId:'before-doc',
+    action:{status:'unknown',sourceId:'work',documentId:'before-doc',url:'https://example.test/before',inputStopped:false,ref:null,nodes:[]},
+    nextObservation:{operation:'action',targetId:'work',targetStamp:'after',actorGeneration:'new-generation',documentId:'after-doc',
+      page:{targetId:'work',targetStamp:'after',url:'https://example.test/after',title:'After',documentId:'after-doc'},
+      action:{status:'observed',sourceId:'work',documentId:'after-doc',url:'https://example.test/after',inputStopped:true,ref:'after-ref',nodes:[]}}}});
+  h.end();assert.equal(records(h.events)[0]?.state,'unknown');
+  assert.deepEqual(projectExecutionRecords(structuredClone(h.events)),projectExecutionRecords(h.events));
+});
+
+test('only a later matching real workspace input resolves an expired-reference warning without changing the refused attempt',()=>{
+  for(const variant of ['matching','other-node','other-page','unknown','observe-only','new-question']){
+    const h=timeline();h.start();h.add('user/message',question('request','随便点一下'));h.step(1,1);
+    const args={operation:'click',target_id:'work',target_stamp:'stamp',ref:'expired-ref',node_id:2};
+    h.call(1,1,'expired','browser_workspace_action',args);
+    h.result(1,1,'expired',{isError:true,error:{name:'HarnessError',code:'observation-required'},content:[{type:'text',text:'网页观察已失效，本次输入未派发。'}]});
+    if(variant==='new-question')h.add('user/message',question('another-request','换个目标'));
+    h.step(1,2);const target=variant==='other-page'?'other-work':'work';
+    const nextArgs=variant==='observe-only'?{target_id:target,target_stamp:'stamp'}:{...args,target_id:target,ref:'current-ref',node_id:variant==='other-node'?3:2};
+    h.call(1,2,'corrected',variant==='observe-only'?'browser_workspace_observe':'browser_workspace_action',nextArgs);
+    h.result(1,2,'corrected',{body:{operation:'action',targetId:target,targetStamp:'stamp',documentId:'doc',actorGeneration:'generation',
+      action:{sourceId:target,documentId:'doc',url:'https://example.test/',inputStopped:true,
+        status:variant==='unknown'?'unknown':variant==='observe-only'?'observed':'applied',ref:variant==='observe-only'?'current-ref':null,nodes:[]}}});h.end();
+    const result=records(h.events);assert.equal(result[0]?.state,'not-dispatched','history never claims the old input executed');
+    assert.equal(result[0]?.resolved===true,variant==='matching',`unrelated/unknown/observation results must not clear the refusal: ${variant}`);
+    if(variant==='unknown')assert.equal(result[1]?.state,'unknown');
+  }
+});
+
+test('correcting rejected extra input fields resolves only the same complete executed command',()=>{
+  for(const variant of ['matching','missing-node','other-node','unknown','new-question']){
+    const h=timeline();h.start();h.add('user/message',question('request','随便点一下'));h.step(1,1);
+    const args={operation:'click',target_id:'work',target_stamp:'stamp',ref:'ref',node_id:2};
+    h.call(1,1,'bad','browser_workspace_action',{...args,...variant==='missing-node'?{node_id:undefined}:{},text:'unexpected extra field'});
+    h.result(1,1,'bad',{isError:true,error:{name:'ToolArgsError',code:'INVALID_ARGS'},content:[{type:'text',text:'本次输入未派发。click 不接受 text。'}]});
+    if(variant==='new-question')h.add('user/message',question('another','不要做刚才那个'));
+    h.step(1,2);h.call(1,2,'fixed','browser_workspace_action',{...args,ref:'fresh',node_id:variant==='other-node'?3:2});
+    h.result(1,2,'fixed',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'doc',actorGeneration:'generation',
+      action:{sourceId:'work',documentId:'doc',url:'https://example.test/',inputStopped:true,status:variant==='unknown'?'unknown':'applied',ref:null,nodes:[]}}});h.end();
+    const result=records(h.events);assert.equal(result[0]?.state,'not-dispatched');assert.equal(result[0]?.resolved===true,variant==='matching',variant);
+    assert.deepEqual(projectExecutionRecords(structuredClone(h.events)),projectExecutionRecords(h.events));
+  }
+});
+
+test('preflight refusal with recovery facts stays unexecuted on client replay',()=>{
+  const h=timeline();h.start();h.step(1,1);
+  h.call(1,1,'preflight','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'before',ref:'old-ref',node_id:2});
+  const body={version:1,operation:'action',dispatch:'not-dispatched',failureCode:'stale-document',targetId:'work',targetStamp:'before',
+    requestedOperation:'click',feedback:'本次输入未派发；已取得当前观察。',nextObservation:{operation:'action',targetId:'work',targetStamp:'after',
+      actorGeneration:'generation',documentId:'doc',action:{status:'observed',inputStopped:true,sourceId:'work',documentId:'doc',ref:'new-ref',nodes:[]}}};
+  h.result(1,1,'preflight',{body});h.end();assert.equal(records(h.events)[0]?.state,'not-dispatched');
+  const forged=timeline();forged.start();forged.step(1,1);
+  forged.call(1,1,'preflight','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'before',ref:'old-ref',node_id:2});
+  forged.result(1,1,'preflight',{body:{...body,action:{status:'unknown',inputStopped:false,sourceId:'work',documentId:'doc'}}});forged.end();
+  assert.equal(records(forged.events)[0]?.state,'unknown','an actual effect cannot be stripped to borrow the no-dispatch verdict');
 });
 
 test('workspace action replay distinguishes observation, effects, unknown and user-required outcomes',()=>{
@@ -233,6 +347,36 @@ test('operation history does not relabel an explicit submit refusal or replace a
   assert.equal(row.actionNotice,'提交按钮需你操作，助手未代为提交。 操作记录：切换标签页结果未确认');
   assert.equal(row.notice,'本轮已停止。');
   assert.equal(records(h.events).at(-1)!.state,'unknown');
+});
+
+test('workspace read receipts in the browser distinguish text, empty finds and bad byte ranges', () => {
+  const check=(query:unknown,view:Record<string,unknown>)=>{
+    const h=timeline();h.start();h.step(1,1);
+    h.call(1,1,'read','browser_workspace',{operation:'read',target_id:'tab-2',target_stamp:'stamp',query});
+    h.result(1,1,'read',{body:{operation:'read',sourceId:'tab-2',documentId:'doc',url:'https://example.test/',
+      capturedAt:'2026-12-18T12:00:00Z',view:{contentVersion:'a'.repeat(64),scanTruncated:false,totalBytes:7,
+        offset:0,endOffset:7,nextOffset:null,nextSectionIndex:null,status:'complete',sections:[],matches:[],matchCount:0,...view}}});
+    h.step(1,2);
+    const facts=projectExecutionFacts(h.events,1,undefined,2);
+    return [facts.records.get(1)?.[0]?.state,facts.received];
+  };
+  // The sidebar does not provide Node globals. Only mask Buffer during synchronous projection.
+  const saved=Object.getOwnPropertyDescriptor(globalThis,'Buffer')!;
+  try {
+    Object.defineProperty(globalThis,'Buffer',{value:undefined,configurable:true});
+    const received=['succeeded','progress.receivedPage'];
+    assert.deepEqual(check(undefined,{text:'页🌍'}),received);
+    assert.deepEqual(check(undefined,{text:'页🌍',endOffset:6}),['unknown',undefined]);
+    assert.deepEqual(check(undefined,{text:'\ud800🌍'}),['unknown',undefined]);
+    assert.deepEqual(check({kind:'outline'},{text:''}),['empty',undefined]);
+    assert.deepEqual(check({kind:'invalid'},{text:''}),['unknown',undefined]);
+    const find={kind:'find',text:'页'};
+    const empty={text:'',headingPreviews:[],headingPreviewsTruncated:false};
+    assert.deepEqual(check({...find,offset:0},empty),['empty',undefined]);
+    const found={...empty,matches:[{offset:0,text:'页',heading:false}],matchCount:1};
+    assert.deepEqual(check(find,found),received);
+    assert.deepEqual(check({...find,offset:3},found),['unknown',undefined]);
+  } finally {Object.defineProperty(globalThis,'Buffer',saved);}
 });
 
 test('workspace navigation accepts committed background and already-visible presentation without inventing success for unknown navigation', () => {
@@ -540,6 +684,24 @@ test('formal endings freeze missing results: normal completion stays unknown, in
   }
 });
 
+test('a download aborted during confirmation keeps its decision, never inferring it after approval', () => {
+  for (const outcome of ['cancelled', 'rejected', 'allowed-once', undefined] as const) {
+    for (const error of [undefined, {name: 'AbortError', code: 'ABORTED'}]) {
+      const h = timeline();
+      h.start(); h.step(1, 1);
+      h.call(1, 1, 'file', 'browser_workspace_download', {operation:'download', target_id:'work', target_stamp:'stamp'});
+      h.add('approval/asked', {id:'ask', callId:'file', toolName:'browser_workspace_download'});
+      if (outcome) h.add('approval/decided', {id:'ask', outcome});
+      h.result(1, 1, 'file', {isError:true, error});
+      const expected = outcome === 'rejected' || outcome === 'cancelled' ? 'not-approved' : 'unknown';
+      assert.equal(records(h.events, 1, 1)[0]!.state, expected);
+      assert.equal(records(h.events, 1, 1)[0]!.settled, true);
+      h.end(1, 'aborted');
+      assert.equal(records(h.events)[0]!.state, expected);
+    }
+  }
+});
+
 test('approval follows its formal ID, and an old decision cannot approve a new turn that reuses a call ID', () => {
   const h = timeline(); h.start(); h.step(1, 1); h.call(1, 1, 'click', workspace + 'browser_click');
   h.add('approval/asked', {id: 'old-approval', callId: 'click', toolName: workspace + 'browser_click'});
@@ -645,6 +807,21 @@ test('Native click dispatch and tab creation do not turn same-URL document chang
   h.step(1, 5);
   assert.equal(projectTranscript(h.events).progressText, '正在等待模型响应…');
   assert.doesNotMatch(projectTranscript(h.events).progressText, /正在操作|正在点击/);
+});
+
+test('owned invalid-target recovery errors mean no dispatch, without reclassifying unproven Native or unrelated errors', () => {
+  const h=timeline();h.start();
+  for(const [index,item] of [
+    {name:'browser_workspace_action',errorName:'HarnessError',expected:'not-dispatched'},
+    {name:'browser_workspace_hover',errorName:'HarnessError',expected:'not-dispatched'},
+    {name:'browser_workspace_action',errorName:'NativeChannelError',expected:'unknown'},
+    {name:'browser_action',errorName:'HarnessError',expected:'unknown'},
+  ].entries()){
+    h.call(1,index+1,'invalid-'+index,item.name,{operation:'click',target_id:'work',target_stamp:'stamp',ref:'old-ref',node_id:777});
+    h.result(1,index+1,'invalid-'+index,{isError:true,error:{name:item.errorName,code:'invalid-target'}});
+    const record=records(h.events).at(-1)!;assert.equal(record.state,item.expected);
+    assert.doesNotMatch(record.text,/成功|已执行/);
+  }
 });
 
 test('Native failure and refusal receipts require their existing identity and dispatch contracts', () => {
@@ -833,7 +1010,7 @@ test('actual answer copy and conversation export exclude the single-line executi
   assert.equal(searches, 1); assert.equal(model.calls.length, 2); assert.deepEqual(ui.errors, []);
 });
 
-test('actual UI keeps explicit refusal ahead of labeled history after reopening and on the next question', {timeout:30000}, async t => {
+test('actual UI keeps required user action without appending diagnostic history after reopening and on the next question', {timeout:30000}, async t => {
   const base=fileURLToPath(new URL('../.artifacts/execution-records/',import.meta.url));
   await mkdir(base,{recursive:true});const dataRoot=await mkdtemp(join(base,'notice-'));
   let host:Awaited<ReturnType<typeof startAssistantHost>>|undefined;
@@ -872,9 +1049,14 @@ test('actual UI keeps explicit refusal ahead of labeled history after reopening 
   await page.wait(()=>!!page!.sessionId&&!page!.button('model-toggle').disabled,'notice UI ready');
   const sid=page.sessionId;
   page.edit('帮我打开那个页面');await page.wait(()=>!page!.button('send').disabled,'notice question ready');page.button('send').click();
-  const expected='提交按钮需你操作，助手未代为提交。 操作记录：切换标签页结果未确认';
+  const expected='提交按钮需你操作，助手未代为提交。';
   const notices=()=>[...page!.element('messages').querySelectorAll<HTMLElement>('.turn-notice')];
-  await page.wait(()=>page!.button('stop').hidden&&notices()[0]?.textContent===expected,'attributed actual UI notice');
+  await page.wait(()=>page!.button('stop').hidden&&model.calls.length===3&&!!notices()[0]?.textContent,'attributed actual UI notice');
+  assert.equal(notices()[0]!.textContent,expected,'technical attempt history must not be appended to the required user action');
+  const recorded=host.sessions.get(sid as SessionId)!.snapshotEvents().map(event=>event as TranscriptEvent);
+  assert.equal(projectExecutionRecords(recorded).get(1)?.find(record=>record.label.includes('切换'))?.state,'unknown',
+    'presentation cannot turn the unconfirmed operation into success');
+  assert.match(conversationText(recorded),/操作记录：切换标签页结果未确认/,'the explicit export retains the original diagnostic history');
   assert.equal(notices()[0]!.hidden,false);assert.equal(model.calls.length,3);
   const storage=page.storage();await page.close();page=await openAppTestPage({origin:app.origin,token:'9'.repeat(64),storage});
   await page.wait(()=>page!.sessionId===sid&&notices()[0]?.textContent===expected,'cold notice replay');

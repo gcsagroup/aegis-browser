@@ -41,11 +41,11 @@ test('declared image capability survives discovery, official save and resolved m
   assert.deepEqual(info.inputModalities, ['text', 'image'], 'the official adapter must expose image capability to prompt admission');
 });
 
-test('Host keeps the directory and gives a safe notice when optional metadata fails', {timeout: 30000}, async t => {
+test('Host keeps the directory without an alert when optional metadata fails', {timeout: 30000}, async t => {
   const h = await setup(t);
   t.mock.method(globalThis, 'fetch', async () => new Response('TEST_ONLY_CAP_KEY SECRET_BODY', {status: 500}));
   const result = await h.discover(); assert.ok(result.ok); assert.deepEqual(result.models, [{id: 'cloud-model'}]);
-  assert.match(result.notice!, /上下文容量未获取/); assert.doesNotMatch(JSON.stringify(result), /TEST_ONLY_CAP_KEY|SECRET_BODY/);
+  assert.equal(result.notice, undefined); assert.doesNotMatch(JSON.stringify(result), /TEST_ONLY_CAP_KEY|SECRET_BODY/);
 });
 
 test('optional metadata hitting the shared discovery deadline preserves the confirmed directory', {timeout: 30000}, async t => {
@@ -56,7 +56,7 @@ test('optional metadata hitting the shared discovery deadline preserves the conf
   }));
   // Native timeout signals are unref'ed; this only keeps the test process alive.
   const hold = setInterval(() => {}, 1000); t.after(() => clearInterval(hold));
-  const result = await h.discover(); assert.ok(result.ok); assert.deepEqual(result.models, [{id: 'cloud-model'}]); assert.match(result.notice!, /上下文容量未获取/);
+  const result = await h.discover(); assert.ok(result.ok); assert.deepEqual(result.models, [{id: 'cloud-model'}]); assert.equal(result.notice, undefined);
 });
 
 test('user cancellation during metadata rejects adoption instead of returning a late partial directory', {timeout: 30000}, async t => {

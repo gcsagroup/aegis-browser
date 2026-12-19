@@ -17,6 +17,27 @@ const captured = {version: 1 as const, targetId: page.targetId, targetStamp: pag
 const capture = {operation: 'capture', targetId: page.targetId, targetStamp: page.targetStamp} as const;
 const scope = {sessionId: 'workspace-chat', stamp: 'view-stamp', targetIds: [page.targetId]};
 
+test('only the preview card opens the exact live page and stops after removal', async t => {
+  const dom = new JSDOM('<!doctype html><body><main></main></body>', {pretendToBeVisual: true});
+  const root = dom.window.document.querySelector('main')!;
+  const shown: WorkspacePreviewQuery[] = [];
+  const card = createWorkspacePreview(dom.window.document, {async request(_owner, query) {
+    if (query.operation === 'list') return listing;
+    if (query.operation === 'capture') return captured;
+    shown.push(query); return {targetId: query.targetId, targetStamp: query.targetStamp};
+  }});
+  t.after(() => {card.dispose(); dom.window.close();});
+  root.append(card.element);
+  card.update(scope, true, false); await delay(20);
+  const open = root.querySelector<HTMLButtonElement>('.workspace-preview-open')!;
+  open.click();
+  assert.deepEqual(shown, [{operation:'show',targetId:page.targetId,targetStamp:page.targetStamp}]);
+  card.tabsRemoved(new Set([page.targetId]));
+  open.click();
+  assert.equal(open.disabled,true);
+  assert.equal(shown.length, 1);
+});
+
 test('card target follows the last real read or show, rather than always the last created page', () => {
   const events: TranscriptEvent[] = [];
   const event = (type: string, data: unknown) => events.push({type, data, seq: events.length + 1, time: 1} as TranscriptEvent);
@@ -33,6 +54,119 @@ test('card target follows the last real read or show, rather than always the las
     targetId: page.targetId, targetStamp: page.targetStamp, navigation: {status: 'not-requested'}, presentation: {status: 'shown'}});
   row = projectTranscript(events).rows.find(row => row.kind === 'turn');
   assert.equal(row?.kind === 'turn' && row.workspaceTargets?.at(-1), page.targetId);
+});
+
+test('closing the displayed tab retires its preview without substituting a sibling, including replay', () => {
+  const events: TranscriptEvent[] = [];
+  const push = (type: string, data: unknown) => events.push({type, data, seq: events.length + 1, time: 1} as TranscriptEvent);
+  const result = (turn: number, args: unknown, value: unknown, name = 'browser_workspace') => {
+    const callId = String(events.length), step = events.length;
+    push('tool/call', {turn, step, callId, name, arguments: JSON.stringify(args)});
+    push('tool/result', {turn, step, message: {toolCallId: callId, content: [{type: 'text', text: JSON.stringify(value)}]}});
+  };
+  const cards = () => projectTranscript(JSON.parse(JSON.stringify(events)), {includeOperationHistory: false})
+    .rows.flatMap(row => row.kind === 'turn' && row.workspaceTargets?.length ? [row.workspaceTargets.at(-1)] : []);
+  const close = (sourceId: string, status: string, requested = sourceId) => result(2, {target_ids: [requested]},
+    {kind: 'aegis-browser-tabs', operation: 'close', results: [{sourceId, status}]}, 'browser_workspace_close');
+  const other = {...page, targetId: 'work-1'};
+  push('turn/start', {turn: 1});
+  result(1, {operation: 'read'}, {operation: 'read', sourceId: page.targetId, documentId: page.documentId, view: {}});
+  push('turn/start', {turn: 2});
+  result(2, {operation: 'list'}, {...listing, pages: [other, page]});
+  assert.deepEqual(cards(), [page.targetId, page.targetId]);
+  for (const status of ['unknown', 'not-closed', 'close-requested']) close(page.targetId, status);
+  close(page.targetId, 'closed', other.targetId);
+  assert.deepEqual(cards(), [page.targetId, page.targetId]);
+  close(page.targetId, 'closed');
+  close(page.targetId, 'unknown');
+  result(2, {operation: 'list'}, {...listing, pages: [other]});
+  assert.deepEqual(cards(), []);
+  result(2, {operation: 'read'}, {operation: 'read', sourceId: other.targetId, documentId: other.documentId, view: {}});
+  assert.deepEqual(cards(), [other.targetId]);
+});
+
+test('a requested close retires only a missing live preview, never an available tab or a failed lookup', async t => {
+  const events: TranscriptEvent[] = [];
+  const push = (type: string, data: unknown) => events.push({type, data, seq: events.length + 1, time: 1} as TranscriptEvent);
+  push('turn/start', {turn: 1});
+  push('tool/call', {turn: 1, step: 1, callId: 'list', name: 'browser_workspace', arguments: '{"operation":"list"}'});
+  push('tool/result', {turn: 1, step: 1, message: {toolCallId: 'list', content: [{type: 'text', text: JSON.stringify(listing)}]}});
+  const other = {...page, targetId: 'other'};
+  push('tool/call', {turn: 1, step: 2, callId: 'close', name: 'browser_workspace_close',
+    arguments: JSON.stringify({target_ids: [page.targetId, other.targetId]})});
+  push('tool/result', {turn: 1, step: 2, message: {toolCallId: 'close', content: [{type: 'text', text: JSON.stringify({
+    kind: 'aegis-browser-tabs', operation: 'close',
+    results: [{sourceId: page.targetId, status: 'close-requested'}, {sourceId: other.targetId, status: 'not-closed'}],
+  })}]}});
+  const row = projectTranscript(events).rows.find(r => r.kind === 'turn');
+  assert.ok(row?.kind === 'turn' && row.workspaceTargets?.at(-1) === page.targetId);
+  const view = {...scope, closeRequested: row.workspaceCloseRequested};
+  const dom = new JSDOM('<body></body>', {pretendToBeVisual: true});
+  t.after(() => dom.window.close());
+  let state = 'present';
+  const card = createWorkspacePreview(dom.window.document, {async request(_owner, query) {
+    if (query.operation !== 'list') {assert.equal(query.targetId, page.targetId); return captured;}
+    if (state === 'error') throw Error('temporarily unavailable');
+    return state === 'present' ? listing : {...listing, pages: [other]};
+  }});
+  t.after(() => card.dispose());
+  card.update(view, true, false); await delay(15);
+  assert.equal(card.element.hidden, false);
+  assert.equal(card.element.querySelector('img')!.hidden, false);
+  state = 'error'; card.update({...view, stamp: 'two'}, true, false); await delay(15);
+  assert.equal(card.element.hidden, false);
+  state = 'missing'; card.update({...view, stamp: 'three'}, true, false); await delay(15);
+  assert.equal(card.element.hidden, true);
+  state = 'present'; card.update({...view, stamp: 'four'}, true, false); await delay(15);
+  assert.equal(card.element.querySelector('img')!.hidden, false);
+  assert.equal(card.element.hidden, false);
+  card.tabsRemoved(new Set([page.targetId]));
+  assert.equal(card.element.hidden, true);
+});
+
+test('close intent cannot clear a live historical frame, even if removal and receipt arrive out of order', async t => {
+  const dom = new JSDOM('<body></body>', {pretendToBeVisual: true});
+  t.after(() => dom.window.close());
+  for (const removedFirst of [true, false]) {
+    const card = createWorkspacePreview(dom.window.document, {async request(_owner, query) {
+      return query.operation === 'list' ? listing : captured;
+    }});
+    t.after(() => card.dispose());
+    card.update(scope, true, false); await delay(20);
+    card.update(scope, false, false);
+    const img = card.element.querySelector('img')!;
+    const frame = img.src;
+    assert.ok(frame);
+    if (removedFirst) card.tabsRemoved(new Set([page.targetId]));
+    card.update({...scope, closeRequested: true}, false, false);
+    if (!removedFirst) {
+      assert.equal(card.element.hidden, false);
+      assert.equal(img.src, frame);
+      card.tabsRemoved(new Set([page.targetId]));
+    }
+    assert.equal(card.element.hidden, true);
+    assert.equal(img.hasAttribute('src'), false);
+  }
+});
+
+test('return preview requires the refused tool and an independently observed matching target',()=>{
+  const preview=(id:string,code:string,documentId:string)=>{
+    const events:TranscriptEvent[]=[];
+    const event=(type:string,data:unknown)=>events.push({type,data,seq:events.length+1,time:1} as TranscriptEvent);
+    event('turn/start',{turn:1});
+    event('tool/call',{turn:1,step:1,callId:'a',name:'browser_workspace_action',
+      arguments:JSON.stringify({operation:'scroll',target_id:id})});
+    const nextObservation={operation:'action',...page,page,actorGeneration:'gen',
+      action:{sourceId:page.targetId,documentId,url:page.url,status:'observed',inputStopped:true,ref:'new-ref',nodes:[]}};
+    event('tool/result',{turn:1,step:1,error:{name:'WorkspaceControlDenied',code},message:{toolCallId:'a',isError:true,
+      content:[{type:'text',text:'Error: '+JSON.stringify({dispatch:'not-dispatched',control:'returned',phase:'assistant',nextObservation})}]}});
+    const row=projectTranscript(events).rows.find(row=>row.kind==='turn');
+    return row?.kind==='turn'?row.workspaceTargets:undefined;
+  };
+  assert.deepEqual(preview(page.targetId,'control-changed',page.documentId),[page.targetId]);
+  assert.equal(preview('other','control-changed',page.documentId),undefined);
+  assert.equal(preview(page.targetId,'timeout',page.documentId),undefined);
+  assert.equal(preview(page.targetId,'control-changed','stale'),undefined);
 });
 
 test('preview wire rejects oversized bytes, unrelated identity and unexpected input capabilities', () => {
@@ -172,3 +306,120 @@ test('list failures retain a discoverable refresh without enabling show or claim
     assert.equal(calls.some(query=>query.operation==='show'),false);
   });
 });
+
+test('a result card never substitutes another workspace page for a closed result', async t => {
+  const dom = new JSDOM('<body></body>', {pretendToBeVisual: true}); t.after(() => dom.window.close());
+  const calls: WorkspacePreviewQuery[] = [];
+  const parent = {...page, targetId: 'source', targetStamp:'original'};
+  const card = createWorkspacePreview(dom.window.document, {async request(_owner, query) {
+    calls.push(query);
+    if (query.operation === 'list') return {...listing, pages:[parent]};
+    return {...captured, targetId:parent.targetId, targetStamp:parent.targetStamp};
+  }});
+  t.after(() => card.dispose());
+  card.update({...scope, targetIds: [parent.targetId, page.targetId]}, true, false);
+  await delay(15);
+  assert.deepEqual(calls.map(c=>c.operation), ['list']);
+  assert.equal(card.element.querySelector<HTMLButtonElement>('.workspace-preview-open')!.disabled,true);
+});
+
+test('removing a displayed tab invalidates its card even while a previous refresh is pending', async t => {
+  const dom = new JSDOM('<body></body>', {pretendToBeVisual: true}); t.after(() => dom.window.close());
+  const held = Promise.withResolvers<typeof captured>();
+  let pending = false, shows = 0, signal: AbortSignal | undefined;
+  const card = createWorkspacePreview(dom.window.document, {async request(_owner, query, lifetime) {
+    if (query.operation === 'list') return listing;
+    if (query.operation === 'show') { shows++; return {targetId:page.targetId,targetStamp:page.targetStamp}; }
+    signal = lifetime;
+    return pending ? held.promise : captured;
+  }});
+  t.after(() => card.dispose());
+  card.update(scope, true, false); await delay(15);
+  const open = card.element.querySelector<HTMLButtonElement>('.workspace-preview-open')!;
+  const img = card.element.querySelector('img')!;
+  assert.equal(open.disabled,false);
+  card.tabsRemoved(new Set(['unrelated']));
+  assert.equal(img.hidden,false);
+  pending = true;
+  card.element.querySelector<HTMLButtonElement>('.workspace-preview-refresh')!.click();
+  await delay(10);
+  card.tabsRemoved(new Set([page.targetId]));
+  assert.equal(signal?.aborted,true);
+  held.resolve(captured); await delay(10);
+  assert.equal(open.disabled,true);
+  assert.equal(img.hasAttribute('src'),false);
+  assert.equal(open.hidden,true);
+  assert.equal(card.element.querySelector<HTMLButtonElement>('.workspace-preview-refresh')!.disabled,false);
+  open.click(); assert.equal(shows,0);
+  pending = false;
+  card.element.querySelector<HTMLButtonElement>('.workspace-preview-refresh')!.click();
+  await delay(10); assert.equal(open.disabled,false); assert.equal(open.hidden,false);
+});
+
+for (const mode of ['ready', 'canceled', 'navigated', 'failed-preview', 'single-canceled', 'model-canceled'] as const) {
+  test('concurrent screenshot requests during preview: ' + mode, async t => {
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<typeof captured>();
+    const n = conversationNative({
+      workspaceVersion: 1, workspacePreviewVersion: 1, workspaceActionsVersion: 2,
+      workspaceControlVersion: 1, workspaceCurrentSourceVersion: 1,
+      workspaceScreenshotVersion: 1,
+      workspaceScreenshotReply() { throw Error('scope-mismatch'); },
+      workspacePreviewReply(payload) {
+        if (payload.operation === 'list') return listing;
+        started.resolve();
+        return finish.promise;
+      },
+      captureReply(method, payload) {
+        if (method === 'context/capture-release') return {released: true, removedRegionIds: []};
+        assert.equal(method, 'context/capture-begin');
+        assert.equal(payload.document.documentId, 'original');
+        return {captureId:'picker'};
+      },
+    });
+    t.after(() => n.native.close());
+    const browser = n.native.browser;
+    browser.configureSessions({async createSession(){return 'chat-A';},async verifySession(){}});
+    n.native.addTab({tabId:'A',url:'https://example.test/a',documentId:'original',
+      bindingSessionId:'chat-A',sharedSessionIds:['chat-A'],activate:true});
+    const surface = await n.native.open('view');
+    await browser.state(surface.id);
+    const view = await browser.selectConversationView(surface.id,'chat-A',(await browser.readConversationView(surface.id)).stamp);
+    const state = await browser.state(surface.id);
+    const preview = browser.workspacePreview(surface.id,'chat-A',view.stamp,capture);
+    const settled = mode === 'failed-preview' ? assert.rejects(preview) : preview;
+    await started.promise;
+    const cancel = new AbortController();
+    const gesture = {viewStamp: view.stamp, currentSourceKey: state.currentSourceKey!};
+    const invalid = mode.endsWith('canceled') || mode === 'navigated';
+    if (mode === 'model-canceled') {
+      await browser.bindConversationRequest(surface.id, 'chat-A', 'shot-rid', view.stamp, 'shot-owner');
+    }
+    const pending = mode === 'model-canceled'
+      ? browser.workspaceScreenshot({sessionId: 'chat-A', requestId: 'shot-rid', signal: cancel.signal,
+          targetId: page.targetId, targetStamp: page.targetStamp} as import('../src/browser/workspace-screenshot.ts').WorkspaceScreenshotRequest).then(shot => shot.release())
+      : mode === 'single-canceled'
+        ? browser.captureRegion(surface.id, 'chat-A', state.selectionKey!, cancel.signal, gesture).then(() => {})
+        : browser.beginRegions(surface.id, 'chat-A', state.selectionKey!, 2, cancel.signal, gesture)
+            .then(picker => picker.dispose());
+    const outcome = pending.then(() => 'ok', error => error.code === 'stale-document' ? error.code : error.name);
+    const list = await browser.workspacePreview(surface.id, 'chat-A', view.stamp, {operation: 'list'});
+    assert.deepEqual(list, listing);
+    await delay(15);
+    const begins = () => n.native.requests.filter(r => r.method === 'context/capture-begin'
+      || r.method === 'context/workspace-screenshot-begin').length;
+    const premature = begins();
+    if (mode.endsWith('canceled')) {
+      cancel.abort();
+      assert.equal(await outcome, 'AbortError');
+    }
+    if (mode === 'navigated') n.native.navigate('A',{documentId:'replacement',url:'https://example.test/change'});
+    if (mode === 'failed-preview') finish.reject(Error('unavailable'));
+    else finish.resolve(captured);
+    await settled;
+
+    assert.equal(await outcome, mode === 'navigated' ? 'stale-document' : invalid ? 'AbortError' : 'ok');
+    assert.equal(premature, 0);
+    assert.equal(begins(), invalid ? 0 : 1);
+  });
+}

@@ -46,7 +46,7 @@ for(const freshWindow of [262144,32768])test('sidebar model switch refreshes its
         'controlled-capacity.context_length':body.model===oldModel?oldWindow:advertisedWindow}});
     }
     assert.ok(Array.isArray(body.messages));
-    const summary=body.messages.some(message=>wireText(message).includes('Condense the conversation ABOVE into a structured checkpoint'));
+    const summary=body.messages.some(message=>wireText(message).includes('Output only the checkpoint text: do not call any tool.'));
     const promptTokens=summary?20000:body.model===oldModel?96000:freshWindow===262144?40960:12000;
     const call:WireCall={model:body.model,messages:body.messages,summary,promptTokens};calls.push(call);
     const text=summary?'Controlled checkpoint: OLD-HISTORY-ANCHOR remains verified historical material.':`CONTROLLED ANSWER ${calls.filter(row=>!row.summary).length}`;

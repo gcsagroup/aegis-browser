@@ -43,19 +43,9 @@ for (const locale of ['en', 'zh-TW'] as const) test('localized sidebar keeps cho
   assert.equal(page.dom.window.document.documentElement.lang, locale);
   assert.equal(page.element('messages').querySelector('.welcome')?.textContent, uiText('chat.welcome', {}, locale), 'Client synchronization must retain the localized welcome, not restore its hardcoded source');
   assert.equal(page.button('send').getAttribute('aria-label'), uiText('chat.send', {}, locale));
-  const prompts = page.dom.window.document.querySelector<HTMLElement>('.draft-prompts')!;
-  assert.ok(!prompts.hidden);
-  assert.ok(prompts.textContent!.includes(locale === 'en' ? 'Only material you provide is used.' : '只使用你提供的資料。'));
-  function clickPrompt(label: string) {
-    const button = Array.from(prompts.querySelectorAll('button')).find(item => item.textContent === label);
-    assert.ok(button && !button.closest('[hidden]'), label);
-    button.click();
-  }
+  assert.equal(page.dom.window.document.querySelector('.draft-prompts'), null);
+  assert.equal(page.input.placeholder, uiText('chat.skillHint', {}, locale));
   page.edit(question);
-  clickPrompt(locale === 'en' ? 'Translate' : '翻譯');
-  assert.equal(page.input.value, question + '\n' + (locale === 'en'
-    ? 'Translate the material I provide into English, keeping the formatting.' : '請把我提供的內容翻譯成繁體中文，保留原文格式。'));
-  clickPrompt(locale === 'en' ? 'Undo' : '復原');
   assert.equal(page.input.value, question);
   page.edit('');
   assert.equal(page.element('model-toggle').querySelector('.model-name')!.textContent, '关闭', 'provider model names are data, never UI translation keys');

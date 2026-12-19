@@ -21,6 +21,9 @@ const notices = {
   MODEL_SELECTION_REJECTED: ['model-select', 'model.selectionRejected'],
   MODEL_SELECTION_UNCONFIRMED: ['model-select', 'model.selectionUnconfirmed'],
   REASONING_NOT_APPLIED: ['model-select', 'model.reasoningNotApplied'],
+  WORKSPACE_PREPARATION_CHANGED: ['send-prepare', 'chat.connectionChanged'],
+  WORKSPACE_PREPARATION_UNAVAILABLE: ['send-prepare', 'workspace.requestUnavailable'],
+  WORKSPACE_PREPARATION_UNCONFIRMED: ['send-prepare', 'workspace.requestUnconfirmed'],
   ARCHIVE_UNCONFIRMED: ['session-archive', 'chat.archiveUnconfirmed'],
 } as const;
 

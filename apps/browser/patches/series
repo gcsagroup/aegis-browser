@@ -823,3 +823,14 @@
 0823-integrate-link-password-sync.patch
 0824-harden-link-sync-boundaries.patch
 0825-windows-access-owner-and-language-tests.patch
+0826-preserve-workspace-navigation-bindings.patch
+0827-reconcile-assistant-workspace-and-model-settings.patch
+0828-scope-workspace-deadlines-and-page-dialogs.patch
+0829-recheck-main-page-auto-attach-after-commit.patch
+0830-wait-only-for-attached-remote-popup-debuggers.patch
+0831-pair-playwright-workpage-input.patch
+0832-workpage-gestures.patch
+0833-align-assistant-settings-and-workpage-dispatch.patch
+0834-match-windows-sandbox-environment-names.patch
+0835-validate-model-settings-error-fields.patch
+0836-joint-desktop-build-490.patch

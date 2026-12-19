@@ -34,11 +34,12 @@ class TaskModel extends FixtureModel {
 }
 
 const budgetFixtureTool = 'controlled-continuation-read';
-async function setup(t: TestContext, options: Parameters<typeof createNativeFixture>[0] = {}, budgetFixture = false) {
+async function setup(t: TestContext, options: Parameters<typeof createNativeFixture>[0] = {}, budgetFixture = false, stepBudget?: number) {
   const base = fileURLToPath(new URL('../.artifacts/task-continuation/', import.meta.url)); await mkdir(base, { recursive: true });
   const dataRoot = await mkdtemp(join(base, 'profile-')), model = new TaskModel(), native = createNativeFixture(options);
   const fixtureReads: (string | undefined)[] = [];
   const host = await startAssistantHost({ dataRoot, browserContext: native.browser, model: { provider: 'fixture-only', model: 'fixture' },
+    ...(stepBudget === undefined ? {} : {playwrightEndpoint: 'http://127.0.0.1:1', playwrightStepBudget: stepBudget}),
     prepare(ctx) {
       ctx.inject(['llm'], child => child.llm.registerAdapter(['fixture-only'], model));
       if (budgetFixture) ctx.inject(['tools'], child => child.tools.register(defineTool({
@@ -83,8 +84,32 @@ async function send(page: Awaited<ReturnType<typeof openAppTestPage>>, text: str
   page.edit(text); await page.wait(() => !page.button('send').disabled, 'new user request sendable', true); page.button('send').click();
 }
 
-test('a completed budget closing answer exposes explicit continuation and the fresh turn resets the tool budget', {timeout: 60_000}, async t => {
+for (const steps of [19, 20, 21]) test('default tool execution completes naturally after ' + steps + ' steps', {timeout: 60_000}, async t => {
   const h = await setup(t, {}, true), page = await h.open();
+  const sid = page.sessionId as SessionId;
+  const resolved = await h.host.sessionController.resolveAgent(sid);
+  assert.ok('agent' in resolved);
+  for (let i = 0; i < steps; ++i)
+    h.model.plan.push(tool(budgetFixtureTool, {marker: 'first-turn-' + i}));
+  await send(page, '继续核对这些记录，处理完告诉我');
+  await page.wait(() => page.button('stop').hidden
+    && page.element('messages').textContent!.includes(`CONTROLLED ANSWER ${steps + 1}`),
+    'model answer rendered and official turn settled', true);
+  const before = resolved.agent.session.snapshotEvents();
+  const end = before.findLast(e => e.type === 'turn/end');
+  assert.equal(end?.type === 'turn/end' && end.data.reason.kind, 'completed');
+  const facts = before.flatMap(e => e.type === 'user/message' && toolBudgetSource(e.data.source) ? [toolBudgetSource(e.data.source)!] : []);
+  assert.deepEqual(facts, []);
+  assert.equal(continueButton(page), null);
+  assert.deepEqual(h.fixtureReads(), Array.from({length: steps}, (_, i) => 'first-turn-' + i));
+  assert.equal(h.model.calls.length, steps + 1);
+  await send(page, '下一题');
+  await page.wait(() => page.button('stop').hidden && h.model.calls.length === steps + 2, 'next turn settled', true);
+  assert.equal(h.fixtureReads().length, steps);
+});
+
+test('an explicitly configured budget closing answer exposes explicit continuation and the fresh turn resets the tool budget', {timeout: 60_000}, async t => {
+  const h = await setup(t, {}, true, DEFAULT_TOOL_STEP_BUDGET), page = await h.open();
   const sid = page.sessionId as SessionId;
   const resolved = await h.host.sessionController.resolveAgent(sid);
   assert.ok('agent' in resolved);

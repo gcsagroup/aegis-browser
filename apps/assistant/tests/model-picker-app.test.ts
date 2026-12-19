@@ -256,7 +256,7 @@ test('a late pre-selection directory cannot hide the selected model reasoning me
   const page=await h.open({async beforeRequest(request){
     const path=new URL(request.url).pathname;
     if(path==='/bridge/api/session/selectModel')enriched=true;
-    if(path!=='/bridge/api/session/modelCatalog')return;
+    if(path!=='/bridge/api/models/catalog')return;
     ++catalogs;if(!hold)return;hold=false;
     const headers=new Headers(request.headers);headers.set('origin',h.app.origin);const old=await fetch(request,{headers});entered.resolve();await release.promise;return old;
   }});
@@ -373,6 +373,8 @@ test('a refused deferred effort preserves the unsent question and tier and a del
   }});
   stageTier(page, 'high'); page.edit('keep my question'); await page.wait(() => !page.button('send').disabled, 'failed-apply question ready'); page.button('send').click();
   await page.wait(() => page.element('status').textContent?.includes('思考强度未能应用') === true && !page.button('model-toggle').disabled, 'specific preparation failure', true);
+  assert.equal(h.fixture.calls.length, 0);
+  await page.wait(() => page.rows('user').length === 0, 'refusal removes the pending echo', true);
   assert.equal(h.fixture.calls.length, 0); assert.equal(page.rows('user').length, 0); assert.equal(page.input.value, 'keep my question');
   assert.equal(effort(page), '高'); assert.equal(saves, 1);
   assert.doesNotMatch(page.element('status').textContent!, /PRIVATE_CANARY|附件或引用/);
@@ -415,9 +417,13 @@ test('a timed-out deferred apply never auto-sends after late confirmation and a 
     await delay(10_200);
     assert.equal(page.element('status').classList.contains('error'),false);
     assert.match(page.element('status').textContent!,/正在确认模型设置/);
-    assert.equal(h.fixture.calls.length,0);assert.equal(page.rows('user').length,0);
+    assert.equal(h.fixture.calls.length,0);
+    assert.deepEqual(page.rows('user'), ['do not send until confirmed']);
+    assert.equal(page.element('messages').querySelectorAll('.user-message:not([aria-busy="true"])').length, 0, 'no accepted question during preparation');
+    assert.ok(page.element('messages').querySelector('.user-message[aria-busy="true"][data-message-key^="sending:"]'));
     await delay(20_000);
     assert.match(page.element('status').textContent!, /思考强度未能应用/);
+    await page.wait(() => page.rows('user').length === 0, 'timeout removes the pending echo', true);
     assert.equal(page.input.value, 'do not send until confirmed'); assert.equal(page.rows('user').length, 0); assert.equal(h.fixture.calls.length, 0);
     release.resolve(); await page.wait(() => !page.button('model-toggle').disabled, 'late selection resolved', true);
     assert.equal(h.fixture.calls.length, 0, 'late configuration acknowledgement does not resume a failed send');
@@ -769,7 +775,9 @@ test('same-model thinking receipt waits for matching effort projection rather th
     assert.equal(page.button('model-toggle').disabled, true); assert.equal(page.button('send').disabled, true);
     assert.equal(thinkingChoice(page), toggle); assert.equal(page.element('model-details').querySelector('.reasoning-track'), track);
     assert.equal(h.fixture.calls.length, 0, 'a selection receipt alone cannot dispatch the question');
-    assert.equal(page.rows('user').length, 0, 'preparation cannot manufacture an accepted bubble');
+    assert.deepEqual(page.rows('user'), ['unsent']);
+    assert.equal(page.element('messages').querySelectorAll('.user-message:not([aria-busy="true"])').length, 0, 'no accepted question during preparation');
+    assert.ok(page.element('messages').querySelector('.user-message[aria-busy="true"][data-message-key^="sending:"]'));
     release.resolve(); await page.wait(() => !page.button('model-toggle').disabled && page.button('stop').hidden && page.rows('assistant').length === 1, 'effort synchronized and question answered');
     assert.equal(h.fixture.calls[0]!.reasoningEffort, 'medium');
     assert.equal(page.element('model-picker').hidden, true);

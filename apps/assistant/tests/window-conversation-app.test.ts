@@ -13,7 +13,7 @@ import {openAppTestPage} from './support/app-page.ts';
 
 /** Built product UI + TCP + official Host/Client. Native/model facts are controlled. */
 async function setup(t:TestContext, quoteSharing = false) {
-  const n=conversationNative({conversationLifecycleVersion:1,workspaceVersion:1,workspaceActionsVersion:1,
+  const n=conversationNative({conversationLifecycleVersion:1,workspaceVersion:1,workspaceActionsVersion:2,
     ...quoteSharing ? {quoteSharingVersion:1} : {},
     workspaceControlVersion:1,workspaceCurrentSourceVersion:1,
     workspaceReply(p){assert.equal(p.operation,'control');return{version:1,operation:'control',phase:'assistant',epoch:'window-control'};},

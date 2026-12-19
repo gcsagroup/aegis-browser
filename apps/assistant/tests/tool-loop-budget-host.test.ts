@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
 import { BROWSER_FINAL_TOOL_CALL } from '../src/browser/actions.ts';
@@ -18,6 +18,10 @@ class ToolLoopModel extends FixtureModel {
   constructor(readonly pattern: Pattern, readonly force?: 'known' | 'unknown') { super(); }
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.calls.push(options);
+    // Playwright uses the actual tool schema. The separate text catalog is native-only.
+    const offered = Array.from(options.tools ?? [], tool => tool.name);
+    if (this.calls.length <= limit) assert.ok(offered.includes('counted_probe'));
+    else assert.deepEqual(offered, [], 'configured closing step cannot offer tools');
     const step = this.calls.length;
     assert.ok(step <= limit + 1, 'test safety gate: product must not ask for another tool-bearing model step');
     if (step === limit + 1 && !this.force) {
@@ -41,12 +45,12 @@ class ToolLoopModel extends FixtureModel {
 }
 
 for (const pattern of ['repeat', 'alternate', 'unknown', 'multi'] as const) {
-  test(`a ${pattern} tool loop without browser authorization closes once at the shared turn budget`, { timeout: 30_000 }, async t => {
-    const base = fileURLToPath(new URL('../.artifacts/tool-loop-budget-tests/', import.meta.url));
+  test(`a ${pattern} tool loop closes once at the explicitly configured turn budget`, { timeout: 30_000 }, async t => {
+    const base = join(tmpdir(), 'aegis-budget-tests');
     await mkdir(base, { recursive: true });
     const root = await mkdtemp(join(base, pattern + '-')), model = new ToolLoopModel(pattern);
     let bodies = 0;
-    const host = await startAssistantHost({ dataRoot: root, skills: false, contextualTitles: false,
+    const host = await startAssistantHost({ dataRoot: root, playwrightEndpoint: 'http://127.0.0.1:1', playwrightStepBudget: limit, skills: false, contextualTitles: false,
       model: { provider: 'budget-fixture-only', model: 'fixture' },
       prepare(ctx) {
         ctx.inject(['llm'], child => { child.llm.registerAdapter(['budget-fixture-only'], model); });
@@ -86,11 +90,11 @@ for (const pattern of ['repeat', 'alternate', 'unknown', 'multi'] as const) {
 
 for (const force of ['known', 'unknown'] as const) {
   test(`the final request cannot execute a ${force} tool or start another model request`, { timeout: 30_000 }, async t => {
-    const base = fileURLToPath(new URL('../.artifacts/tool-loop-budget-tests/', import.meta.url));
+    const base = join(tmpdir(), 'aegis-budget-tests');
     await mkdir(base, { recursive: true });
     const root = await mkdtemp(join(base, force + '-')), model = new ToolLoopModel('repeat', force);
     let bodies = 0;
-    const host = await startAssistantHost({ dataRoot: root, skills: false, contextualTitles: false,
+    const host = await startAssistantHost({ dataRoot: root, playwrightEndpoint: 'http://127.0.0.1:1', playwrightStepBudget: limit, skills: false, contextualTitles: false,
       model: { provider: 'budget-fixture-only', model: 'fixture' },
       prepare(ctx) {
         ctx.inject(['llm'], child => { child.llm.registerAdapter(['budget-fixture-only'], model); });

@@ -1036,7 +1036,10 @@ void ActorTask::DidTabEnterActorControl(
 void ActorTask::DidContentsEnterActorControl(
     ActorTask::ActorControlledTabState* state,
     content::WebContents* contents) {
-  SetFocusState(contents, true);
+  if (source_info_.type != TaskSourceInfo::Client::kAegis ||
+      !source_info_.preserve_page_visibility) {
+    SetFocusState(contents, true);
+  }
   state->SetContents(contents);
   state->actuation_runner = contents->IncrementCapturerCount(
       gfx::Size(), /*stay_hidden=*/source_info_.preserve_page_visibility,

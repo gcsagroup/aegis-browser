@@ -15,6 +15,6 @@ test('runtime pin validation finds the named package, not an exported module-for
   const ordinary = installedPackageMetadata(require, 'marked');
   assert.equal(ordinary.name, 'marked'); assert.equal(ordinary.version, '18.1.3');
   assert.throws(() => require.resolve('@earendil-works/pi-ai'), /exports/, 'the real PiAI package is ESM-only');
-  assert.equal(installedPackageMetadata(require, '@earendil-works/pi-ai').version, '1.5.0');
+  assert.equal(installedPackageMetadata(require, '@earendil-works/pi-ai').version, '1.9.0');
   assert.throws(() => installedPackageMetadata(require, '@aegis/no-such-package'));
 });

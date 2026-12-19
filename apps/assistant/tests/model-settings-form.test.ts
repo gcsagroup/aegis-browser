@@ -51,6 +51,48 @@ async function mount(t: TestContext, state: AssistantModelSettings, respond: (va
     async submit() {element<HTMLFormElement>('editor').dispatchEvent(new dom.window.Event('submit', {bubbles: true, cancelable: true})); await idle();}};
 }
 
+test('show HTTPS guidance only after an attempted connection, independent of provider', async t => {
+  const reject = async () => ({ok: false as const, code: 'HTTPS_REQUIRED', error: 'Use HTTPS for this address.'});
+  const form = await mount(t, original(), reject, reject);
+  form.open();
+  const url = form.input('url');
+  form.edit(form.input('key'), 'TEST_ONLY');
+  form.edit(url, 'http://OLLAMA.com.:80/v1');
+  assert.equal(form.input('key').value, '', 'changing services must clear the previous credential');
+  form.edit(form.input('key'), 'CLOUD_KEY');
+  assert.equal(form.element('url-error').hidden, true);
+  assert.ok(url.validity.valid && !form.button('discover').disabled && !form.button('save').disabled);
+  assert.deepEqual(form.commands().map(c => c.op), ['state']);
+  await form.discover();
+  assert.equal(form.element('url-error').hidden, false);
+  assert.doesNotMatch(form.element('url-error').textContent ?? '', /ollama/i);
+  assert.equal(url.getAttribute('aria-invalid'), 'true');
+  assert.equal(form.element('discovery-error').hidden, true);
+  form.edit(url, 'http://gateway.example/v1');
+  assert.equal(form.element('url-error').hidden, true);
+  form.edit(form.input('key'), 'OTHER_KEY');
+  await form.submit();
+  assert.equal(form.element('url-error').hidden, false);
+  assert.equal(form.status(), '');
+  assert.deepEqual(form.commands().map(c => c.op), ['state','discover','test']);
+  form.button('use-https').click();
+  assert.equal(url.value, 'https://gateway.example/v1');
+  assert.equal(form.element('url-error').hidden, true);
+  form.edit(url, 'http://OLLAMA.com.:80/v1');
+  form.edit(form.input('key'), 'CLOUD_KEY');
+  await form.discover();
+  form.button('use-https').click();
+  assert.equal(url.value, 'https://ollama.com./v1');
+  assert.equal(form.input('key').value, 'CLOUD_KEY');
+  for (const address of ['https://ollama.com/v1', 'http://localhost:11434/v1', 'http://ollama.com.example.org/v1']) {
+    form.edit(url, address);
+    assert.equal(form.element('url-error').hidden, true);
+    assert.ok(url.validity.valid && !form.button('discover').disabled && !form.button('save').disabled);
+    assert.equal(form.input('key').value, '');
+    assert.deepEqual(form.ids(), ['rich-old','manual-old']);
+  }
+});
+
 test('the real settings form and Host save a reasoning-first catalog, while discover success never bypasses a rejected probe', {timeout: 30000}, async t => {
   const base = fileURLToPath(new URL('../.artifacts/model-management/', import.meta.url)); await mkdir(base, {recursive: true});
   let failure = 0;
@@ -98,6 +140,16 @@ test('the real settings form and Host save a reasoning-first catalog, while disc
       assert.doesNotMatch(h.status(), /TEST_ONLY_PRIVATE|TEST_ONLY_FORM_KEY/);
     }
   });
+});
+
+test('optional metadata on a successful discovery never triggers the model selection alert', async t=>{
+  const h=await mount(t,empty(),async()=>({ok:true,models:[{id:'example'}],notice:'optional metadata unavailable'}));
+  h.open(); h.edit(h.input('url'),'https://example.test/v1'); h.edit(h.input('key'),'TEST_ONLY_METADATA');
+  await h.discover();
+  assert.ok(h.element<HTMLDialogElement>('discovery-dialog').open);
+  assert.equal(h.element('discovery-dialog-error').hidden,true);
+  assert.equal(h.element('discovery-dialog-error').textContent,'');
+  h.applyDiscovery(); assert.deepEqual(h.ids(),['example']);
 });
 
 test('a blank connection name permits repeated discovery and blocks saving through field validation, without fabricating a timeout',async t=>{
@@ -184,7 +236,7 @@ test('manual rows support cold edits and deletion; confirmed discovery updates a
     {...before.providers[0]!.models[0], contextWindow: 4096, maxTokens: 4096},
     before.providers[0]!.models[1],
   ]); assert.equal(saved.models.length, 4);
-  assert.deepEqual(saved.models[2], {id: 'manual-new', name: 'My name', contextWindow: 32768, maxTokens: 4096, images: false});
+  assert.deepEqual(saved.models[2], {id: 'manual-new', name: 'My name', contextWindow: 131072, maxTokens: 4096, images: false});
   assert.equal(saved.models[3]!.id, 'new-small'); assert.deepEqual(state.default, before.default); assert.equal(h.commands().some(request => request.op === 'default'), false);
   h.rows()[2]!.querySelector<HTMLButtonElement>('.assistant-model-remove')!.click(); assert.deepEqual(h.ids(), ['rich-old', 'manual-old', 'new-small']);
   assert.equal(h.root.activeElement, h.rows()[2]!.querySelector('.assistant-model-id'));
@@ -299,7 +351,7 @@ test('a refused removal keeps its own dirty editor and Key for correction', asyn
 test('changing an existing rich model ID drops its old capabilities while retaining its editable display name', async t => {
   const h = await mount(t, original(), async () => ({ok: false, code: 'CONTROLLED_SAVE', error: '受控保存拒绝。'}));
   h.open(); h.edit(h.rows()[0]!.querySelector<HTMLInputElement>('.assistant-model-id')!, 'different-model'); await h.submit();
-  assert.deepEqual(h.saves().at(-1)!.draft.models[0], {id: 'different-model', name: 'Retained capacity', contextWindow: 32768, maxTokens: 4096, images: false});
+  assert.deepEqual(h.saves().at(-1)!.draft.models[0], {id: 'different-model', name: 'Retained capacity', contextWindow: 131072, maxTokens: 4096, images: false});
 });
 
 test('discovery immediately shows button progress; response and cancel do not change a clean draft or persist settings', async t => {
@@ -601,4 +653,39 @@ test('an oversized save is rejected before any model validation and keeps the dr
   assert.equal(h.commands().filter(value => value.op === 'test' || value.op === 'save').length, 0, 'a known unsavable draft must not send a potentially billed model request');
   assert.match(h.status(), /配置过大/); assert.equal(h.element<HTMLFormElement>('editor').hidden, false);
   assert.equal(h.input('key').value, 'TEST_ONLY_OVERSIZED_REPLACEMENT'); assert.equal(h.dirty, true);
+});
+
+test('credential errors point to the masked input on discovery and validation, without exposing the key', async t => {
+  const reject = async () => ({ok: false as const, code: 'INVALID_CREDENTIAL', error: 'SECRET_SENTINEL'});
+  const h = await mount(t, original(), reject, reject);
+  h.open();
+  const key = h.input('key'), error = h.element('key-error');
+  for (const [value, reason] of [['A BC', /第 2 个字符是空格/], ['  AB\u200bC', /第 5 个字符不可见/], ['ABC，', /第 4 个字符不受支持/]] as const) {
+    h.edit(key, value);
+    assert.equal(error.hidden, true);
+    await h.discover();
+    assert.equal(error.hidden, false);
+    assert.match(error.textContent!, reason);
+    assert.equal(h.root.activeElement, key);
+    assert.equal(key.value, value);
+    assert.equal(key.getAttribute('aria-invalid'), 'true');
+    assert.equal(h.element('discovery-error').hidden, true);
+    assert.ok(!h.root.textContent!.includes('SECRET_SENTINEL'));
+  }
+  await h.submit();
+  assert.equal(h.saves().length, 0);
+  assert.match(error.textContent!, /第 4 个字符/);
+  h.edit(key, 'TEST_ONLY');
+  assert.equal(error.hidden, true);
+  assert.equal(key.hasAttribute('aria-invalid'), false);
+});
+
+test('missing credential is distinct from service refusal', async t => {
+  const h = await mount(t, original(), async () => ({ok: false, code: 'MISSING_CREDENTIAL', error: 'missing'}));
+  h.open();
+  await h.discover();
+  assert.match(h.element('key-error').textContent!, /请填写 API Key/);
+  h.button('close-editor').click();
+  h.open();
+  assert.equal(h.element('key-error').hidden, true);
 });

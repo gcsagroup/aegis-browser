@@ -51,11 +51,17 @@ test('composer menus stay clickable above ordinary page layers and inside a resi
           }
           const resized = width === 520 ? { width: 360, height: 320 } : { width: 520, height: 760 };
           await page.setViewportSize(resized);
+          // Wait for the resized surface to paint before dispatching a single physical click.
+          await page.evaluate(() => new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
           const after = await page.locator(`#${menuId}`).boundingBox();
           assert.ok(after && after.x >= 0 && after.y >= 0 && after.x + after.width <= resized.width && after.y + after.height <= resized.height,
             'an open menu must remain usable after viewport resize');
           const choice = await page.locator(`#${menuId}-test-choice`).boundingBox();
           assert.ok(choice);
+          assert.equal(await page.evaluate(c =>
+            document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)?.id, choice),
+            `${menuId}-test-choice`);
           await page.mouse.click(choice.x + choice.width / 2, choice.y + choice.height / 2);
           assert.equal(await page.locator(`#${menuId}-test-choice`).getAttribute('data-clicked'), 'yes', 'ordinary layers must not intercept a menu choice');
           await page.evaluate(menuId => {
@@ -150,3 +156,46 @@ test('reasoning tiers fit their popup and remain clickable without clipping labe
       assert.deepEqual(changes, [ids[0], ids.at(-1)], `${scenario}: endpoint clicks retain the real control handlers`);
     }
   });
+
+test('running composer paints a distinguishable stop glyph in both themes', {skip: !executablePath, timeout: 30000}, async t => {
+  const browser = await chromium.launch({executablePath, headless: true});
+  t.after(() => browser.close());
+  const html = await readFile(new URL('../browser/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../browser/app.css', import.meta.url), 'utf8');
+  for (const colorScheme of ['light','dark'] as const) {
+    const page = await browser.newPage({colorScheme});
+    await page.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, ''));
+    await page.addStyleTag({content: css});
+    await page.evaluate(() => {
+      document.body.className = '';
+      document.getElementById('loading-state')!.hidden = true;
+      document.getElementById('send')!.hidden = true;
+      document.getElementById('stop')!.hidden = false;
+    });
+    for (const width of [320, 520]) {
+      await page.setViewportSize({width, height: 760});
+      const button = page.locator('#stop');
+      await page.mouse.move(0, 0);
+      const png = await button.screenshot();
+      const contrast = await page.evaluate(async data => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        const luminance = (x: number) => {
+          const rgb = ctx.getImageData(x, image.height / 2, 1, 1).data;
+          return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+            const c = rgb[i]! / 255;
+            return sum + weight * (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+          }, 0);
+        };
+        const a = luminance(image.width / 2), b = luminance(image.width / 4);
+        return (Math.max(a,b) + .05) / (Math.min(a,b) + .05);
+      }, png.toString('base64'));
+      assert.ok(contrast >= 3, `stop glyph contrast ${contrast} at ${width}px in ${colorScheme}`);
+      await button.click({trial: true, timeout: 3000});
+    }
+    await page.close();
+  }
+});

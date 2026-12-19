@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { createUserMessage } from '../src/client/user-message.ts';
-import { taskProgress } from '../src/client/task-progress.ts';
+import { taskProgress, taskProgressPhase, toolProgressDetails } from '../src/client/task-progress.ts';
+import {uiText} from '../src/ui-locale.ts';
 import { cachedPageFavicon } from '../src/client/page-icon.ts';
 import { createTurnEvidence } from '../src/client/turn-evidence.ts';
 import { setCloseIcon } from '../src/client/icons.ts';
@@ -30,6 +31,36 @@ test('an unavailable sent-message edit is hidden while copying remains usable an
   ui.element.querySelector('textarea')!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(ui.element.querySelector('textarea'), null); assert.equal(copy.hidden, false);
   assert.equal(document.activeElement, copy, 'keyboard return does not target the hidden edit control');
+});
+
+test('live native workspace progress distinguishes reading from actions without leaking inputs or claiming completion',()=>{
+  const idle={searches:[],reads:[],readCount:0,thinking:false,compacting:false,hasContext:true,modelPending:true};
+  for(const [name,operation,key,phase] of [
+    ['browser_workspace','open','progress.openPage','tool'],
+    ['browser_workspace','read','progress.viewPage','read'],
+    ['browser_workspace','list','progress.viewTabs','tool'],
+    ['browser_workspace_action','observe','progress.viewPage','read'],
+    ['browser_workspace_observe','','progress.viewPage','read'],
+    ['browser_workspace_action','fill','progress.fill','tool'],
+    ['browser_workspace_action','click','progress.click','tool'],
+    ['browser_workspace_action','scroll','progress.scroll','tool'],
+    ['browser_workspace_action','bogus','progress.controlPage','tool'],
+    ['browser_workspace_hover','','progress.hover','tool'],
+    ['browser_download','','progress.downloading','tool'],
+    ['browser_workspace_download','download','progress.downloading','tool'],
+    ['browser_workspace_download','download_status','progress.checkDownload','tool'],
+    ['browser_workspace_download','bogus','progress.execute','tool'],
+    ['browser_workspace','download','progress.execute','tool'],
+    ['browser_workspace','bogus','progress.execute','tool'],
+  ] as const){
+    const tool={name,...toolProgressDetails(JSON.stringify({operation,text:'private',target_id:'tab-3'}))};
+    const active={...idle,tools:[tool]};
+    assert.equal(taskProgress(active),uiText(key));
+    assert.equal(taskProgressPhase(active),phase);
+    assert.equal(taskProgress({...active,awaitingApproval:true}),uiText(key === 'progress.downloading' ? 'progress.confirmDownload' : 'progress.awaitingApproval'));
+    assert.equal(taskProgress({...active,tools:[tool,{name:'browser_action'}],awaitingApproval:true}),uiText('progress.awaitingApproval'));
+    assert.equal(taskProgress({...active,tools:[]}),uiText('progress.waitingForModel'));
+  }
 });
 
 test('short progress captions name only current received facts and abbreviate long or multiple sources', () => {

@@ -1,3 +1,4 @@
+import {fieldViewKey} from '../browser/workspace-field.ts';
 import {uiText, uiLocale} from '../ui-locale.ts';
 import {createExecutionProcess} from './execution-process.ts';
 import {createFileDrop} from './file-drop.ts';
@@ -14,7 +15,7 @@ import type {InterruptionTarget} from '../interruption.ts';
 import {refusalId, sendRefusals} from '../bridge-notices.ts';
 import { renderMarkdown } from './markdown.ts';
 import { createCopyControl } from './clipboard.ts';
-import { answerVersions, continuableTurnBoundary, latestTurnBoundary, presentTurnProgress, projectTranscript, type StopPresentation, type TranscriptRow } from './transcript.ts';
+import { answerVersions, continuableTurnBoundary, latestTurnBoundary, presentTurnProgress, observedFields, projectTranscript, type StopPresentation, type TranscriptRow } from './transcript.ts';
 import { createTurnEvidence } from './turn-evidence.ts';
 import { createHistoryLabels } from './history-labels.ts';
 import { icon, setCloseIcon } from './icons.ts';
@@ -59,6 +60,7 @@ const sessionReady = (owner: SessionBinding) => owner.session.getSnapshot().open
 const syncInterrupted = new Error('chat.syncInterrupted');
 const sessionArchived = new Error('chat.archived');
 function sendFailureNotice(error: unknown): string {
+  if (error instanceof AssistantUiError && error.phase === 'send-prepare') return error.localizedMessage;
   if (error instanceof AssistantUiError && error.code === 'REASONING_NOT_APPLIED') return uiText('model.reasoningNotApplied');
   if (error instanceof AssistantUiError && error.phase === 'model-select') return formatUiError(error);
   const known = knownSubmissionRefusal(error); if (known) return known;
@@ -254,6 +256,9 @@ async function main(signal: AbortSignal) {
   signal.throwIfAborted();
   const { sessions, connection, fileUpload } = page.services;
   if (connection.generation.getSnapshot() === undefined) {
+    // DSH suspends automatic dialing offline. Our transport is the same
+    // loopback service that just served /boot. Try it once, never the model.
+    if (navigator.onLine === false && !signal.aborted) connection.reconnect();
     await new Promise<void>((accept, reject) => {
       let remove = () => {};
       const abort = () => { remove(); reject(signal.reason); };
@@ -302,71 +307,6 @@ async function main(signal: AbortSignal) {
   let operationError: string | typeof archiveRefreshFailed | undefined;
   let approvalWatchError: string | undefined;
   const hasNativeBrowser = boot.browser?.connected === true;
-  const suggestions = document.createElement('section');
-  suggestions.className = 'draft-prompts';
-  suggestions.setAttribute('aria-label', uiText('prompt.group'));
-  suggestions.hidden = true;
-  const promptGroup = document.createElement('div');
-  const extraPrompts = document.createElement('div');
-  const editGroup = document.createElement('div');
-  editGroup.hidden = extraPrompts.hidden = true;
-  const scopeNote = document.createElement('p');
-  scopeNote.textContent = hasNativeBrowser ?
-    uiText('prompt.sourceHint') :
-    uiText('prompt.materialOnly');
-  suggestions.append(scopeNote, promptGroup, extraPrompts, editGroup);
-  // 本地填写草稿不依赖网页授权，普通会话也能使用。
-  form.before(suggestions);
-  // 模板只编辑当前会话的文字，不隐式读取网页、替换附件或提交。
-  let promptSession: SessionId | undefined;
-  function promptButton(group: HTMLElement, label: string, action: () => void) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', action);
-    group.append(button);
-    return button;
-  }
-  function fillPrompt(prompt: string) {
-    const id = editorSessionId;
-    if (!id || input.disabled || suggestions.hidden) return;
-    const original = compactInput.value;
-    let expected = original;
-    const update = (value: string) => {
-      if (id !== editorSessionId || expected !== compactInput.value || input.disabled) return;
-      compactInput.value = expected = value;
-      input.dispatchEvent(new Event('input', {bubbles: true}));
-      input.focus({preventScroll: true});
-    };
-    const combined = original ? original + '\n' + prompt : prompt;
-    if (combined.length > TEXT_DRAFT_LIMITS.characters) {
-      operationError = uiText('prompt.tooLong');
-      renderControls();
-      return;
-    }
-    promptSession = id;
-    update(combined);
-    editGroup.replaceChildren();
-    promptButton(editGroup, uiText('common.undo'), () => update(original));
-    if (original) {
-      const replace = promptButton(editGroup, uiText('prompt.replaceDraft'), () => {
-        update(prompt);
-        replace.remove();
-        editGroup.hidden = false;
-      });
-    }
-    editGroup.hidden = false;
-  }
-  promptButton(promptGroup, uiText('prompt.summarize'), () => fillPrompt(uiText('prompt.summaryText')));
-  promptButton(promptGroup, uiText('prompt.translate'), () => fillPrompt(uiText('prompt.translationText')));
-  const morePrompts = promptButton(promptGroup, uiText('prompt.more'), () => {
-    promptSession = editorSessionId;
-    extraPrompts.hidden = !extraPrompts.hidden;
-    morePrompts.setAttribute('aria-expanded', String(!extraPrompts.hidden));
-  });
-  morePrompts.setAttribute('aria-expanded', 'false');
-  promptButton(extraPrompts, uiText('prompt.compare'), () => fillPrompt(uiText('prompt.comparisonText')));
-  promptButton(extraPrompts, uiText('prompt.research'), () => fillPrompt(uiText('prompt.researchText')));
   const playwrightWorkspace = boot.browser?.workspace === 'playwright';
   if (playwrightWorkspace) {
     browserMode.title = uiText('browser.controlHint');
@@ -530,6 +470,10 @@ async function main(signal: AbortSignal) {
   }
   const pickerRows = new Map<string, { label: HTMLLabelElement; checkbox: HTMLInputElement; name: HTMLSpanElement }>();
   const sharedRows = new Map<string, { row: HTMLElement; name: HTMLElement; remove: HTMLButtonElement }>();
+  // Visual only. The editor owns the draft until admission.
+  // Keep the persisted draft until acceptance. Only its presentation moves to the bubble.
+  const pendingEditor = new Map<string, string>();
+  const sendingText = new Map<SessionId, Extract<TranscriptRow, {kind: 'user'}>>();
   const messageNodes = new Map<string, HTMLElement>();
   const imageStore = new ImageDraftStore();
   let images: readonly ImageDraft[] = [];
@@ -543,7 +487,7 @@ async function main(signal: AbortSignal) {
   let captureNotice: string | undefined;
   let quoteDialog: HTMLDialogElement | undefined;
   const imageUploads = new Map<SessionId, AbortController>();
-  const imageErrors = new Map<SessionId, { kind: 'draft' | 'submission'; message: string;
+  const imageErrors = new Map<SessionId, { kind: 'draft' | 'submission'; message: string; cancelled?: true;
     modelRefusal?: { provider: string; model: string; error: object } }>();
   const submittedImages = new Map<SessionId, ReadonlySet<string>>();
   const draftImageViews = new Map<string, { row: HTMLElement; view: ReturnType<typeof createImageView> }>();
@@ -687,7 +631,17 @@ async function main(signal: AbortSignal) {
   async function persistAttachmentEdit(id: string, userEdit = true, accepted?: Pick<EditorDraftContents, 'imageIds' | 'documentIds'>) {
     if (browserDisposed || archivedSessions.has(id)) return;
     const generation = (attachmentEdits.get(id) ?? 0) + 1; attachmentEdits.set(id, generation);
-    if (userEdit) touchDraft(draftStorage, id);
+    if (userEdit) {
+      // A text-only send hides its pending revision. The first attachment belongs
+      // to the empty next editor, even if the user has since switched sessions.
+      const pending = pendingEditor.get(id);
+      if (pending !== undefined && pending === readDraft(draftStorage, id).revision) {
+        pendingEditor.delete(id);
+        writeDraft(draftStorage, id, '');
+      } else {
+        touchDraft(draftStorage, id);
+      }
+    }
     if (accepted) {
       const expected = recoveredAttachments.get(id);
       if (expected) recoveredAttachments.set(id, { ...expected, imageIds: expected.imageIds.filter(key => !accepted.imageIds.includes(key)),
@@ -792,13 +746,17 @@ async function main(signal: AbortSignal) {
   });
   const exportDialog = createConversationExport(document, { downloads, log: (id, signal) => http.sessionLog(id, signal) });
   const settings = createSettingsMenu(document, { panel: historyPanel, configure: element<HTMLButtonElement>('conversation-settings-open'), revoke: element<HTMLButtonElement>('revoke-page-actions'), status: element('settings-menu-status'),
-    close: () => { closeHistoryPanel(true); }, error: message => { operationError = message; renderControls(); }, ...hasNativeBrowser ? { openSettings: () => http.openAssistantSettings() } : {},
+    close: () => { closeHistoryPanel(true); }, error: message => { operationError = message; renderControls(); }, ...hasNativeBrowser ? { openSettings: async () => { await http.openAssistantSettings(); models.watchFirstSetup(); } } : {},
     ...hasNativeBrowser ? { actions: { sessionId: () => workspaceView ? undefined : binding?.sessionId, state: id => http.actionPermission(id, 'state'), revoke: id => http.actionPermission(id, 'revoke') } } : {} });
   const openVisionSettings = (event: Event) => {event.preventDefault(); void settings.openSettings();};
   visionSettings.addEventListener('click', openVisionSettings);
   subscriptions.push(() => visionSettings.removeEventListener('click', openVisionSettings));
   const actionApproval = hasNativeBrowser ? createActionApprovalPanel(document, { http, signal: browserSignal, before: form,
-    sessionId: () => liveBrowser?.sessionId ?? undefined,
+    sessionId: () => {
+      const id = editorSessionId;
+      return id && !workspaceChanging && !creatingConversation &&
+        binding?.sessionId === id && selectedConversation(id) ? id : undefined;
+    },
     activePage: () => liveBrowser?.document ?? undefined,
     failed: message => { operationError = message; renderControls(); },
     watchChanged: message => { if (approvalWatchError === message) return; approvalWatchError = message; renderControls(); },
@@ -826,7 +784,7 @@ async function main(signal: AbortSignal) {
   });
   subscriptions.push(() => { exportDialog.dispose(); archiveDialog.dispose(); settings.dispose(); downloads.dispose(); documentStore.dispose(); fileInput.remove();
     fileDrop.dispose(); for (const card of generatedCards.values()) card.dispose(); generatedCards.clear(); });
-  const models = createModelPicker({ button: element<HTMLButtonElement>('model-toggle'), panel: element('model-picker'), sessions,
+  const models = createModelPicker({ catalog: page.services.catalog, button: element<HTMLButtonElement>('model-toggle'), panel: element('model-picker'), sessions,
     ...hasNativeBrowser ? { openSettings: () => settings.openSettings() } : {},
     busy: () => initializing || creatingConversation || !!binding && !binding.session.getSnapshot().running && (submissions.has(binding.sessionId)
       || imageUploads.has(binding.sessionId) || retrying.has(binding.sessionId) || editingQuestions.has(binding.sessionId) || !!retryPlaceholder || imageOperation?.sessionId === binding.sessionId || !!regionMode),
@@ -1367,6 +1325,13 @@ async function main(signal: AbortSignal) {
     if (browserDisposed || state.version < highestBrowserVersion) return;
     if (pickerPage === 'linked' && (state.selectionKey !== liveBrowser?.selectionKey || !state.canReadLinkedSources)) closePicker(true);
     highestBrowserVersion = state.version;
+    if (liveBrowser && state.version > liveBrowser.version && workspaceView) {
+      const removed = new Set(liveBrowser.tabs.map(tab => tab.tabId));
+      for (const tab of state.tabs) removed.delete(tab.tabId);
+      if (removed.size) {
+        for (const node of messageNodes.values()) turnViews.get(node)?.workspace.tabsRemoved(removed);
+      }
+    }
     liveBrowser = state;
     if (state.materialView?.sessionId && (state.conversationLifecycleVersion === 1 || startup && !workspaceView)) {
       if (workspaceView?.stamp !== state.materialView.stamp || workspaceView.sessionId !== state.materialView.sessionId)
@@ -1391,7 +1356,7 @@ async function main(signal: AbortSignal) {
       else {
         imageOperation?.lifetime.abort(); imageOperation = undefined;
         ++imageLoadGeneration; imagesLoading = false; images = []; renderImages();
-        if (editorSessionId) { writeDraft(draftStorage, editorSessionId, compactInput.value); compactInput.value = ''; }
+        if (editorSessionId) { if (!pendingEditor.has(editorSessionId)) writeDraft(draftStorage, editorSessionId, compactInput.value); compactInput.value = ''; }
         ++selecting; selectionLifetime.abort(); editorSessionId = undefined;
         releaseBinding();
         clearTranscript(); input.disabled = true; conversationTitle.textContent = uiText('chat.new');
@@ -1568,7 +1533,8 @@ async function main(signal: AbortSignal) {
     const transcriptSession = binding.sessionId;
     journalDirty = false;
     const previousScroll = messages.scrollTop;
-    const projected = projectTranscript(binding.eventSource.getSnapshot().entries.map(entry => entry.event), {live: connected && binding.session.getSnapshot().running});
+    const fields = observedFields(binding);
+    const projected = projectTranscript(binding.eventSource.getSnapshot().entries.map(entry => entry.event), {fields,live: connected && binding.session.getSnapshot().running, includeOperationHistory: false});
     const inputs = regenerationInputs(binding.eventSource.getSnapshot().entries.map(entry => entry.event));
     const intent = retryIntents.get(transcriptSession);
     if (intent && [...inputs.messages.values()].some(message => regenerationSource(message.source)?.actionId === intent.actionId
@@ -1586,6 +1552,25 @@ async function main(signal: AbortSignal) {
     const versioned = answerVersions(projected.rows, chosenVersions);
     const rows: (TranscriptRow | { kind: 'welcome'; key: string; text: string })[] = projected.rows.length ? versioned.rows
       : [{ kind: 'welcome', key: 'welcome', text: uiText('chat.welcome') }];
+    const sending = sendingText.get(transcriptSession);
+    if (sending) {
+      const posted = rows.find(row => row.kind === 'user' && row.requestId === sending.requestId);
+      if (posted) {
+        // Reuse the anchor and the running enter animation on confirmation.
+        const node = messageNodes.get(sending.key);
+        if (node) {
+          messageNodes.delete(sending.key);
+          messageNodes.set(posted.key, node);
+          messageSources.delete(node);
+          node.removeAttribute('aria-busy');
+        }
+        sendingText.delete(transcriptSession);
+      } else if (submissions.has(transcriptSession) ||
+          binding.session.getSnapshot().pendingSubmissions.some(item => item.requestId === sending.requestId)) {
+        if (rows[0]?.kind === 'welcome') rows.pop();
+        rows.push(sending);
+      } else sendingText.delete(transcriptSession);
+    }
     const currentWorkspaceRow = rows.findLast(row => row.kind === 'turn' && row.workspaceTargets?.length);
     firstQuestion = projected.rows.find(row => row.kind === 'user')?.text ?? '';
     if (firstQuestion) historyLabels.remember(transcriptSession, firstQuestion);
@@ -1605,7 +1590,7 @@ async function main(signal: AbortSignal) {
           const owner = binding.session;
           const view = createUserMessageView(document, row, { quote: userQuote,
             file: file => createFileAttachment(document, file, { downloads, read: signal => http.sessionFile(transcriptSession, file, signal),
-              openLink: url => openLink(url, transcriptSession),
+              openLink: (url, newTab = false) => openLink(url, transcriptSession, newTab),
               preview: signal => http.sessionFilePreview(transcriptSession, file, signal) }),
             async readImage(image) { const result = await owner.readAttachment(image); if (!result.ok) throw result.error;
               return new Blob([Uint8Array.from(result.value.data).buffer], { type: result.value.attachment.mediaType }); },
@@ -1622,12 +1607,12 @@ async function main(signal: AbortSignal) {
             success: uiText('answer.copied'),
             selectTarget: () => body.querySelector('.workspace-preview:not([hidden])') ? undefined : body, iconOnly: true });
           button.className = 'copy-answer action-icon'; button.title = uiText('answer.copyMarkdown');
-          const evidence = createTurnEvidence(document, url => openLink(url, transcriptSession), url => cachedPageFavicon(faviconCache, url));
+          const evidence = createTurnEvidence(document, (url, newTab = false) => openLink(url, transcriptSession, newTab), url => cachedPageFavicon(faviconCache, url));
           const imageOwner = binding.session;
           const pictures = createTurnImages(document, async image => {
             const result = await imageOwner.readAttachment(image); if (!result.ok) throw result.error;
             return new Blob([Uint8Array.from(result.value.data).buffer], {type: result.value.attachment.mediaType});
-          }, url => openLink(url, transcriptSession));
+          }, (url, newTab = false) => openLink(url, transcriptSession, newTab));
           const workspace = createWorkspacePreview(document, {request: (scope, query, signal) =>
             http.workspacePreview(scope.sessionId, scope.stamp, query, signal)});
           const terminalNotice = document.createElement('p'); terminalNotice.className = 'turn-notice'; terminalNotice.hidden = true;
@@ -1640,7 +1625,7 @@ async function main(signal: AbortSignal) {
           for (const [control, text, label] of [[previous,'‹',uiText('answer.previous')],[next,'›',uiText('answer.next')]] as const) { control.type = 'button'; control.textContent = text; control.setAttribute('aria-label', label); }
           const move = (direction: number) => {
             if (binding?.sessionId !== transcriptSession) return;
-            const facts = answerVersions(projectTranscript(binding.eventSource.getSnapshot().entries.map(entry => entry.event)).rows, chosenVersions);
+            const facts = answerVersions(projectTranscript(binding.eventSource.getSnapshot().entries.map(entry => entry.event), {fields:observedFields(binding)}).rows, chosenVersions);
             const root = row.rootTurn ?? row.turn, group = facts.groups.get(root) ?? [], index = group.findIndex(version => version.turn === row.turn);
             const target = group[index + direction]; if (target) { chosenVersions.set(root, target.turn); renderTranscript(false); }
           };
@@ -1656,8 +1641,9 @@ async function main(signal: AbortSignal) {
         paragraph.dataset.questionId = row.questionId ?? '';
         const view = turnViews.get(paragraph)!;
         view.workspace.update(workspaceView?.sessionId === transcriptSession && liveBrowser?.canPreviewWorkspace && row.workspaceTargets?.length
-          ? {sessionId: transcriptSession, stamp: workspaceView.stamp, targetIds: row.workspaceTargets} : undefined,
-          row === currentWorkspaceRow, !row.ended);
+          ? {sessionId: transcriptSession, stamp: workspaceView.stamp, targetIds: row.workspaceTargets,
+            closeRequested: row.workspaceCloseRequested} : undefined,
+          row === currentWorkspaceRow, !row.ended, row.workspaceRead);
         view.process.update(row.operations ?? [], row.ended, row.endKind, row.elapsedMs);
         let files = paragraph.querySelector<HTMLElement>('.generated-files');
         if (!files) { files = document.createElement('div'); files.className = 'generated-files'; view.actions.before(files); }
@@ -1708,7 +1694,7 @@ async function main(signal: AbortSignal) {
           const streaming = !row.ended && answer.key.startsWith('live:');
           const renderKey = `${streaming ? 'live' : 'settled'}\0${answer.text}`;
           if (messageSources.get(body) !== renderKey) {
-            renderMarkdown(body, answer.text, { openLink: url => openLink(url, transcriptSession) }, streaming); messageSources.set(body, renderKey);
+            renderMarkdown(body, answer.text, { openLink: (url, newTab = false) => openLink(url, transcriptSession, newTab) }, streaming); messageSources.set(body, renderKey);
           }
           if (body !== next) view.body.insertBefore(body, next); next = body.nextElementSibling;
           if (next === view.workspace.element) next = next.nextElementSibling;
@@ -1724,11 +1710,11 @@ async function main(signal: AbortSignal) {
             || Number((node as HTMLElement).dataset.step) === row.workspacePreviewStep && row.workspacePreviewPart !== undefined
               && (node as HTMLElement).dataset.part !== undefined && Number((node as HTMLElement).dataset.part) > row.workspacePreviewPart)) ?? null;
         if (view.workspace.element.nextElementSibling !== after) view.body.insertBefore(view.workspace.element, after);
-        const rawNotices = [row.actionNotice, row.imageNotice, row.budgetNotice, row.notice].filter(Boolean).join(' ');
-        const notices = rawNotices && row.processScope ? uiText('progress.turn', {0: rawNotices}) : rawNotices;
+        const rawNotices = [row.actionNotice, row.imageNotice, row.ended ? row.budgetNotice : undefined, row.notice].filter(Boolean).join(' ');
+        const notices = rawNotices && row.processScope ? uiText('progress.processNotice', {notice: rawNotices}) : rawNotices;
         if (view.notice.textContent !== notices) view.notice.textContent = notices;
         view.notice.hidden = waiting || !notices;
-        view.evidence.update(row.ended ? row.evidence : { searches: [] }, !!row.processScope); view.copy.hidden = !row.ended || !view.text;
+        view.evidence.update(row.ended ? row.evidence : { searches: [] }, !!row.processScope, undefined, row.endKind === 'completed' && !!text.trim()); view.copy.hidden = !row.ended || !view.text;
         const group = versioned.groups.get(row.rootTurn ?? row.turn) ?? [], index = group.findIndex(version => version.turn === row.turn);
         view.versions.hidden = !versionOwner || group.length < 2 || !row.ended;
         view.previous.disabled = index <= 0; view.next.disabled = index >= group.length - 1;
@@ -1747,6 +1733,7 @@ async function main(signal: AbortSignal) {
           messageSources.set(paragraph, source);
         }
       }
+      if (row === sending) paragraph.setAttribute('aria-busy', 'true');
       paragraph.dataset.messageKey = row.key;
       if (paragraph !== cursor) messages.insertBefore(paragraph, cursor);
       if (reveal) userViews.get(paragraph)!.reveal();
@@ -1759,12 +1746,11 @@ async function main(signal: AbortSignal) {
     }
     if (announce && [...projected.finals].some(key => !finalKeys.has(key))) announcement.textContent = uiText('answer.retryComplete');
     finalKeys = projected.finals;
-    // 超时回调与最终结果之间可能跨过好几帧。只保留仍在等待的那一步，
-    // 避免重新创建已显示的回答，同时不能用其它重试的文本猜测身份。
-    if (assistantSettlements.size) {
-      const pending = rows.find(row => row.kind === 'turn' && row.settlingStep !== undefined);
-      const key = pending?.kind === 'turn' ? `${transcriptSession}:${pending.turn}:${pending.settlingStep}` : undefined;
-      for (const id of assistantSettlements.keys()) if (id !== key) assistantSettlements.delete(id);
+    // A failed attempt can retire live chunks a frame before turn/end. Keep
+    // the official identity for exactly as long as we retain its live DOM.
+    for (const key of assistantSettlements.keys()) {
+      if (!rows.some(row => row.kind === 'turn' && row.settlingStep !== undefined
+        && key === `${transcriptSession}:${row.turn}:${row.settlingStep}`)) assistantSettlements.delete(key);
     }
     for (const row of userRows) row.hasOutput = outputQuestions.has(row.key);
     renderControls();
@@ -1831,7 +1817,7 @@ async function main(signal: AbortSignal) {
     const attempt = { actionId: intent.actionId, preparation };
     const presentation = { ...intent, presenting: true };
     retryIntents.set(sessionId, presentation); retrying.set(sessionId, attempt); operationError = undefined;
-    const previous = projectTranscript(current.eventSource.getSnapshot().entries.map(entry => entry.event)).rows.findLast(row => row.kind === 'turn' && row.turn === turn);
+    const previous = projectTranscript(current.eventSource.getSnapshot().entries.map(entry => entry.event), {fields:observedFields(current)}).rows.findLast(row => row.kind === 'turn' && row.turn === turn);
     chosenVersions.delete(previous?.kind === 'turn' ? previous.rootTurn ?? turn : turn);
     while (retryIntents.size > 256) retryIntents.delete(retryIntents.keys().next().value!);
     renderTranscript(false);
@@ -1958,7 +1944,8 @@ async function main(signal: AbortSignal) {
     const delivery = prepared ?? beginDelivery(owner, input);
     const submission = delivery.submission;
     try {
-      viewport.expect(owner.sessionId, submission.requestId);
+      if (sendingText.get(owner.sessionId)?.requestId !== submission.requestId)
+        viewport.expect(owner.sessionId, submission.requestId);
       if (hasNativeBrowser) {
         if (conversationScope) {
           if (conversationScope.sessionId !== owner.sessionId)
@@ -1978,7 +1965,7 @@ async function main(signal: AbortSignal) {
     } catch (error) { submission.abandon(); throw error; }
   }
 
-  function openLink(url: string, transcriptSession: SessionId) {
+  function openLink(url: string, transcriptSession: SessionId, newTab = false) {
     // A user action, not a model tool. Snapshot selection now; later tab changes
     // must be rejected by the product/native boundary, never retarget the click.
     const id = binding?.sessionId;
@@ -1987,7 +1974,7 @@ async function main(signal: AbortSignal) {
     if (workspaceView?.sessionId === id) {
       const selected = workspaceView;
       operationError = undefined; renderControls();
-      void http.showWorkspaceLink(id, selected.stamp, url).catch(() => {
+      void http.showWorkspaceLink(id, selected.stamp, url, newTab).catch(() => {
         if (workspaceView === selected) {operationError = uiText('link.openUnconfirmed'); renderControls();}
       });
       return;
@@ -2003,15 +1990,6 @@ async function main(signal: AbortSignal) {
   }
 
   function renderControls() {
-    suggestions.hidden = !binding || initializing || creatingConversation ||
-      editorSessionId !== binding.sessionId || archivedSessions.has(binding.sessionId) ||
-      binding.session.getSnapshot().running || submissions.has(binding.sessionId) ||
-      (messageNodes.size > 0 && !messageNodes.has('welcome'));
-    if (suggestions.hidden || promptSession !== editorSessionId) {
-      editGroup.hidden = extraPrompts.hidden = true;
-      morePrompts.setAttribute('aria-expanded', 'false');
-      promptSession = undefined;
-    }
     if (!workspaceView || workspaceChanging) for (const node of messageNodes.values())
       turnViews.get(node)?.workspace.update(undefined, false, false);
     const draftState = editorSessionId && !persistentLoading.has(editorSessionId) ? persistentDrafts.status(editorSessionId) : 'loading';
@@ -2129,7 +2107,7 @@ async function main(signal: AbortSignal) {
     inputDelivery.update({ running: state.running, hasDraft, enabled: !send.disabled, queueOnly: linkedSources.count() > 0,
       queueEnabled: synchronized&&!archivedSessions.has(binding.sessionId)&&connected&&selected&&!creatingConversation&&!stopping&&!admitting&&!retryPending,
       paused: !state.running && continuation !== undefined });
-    input.placeholder = workspaceView ? '' : !suggestions.hidden && !hasDraft ? uiText('prompt.question') :
+    input.placeholder = workspaceView ? '' :
       state.running&&!hasDraft&&inputDelivery.hasQueued()?uiText('queue.steerHint'):hasNativeBrowser?uiText('chat.tabOrSkillHint'):uiText('chat.skillHint');
     const preparingInput = uploading || editingQuestions.has(binding.sessionId) || retrying.has(binding.sessionId);
     send.hidden = preparingInput || (state.running || settlingTurn) && !hasDraft;
@@ -2160,13 +2138,14 @@ async function main(signal: AbortSignal) {
     else if (hasNativeBrowser && !liveBrowser) report(uiText('tab.reconnectingDraft'), true);
     // This live string has neither a machine code nor a turn position. Precise
     // reasons belong to the durable turn notice, not a guessed latest terminal.
-    else if (state.lastAgentError) report(uiText('answer.incomplete'), true);
+    else if (state.lastAgentError && !(boundary?.type === 'turn/end' && boundary.data.reason.kind === 'error' &&
+      boundary.data.reason.error?.message === state.lastAgentError)) report(uiText('answer.incomplete'), true);
     else if (approvalWatchError) report(approvalWatchError, true);
     else if (models.pendingNotice(binding.sessionId)) report(models.pendingNotice(binding.sessionId)!);
     else if (archivedSessions.has(binding.sessionId)) report(uiText('chat.archived'));
     else if (imageErrors.has(binding.sessionId)) {
       const failure = imageErrors.get(binding.sessionId)!;
-      report(failure.message, true, hasNativeBrowser && imageInputRefusal(failure.modelRefusal?.error)?.settings === true);
+      report(failure.message, !failure.cancelled, hasNativeBrowser && imageInputRefusal(failure.modelRefusal?.error)?.settings === true);
     }
     else if (persistentDrafts.error(binding.sessionId)) report(persistentDrafts.error(binding.sessionId)!, true);
     else if (state.running) report('');
@@ -2208,7 +2187,7 @@ async function main(signal: AbortSignal) {
     selectionLifetime.abort();
     const selectedLifetime = new AbortController(); selectionLifetime = selectedLifetime;
     if (editorSessionId !== undefined) {
-      writeDraft(draftStorage, editorSessionId, compactInput.value);
+      if (!pendingEditor.has(editorSessionId)) writeDraft(draftStorage, editorSessionId, compactInput.value);
       backgroundDrafts.set(editorSessionId, editorDraftContents(editorSessionId));
     }
     editorSessionId = id;
@@ -2219,7 +2198,10 @@ async function main(signal: AbortSignal) {
     if (!hasNativeBrowser) store('aegis.selected', id);
     input.disabled = false;
     if (startup && initialInputEdited) writeDraft(draftStorage, id, compactInput.value);
-    else compactInput.value = readDraft(draftStorage, id).text;
+    else {
+      const stored = readDraft(draftStorage, id);
+      compactInput.value = pendingEditor.get(id) === stored.revision ? '' : stored.text;
+    }
     if (hasNativeBrowser && restoredDrafts.has(id)) refreshSharedDraft(id, stored(draftVersionKey(id)));
     else void restoreEditorDraft(id, startup && initialInputEdited);
     resizeEditor(); renderQuoteDraft();
@@ -2272,7 +2254,9 @@ async function main(signal: AbortSignal) {
       models.bind(binding);
       statistics.bind(binding);
       inputDelivery.bind(binding);
-      removeEvents = binding.eventSource.subscribe(scheduleTranscript);
+      const removeTimeline = binding.eventSource.subscribe(scheduleTranscript);
+      const removeFields = binding.session.projections.faceOf(fieldViewKey).subscribe(scheduleTranscript);
+      removeEvents = () => { removeTimeline(); removeFields(); };
       removeState = binding.session.subscribe(() => { renderControls(); scheduleTranscript(); });
       renderHistory(); renderTranscript(false); renderControls();
       hideLoading(!initializing);
@@ -2354,7 +2338,10 @@ async function main(signal: AbortSignal) {
     let earlyAccept: (() => void) | undefined;
     // Allocate the official correlation identity and freeze the Native source
     // before uploads or remote model preparation can observe a different tab.
-    if (conversationScope && liveBrowser?.canUseCurrentSource) {
+    const prepareWorkspace = !!conversationScope && !!liveBrowser?.canUseCurrentSource;
+    const showText = independent && question && !sentImages.length && !sentDocuments.length && !mode
+      && !draft.selections.length && !selectedSources.length;
+    if (prepareWorkspace || showText) {
       const attachments = sentImages.map(image => {
         const previewUrl = URL.createObjectURL(image.blob); previews.push(previewUrl);
         return {type: 'image' as const, value: {previewUrl, name: image.name, width: image.width, height: image.height}};
@@ -2363,7 +2350,16 @@ async function main(signal: AbortSignal) {
         onAccept: () => earlyAccept?.(), onRetire: releasePreviews});
     }
     void (async () => {
-      if (early) await http.prepareWorkspaceRequest(current.sessionId, early.submission.requestId,
+      if (early && showText) {
+        const requestId = early.submission.requestId;
+        pendingEditor.set(current.sessionId, draft.revision);
+        compactInput.value = '';
+        resizeEditor();
+        sendingText.set(current.sessionId, {kind: 'user', key: 'sending:' + requestId, requestId, text: question, selections: []});
+        viewport.expect(current.sessionId, requestId);
+        renderTranscript();
+      }
+      if (early && prepareWorkspace) await http.prepareWorkspaceRequest(current.sessionId, early.submission.requestId,
         conversationScope!.stamp, currentSourceKey, uploadSignal,selectedSources);
       if (independent) await models.applySelection(current, requestedModel);
       const capturedPersistentDraft = await persistentDraft.settled;
@@ -2481,6 +2477,7 @@ async function main(signal: AbortSignal) {
         : error instanceof AssistantUiError || error === syncInterrupted || error === sessionArchived || echoOwnsPreviews
           ? sendFailureNotice(error) : uiText('send.attachmentNotReady');
       if (sentImages.length) imageErrors.set(current.sessionId, { kind: 'submission', message,
+        ...!accepted && upload.signal.aborted ? { cancelled: true } : {},
         ...!accepted && !upload.signal.aborted && echoOwnsPreviews && refusalRoute && !refusalRouteChanged
           && error && typeof error === 'object' && knownSubmissionRefusal(error)
           ? { modelRefusal: { ...refusalRoute, error } } : {} });
@@ -2489,7 +2486,22 @@ async function main(signal: AbortSignal) {
       if (early && !echoOwnsPreviews) {
         early.submission.abandon();
       }
-      if (early) void http.releaseWorkspacePreparation(current.sessionId, early.submission.requestId).catch(() => {});
+      if (early && showText) {
+        const untouched = pendingEditor.delete(current.sessionId);
+        if (!accepted) {
+          if (untouched && !signal.aborted && editorSessionId === current.sessionId && !compactInput.value
+              && readDraft(draftStorage, current.sessionId).revision === draft.revision) {
+            compactInput.value = draft.text;
+            resizeEditor();
+          }
+          sendingText.delete(current.sessionId);
+          viewport.rejected(current.sessionId, early.submission.requestId);
+          // Withdraw the optimistic bubble before exposing the refusal and
+          // enabling retry. Waiting for the next frame shows both states.
+          if (!signal.aborted && binding === current && !browserDisposed) renderTranscript(false);
+        } else if (!signal.aborted && binding === current) scheduleTranscript();
+      }
+      if (early && prepareWorkspace) void http.releaseWorkspacePreparation(current.sessionId, early.submission.requestId).catch(() => {});
       removeRefusalProjection?.(); lease?.release(); if (!echoOwnsPreviews) releasePreviews();
       imageUploads.delete(current.sessionId); submittedImages.delete(current.sessionId); submissions.delete(current.sessionId); renderControls();
     });
@@ -2528,11 +2540,39 @@ async function main(signal: AbortSignal) {
         }
       }).finally(renderControls);
   });
+  // A wider panel can fit the whole draft, temporarily erasing its scroll range.
+  // Remember whether the user was following the end before that happened.
+  let followDraftEnd = true;
+  const rememberDraftScroll = () => {
+    const range = input.scrollHeight - input.clientHeight;
+    if (range <= 0) return;
+    // Chromium can reveal the last glyph without scrolling the bottom padding
+    // and the line's lower leading into view (e.g. after Ctrl+End).
+    const style = getComputedStyle(input);
+    const leading = parseFloat(style.lineHeight) - parseFloat(style.fontSize);
+    const inset = parseFloat(style.paddingBottom) + Math.max(0, leading / 2);
+    followDraftEnd = range - input.scrollTop <= Math.ceil(inset);
+  };
+  const onEditorResize = () => {
+    const follow = followDraftEnd && document.activeElement === input &&
+      input.selectionStart === input.value.length && !input.disabled;
+    resizeEditor();
+    if (follow) input.scrollTop = input.scrollHeight;
+  };
+  input.addEventListener('scroll', rememberDraftScroll);
+  window.addEventListener('resize', onEditorResize);
+  subscriptions.push(() => {
+    input.removeEventListener('scroll', rememberDraftScroll);
+    window.removeEventListener('resize', onEditorResize);
+  });
   input.addEventListener('input', () => {
-    editGroup.hidden = true;
+    followDraftEnd = true;
     // Typing into a temporary focus anchor is a newer user choice too.
     ++focusSerial;
-    if (editorSessionId) writeDraft(draftStorage, editorSessionId, compactInput.value);
+    if (editorSessionId) {
+      if (pendingEditor.delete(editorSessionId)) touchDraft(draftStorage, editorSessionId);
+      writeDraft(draftStorage, editorSessionId, compactInput.value);
+    }
     resizeEditor();
     renderControls();
   });
@@ -2698,8 +2738,6 @@ async function main(signal: AbortSignal) {
     }
     renderControls(); scheduleTranscript();
   }));
-  window.addEventListener('resize', resizeEditor);
-  subscriptions.push(() => window.removeEventListener('resize', resizeEditor));
   window.addEventListener('pagehide', () => {
     disposeViewListeners();
     void http.dispose(); void page.dispose();

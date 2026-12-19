@@ -1,35 +1,33 @@
-diff --git a/lib/pipeline.js b/lib/pipeline.js
---- a/lib/pipeline.js
-+++ b/lib/pipeline.js
-@@ -26,7 +26,7 @@
+diff --git a/lib/shared-DQyaYz78.js b/lib/shared-DQyaYz78.js
+--- a/lib/shared-DQyaYz78.js
++++ b/lib/shared-DQyaYz78.js
+@@ -906,7 +906,7 @@
  * @throws RangeError when the explicit concurrency override is not a positive integer.
  */
- async function executeToolBatch(input, pipeline, maxParallel) {
--	const { calls: toolCalls, signal, agent, toolSet, maxParallelToolCalls } = input;
-+	const { calls: toolCalls, signal, preparationSignal, agent, toolSet, maxParallelToolCalls } = input;
+ async function executeToolBatch(input, pipeline) {
+-	const { calls: toolCalls, signal, agent, toolStep, maxParallelToolCalls } = input;
++	const { calls: toolCalls, signal, preparationSignal, agent, toolStep, maxParallelToolCalls } = input;
  	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
  	const settlement = new BatchSettlement(input);
  	try {
-@@ -38,7 +38,8 @@
+@@ -918,6 +918,7 @@
  				arguments: parseArguments(block.arguments),
  				...agent === void 0 ? {} : { agent },
- 				...toolSet === void 0 ? {} : { toolSet },
--				signal
-+				signal,
-+				...preparationSignal === void 0 ? {} : { preparationSignal }
+ 				...toolStep === void 0 ? {} : { toolStep },
++				...preparationSignal === void 0 ? {} : { preparationSignal },
+ 				signal
  			}
  		}));
- 		let next = 0;
-@@ -47,7 +48,7 @@
+@@ -927,7 +928,7 @@
  			const first = planned[next];
  			const mode = pipeline.executionMode(first.exec).kind;
  			const group = mode === "parallel" ? planned.slice(next) : [first];
--			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? maxParallel(), group, mode, signal);
-+			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? maxParallel(), group, mode, signal, preparationSignal);
+-			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? 10, group, mode, signal);
++			const outcome = await runGroup(pipeline, settlement, maxParallelToolCalls ?? 10, group, mode, signal, preparationSignal);
  			next += outcome.consumed;
  			concluded ||= outcome.concluded;
  			if (outcome.aborted) {
-@@ -77,13 +78,14 @@
+@@ -957,13 +958,14 @@
  * returns an aborted outcome. Scheduler failure drains dispatches and rejects
  * for the owning step to record recovery results.
  */
@@ -46,7 +44,7 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  	let concluded = false;
  	let schedulerFailure;
  	const throwSchedulerFailure = () => {
-@@ -139,7 +141,7 @@
+@@ -1019,7 +1021,7 @@
  			throwSchedulerFailure();
  			await commitReady();
  			throwSchedulerFailure();
@@ -55,7 +53,7 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  		}
  	};
  	try {
-@@ -150,7 +152,7 @@
+@@ -1030,7 +1032,7 @@
  			throwSchedulerFailure();
  			await commitReady();
  			throwSchedulerFailure();
@@ -64,31 +62,23 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  			await fillPool();
  		}
  	} catch (error) {
-@@ -299,6 +301,7 @@
+@@ -1327,6 +1329,7 @@
  		const agent = exec.agent;
  		const parent = exec.parent;
  		const signal = exec.signal;
 +		const preparationSignal = exec.preparationSignal === void 0 ? signal : AbortSignal.any([signal, exec.preparationSignal]);
- 		const visible = this.get(name, agent, exec.toolSet);
- 		const rejection = visible === void 0 ? void 0 : this.source.reject?.(name, parent !== void 0);
- 		const rejected = rejection !== void 0;
-@@ -309,6 +312,7 @@
- 			rootCallId,
- 			name,
- 			signal,
-+			preparationSignal,
- 			...agent !== void 0 ? { agent } : {},
- 			...exec.toolSet !== void 0 ? { toolSet: exec.toolSet } : {},
- 			...parent !== void 0 ? { parent } : {},
-@@ -330,6 +334,7 @@
- 				...base,
- 				arguments: deepFreeze(detached)
- 			};
-+			Object.defineProperty(execution, "preparationSignal", { value: preparationSignal, enumerable: true, writable: false });
- 			this.deferredContexts.set(execution, deferredContexts);
- 			this.contentFinalizers.set(execution, finalizerFor());
- 			if (!rejected) this.contentProjectors.set(execution, capturedProjector);
-@@ -376,7 +381,7 @@
+ 		let visible;
+ 		let refusal;
+ 		try {
+@@ -1405,6 +1408,7 @@
+ 			...base,
+ 			arguments: args.value
+ 		};
++		Object.defineProperty(execution,"preparationSignal",{value:preparationSignal,enumerable:true,writable:false});
+ 		this.deferredContexts.set(execution, deferredContexts);
+ 		this.contentFinalizers.set(execution, capturedFinalizer);
+ 		this.cancellationStates.set(execution, {
+@@ -1451,7 +1455,7 @@
  		const created = this.createExecution(input);
  		if (created.kind !== "ready") return created;
  		const exec = created.exec;
@@ -97,7 +87,7 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  			kind: "final-result",
  			exec,
  			result: toolAbortedBeforeDispatchResult()
-@@ -384,12 +389,15 @@
+@@ -1459,12 +1463,15 @@
  		try {
  			const carrier = scopeTarget(this.tools, exec.agent);
  			const gate = await this.ctx.waterfall(carrier, "tools/pre-execute", exec, () => Promise.resolve({ kind: "allow" }));
@@ -114,16 +104,16 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  				kind: "post-result",
  				exec,
  				result: toolAbortedBeforeDispatchResult()
-@@ -416,7 +424,7 @@
- 					}
- 				})
- 			};
+@@ -1493,7 +1500,7 @@
+ 					})
+ 				};
+ 			}
 -			if (this.callerCancelled(exec)) return {
 +			if (exec.preparationSignal.aborted) return {
  				kind: "post-result",
  				exec,
  				result: toolAbortedBeforeDispatchResult()
-@@ -429,7 +437,8 @@
+@@ -1506,7 +1513,8 @@
  			return {
  				kind: "final-result",
  				exec,
@@ -133,7 +123,16 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  			};
  		}
  	}
-@@ -486,6 +495,10 @@
+@@ -1541,7 +1549,7 @@
+ 		const wrapperSignal = exec.signal;
+ 		const fused = fuseToolSignals(state.callerSignal, wrapperSignal);
+ 		const signal = fused.signal;
+-		if (isAborted(signal)) {
++		if (isAborted(signal) || exec.preparationSignal.aborted) {
+ 			fused.dispose();
+ 			return toolAbortedBeforeDispatchResult();
+ 		}
+@@ -1572,6 +1580,10 @@
  	* @returns whether the result still needs post-execute.
  	*/
  	async dispatch(exec) {
@@ -144,7 +143,7 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  		try {
  			const mutableExec = exec;
  			const carrier = scopeTarget(this.tools, exec.agent);
-@@ -627,7 +640,7 @@
+@@ -1716,7 +1728,7 @@
  			callId: exec.callId,
  			...ask.reason !== void 0 ? { reason: ask.reason } : {},
  			...ask.displayReason !== void 0 ? { displayReason: ask.displayReason } : {},
@@ -153,31 +152,17 @@ diff --git a/lib/pipeline.js b/lib/pipeline.js
  		});
  		switch (outcome) {
  			case "allowed-once": return {
-diff --git a/lib/types/executor.d.ts b/lib/types/executor.d.ts
---- a/lib/types/executor.d.ts
-+++ b/lib/types/executor.d.ts
-@@ -16,6 +16,8 @@
- export interface ToolBatchInput {
-     readonly calls: readonly ToolCallBlock[];
-     readonly signal: AbortSignal;
-+    /** Stops preparation and new dispatch only; never cancels an already dispatched body. */
-+    readonly preparationSignal?: AbortSignal;
-     /**
-      * Positive integer overriding the executor's concurrency limit for this batch.
-      * Applies to concurrency-safe root calls; program subcall limits remain separate.
 diff --git a/lib/types/contracts.d.ts b/lib/types/contracts.d.ts
 --- a/lib/types/contracts.d.ts
 +++ b/lib/types/contracts.d.ts
-@@ -188,6 +188,9 @@
-     readonly parent?: ToolExecutionToken;
+@@ -259,6 +259,7 @@
+     readonly parent?: ToolCallParent;
      /** Required caller-owned cancellation for this invocation. */
      readonly signal: AbortSignal;
-+    /** Preparation-only cancellation. The registry defaults it to the caller signal.
-+     * Read-only to policies and bodies; dispatched work retains the original signal. */
 +    readonly preparationSignal?: AbortSignal;
  }
  /**
-  * Scheduling mode for one pending call. `parallel` may overlap with siblings;
+  * The program execution a nested call runs under, carried by its
 diff --git a/lib/types/events.d.ts b/lib/types/events.d.ts
 --- a/lib/types/events.d.ts
 +++ b/lib/types/events.d.ts
@@ -190,3 +175,14 @@ diff --git a/lib/types/events.d.ts b/lib/types/events.d.ts
           * never abandons their promise.
           * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's calls.
           * @param exec - the pending call (name, parsed arguments, caller agent).
+diff --git a/lib/types/registry.d.ts b/lib/types/registry.d.ts
+--- a/lib/types/registry.d.ts
++++ b/lib/types/registry.d.ts
+@@ -50,6 +50,7 @@
+ export interface ToolBatchInput {
+     readonly calls: readonly ToolCallBlock[];
+     readonly signal: AbortSignal;
++    readonly preparationSignal?: AbortSignal;
+     /**
+      * Positive integer limiting how many concurrency-safe calls of this batch run
+      * at once; program call limits remain separate. Undefined allows

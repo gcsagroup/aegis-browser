@@ -1,0 +1,28 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -2322,6 +2322,7 @@
+ 				let lastResponse;
+ 				const iterator = toStreamChunks(snapshot.models.streamSimple(model, context, {
+ 					...profileOptions(profile, reasoning, apiKey),
++					...this.config.projectPayload && { onPayload: (payload) => this.config.projectPayload({api: model.api, id: model.id, baseUrl: model.baseUrl}, options.messages[0], payload) },
+ 					onResponse: (response) => {
+ 						lastResponse = response;
+ 					},
+@@ -2700,7 +2701,7 @@
+ 		const id = label(key, entry?.id);
+ 		if (id === void 0) continue;
+ 		const name = label(entry?.name, entry?.display_name, entry?.displayName) ?? id;
+-		const contextWindow = capacity(entry?.contextWindow, entry?.context_window, entry?.context_length, entry?.max_input_tokens, entry?.limit?.context);
++		const contextWindow = capacity(entry?.contextWindow, entry?.context_window, entry?.context_length, entry?.max_model_len, entry?.max_input_tokens, entry?.limit?.context);
+ 		const maxTokens = capacity(entry?.maxOutputTokens, entry?.max_output_tokens, entry?.maxTokens, entry?.max_tokens, entry?.limit?.output, entry?.top_provider?.max_completion_tokens);
+ 		models.push({
+ 			id,
+@@ -3495,6 +3496,7 @@
+ 		resolveApiKey,
+ 		auth,
+ 		prepareHeaders: (request, headers) => ctx.waterfall("llm-pi-ai/request-headers", request, headers, () => headers),
++		projectPayload: (route, header, payload) => ctx.waterfall("llm-pi-ai/project-payload", route, header, payload, () => payload),
+ 		resolveAttachments: () => ctx.get("attachments"),
+ 		resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(attachments, (hostPath) => ctx.get("fs")?.processPathFromHostPath(hostPath), ref),
+ 		onReplayDegrade: ({ provider, model, reason }) => {

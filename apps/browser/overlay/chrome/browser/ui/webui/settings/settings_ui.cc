@@ -285,6 +285,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   html_source->AddString("aegisSettingsTitle", chinese ? (traditional ? "Aegis 功能設定" : "Aegis 功能设置") : "Aegis settings");
   html_source->AddString("aegisExperimentsTitle", chinese ? (traditional ? "實驗功能" : "实验功能") : "Experimental features");
   html_source->AddString("aegisExperimentsDescription", chinese ? (traditional ? "MINIM、PhishLang 段落分析實驗，預設關閉" : "MINIM、PhishLang 段落分析实验，默认关闭") : "MINIM and PhishLang paragraph analysis experiments, off by default");
+  html_source->AddString(
+      "aegisOllamaHttpsRequired",
+      chinese ? (traditional ? "請使用 HTTPS 連線至 Ollama，例如 https://ollama.com/v1"
+                             : "请使用 HTTPS 连接 Ollama，例如 https://ollama.com/v1")
+              : "Use HTTPS for Ollama, for example https://ollama.com/v1");
   html_source->AddString("aegisAiTitle", chinese ? (traditional ? "AI 與模型" : "AI 与模型") : "AI and models");
   html_source->AddString("aegisDownloadsTitle", chinese ? (traditional ? "下載增強" : "下载增强") : "Download enhancements");
   html_source->AddString("aegisOcrTitle",

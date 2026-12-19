@@ -1,9 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { BasicCompactionEngine, type BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic';
-import { deriveEventMessage, headerEquals, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session';
+import { deriveEventMessage, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session';
+import { headerEquals } from '@deepseek-ai/dsh-session-store';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { LlmError, type Message, type ToolSchema } from '@deepseek-ai/dsh-llm';
 import type {} from '@deepseek-ai/dsh-session-query';
+import { publicationMatchesKnownOrigins, stoppedHistoryPublication } from '../stopped-history.ts';
+import { archiveWorkspaceHistory } from './browser-observation-retention.ts';
 import { browserHistory, browserHistoryReceipts } from './browser-history.ts';
 
 /** Official backend/transaction, with one product boundary: active work is
@@ -12,19 +15,39 @@ import { browserHistory, browserHistoryReceipts } from './browser-history.ts';
 export default class HistoricalCompaction extends BasicCompactionEngine {
   static override inject = [...BasicCompactionEngine.inject, 'sessionQuery'];
 
+  private readonly failedPressure = new WeakSet<Agent>();
+
+  override async compactIfNeeded(agent: Agent, trigger: 'pressure' | 'context-overflow', signal: AbortSignal) {
+    if (trigger === 'pressure' && this.failedPressure.has(agent)) return null;
+    try { return await super.compactIfNeeded(agent, trigger, signal); }
+    catch (error) {
+      if (trigger === 'pressure' && !signal.aborted) this.failedPressure.add(agent);
+      throw error;
+    }
+  }
+
   constructor(ctx: Context, config: BasicCompactionConfig = {}) {
     super(ctx, config);
     if (!this.config.auto) return;
-    // Basic registers an outer prepend listener. This inner listener runs before
-    // its switch-pressure check, so Basic still owns the final target budget.
-    ctx.on('agent/request', async ({ agent, turn, signal }, next) => {
-      const proposed = await next(), session = agent.session, previous = session.requestHeader();
+    // Protect the old usage baseline before Basic prices the selected route
+    // at pre-step. Basic still owns the final pressure check.
+    ctx.on('agent/pre-step', async ({ agent, turn, step, signal, modelSelection: proposed }, next) => {
+      const session = agent.session, previous = session.requestHeader();
       signal.throwIfAborted();
+      if (step === 1) this.failedPressure.delete(agent);
+      // Never invalidate the old usage baseline ahead of a model switch.
+      if (step === 1 && previous && previous.config.provider === proposed.provider
+        && previous.config.model === proposed.model && ctx.tokenMeter.measure(session).totalTokens >= 131072) {
+        using snapshot = await ctx.sessionQuery.observeSession(agent.id, { signal, projectionMode: 'none' });
+        signal.throwIfAborted();
+        if (snapshot.source === 'live' && snapshot.cursor === Number(session.seq) - 1)
+          archiveWorkspaceHistory(session, snapshot.events, turn);
+      }
       if (!previous || !proposed.provider || !proposed.model
-        || previous.config.provider === proposed.provider && previous.config.model === proposed.model) return proposed;
+        || previous.config.provider === proposed.provider && previous.config.model === proposed.model) return next();
       const oldWindow = ctx.tokenMeter.contextPressure(session).contextWindow;
       const before = ctx.tokenMeter.measure(session);
-      if (oldWindow === undefined || before.baseline.kind !== 'usage') return proposed;
+      if (oldWindow === undefined || before.baseline.kind !== 'usage') return next();
       const generation = session.surface.replaceGeneration;
       const assertStable = () => {
         signal.throwIfAborted();
@@ -37,11 +60,11 @@ export default class HistoricalCompaction extends BasicCompactionEngine {
         const target = await ctx.llm.resolveModelInfo(proposed.provider, proposed.model, signal);
         assertStable();
         const window = target.context?.contextWindow;
-        if (window === undefined || oldWindow <= window || before.totalTokens < window) return proposed;
+        if (window === undefined || oldWindow <= window || before.totalTokens < window) return next();
         using observed = await ctx.sessionQuery.observeSession(agent.id, { signal, projectionMode: 'none' });
         assertStable();
         const current = ctx.tokenMeter.measure(session);
-        if (current.baseline.kind !== 'usage' || current.totalTokens < window) return proposed;
+        if (current.baseline.kind !== 'usage' || current.totalTokens < window) return next();
         const start = observed.events.findLast(event => event.type === 'turn/start' && event.data.turn === turn);
         if (!start || observed.events.some(event => event.seq > start.seq && event.type === 'turn/end')) {
           throw new Error('The model-switch turn is no longer active.');
@@ -64,8 +87,8 @@ export default class HistoricalCompaction extends BasicCompactionEngine {
         throw new LlmError(`Cannot switch to ${proposed.provider}/${proposed.model}: context compaction failed: ${error instanceof Error ? error.message : String(error)}. The previous request model is preserved; retry or select a model with a larger context window.`,
           'MODEL_SWITCH_COMPACTION_FAILED', { cause: error });
       }
-      return proposed;
-    });
+      return next();
+    }, { prepend: true });
   }
 
   protected override async summarize(input: { readonly messages: readonly Message[]; readonly tools?: readonly ToolSchema[] },
@@ -82,11 +105,33 @@ export default class HistoricalCompaction extends BasicCompactionEngine {
     }
     const ids = new Set(input.messages.map(message => message.id).filter(id => id !== undefined));
     const roots = observed.events.filter(event => { const id = deriveEventMessage(event)?.id; return id !== undefined && ids.has(id); }).map(event => Number(event.seq));
-    const receipts = browserHistoryReceipts(browserHistory(observed.events, roots));
+    // Walk the same validated ancestry as browser receipts. Only verbatim
+    // user text qualifies, never tool output, model prose or runtime context.
+    const quotes = new Map<string, {seq: number; text: string; stopped: boolean}>();
+    const surface = new Set<number>(agent.session.surface.nodes);
+    const receipts = browserHistoryReceipts(browserHistory(observed.events, roots.filter(seq => surface.has(seq)), event => {
+      const stopped = stoppedHistoryPublication(event);
+      const blocks = event.data.source.kind === 'user' ? event.data.content :
+        stopped?.source.originalInput.kind === 'rpc' && publicationMatchesKnownOrigins(stopped, observed.events)
+          ? stopped.content : undefined;
+      const text = blocks?.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n');
+      if (text && text.length <= 4096) quotes.set(event.data.id, {seq: Number(event.seq), text, stopped: !!stopped});
+    }));
+    const recent: string[] = [];
+    let room = 4096;
+    for (const {text, stopped} of [...quotes.values()].sort((a,b) => b.seq - a.seq)) {
+      const line = JSON.stringify({text, stopped}).replaceAll('<', '\\u003c');
+      if (line.length + 1 > room) break;
+      recent.unshift(line);
+      room -= line.length + 1;
+    }
     const result = await super.summarize(input, agent, signal);
     signal?.throwIfAborted();
     // Preserve the exact auxiliary rawOutput; native pricing/transaction still
     // owns whether the augmented checkpoint is useful and can be committed.
-    return receipts ? { ...result, summary: [...result.summary, { type: 'text', text: receipts }] } : result;
+    const summary = [...result.summary];
+    if (receipts) summary.push({type: 'text', text: receipts});
+    if (recent.length) summary.push({type: 'text', text: '{"historicalUserQuotes":[' + recent.join(',') + ']}'});
+    return { ...result, summary };
   }
 }

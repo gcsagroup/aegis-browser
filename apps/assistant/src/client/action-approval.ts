@@ -1,4 +1,5 @@
 import {uiText} from '../ui-locale.ts';
+import {icon} from './icons.ts';
 import type { AssistantHttpTransport } from './http-transport.ts';
 import type { ActionApprovalQuestion, ActionApprovalSnapshot, ActionGrantScope, ApprovalPage } from '../browser/action-permission.ts';
 
@@ -18,7 +19,9 @@ export function createActionApprovalPanel(document: Document, options: {
   if (options.before.ownerDocument !== document) throw new Error(uiText('approval.documentMismatch'));
   const panel = document.createElement('section'); panel.id = 'browser-action-approval'; panel.className = 'action-approval-panel'; panel.hidden = true;
   panel.setAttribute('role', 'region'); panel.setAttribute('aria-labelledby', 'action-approval-title'); panel.setAttribute('aria-describedby', 'action-approval-description');
-  const header = document.createElement('header'), title = document.createElement('h2'); title.id = 'action-approval-title'; title.textContent = uiText('approval.askControl'); title.setAttribute('aria-live', 'polite'); header.append(title);
+  const header = document.createElement('details'), heading = document.createElement('summary');
+  const title = document.createElement('h2'); title.id = 'action-approval-title'; title.setAttribute('aria-live', 'polite');
+  const chevron = icon(document, 'chevron');
   const body = document.createElement('div'); body.className = 'approval-body';
   const description = document.createElement('p'); description.id = 'action-approval-description';
   const ownerNote = document.createElement('p'); ownerNote.textContent = uiText('approval.otherChat'); ownerNote.hidden = true;
@@ -31,7 +34,7 @@ export function createActionApprovalPanel(document: Document, options: {
   const button = (className: string) => {
     const control = document.createElement('button'); control.type = 'button'; control.className = className; return control;
   };
-  body.append(ownerNote, description, preview, note); panel.append(header, body, actions); options.before.before(panel);
+  body.append(ownerNote, header, description, preview); panel.append(body, actions); options.before.before(panel);
   const lifetime = new AbortController(), signal = AbortSignal.any([options.signal, lifetime.signal]);
   let snapshot: ActionApprovalSnapshot = { version: 0, pending: null }, answered: string | undefined;
   type Reply = { question: ActionApprovalQuestion; controller: AbortController; approvedActivation: boolean; ending?: Promise<void> };
@@ -127,6 +130,13 @@ export function createActionApprovalPanel(document: Document, options: {
     const closesTab = pending.tabClosePreview !== undefined;
     const workspaceAction = pending.workspaceAction;
     const closeTabs=pending.browserTabsClose;
+    const download = workspaceAction?.operation === 'download';
+    panel.classList.toggle('download-approval', download);
+    // Reset disclosure and content together when replacing a pending question.
+    header.open = false;
+    title.classList.toggle('sr-only', download);
+    heading.replaceChildren(title, chevron);
+    header.replaceChildren(heading, note);
     session.hidden = !!(submission || tab || workspaceAction || closeTabs);
     // Grant selectors stay stable; visual emphasis does not choose a scope.
     allow.classList.toggle('approval-emphasis', session.hidden);
@@ -137,12 +147,23 @@ export function createActionApprovalPanel(document: Document, options: {
       for(const item of closeTabs.tabs){const name=document.createElement('dt'),origin=document.createElement('dd');name.textContent=item.title||item.origin;origin.textContent=item.origin;fields.append(name,origin);}
       note.textContent=uiText('approval.closeTabsScope');deny.textContent=uiText('approval.keepTabs');allow.textContent=uiText('approval.allowCloseTabs');
     } else if (workspaceAction) {
-      title.textContent = uiText('approval.singleAction');
-      description.textContent = uiText('approval.verifyAction');
-      destination.textContent = workspaceAction.operation;
-      const detail = document.createElement('dd'); detail.textContent = workspaceAction.detail; fields.append(detail);
-      note.textContent = uiText('approval.singleScope');
-      deny.textContent = uiText('approval.deny'); allow.textContent = uiText('approval.allowOnce');
+      title.textContent = download ? uiText('approval.downloadFile') : uiText('approval.singleAction');
+      description.textContent = download ? '' : uiText('approval.verifyAction');
+      destination.textContent = download ? '' : workspaceAction.operation;
+      if (download) {
+        const url = URL.parse(workspaceAction.detail);
+        const name = document.createElement('strong'), origin = document.createElement('span');
+        // Show the path leaf as a hint. Only the browser can determine the saved filename.
+        name.textContent = url?.pathname.split('/').pop() || uiText('file.name');
+        origin.textContent = url?.protocol === 'https:' ? url.host : url?.origin ?? workspaceAction.detail;
+        heading.prepend(icon(document, 'download'), name, origin);
+        note.before(workspaceAction.detail);
+      } else {
+        const detail = document.createElement('dd'); detail.textContent = workspaceAction.detail; fields.append(detail);
+      }
+      note.textContent = download ? uiText('approval.downloadScope') : uiText('approval.singleScope');
+      deny.textContent = download ? uiText('approval.skipDownload') : uiText('approval.deny');
+      allow.textContent = download ? uiText('download.file') : uiText('approval.allowOnce');
     } else if (submission) {
       const keyboardOnly = submission.method === 'ENTER';
       const enter = submission.trigger === 'enter';
@@ -184,6 +205,7 @@ export function createActionApprovalPanel(document: Document, options: {
     }
     actions.replaceChildren(deny, allow, session); controls = displayedControls;
     displayed = pending; panel.dataset.approvalId = pending.id; panel.hidden = false;
+    body.scrollTop = 0;
   }
   const escape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !displayed && !reply) return;

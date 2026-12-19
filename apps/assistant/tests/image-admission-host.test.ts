@@ -278,6 +278,26 @@ test('read_image native path returns original pixels and ignores enabled auxilia
   assert.equal(returned[0]!.attachment.attachmentId,ref.attachmentId);assert.equal(hasImages(h.model.calls.at(-1)!),true);assert.equal(h.observations,0);
 });
 
+test('read_image resolves a complete digest only within the retained session',{timeout:30000},async t=>{
+  const h=await fixture(t,'vision');await h.send([image(31),image(32)]);
+  const {ref}=imageMessage(await h.settle(1));
+  assert.match(ref.attachmentId,/^sha256:[a-f0-9]{64}$/);
+  const digest=ref.attachmentId.slice(7);
+  let turn=1;
+  const observe=async(image_id:string)=>{
+    const id=requestImageTool(h,{operation:'observe',image_id,question:'Read this image'});
+    await h.send([{type:'text',text:'Read this image'}]);
+    return imageToolResult(await h.settle(++turn),id);
+  };
+  for(const invalid of [digest.slice(0,8),digest.slice(0,-1),digest.slice(0,-1)+(digest.endsWith('0')?'1':'0')]){
+    const result=await observe(invalid);
+    assert.equal(result.isError,true);assert.equal(result.content.some(block=>block.type==='image'),false);
+  }
+  const result=await observe(digest);
+  assert.notEqual(result.isError,true);
+  assert.deepEqual(result.content.filter(block=>block.type==='image').map(block=>block.attachment.attachmentId),[ref.attachmentId]);
+});
+
 test('read_image text path publishes one official observation result without auxiliary user duplication',{timeout:20000},async t=>{
   const h=await fixture(t,'vision');await h.send([image(32)]);const initial=await h.settle(1),{ref}=imageMessage(initial);
   h.agent.model.select({provider:'controlled-image',model:'text'});
@@ -318,6 +338,11 @@ test('read_image denies a foreign session reference even when its bytes exist in
   await send([{type:'text',text:'这张图里是什么？'}]);const events=await settle(2),result=imageToolResult(events,id);
   assert.equal(result.isError,true);assert.equal(h.observations,0);
   assert.ok(result.content.some(block=>block.type==='text'&&block.text.includes('当前会话')));
+  const bare=requestImageTool(h,{operation:'observe',image_id:foreign.attachmentId.slice(7),question:'Read this image'});
+  await send([{type:'text',text:'Read this image'}]);
+  const denied=imageToolResult(await settle(3),bare);
+  assert.equal(denied.isError,true);assert.equal(h.observations,0);
+  assert.equal(denied.content.some(block=>block.type==='image'),false);
 });
 
 test('read_image rejects an image offloaded while its local observation is in flight',{timeout:20000},async t=>{

@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools';
 
@@ -9,6 +10,7 @@ export interface PlaywrightObservationRoot { readonly directory: string; readonl
 const roots = new WeakMap<Agent, PlaywrightObservationRoot>();
 const pendingRoots = new WeakMap<Agent, Promise<PlaywrightObservationRoot>>();
 const maxSnapshotBytes = 1_000_000;
+const maxClockWaitMs = 16;
 const unavailable = '\n动作后的快照未能交付。请先用 browser_snapshot 核对当前页面；工具执行完成不代表页面目标已经达成。';
 
 /** Bind the same immutable launch directory used by the official per-Agent MCP process. */
@@ -71,9 +73,18 @@ export async function deliverPlaywrightObservation(content: Content, root: Playw
   const declaration = declarations[0]!;
   const name = /^\.playwright-mcp[\\/](page-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)(?:-\d+)?\.yml)$/.exec(declaration[1]!);
   const timestamp = name && Date.parse(name[2]!.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, 'T$1:$2:$3.$4Z'));
-  if (!name || !timestamp || timestamp < startedAt || timestamp > Date.now())
+  if (!name || !timestamp || timestamp < startedAt)
     return content.concat({ type:'text', text:unavailable });
   try {
+    // The MCP child can timestamp its file a few milliseconds ahead of this process.
+    // Wait once before any file access. Never admit a future timestamp or recapture the page.
+    const lead = timestamp - Date.now();
+    if (lead > 0) {
+      if (lead > maxClockWaitMs) throw new Error('Snapshot timestamp too far ahead');
+      // A timer started late in a millisecond can wake before the clock ticks.
+      await delay(lead + 1, undefined, { signal });
+      if (timestamp > Date.now()) throw new Error('Snapshot timestamp still ahead');
+    }
     signal.throwIfAborted();
     const identity = await lstat(root.directory);
     if (!identity.isDirectory() || identity.isSymbolicLink() || identity.dev !== root.dev || identity.ino !== root.ino

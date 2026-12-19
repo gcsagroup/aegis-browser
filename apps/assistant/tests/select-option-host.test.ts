@@ -191,9 +191,7 @@ test('select tool preserves empty value, delivers results, corrects old refs wit
     && 'rpcId' in event.data.source && event.data.source.rpcId === steering.requestId);
   assert.equal(admitted.length, 1);
 
-  // The twentieth tool batch retires Native execution at the same boundary at
-  // which the shared budget closes. Its one authorized readback still belongs
-  // to this closing step; the budget fact cannot be lost or duplicated.
+  // Native retirement still permits one readback at step twenty, without a synthetic budget event.
   holdReadback = false; // The preceding steering case deliberately held its readback.
   unknownNext = true;
   model.actions.push(...Array.from({length: 19}, () => observe), select('beta'));
@@ -201,13 +199,12 @@ test('select tool preserves empty value, delivers results, corrects old refs wit
   await send('达到工具预算的同时选项状态未知', 12);
   assert.equal(model.calls.length, beforeCollision + 21);
   const collisionFinal = model.calls.at(-1)!;
-  assert.equal(collisionFinal.tools?.length ?? 0, 0);
+  assert.deepEqual(Array.from(collisionFinal.tools ?? [], tool => tool.name).sort(),
+    ['find_in_page', 'read_history_source', 'read_page'], 'retirement leaves only read tools');
   assert.match(JSON.stringify(collisionFinal.messages), /Recovered exact shared document/);
   const collisionFacts = events().filter(event => event.type === 'user/message'
     && event.data.source.kind === 'aegis-tool-budget' && event.data.source.turn === 12);
-  assert.equal(collisionFacts.length, 1);
-  assert.equal(collisionFacts[0]?.type === 'user/message' && collisionFacts[0].data.source.kind === 'aegis-tool-budget'
-    && collisionFacts[0].data.source.used, 20);
+  assert.equal(collisionFacts.length, 0);
   const collisionPackets = native.requests.slice(beforeCollisionRequests);
   assert.equal(collisionPackets.filter(row => row.method === 'context/read' && row.payload.query).length, 1);
   assert.equal(collisionPackets.filter(row => row.method === 'context/action').length, 20);

@@ -24,7 +24,7 @@ for (const mode of ['done','stop','generation-stop','steer','steer-stop','handof
   const waiting=Promise.withResolvers<void>();
   const generating=Promise.withResolvers<void>();
   const raced=Promise.withResolvers<void>();let conflicted=false;
-  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:1,workspaceControlVersion:1,beforeEnd(p){
+  const native=conversationNative({workspaceVersion:1,workspaceActionsVersion:2,workspaceControlVersion:1,beforeEnd(p){
     if(p.expectedControlEpoch!==undefined) {
       if(fault&&!conflicted) {conflicted=true;phase='human';epoch=randomUUID();raced.resolve();throw Error('timeout');}
       if(race&&!conflicted) {conflicted=true;phase='human';epoch=randomUUID();raced.resolve();}
