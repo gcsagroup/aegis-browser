@@ -45,11 +45,11 @@ async function setup(t: TestContext, model = new FixtureModel(), enabled = true,
 test('Skills can resume an old Session whose original directory disappeared, without new conversations or extra generations', { timeout: 25_000 }, async t => {
   const h = await setup(t, new FixtureModel(), false); const old = join(h.root, 'old-cwd'); await mkdir(old);
   const id = (await h.host.sessionController.create({ cwd: old })).sessionId; await h.send(id, '旧会话问题');
-  await h.host.sessionPersistence.flush(); assert.equal(join(h.root, 'old-cwd'), old); await rm(old, { recursive: true });
+  await h.host.sessionPersistence.flush(); const original = await realpath(old); assert.equal(h.host.agents.get(id)!.session.header.cwd, original); await rm(old, { recursive: true });
   await h.restart(true); const events = await h.send(id, '/read-evidence 继续');
-  assert.equal(h.host.agents.get(id)!.session.header.cwd, old);
+  assert.equal(h.host.agents.get(id)!.session.header.cwd, original);
   assert.equal(h.model.calls.length, 2); assert.equal(await realpath(h.host.workingDirectory.get(h.host.agents.get(id)!.session)), await realpath(h.root));
-  assert.deepEqual(events.filter(e => e.type === 'workspace-root/change').map(e => e.data.cwd), [h.root]);
+  assert.deepEqual(events.filter(e => e.type === 'workspace-root/change').map(e => e.data.cwd), [await realpath(h.root)]);
   assert.equal(h.host.agents.get(id)!.inbox.nextStep.length, 0);
   await h.restart(); await h.send(id, '普通后续'); assert.equal(h.model.calls.length, 3);
 });

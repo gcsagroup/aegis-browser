@@ -181,9 +181,12 @@ test('explicit queue removal retires work without erasing its accepted RID',{tim
 test('cold restore replays committed claim acceptance without another model request',{timeout:30000},async t=>{
   const h=await setup(t,{gate:rpc});assert.equal((await h.binding.session.prompt(content(),'queue',undefined,rpc)).ok,true);await h.entered.promise;
   assert.equal((await h.binding.session.cancel()).ok,true);await h.aborted.promise;h.release.resolve();await h.idle(h.sid);
-  const connection=await h.restart(),restored=await h.open(connection,h.sid),before=(await h.host.sessionQuery.readSession(h.sid)).events.length;
+  // 冷启动写入的种子结束标记可能晚于持久化读取，逐条核对其余事件。
+  const journal=(events:readonly SessionEvent[])=>events.filter(event=>event.type!=='session/end-seed').map(event=>[event.seq,event.type]);
+  const connection=await h.restart(),restored=await h.open(connection,h.sid);
+  const before=journal((await h.host.sessionQuery.readSession(h.sid)).events);
   assert.equal(h.model.calls.length,0);assert.equal((await restored.binding.session.prompt(content(),'queue',undefined,rpc)).ok,true);
-  assert.equal(h.events(h.sid).length,before);assert.equal(h.model.calls.length,0);assert.equal(h.host.agents.get(h.sid)!.status,'idle');
+  assert.deepEqual(journal(h.events(h.sid)),before);assert.equal(h.model.calls.length,0);assert.equal(h.host.agents.get(h.sid)!.status,'idle');
 });
 
 test('an accepted upload RID replays after its staged receipt expires without resolving it again',{timeout:30000},async t=>{
