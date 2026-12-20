@@ -8,10 +8,10 @@ Source indicates code or contract coverage. Partial indicates a subset or a buil
 
 | Platform | Source | Partial | Not ported | System | N/A | Runtime records |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 71 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 68 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 9 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 11 | 59 |
+| macOS | 72 | 6 | 2 | 1 | 5 | 64 |
+| Windows | 69 | 10 | 1 | 3 | 3 | 5 |
+| Android | 51 | 20 | 3 | 2 | 10 | 41 |
+| iOS | 17 | 41 | 6 | 10 | 12 | 59 |
 
 Runtime records may cover older builds, simulators, isolated components, individual steps or failures. They overlap with implementation counts and do not measure a pass rate.
 
@@ -102,6 +102,7 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | 83 | [macOS passkey keychain access](#item-macos-passkey-keychain) | Source | System | System | System |
 | 84 | [Android web passkeys and credential selection](#item-android-credential-manager) | System | System | Source | System |
 | 85 | [Offline file preview and safe opening](#item-offline-file-preview) | Source | Source | Source | Source |
+| 86 | [Desktop assistant work page and long session recovery](#item-desktop-assistant-workpage) | Source | Source | N/A | N/A |
 
 ## Implementation and verification by platform
 
@@ -1039,5 +1040,16 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | Windows | **Source** · Local documents open in an isolated viewer. Read access is limited to the requesting tab and document. | [aegis_file_handler.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc) · [enhancement_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc) | No runtime record listed |
 | Android | **Source** · The file picker and downloads list open local documents. An isolated service renders PDFs. | [0404-open-local-documents-android.patch](../apps/browser/patches-android/0404-open-local-documents-android.patch) · [0408-offer-external-file-fallback-400.patch](../apps/browser/patches-android/0408-offer-external-file-fallback-400.patch) · [0410-localize-pdf-pagination-402.patch](../apps/browser/patches-android/0410-localize-pdf-pagination-402.patch) | No runtime record listed |
 | iOS | **Source** · The local reader uses WebKit and opens RTF with system preview. iPhone Simulator tests covered rendering, external files, the picker and shared files. | [FilePreviewView.swift](../apps/ios/AegisApp/FilePreviewView.swift) · [FilePreviewItem.swift](../apps/ios/Shared/FilePreviewItem.swift) | iOS Simulator evidence · [offline-file-preview-2026-12-13.zh-CN.md](../docs/audit/offline-file-preview-2026-12-13.zh-CN.md) |
+
+<a id="item-desktop-assistant-workpage"></a>
+
+### Desktop assistant work page and long session recovery
+
+| `desktop-assistant-workpage` | Implementation and verification by platform | Source | Validation evidence |
+| --- | --- | --- | --- |
+| macOS | **Source** · The desktop assistant supports page actions and session recovery. Input, permission expiry and duplicate action prevention still need verification in an installed release build. | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | No runtime record listed |
+| Windows | **Source** · The desktop assistant supports page actions and session recovery. Input, permission expiry and duplicate action prevention still need verification in an installed release build. | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | No runtime record listed |
+| Android | **N/A** · This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions. | [aegis_actor_bridge.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc) | — |
+| iOS | **N/A** · This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions. | [BrowserOperations.swift](../apps/ios/AgentKit/BrowserOperations.swift) | — |
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

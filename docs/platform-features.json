@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-16",
+  "updated": "2026-12-20",
   "platforms": [
     "macOS",
     "Windows",
@@ -6360,6 +6360,72 @@
           "evidence": [
             "docs/audit/offline-file-preview-2026-12-13.zh-CN.md"
           ]
+        }
+      }
+    },
+    {
+      "id": "desktop-assistant-workpage",
+      "name": {
+        "zh-CN": "桌面助手工作页操作与长会话恢复",
+        "en": "Desktop assistant work page and long session recovery",
+        "zh-TW": "桌面助理工作頁操作與長對話復原"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "桌面助手支持工作页操作和会话恢复。仍需用正式安装包验证输入、权限失效和操作去重。",
+            "en": "The desktop assistant supports page actions and session recovery. Input, permission expiry and duplicate action prevention still need verification in an installed release build.",
+            "zh-TW": "桌面助理支援工作頁操作和對話復原。仍需用正式安裝包驗證輸入、權限失效和操作去重。"
+          },
+          "source": [
+            "apps/assistant/src/browser/workpage-input.ts",
+            "apps/assistant/src/host/pending-continuation.ts",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "桌面助手支持工作页操作和会话恢复。仍需用正式安装包验证输入、权限失效和操作去重。",
+            "en": "The desktop assistant supports page actions and session recovery. Input, permission expiry and duplicate action prevention still need verification in an installed release build.",
+            "zh-TW": "桌面助理支援工作頁操作和對話復原。仍需用正式安裝包驗證輸入、權限失效和操作去重。"
+          },
+          "source": [
+            "apps/assistant/src/browser/workpage-input.ts",
+            "apps/assistant/src/host/pending-continuation.ts",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "此项只覆盖桌面助手的独立工作页。移动端页面操作见 Agent 页面操作。",
+            "en": "This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions.",
+            "zh-TW": "此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "此项只覆盖桌面助手的独立工作页。移动端页面操作见 Agent 页面操作。",
+            "en": "This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions.",
+            "zh-TW": "此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。"
+          },
+          "source": [
+            "apps/ios/AgentKit/BrowserOperations.swift"
+          ],
+          "validation": "not-run",
+          "evidence": []
         }
       }
     }
