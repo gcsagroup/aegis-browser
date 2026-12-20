@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from services.access_account import metering, quota, settlement
+from services.access_account import init_db, quota, settlement
 
 
 class QuotaTest(unittest.TestCase):
@@ -16,8 +16,8 @@ class QuotaTest(unittest.TestCase):
         self.db = Path(tmp.name) / "accounts.sqlite"
         self.now = 500
         self.cfg = dict(nodeId="node", upstreams={"client-a": 1080, "client-b": 1081})
+        init_db.initialize(self.db)
         with sqlite3.connect(self.db) as db:
-            db.executescript(Path(metering.__file__).with_name("schema.sql").read_text())
             for account in ("a", "b"):
                 db.execute("INSERT INTO accounts VALUES (?)", (account,))
                 db.execute(
@@ -70,6 +70,16 @@ class QuotaTest(unittest.TestCase):
         self.assertTrue(self.reserve(6, "up", 100)["ok"])
         self.assertEqual(quota.inspect(self.db, "a", "p")["confirmedBytes"], 100)
         self.assertEqual(quota.inspect(self.db, "b", "p")["confirmedBytes"], 42)
+
+    def test_initialization_rejects_existing_database_without_changing_it(self):
+        path = self.db.with_name("existing.sqlite")
+        with sqlite3.connect(path) as db:
+            db.execute("PRAGMA journal_mode=DELETE")
+            db.execute("CREATE TABLE existing(id INTEGER)")
+            with self.assertRaises(FileExistsError):
+                init_db.initialize(path)
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone(), ("delete",))
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(), [("existing",)])
 
     def test_healthy_check_does_not_wait_for_another_accounts_writer(self):
         pool = ThreadPoolExecutor(1)

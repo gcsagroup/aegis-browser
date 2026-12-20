@@ -18,6 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ...init_db import initialize
 from .tls_target import Cover, CoverConnection, Origin, PlainOrigin, PlainConnection
 
 HERE = Path(__file__).resolve().parent
@@ -155,8 +156,8 @@ class Runtime:
     def seed(self):
         now = time.time_ns() // 1_000_000
         expiry = now + 600000
+        initialize(self.db)
         with contextlib.closing(sqlite3.connect(self.db)) as db:
-            db.executescript((SERVICE / "schema.sql").read_text())
             for account in ("a", "b"):
                 token = secrets.token_urlsafe(32)
                 self.tokens[account] = token

@@ -59,6 +59,3 @@ CREATE TABLE snapshots (
     FOREIGN KEY (account_id, period_id) REFERENCES plans(account_id, period_id) ON DELETE CASCADE
 ) STRICT;
 COMMIT;
-
--- 仅在新库建表成功后启用。账户写入期间，其他连接仍能读取已提交的额度。
-PRAGMA journal_mode = WAL;

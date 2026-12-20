@@ -10,7 +10,7 @@ no panel writes and never sends panel credentials or client identifiers to the b
 ## Run with controlled accounts
 
 Use Python 3.11 and SQLite 3.37 or later. Initialize a private database with
-`umask 077; sqlite3 -bail accounts.sqlite < services/access_account/schema.sql`.
+`umask 077; python3 -m services.access_account.init_db accounts.sqlite`.
 
 新库使用 SQLite WAL，计量写入仍使用 FULL 同步。数据库放在同一台主机的私有本地目录，
 服务需要能创建和访问同目录的 `-wal`、`-shm` 文件。在线备份使用 SQLite 的
