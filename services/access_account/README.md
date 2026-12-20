@@ -10,7 +10,15 @@ no panel writes and never sends panel credentials or client identifiers to the b
 ## Run with controlled accounts
 
 Use Python 3.11 and SQLite 3.37 or later. Initialize a private database with
-`umask 077; sqlite3 accounts.sqlite < services/access_account/schema.sql`.
+`umask 077; python3 -m services.access_account.init_db accounts.sqlite`.
+
+新库使用 SQLite WAL，计量写入仍使用 FULL 同步。数据库放在同一台主机的私有本地目录，
+服务需要能创建和访问同目录的 `-wal`、`-shm` 文件。在线备份使用 SQLite 的
+`.backup`，不可只复制主文件。不要在旧库重跑建表脚本。旧库先停写、备份并校验，
+再单独切换日志模式，确认 `PRAGMA journal_mode` 返回 `wal`。如需回退，先停止所有连接，
+用单一维护连接执行 `PRAGMA wal_checkpoint(TRUNCATE)`，确认无忙锁后再执行
+`PRAGMA journal_mode=DELETE` 并核对结果。
+
 For each test account, a trusted operator creates an `accounts` row, generates
 a separate session with `secrets.token_urlsafe(32)`, and inserts
 `hashlib.sha256(token.encode("ascii")).digest()` as the `sessions.token_hash`

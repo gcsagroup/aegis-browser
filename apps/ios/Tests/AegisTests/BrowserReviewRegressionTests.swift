@@ -232,6 +232,39 @@ final class BrowserJavaScriptDialogTests: XCTestCase {
 
 @MainActor
 final class BrowserWebsiteDataClearingTests: XCTestCase {
+    func testSelectedSiteRemovalKeepsBothWindowsAndOtherCookies() async throws {
+        let first = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let second = BrowserSession(dataStore: first.dataStore)
+        defer { first.closeWindow(); second.closeWindow() }
+        let stores = [WKWebsiteDataStore.nonPersistent(), WKWebsiteDataStore.nonPersistent()]
+        let coordinators = stores.map { ClearingStoreCoordinator(stores: [$0]) }
+        let sessions = [first, second]
+        for (i, session) in sessions.enumerated() {
+            session.hostCoordinator = coordinators[i]
+            _ = try session.createGroup(name: "测试")
+            for domain in ["erase.example", "keep.example"] {
+                let cookie = try XCTUnwrap(HTTPCookie(properties: [
+                    .domain: domain, .path: "/", .name: "sample", .value: "ok"
+                ]))
+                await stores[i].httpCookieStore.setCookie(cookie)
+            }
+        }
+        let tabs = sessions.map { $0.standardTabs.map(\.instanceID) }
+        let groups = sessions.map { $0.groups.map(\.id) }
+        let records = await stores[0].dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        let selected = try XCTUnwrap(records.first { $0.displayName == "erase.example" })
+        await first.clearWebsiteData(records: [])
+        let before = await stores[0].httpCookieStore.allCookies()
+        XCTAssertEqual(before.count, 2)
+        await first.clearWebsiteData(records: [selected])
+        XCTAssertEqual(tabs, sessions.map { $0.standardTabs.map(\.instanceID) })
+        XCTAssertEqual(groups, sessions.map { $0.groups.map(\.id) })
+        for store in stores {
+            let cookies = await store.httpCookieStore.allCookies()
+            XCTAssertEqual(cookies.map(\.domain), ["keep.example"])
+        }
+    }
+
     func testClearWaitsForDisposalAndCapturesAllOrdinaryStoresBeforeProfileAndRegistryChanges() async throws {
         let first = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
         let second = BrowserSession(dataStore: first.dataStore)
