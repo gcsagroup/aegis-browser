@@ -108,6 +108,28 @@ class CandidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '清单为空'):
                 verify('windows')
 
+    def test_desktop_assistant_requires_conversation_and_capture(self):
+        feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features']
+                       if f['id'] == 'desktop-assistant-workpage')
+        self.assertEqual(set(feature['platforms']), {'mac-arm64', 'win-x64'})
+        self.assertEqual(feature['nativeTargets'], ['unit_tests'])
+        cases = ['AssistantConversationTest.Session', 'AssistantCaptureTest.Navigation']
+
+        def emit(argv, cwd, log, source, minimum):
+            self.assertIn('--test-launcher-retry-limit=0', argv)
+            path = next(arg.split('=', 1)[1] for arg in argv if str(arg).startswith('--test-launcher-summary-output='))
+            Path(path).write_text(json.dumps({'all_tests': cases, 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in cases}]}), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(ci, 'run', side_effect=emit):
+            root = Path(directory)
+            for platform in ('mac', 'windows'):
+                report = ci.run_filtered_tests(feature, platform, root, root, root, 0, prefix='assistant-', suite='助手工作页')
+                self.assertEqual(report['cases'], sorted(cases))
+            cases.pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                ci.run_filtered_tests(feature, 'mac', root, root, root, 0, prefix='assistant-', suite='助手工作页')
+
     def test_gesture_summary_requires_all_selected_cases_once(self):
         case = 'AegisGestureSettingsTest.Practice'
         for attempts in ([], [{'status': 'SKIPPED'}], [{'status': 'FAILURE'}, {'status': 'SUCCESS'}]):
