@@ -1005,11 +1005,9 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 && (geoSiteCache == nil ? overseasAccelerationEnabled : overseasSettings.selection.enabled))
     }
 
-    func isRecoveringPage(for tab: BrowserTab) -> Bool {
-        switch phases[tab.instanceID.uuidString] {
-        case .preparing, .sent: return true
-        case .failed, nil: return false
-        }
+    func isPreparingPageRecovery(for tab: BrowserTab) -> Bool {
+        // 已发出的票据会保留以避免重复重试。此后由标签的实际加载状态控制错误显示。
+        phases[tab.instanceID.uuidString] == .preparing
     }
 
     func showsManualConnectionPrompt(for tab: BrowserTab) -> Bool {

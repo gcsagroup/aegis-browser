@@ -73,9 +73,9 @@ final class AccessProxyRecoveryViewTests: XCTestCase {
                     withError: URLError(.cannotConnectToHost))
         var banner = PageLoadFailureBanner(tab: tab, showsManualPrompt: false) { _ in XCTFail() }
         XCTAssertNotNil(banner.terminalError)
-        banner.recoveryInProgress = true
+        banner.preparingRecovery = true
         XCTAssertNil(banner.terminalError)
-        banner.recoveryInProgress = false
+        banner.preparingRecovery = false
         XCTAssertEqual(banner.terminalError, tab.loadingError)
         tab.load(URL(string: "https://example.invalid/next")!)
         XCTAssertNil(banner.terminalError)

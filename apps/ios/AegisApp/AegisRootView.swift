@@ -827,10 +827,10 @@ struct PageLoadFailureBanner: View {
     @State private var detailsExpanded = false
     @ObservedObject var tab: BrowserTab
     var showsManualPrompt = true
-    var recoveryInProgress = false
+    var preparingRecovery = false
 
     var terminalError: String? {
-        tab.isLoading || recoveryInProgress ? nil : tab.loadingError
+        tab.isLoading || preparingRecovery ? nil : tab.loadingError
     }
     var locationPrivacyOn = false
     var offersLocationService = true
@@ -1068,7 +1068,7 @@ struct ActiveTabView: View {
             PageLoadFailureBanner(
                 tab: tab,
                 showsManualPrompt: hostStores.showsManualConnectionPrompt(for: tab),
-                recoveryInProgress: hostStores.isRecoveringPage(for: tab),
+                preparingRecovery: hostStores.isPreparingPageRecovery(for: tab),
                 offersLocationService: hostStores.offersLocationService,
                 failureProxyRetry: hostStores.failureProxyRetry(for: tab),
                 autoRecoveryOn: site.autoRecoveryEnabled,
