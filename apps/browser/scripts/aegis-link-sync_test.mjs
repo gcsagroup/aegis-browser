@@ -13,7 +13,7 @@ import {
 } from "../overlay/chrome/browser/resources/aegis/account_crypto.js";
 import { collectionCall, parseStoredBase, versionToken } from "../overlay/chrome/browser/resources/aegis/account_version.js";
 import { syncEnabledCollections, synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
-import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
+import { signoutExtensionIDs, submitSignout, unlinkLocally } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
 import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
 import { equalValue, mergeRows, mergeTree, reconcileRows } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
 import {
@@ -96,6 +96,22 @@ test("退出确认绑定账号，网络失败可重试，按用户选择提交�
   assert.equal(await submitSignout(call, second, true), true);
   assert.deepEqual(requests.at(-1), { account: "two", removeExtensions: true });
   assert.deepEqual(syncKinds(second), []);
+});
+
+test("本机解绑须经原生确认，失败时保留关联，换号后旧确认无效", async (t) => {
+  mockStorage(t, [], "aegis-session");
+  const owner = { origin: "https://portal.example", id: "one" };
+  const first = await bindAccount(owner);
+  await assert.rejects(unlinkLocally(async () => false, first.epoch), /account/);
+  assert.equal((await bindAccount(owner)).epoch, first.epoch);
+  const next = await bindAccount({ ...owner, id: "two" });
+  await assert.rejects(unlinkLocally(() => assert.fail(), first.epoch), /account/);
+  await unlinkLocally(async (action, args) => {
+    assert.equal(action, "unlinkLocal");
+    assert.deepEqual(args, { epoch: next.epoch });
+    return true;
+  }, next.epoch);
+  assert.equal(localStorage.getItem("sync-profile-active"), null);
 });
 
 // 密码开关只反映浏览器进程的授权。默认全选、伪造本机列表或切换普通开关都不能把它纳入资料同步。

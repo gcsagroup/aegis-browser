@@ -23,6 +23,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   // 密码库设备密文专用，禁止注册为可同步偏好。
   registry->RegisterDictionaryPref(link::kVaultDevices);
   registry->RegisterDictionaryPref(link::kProxyRuleCache);
+  registry->RegisterBooleanPref(link::kLocallyUnlinked, false);
   registry->RegisterStringPref(link::kEmail, "");
   registry->RegisterStringPref(link::kDisplayName, "");
   registry->RegisterBooleanPref(link::kWelcomeSeen, false);

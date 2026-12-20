@@ -1,5 +1,5 @@
 // 头像菜单与账号设置共用退出确认。只在用户确认后注销，扩展清理默认关闭。
-import { bindAccount, unbindAccount } from "./account_catalog.js";
+import { activeAccount, bindAccount, unbindAccount } from "./account_catalog.js";
 import { importAccountKey } from "./account_crypto.js";
 import { readBase } from "./account_base.js";
 
@@ -32,6 +32,15 @@ export async function submitSignout(call, account, removeExtensions) {
   });
 }
 
+// 本机退出必须再次确认。锁内换号后不再操作，也不沿用扩展清理授权。
+export async function unlinkLocally(call, epoch) {
+  return navigator.locks.request("aegis-session", async () => {
+    if ((activeAccount()?.epoch ?? "") !== epoch) throw new Error("account");
+    if (await call("unlinkLocal", { epoch }) !== true) throw new Error("account");
+    unbindAccount();
+  });
+}
+
 /** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
 export function openSignoutDialog({ call, zh, traditional = false }) {
   const byId = (id) => document.getElementById(id);
@@ -48,6 +57,22 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
     "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 帳號同步。重新登入即可存取已同步的帳號資料。");
   byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
   let attempt = 0, account, submitting = false, finished = false;
+
+  let offlineEpoch;
+  function offerLocal(error) {
+    if ((error?.message || error) !== "offlineSignout") return false;
+    const current = activeAccount()?.epoch ?? "";
+    if (account && account.epoch !== current) return false;
+    offlineEpoch = current;
+    remove.checked = false;
+    options.hidden = true;
+    confirm.textContent = t("仅解除本机关联", "Unlink this Mac", "僅解除本機關聯");
+    message.textContent = t(
+      "无法连接门户。解除后本机停止 Link 同步，需重新登录。无法确认服务端会话已撤销。Access 套餐账户和扩展不变。",
+      "Portal unavailable. Unlinking stops Link sync until you sign in again. Server sign-out is unconfirmed. Your Access account and extensions stay unchanged.",
+      "無法連接入口。解除後本機停止 Link 同步，需重新登入。無法確認伺服器工作階段已撤銷。Access 方案帳號及擴充功能不變。");
+    return true;
+  }
 
   async function close() {
     if (submitting) return;
@@ -100,12 +125,13 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
       message.textContent = "";
     } catch (error) {
       if (ticket !== attempt) return;
+      if (offerLocal(error)) return;
       message.textContent = account
         ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.", "暫時無法讀取擴充功能清單。你仍可登出並保留本機擴充功能。")
         : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.", "無法確認目前的帳號。請關閉後重試。");
     } finally {
       if (ticket === attempt) {
-        confirm.disabled = !account;
+        confirm.disabled = !account && offlineEpoch === undefined;
         if (document.activeElement === dialog || document.activeElement === document.body) {
           (account ? confirm : cancel).focus();
         }
@@ -114,10 +140,17 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
   }
 
   confirm.onclick = async () => {
-    if (submitting || !account || finished) return;
+    if (submitting || (!account && offlineEpoch === undefined) || finished) return;
     submitting = true;
     cancel.disabled = confirm.disabled = remove.disabled = true;
     try {
+      if (offlineEpoch !== undefined) {
+        await unlinkLocally(call, offlineEpoch);
+        finished = true;
+        submitting = false;
+        await close();
+        return;
+      }
       const cleaned = await submitSignout(call, account, !options.hidden && remove.checked);
       finished = true;
       if (!cleaned) {
@@ -130,7 +163,9 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
         close();
       }
     } catch (error) {
+      if (offerLocal(error)) return;
       if ((error?.message || error) === "account" || (error?.message || error) === "signin") {
+        offlineEpoch = undefined;
         account = undefined;
         options.hidden = true;
         message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.", "帳號已變更或工作階段已結束。請關閉後重新開啟。");
@@ -139,7 +174,7 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
       }
     } finally {
       submitting = cancel.disabled = remove.disabled = false;
-      confirm.disabled = !account || finished;
+      confirm.disabled = (!account && offlineEpoch === undefined) || finished;
     }
   };
   return open();

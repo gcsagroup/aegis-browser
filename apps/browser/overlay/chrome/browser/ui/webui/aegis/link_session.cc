@@ -41,7 +41,9 @@ std::unique_ptr<network::ResourceRequest> PortalRequest(std::string_view path) {
   return request;
 }
 
-bool AcceptSession(Profile* profile, const base::DictValue& data) {
+bool AcceptSession(Profile* profile,
+                   const base::DictValue& data,
+                   bool explicit_login) {
   const auto* principal = data.FindDict("principal");
   const auto* csrf = data.FindString("csrf_token");
   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() || !principal ||
@@ -56,6 +58,11 @@ bool AcceptSession(Profile* profile, const base::DictValue& data) {
       email->empty()) {
     ClearVaultProfile(profile);
     return false;
+  }
+  // 门户 Cookie 可能仍然有效。只有显式登录的成功回执能恢复本机关联。
+  if (profile->GetPrefs()->GetBoolean(kLocallyUnlinked)) {
+    if (!explicit_login) return false;
+    profile->GetPrefs()->ClearPref(kLocallyUnlinked);
   }
   // 仅更新身份边界。普通登录不读取本机密码，也不会自动开库。
   BindVaultProfile(profile, *id, *csrf);

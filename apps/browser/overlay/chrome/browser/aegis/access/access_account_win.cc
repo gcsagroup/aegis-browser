@@ -94,11 +94,9 @@ std::optional<FileIdentity> Identity(HANDLE file) {
   return info;
 }
 
+// 原子替换改变文件标识。仅触碰时间戳不改变身份，工作线程仍核对权限与绑定代次。
 bool SameFile(const FileIdentity& a, const FileIdentity& b) {
   return a.id.VolumeSerialNumber == b.id.VolumeSerialNumber &&
-         a.basic.CreationTime.QuadPart == b.basic.CreationTime.QuadPart &&
-         a.basic.LastWriteTime.QuadPart == b.basic.LastWriteTime.QuadPart &&
-         a.basic.ChangeTime.QuadPart == b.basic.ChangeTime.QuadPart &&
          std::ranges::equal(a.id.FileId.Identifier, b.id.FileId.Identifier);
 }
 
