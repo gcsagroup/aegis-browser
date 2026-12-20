@@ -65,6 +65,7 @@ void LinkAccountHandler::OnJavascriptDisallowed() {
   history_tasks_.TryCancelAll();
   request_.reset();
   active_page_ = GURL();
+  offline_email_.clear();
   pending_callback_.clear();
   csrf_.clear();
   user_id_.clear();
@@ -94,6 +95,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     user_id_.clear();
     csrf_.clear();
     active_page_ = page;
+    offline_email_.clear();
   }
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
@@ -165,6 +167,33 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   }
   if (request_) {
     RejectJavascriptCallback(callback, base::Value("busy"));
+    return;
+  }
+#if BUILDFLAG(IS_MAC)
+  if (action == "unlinkLocal") {
+    const auto expected = aegis::link::SignoutDialog::ExpectedEpoch(contents);
+    if (page != GURL(aegis::link::kSignoutPage) ||
+        !aegis::link::SignoutDialog::IsOpen(contents) ||
+        offline_email_.empty() ||
+        offline_email_ != profile->GetPrefs()->GetString(aegis::link::kEmail) ||
+        (!expected.empty() && expected != Field(input, "epoch")) ||
+        contents->GetVisibility() != content::Visibility::VISIBLE ||
+        !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
+      RejectJavascriptCallback(callback, base::Value("account"));
+      return;
+    }
+    offline_email_.clear();
+    user_id_.clear();
+    csrf_.clear();
+    profile->GetPrefs()->SetBoolean(aegis::link::kLocallyUnlinked, true);
+    aegis::link::ClearSession(profile);
+    ResolveJavascriptCallback(callback, base::Value(true));
+    return;
+  }
+#endif
+  // 已打开的旧页面也不能沿用解除关联前的身份读写同步集合。
+  if (profile->GetPrefs()->GetBoolean(aegis::link::kLocallyUnlinked)) {
+    RejectJavascriptCallback(callback, base::Value("signin"));
     return;
   }
 #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
@@ -421,6 +450,22 @@ void LinkAccountHandler::Received(std::string action,
   const auto* info = loader->ResponseInfo();
   const int status = info && info->headers ? info->headers->response_code() : 0;
   auto* profile = Profile::FromWebUI(web_ui());
+  if (profile->GetPrefs()->GetBoolean(aegis::link::kLocallyUnlinked)) {
+    RejectJavascriptCallback(id, base::Value("signin"));
+    return;
+  }
+#if BUILDFLAG(IS_MAC)
+  offline_email_.clear();
+  if (status == 0 && (action == "session" || action == "logout") &&
+      page == GURL(aegis::link::kSignoutPage) &&
+      aegis::link::SignoutDialog::IsOpen(web_ui()->GetWebContents())) {
+    offline_email_ = profile->GetPrefs()->GetString(aegis::link::kEmail);
+    if (!offline_email_.empty()) {
+      RejectJavascriptCallback(id, base::Value("offlineSignout"));
+      return;
+    }
+  }
+#endif
   const bool signed_out = action == "logout" && status == 200;
   if (action == "logout" && !signed_out && status != 401) {
     // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。

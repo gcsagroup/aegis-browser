@@ -3,6 +3,7 @@
 
 #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -661,7 +662,7 @@ TEST_F(AegisUIHandlerTest, WindowRevisionIgnoresFocusButTracksContentChanges) {
 
 TEST_P(AegisWorkspaceHandlerTest, WorkspaceRoundTripUsesSharedTabInterface) {
   using namespace aegis::agent;
-  AddTab(browser(), GURL("https://workspace.example/first"));
+  AddTab(browser(), GURL("https://workspace.example/first?q=books#results"));
   AddTab(browser(), GURL("https://workspace.example/second"));
   TabListInterface* list = TabListInterface::From(browser());
   ASSERT_TRUE(list);
@@ -713,6 +714,17 @@ TEST_P(AegisWorkspaceHandlerTest, WorkspaceRoundTripUsesSharedTabInterface) {
   EXPECT_EQ(
       *entry->FindList("tabs")->front().GetDict().FindString("group_title"),
       "研究集合");
+  const auto& local_tabs = *entry->FindList("tabs");
+  EXPECT_TRUE(std::ranges::any_of(local_tabs, [](const auto& tab) {
+    const auto* url = tab.GetDict().FindString("url");
+    return url && *url == "https://workspace.example/first?q=books#results";
+  }));
+  for (const auto& tab : *listed.value.FindList("tabs")) {
+    const auto* url = tab.GetDict().FindString("url");
+    ASSERT_TRUE(url);
+    EXPECT_FALSE(GURL(*url).has_query());
+    EXPECT_FALSE(GURL(*url).has_ref());
+  }
   const auto stale =
       execute("workspace.restore", base::DictValue()
                                        .Set("workspace_id", id)

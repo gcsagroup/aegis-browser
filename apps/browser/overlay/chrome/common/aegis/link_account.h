@@ -27,6 +27,7 @@ inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
 inline constexpr char kVaultDevices[] = "aegis.link.vault_devices";
 // 当前门户的公共域名规则，独立于账号和同步集合。
 inline constexpr char kProxyRuleCache[] = "aegis.link.proxy_rules";
+inline constexpr char kLocallyUnlinked[] = "aegis.link.locally_unlinked";
 inline constexpr char kEmail[] = "aegis.link.email";
 // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。
 inline constexpr char kDisplayName[] = "aegis.link.display_name";

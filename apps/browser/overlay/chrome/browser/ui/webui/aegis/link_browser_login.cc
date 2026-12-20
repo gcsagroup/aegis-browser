@@ -276,7 +276,7 @@ class LoginReturn : public content::WebContentsObserver,
                     ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
                     : std::nullopt;
     const auto* data = json ? json->FindDict("data") : nullptr;
-    if (data && aegis::link::AcceptSession(profile, *data)) {
+    if (data && aegis::link::AcceptSession(profile, *data, /*explicit_login=*/true)) {
       aegis::link::FinishBrowserLogin(tab);
       return;
     }

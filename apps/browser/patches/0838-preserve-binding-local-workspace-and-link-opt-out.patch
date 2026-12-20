@@ -1,0 +1,440 @@
+From 8293bc978cdf456a6ef19da68cf0adc7442384e2 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=91=E5=AE=9A=E6=97=B6?=
+ =?UTF-8?q?=E9=97=B4=E6=88=B3=E8=AF=AF=E5=88=A4=E3=80=81=E4=BF=9D=E7=95=99?=
+ =?UTF-8?q?=E5=B7=A5=E4=BD=9C=E5=8C=BA=E7=BD=91=E5=9D=80=E5=B9=B6=E6=94=AF?=
+ =?UTF-8?q?=E6=8C=81=20Mac=20=E7=A6=BB=E7=BA=BF=E8=A7=A3=E9=99=A4=E5=85=B3?=
+ =?UTF-8?q?=E8=81=94?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/access/access_account_win.cc        |  4 +-
+ .../access/access_account_win_unittest.cc     | 14 ++++++
+ chrome/browser/aegis/aegis_prefs.cc           |  1 +
+ .../aegis/aegis_ui_handler_unittest.cc        | 14 +++++-
+ .../aegis/agent/aegis_browser_tools.cc        | 14 +++++-
+ .../resources/aegis/account_catalog.js        |  2 +-
+ .../resources/aegis/account_signout.js        | 43 ++++++++++++++++--
+ .../ui/webui/aegis/link_account_handler.cc    | 45 +++++++++++++++++++
+ .../ui/webui/aegis/link_account_handler.h     |  1 +
+ .../ui/webui/aegis/link_browser_login.cc      |  2 +-
+ chrome/browser/ui/webui/aegis/link_session.cc |  9 +++-
+ chrome/browser/ui/webui/aegis/link_session.h  |  4 +-
+ .../ui/webui/aegis/link_signout_dialog.h      |  3 ++
+ chrome/common/aegis/link_account.h            |  1 +
+ 14 files changed, 144 insertions(+), 13 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_account_win.cc b/chrome/browser/aegis/access/access_account_win.cc
+index 86b416041fa3be9824828d39a58bba096e23bd70..df17489eb84a845c1ef8c3d8ebb86c3199a04029 100644
+--- a/chrome/browser/aegis/access/access_account_win.cc
++++ b/chrome/browser/aegis/access/access_account_win.cc
+@@ -94,11 +94,9 @@ std::optional<FileIdentity> Identity(HANDLE file) {
+   return info;
+ }
+ 
++// 原子替换改变文件标识。仅触碰时间戳不改变身份，工作线程仍核对权限与绑定代次。
+ bool SameFile(const FileIdentity& a, const FileIdentity& b) {
+   return a.id.VolumeSerialNumber == b.id.VolumeSerialNumber &&
+-         a.basic.CreationTime.QuadPart == b.basic.CreationTime.QuadPart &&
+-         a.basic.LastWriteTime.QuadPart == b.basic.LastWriteTime.QuadPart &&
+-         a.basic.ChangeTime.QuadPart == b.basic.ChangeTime.QuadPart &&
+          std::ranges::equal(a.id.FileId.Identifier, b.id.FileId.Identifier);
+ }
+ 
+diff --git a/chrome/browser/aegis/access/access_account_win_unittest.cc b/chrome/browser/aegis/access/access_account_win_unittest.cc
+index ddd1ac1971aad945248fdad230accd0ef26ea746..ba9f4ac28f7e84a0704d949ae7d844ea6681650c 100644
+--- a/chrome/browser/aegis/access/access_account_win_unittest.cc
++++ b/chrome/browser/aegis/access/access_account_win_unittest.cc
+@@ -13,6 +13,7 @@
+ #include "base/json/json_writer.h"
+ #include "base/test/task_environment.h"
+ #include "base/test/test_future.h"
++#include "base/time/time.h"
+ #include "base/uuid.h"
+ #include "base/win/access_token.h"
+ #include "base/win/scoped_handle.h"
+@@ -117,6 +118,19 @@ TEST_F(AccessAccountWindowsTest, ValidatesAccountAndRetiresRemovedBinding) {
+   EXPECT_EQ(*replaced.FindString("state"), "superseded");
+ }
+ 
++TEST_F(AccessAccountWindowsTest, TimestampOnlyChangeKeepsBinding) {
++  ASSERT_NO_FATAL_FAILURE(WriteBinding());
++  base::test::TestFuture<AccountSnapshot> result;
++  QueryWindowsAccessAccount(profile_, result.GetCallback());
++  auto snapshot = result.Take();
++  const auto earlier = base::Time::Now() - base::Hours(1);
++  ASSERT_TRUE(base::TouchFile(File(), earlier, earlier));
++  auto active = snapshot.Run();
++  ASSERT_TRUE(active.FindString("state"));
++  EXPECT_EQ(*active.FindString("state"), "available");
++  EXPECT_TRUE(active.FindDict("entitlement"));
++}
++
+ TEST_F(AccessAccountWindowsTest, RebindsBeforeOldSnapshotIsPolled) {
+   ASSERT_NO_FATAL_FAILURE(WriteBinding());
+   base::test::TestFuture<AccountSnapshot> result;
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index ed8c8810633de4bc5d4782b8336d76545d87de4b..fa45d74865e00343b9e47249a48a60c839af6bab 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -23,6 +23,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   // 密码库设备密文专用，禁止注册为可同步偏好。
+   registry->RegisterDictionaryPref(link::kVaultDevices);
+   registry->RegisterDictionaryPref(link::kProxyRuleCache);
++  registry->RegisterBooleanPref(link::kLocallyUnlinked, false);
+   registry->RegisterStringPref(link::kEmail, "");
+   registry->RegisterStringPref(link::kDisplayName, "");
+   registry->RegisterBooleanPref(link::kWelcomeSeen, false);
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index a0d6d89e6c5e4591ae4e0f8c2cde79834f5fba0c..2faf37cdef9a10201f31c3dcbad1f2a46d2ada5a 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -3,6 +3,7 @@
+ 
+ #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <memory>
+ #include <string>
+@@ -661,7 +662,7 @@ TEST_F(AegisUIHandlerTest, WindowRevisionIgnoresFocusButTracksContentChanges) {
+ 
+ TEST_P(AegisWorkspaceHandlerTest, WorkspaceRoundTripUsesSharedTabInterface) {
+   using namespace aegis::agent;
+-  AddTab(browser(), GURL("https://workspace.example/first"));
++  AddTab(browser(), GURL("https://workspace.example/first?q=books#results"));
+   AddTab(browser(), GURL("https://workspace.example/second"));
+   TabListInterface* list = TabListInterface::From(browser());
+   ASSERT_TRUE(list);
+@@ -713,6 +714,17 @@ TEST_P(AegisWorkspaceHandlerTest, WorkspaceRoundTripUsesSharedTabInterface) {
+   EXPECT_EQ(
+       *entry->FindList("tabs")->front().GetDict().FindString("group_title"),
+       "研究集合");
++  const auto& local_tabs = *entry->FindList("tabs");
++  EXPECT_TRUE(std::ranges::any_of(local_tabs, [](const auto& tab) {
++    const auto* url = tab.GetDict().FindString("url");
++    return url && *url == "https://workspace.example/first?q=books#results";
++  }));
++  for (const auto& tab : *listed.value.FindList("tabs")) {
++    const auto* url = tab.GetDict().FindString("url");
++    ASSERT_TRUE(url);
++    EXPECT_FALSE(GURL(*url).has_query());
++    EXPECT_FALSE(GURL(*url).has_ref());
++  }
+   const auto stale =
+       execute("workspace.restore", base::DictValue()
+                                        .Set("workspace_id", id)
+diff --git a/chrome/browser/aegis/agent/aegis_browser_tools.cc b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+index c0d9fb54685a36f1d097ca4f44fc590ecce628e7..bf7e2f50a670d9b83efbfa4bff288fe6495002b9 100644
+--- a/chrome/browser/aegis/agent/aegis_browser_tools.cc
++++ b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+@@ -1620,7 +1620,19 @@ void AegisBrowserTools::ExecuteWorkspaceTool(AgentTask* task,
+     base::ListValue tabs;
+     for (const LocatedTab& located : TaskTabs(profile_, *task)) {
+       base::DictValue value;
+-      value.Set("url", SafeUrlForModel(located.tab->GetURL()));
++      // 只把完整路径、查询和片段写入当前资料的本地工作区。模型仍使用脱敏地址。
++      const GURL url = located.tab->GetURL();
++      if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
++          !task->scope().AllowsOrigin(url)) {
++        std::move(callback).Run(
++            ErrorResult(call.action_id, AgentErrorCode::kScopeViolation,
++                        "workspace contains an unapproved origin"));
++        return;
++      }
++      GURL::Replacements local;
++      local.ClearUsername();
++      local.ClearPassword();
++      value.Set("url", url.ReplaceComponents(local).spec());
+       value.Set("pinned", located.tab->IsPinned());
+       if (std::optional<tab_groups::TabGroupId> group_id =
+               located.tab->GetGroup()) {
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index 43d07292d35db1f372b6a54b94a11291f05eb4cc..d0602c8ae8e6744f11affb5ec4846954e6689ae4 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -31,7 +31,7 @@ const identity = (u) => JSON.stringify([u.origin, u.id]);
+ const selectionKey = (u) => "sync-profile-types:" + identity(u);
+ 
+ // 损坏的关联标记不能授权同步，下一次经原生验证后重新划定本机资料边界。
+-function activeAccount() {
++export function activeAccount() {
+   const saved = localStorage.getItem(activeKey);
+   if (!saved) return null;
+   try {
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+index 7c6df022cb0b16486d1875fff7a28c83a7f02b79..7c6e3f61dd434beb499b755761b52d4d3fc69789 100644
+--- a/chrome/browser/resources/aegis/account_signout.js
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -1,5 +1,5 @@
+ // 头像菜单与账号设置共用退出确认。只在用户确认后注销，扩展清理默认关闭。
+-import { bindAccount, unbindAccount } from "./account_catalog.js";
++import { activeAccount, bindAccount, unbindAccount } from "./account_catalog.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { readBase } from "./account_base.js";
+ 
+@@ -32,6 +32,15 @@ export async function submitSignout(call, account, removeExtensions) {
+   });
+ }
+ 
++// 本机退出必须再次确认。锁内换号后不再操作，也不沿用扩展清理授权。
++export async function unlinkLocally(call, epoch) {
++  return navigator.locks.request("aegis-session", async () => {
++    if ((activeAccount()?.epoch ?? "") !== epoch) throw new Error("account");
++    if (await call("unlinkLocal", { epoch }) !== true) throw new Error("account");
++    unbindAccount();
++  });
++}
++
+ /** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
+ export function openSignoutDialog({ call, zh, traditional = false }) {
+   const byId = (id) => document.getElementById(id);
+@@ -49,6 +58,22 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+   byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
+   let attempt = 0, account, submitting = false, finished = false;
+ 
++  let offlineEpoch;
++  function offerLocal(error) {
++    if ((error?.message || error) !== "offlineSignout") return false;
++    const current = activeAccount()?.epoch ?? "";
++    if (account && account.epoch !== current) return false;
++    offlineEpoch = current;
++    remove.checked = false;
++    options.hidden = true;
++    confirm.textContent = t("仅解除本机关联", "Unlink this Mac", "僅解除本機關聯");
++    message.textContent = t(
++      "无法连接门户。解除后本机停止 Link 同步，需重新登录。无法确认服务端会话已撤销。Access 套餐账户和扩展不变。",
++      "Portal unavailable. Unlinking stops Link sync until you sign in again. Server sign-out is unconfirmed. Your Access account and extensions stay unchanged.",
++      "無法連接入口。解除後本機停止 Link 同步，需重新登入。無法確認伺服器工作階段已撤銷。Access 方案帳號及擴充功能不變。");
++    return true;
++  }
++
+   async function close() {
+     if (submitting) return;
+     ++attempt;
+@@ -100,12 +125,13 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+       message.textContent = "";
+     } catch (error) {
+       if (ticket !== attempt) return;
++      if (offerLocal(error)) return;
+       message.textContent = account
+         ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.", "暫時無法讀取擴充功能清單。你仍可登出並保留本機擴充功能。")
+         : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.", "無法確認目前的帳號。請關閉後重試。");
+     } finally {
+       if (ticket === attempt) {
+-        confirm.disabled = !account;
++        confirm.disabled = !account && offlineEpoch === undefined;
+         if (document.activeElement === dialog || document.activeElement === document.body) {
+           (account ? confirm : cancel).focus();
+         }
+@@ -114,10 +140,17 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+   }
+ 
+   confirm.onclick = async () => {
+-    if (submitting || !account || finished) return;
++    if (submitting || (!account && offlineEpoch === undefined) || finished) return;
+     submitting = true;
+     cancel.disabled = confirm.disabled = remove.disabled = true;
+     try {
++      if (offlineEpoch !== undefined) {
++        await unlinkLocally(call, offlineEpoch);
++        finished = true;
++        submitting = false;
++        await close();
++        return;
++      }
+       const cleaned = await submitSignout(call, account, !options.hidden && remove.checked);
+       finished = true;
+       if (!cleaned) {
+@@ -130,7 +163,9 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+         close();
+       }
+     } catch (error) {
++      if (offerLocal(error)) return;
+       if ((error?.message || error) === "account" || (error?.message || error) === "signin") {
++        offlineEpoch = undefined;
+         account = undefined;
+         options.hidden = true;
+         message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.", "帳號已變更或工作階段已結束。請關閉後重新開啟。");
+@@ -139,7 +174,7 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+       }
+     } finally {
+       submitting = cancel.disabled = remove.disabled = false;
+-      confirm.disabled = !account || finished;
++      confirm.disabled = (!account && offlineEpoch === undefined) || finished;
+     }
+   };
+   return open();
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index d95a27e90efd094bceb090975188d12afcbbade1..3d04b9669780a3805adb68d749facabbf6e30f51 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -65,6 +65,7 @@ void LinkAccountHandler::OnJavascriptDisallowed() {
+   history_tasks_.TryCancelAll();
+   request_.reset();
+   active_page_ = GURL();
++  offline_email_.clear();
+   pending_callback_.clear();
+   csrf_.clear();
+   user_id_.clear();
+@@ -94,6 +95,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     user_id_.clear();
+     csrf_.clear();
+     active_page_ = page;
++    offline_email_.clear();
+   }
+   const auto& callback = args[0];
+   const auto& action = args[1].GetString();
+@@ -167,6 +169,33 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     RejectJavascriptCallback(callback, base::Value("busy"));
+     return;
+   }
++#if BUILDFLAG(IS_MAC)
++  if (action == "unlinkLocal") {
++    const auto expected = aegis::link::SignoutDialog::ExpectedEpoch(contents);
++    if (page != GURL(aegis::link::kSignoutPage) ||
++        !aegis::link::SignoutDialog::IsOpen(contents) ||
++        offline_email_.empty() ||
++        offline_email_ != profile->GetPrefs()->GetString(aegis::link::kEmail) ||
++        (!expected.empty() && expected != Field(input, "epoch")) ||
++        contents->GetVisibility() != content::Visibility::VISIBLE ||
++        !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++      RejectJavascriptCallback(callback, base::Value("account"));
++      return;
++    }
++    offline_email_.clear();
++    user_id_.clear();
++    csrf_.clear();
++    profile->GetPrefs()->SetBoolean(aegis::link::kLocallyUnlinked, true);
++    aegis::link::ClearSession(profile);
++    ResolveJavascriptCallback(callback, base::Value(true));
++    return;
++  }
++#endif
++  // 已打开的旧页面也不能沿用解除关联前的身份读写同步集合。
++  if (profile->GetPrefs()->GetBoolean(aegis::link::kLocallyUnlinked)) {
++    RejectJavascriptCallback(callback, base::Value("signin"));
++    return;
++  }
+ #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+   if (action == "passwordSync") {
+     // 只接受前台设置页的真实点击。WebUI
+@@ -421,6 +450,22 @@ void LinkAccountHandler::Received(std::string action,
+   const auto* info = loader->ResponseInfo();
+   const int status = info && info->headers ? info->headers->response_code() : 0;
+   auto* profile = Profile::FromWebUI(web_ui());
++  if (profile->GetPrefs()->GetBoolean(aegis::link::kLocallyUnlinked)) {
++    RejectJavascriptCallback(id, base::Value("signin"));
++    return;
++  }
++#if BUILDFLAG(IS_MAC)
++  offline_email_.clear();
++  if (status == 0 && (action == "session" || action == "logout") &&
++      page == GURL(aegis::link::kSignoutPage) &&
++      aegis::link::SignoutDialog::IsOpen(web_ui()->GetWebContents())) {
++    offline_email_ = profile->GetPrefs()->GetString(aegis::link::kEmail);
++    if (!offline_email_.empty()) {
++      RejectJavascriptCallback(id, base::Value("offlineSignout"));
++      return;
++    }
++  }
++#endif
+   const bool signed_out = action == "logout" && status == 200;
+   if (action == "logout" && !signed_out && status != 401) {
+     // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.h b/chrome/browser/ui/webui/aegis/link_account_handler.h
+index a25e3e11c0d5db8160a40d7b8cf399108988f2dd..d06cc8cb87716f39f6359c075214d6f7dcd9fe2c 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.h
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.h
+@@ -37,6 +37,7 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
+   void StartLogin(const base::Value& callback);
+   // 设置使用同一个 WebUI 切换分区，网络回调和已核验身份必须归属于同一路由。
+   GURL active_page_;
++  std::string offline_email_;
+   std::string pending_callback_;
+   std::unique_ptr<network::SimpleURLLoader> request_;
+   std::string user_id_;
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index b0f3a9e6d82e5b0dcc4749681537d5d94652501c..d9ebc2c82ae0901d2c7ed6834b93e90c364567b6 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -276,7 +276,7 @@ class LoginReturn : public content::WebContentsObserver,
+                     ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
+                     : std::nullopt;
+     const auto* data = json ? json->FindDict("data") : nullptr;
+-    if (data && aegis::link::AcceptSession(profile, *data)) {
++    if (data && aegis::link::AcceptSession(profile, *data, /*explicit_login=*/true)) {
+       aegis::link::FinishBrowserLogin(tab);
+       return;
+     }
+diff --git a/chrome/browser/ui/webui/aegis/link_session.cc b/chrome/browser/ui/webui/aegis/link_session.cc
+index 1beaf5b78433d07d745c4aae311df4a28776585d..7b40eeb91b8395243e38802d844d41fdcc1eb78f 100644
+--- a/chrome/browser/ui/webui/aegis/link_session.cc
++++ b/chrome/browser/ui/webui/aegis/link_session.cc
+@@ -41,7 +41,9 @@ std::unique_ptr<network::ResourceRequest> PortalRequest(std::string_view path) {
+   return request;
+ }
+ 
+-bool AcceptSession(Profile* profile, const base::DictValue& data) {
++bool AcceptSession(Profile* profile,
++                   const base::DictValue& data,
++                   bool explicit_login) {
+   const auto* principal = data.FindDict("principal");
+   const auto* csrf = data.FindString("csrf_token");
+   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() || !principal ||
+@@ -57,6 +59,11 @@ bool AcceptSession(Profile* profile, const base::DictValue& data) {
+     ClearVaultProfile(profile);
+     return false;
+   }
++  // 门户 Cookie 可能仍然有效。只有显式登录的成功回执能恢复本机关联。
++  if (profile->GetPrefs()->GetBoolean(kLocallyUnlinked)) {
++    if (!explicit_login) return false;
++    profile->GetPrefs()->ClearPref(kLocallyUnlinked);
++  }
+   // 仅更新身份边界。普通登录不读取本机密码，也不会自动开库。
+   BindVaultProfile(profile, *id, *csrf);
+   const auto* name = principal->FindString("display_name");
+diff --git a/chrome/browser/ui/webui/aegis/link_session.h b/chrome/browser/ui/webui/aegis/link_session.h
+index 8e19c9a5d84030c2caa6c855938803ecb7b8a7f5..754a70bad96da29b7b5c85d79d4d0a5d414f4a77 100644
+--- a/chrome/browser/ui/webui/aegis/link_session.h
++++ b/chrome/browser/ui/webui/aegis/link_session.h
+@@ -20,7 +20,9 @@ namespace aegis::link {
+ // path 必须是浏览器内置的门户 API 路径，使用当前资料的第一方 Cookie。
+ std::unique_ptr<network::ResourceRequest> PortalRequest(std::string_view path);
+ // 只接受用户会话和非空 CSRF，验证通过后更新头像及订阅绑定。
+-bool AcceptSession(Profile* profile, const base::DictValue& data);
++bool AcceptSession(Profile* profile,
++                   const base::DictValue& data,
++                   bool explicit_login = false);
+ // 退出或身份失效时同时撤回订阅授权和展示缓存。
+ void ClearSession(Profile* profile);
+ // 仅用于已验证的原生登录，恢复首启请求或在当前标签打开新标签页。
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.h b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+index de303c45aad74c4611aabef6d36954c0f4f27c7f..b294434cdbf39e7223e06cbc8645f0acdbbe5efc 100644
+--- a/chrome/browser/ui/webui/aegis/link_signout_dialog.h
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+@@ -18,6 +18,9 @@ class SignoutDialog : public base::SupportsUserData::Data {
+   SignoutDialog(base::OnceClosure close, std::string expected_epoch);
+   ~SignoutDialog() override;
+   // 普通标签也能打开历史退出地址，但不能据此关闭浏览器窗口。
++  static bool IsOpen(content::WebContents* contents) {
++    return contents->GetUserData(&kKey) != nullptr;
++  }
+   static bool Close(content::WebContents* contents) {
+     auto data = contents->TakeUserData(&kKey);
+     if (!data) return false;
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index 2d183080196000fef546d22d97be1c63a31e13ca..af560c6ae5d124032435630f0dfe1e4a08a08a92 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -27,6 +27,7 @@ inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
+ inline constexpr char kVaultDevices[] = "aegis.link.vault_devices";
+ // 当前门户的公共域名规则，独立于账号和同步集合。
+ inline constexpr char kProxyRuleCache[] = "aegis.link.proxy_rules";
++inline constexpr char kLocallyUnlinked[] = "aegis.link.locally_unlinked";
+ inline constexpr char kEmail[] = "aegis.link.email";
+ // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。
+ inline constexpr char kDisplayName[] = "aegis.link.display_name";

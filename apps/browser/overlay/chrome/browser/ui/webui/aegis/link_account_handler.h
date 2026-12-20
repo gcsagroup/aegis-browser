@@ -37,6 +37,7 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
   void StartLogin(const base::Value& callback);
   // 设置使用同一个 WebUI 切换分区，网络回调和已核验身份必须归属于同一路由。
   GURL active_page_;
+  std::string offline_email_;
   std::string pending_callback_;
   std::unique_ptr<network::SimpleURLLoader> request_;
   std::string user_id_;

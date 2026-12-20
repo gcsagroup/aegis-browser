@@ -1620,7 +1620,19 @@ void AegisBrowserTools::ExecuteWorkspaceTool(AgentTask* task,
     base::ListValue tabs;
     for (const LocatedTab& located : TaskTabs(profile_, *task)) {
       base::DictValue value;
-      value.Set("url", SafeUrlForModel(located.tab->GetURL()));
+      // 只把完整路径、查询和片段写入当前资料的本地工作区。模型仍使用脱敏地址。
+      const GURL url = located.tab->GetURL();
+      if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
+          !task->scope().AllowsOrigin(url)) {
+        std::move(callback).Run(
+            ErrorResult(call.action_id, AgentErrorCode::kScopeViolation,
+                        "workspace contains an unapproved origin"));
+        return;
+      }
+      GURL::Replacements local;
+      local.ClearUsername();
+      local.ClearPassword();
+      value.Set("url", url.ReplaceComponents(local).spec());
       value.Set("pinned", located.tab->IsPinned());
       if (std::optional<tab_groups::TabGroupId> group_id =
               located.tab->GetGroup()) {
