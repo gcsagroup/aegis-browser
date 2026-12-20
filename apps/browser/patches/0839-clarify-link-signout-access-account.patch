@@ -1,0 +1,29 @@
+From 010fc2067d2e00cd4bf665da88f76380bdfaa7ad Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-7.local>
+Date: Sun, 20 Dec 2026 20:48:26 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E7=AB=AF=E9=80=80=E5=87=BA?=
+ =?UTF-8?q?=20Link=20=E6=97=B6=E8=AF=B4=E6=98=8E=20Access=20=E5=A5=97?=
+ =?UTF-8?q?=E9=A4=90=E8=B4=A6=E6=88=B7=E4=BF=9D=E6=8C=81=E4=B8=8D=E5=8F=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/account_signout.js | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+index 7c6e3f61dd434beb499b755761b52d4d3fc69789..7246149e276a455ee7b4abf4b7e0dbad8879e41f 100644
+--- a/chrome/browser/resources/aegis/account_signout.js
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -53,8 +53,8 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
+   const closeLabel = t("关闭", "Close", "關閉");
+   byId("signout-title").textContent = title;
+   byId("signout-description").textContent = t(
+-    "退出后，这台设备将停止与 Aegis Link 账号同步。再次登录即可访问已同步的账号数据。",
+-    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 帳號同步。重新登入即可存取已同步的帳號資料。");
++    "退出后，这台设备将停止与 Aegis Link 同步，Access 套餐账户保持不变。再次登录即可访问已同步的账号数据。",
++    "This device will stop syncing with Aegis Link. Your Access account stays unchanged. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 同步，Access 方案帳號維持不變。重新登入即可存取已同步的帳號資料。");
+   byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
+   let attempt = 0, account, submitting = false, finished = false;
+ 

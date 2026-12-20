@@ -836,3 +836,4 @@
 0836-joint-desktop-build-490.patch
 0837-desktop-login-and-assistant-deps.patch
 0838-preserve-binding-local-workspace-and-link-opt-out.patch
+0839-clarify-link-signout-access-account.patch

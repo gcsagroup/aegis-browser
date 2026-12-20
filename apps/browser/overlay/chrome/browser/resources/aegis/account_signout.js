@@ -53,8 +53,8 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
   const closeLabel = t("关闭", "Close", "關閉");
   byId("signout-title").textContent = title;
   byId("signout-description").textContent = t(
-    "退出后，这台设备将停止与 Aegis Link 账号同步。再次登录即可访问已同步的账号数据。",
-    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 帳號同步。重新登入即可存取已同步的帳號資料。");
+    "退出后，这台设备将停止与 Aegis Link 同步，Access 套餐账户保持不变。再次登录即可访问已同步的账号数据。",
+    "This device will stop syncing with Aegis Link. Your Access account stays unchanged. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 同步，Access 方案帳號維持不變。重新登入即可存取已同步的帳號資料。");
   byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
   let attempt = 0, account, submitting = false, finished = false;
 
