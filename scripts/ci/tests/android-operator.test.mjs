@@ -67,6 +67,17 @@ test('单人查权无响应、非管理员或身份不一致时均阻断交付',
   }
 });
 
+test('查权请求异常仍拒绝交付，错误中不包含接口原文', async () => {
+  const {requireAndroidAdministrator} = await load();
+  const base = fixture({admins: []});
+  const api = async (repo, path) => {
+    if (path.endsWith('/permission')) throw new Error('sensitive response body');
+    return base.api(repo, path);
+  };
+  await assert.rejects(requireAndroidAdministrator({environment, api}),
+    {message: 'Unable to verify individual repository Admin grant'});
+});
+
 test('名单读取失败、重复或已有身份冲突时不能改用单人授权', async () => {
   const {requireAndroidAdministrator} = await load();
   for (const admins of [null, [admin(original), admin(original)], [admin({...original, id: 9})],

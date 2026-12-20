@@ -67,16 +67,21 @@ async function administratorInventory(repository, token, api) {
 }
 
 async function requireHumanAdmins(repository, token, api, principals) {
-  const admins = await administratorInventory(repository, token, api);
-  for (const user of principals) {
-    if (admins.some(admin => sameUser(admin, user))) continue;
-    // 安装令牌的列表可能缺人。只有完整读完且身份无冲突时，才逐人核对同一仓库的实时授权。
-    requireValue(user.type === 'User' && !admins.some(admin => admin.id === user.id ||
-      admin.login.toLowerCase() === user.login.toLowerCase()), 'Conflicting repository Admin identity');
-    const grant = await api(repository, `/collaborators/${encodeURIComponent(user.login)}/permission`, {token}).catch(() => null);
-    requireValue(grant?.permission === 'admin' && sameUser(grant.user, user) && grant.user.type === 'User' &&
-      (grant.user.permissions === undefined || grant.user.permissions?.admin === true),
-    'Repository Admin grant required for original actor and rerunner');
+  try {
+    const admins = await administratorInventory(repository, token, api);
+    for (const user of principals) {
+      if (admins.some(admin => sameUser(admin, user))) continue;
+      // 安装令牌的列表可能缺人。只有完整读完且身份无冲突时，才逐人核对同一仓库的实时授权。
+      requireValue(user.type === 'User' && !admins.some(admin => admin.id === user.id ||
+        admin.login.toLowerCase() === user.login.toLowerCase()), 'Conflicting repository Admin identity');
+      const grant = await api(repository, `/collaborators/${encodeURIComponent(user.login)}/permission`, {token});
+      requireValue(grant?.permission === 'admin' && sameUser(grant.user, user) && grant.user.type === 'User' &&
+        (grant.user.permissions === undefined || grant.user.permissions?.admin === true),
+        'Repository Admin grant required for original actor and rerunner');
+    }
+  } catch (error) {
+    if (error instanceof OperatorError) throw error;
+    throw new OperatorError('Unable to verify individual repository Admin grant');
   }
 }
 
