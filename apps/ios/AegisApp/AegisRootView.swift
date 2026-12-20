@@ -827,6 +827,11 @@ struct PageLoadFailureBanner: View {
     @State private var detailsExpanded = false
     @ObservedObject var tab: BrowserTab
     var showsManualPrompt = true
+    var recoveryInProgress = false
+
+    var terminalError: String? {
+        tab.isLoading || recoveryInProgress ? nil : tab.loadingError
+    }
     var locationPrivacyOn = false
     var offersLocationService = true
     var failureProxyRetry: AccessHostStoreCoordinator.FailureProxyRetry? = nil
@@ -847,10 +852,10 @@ struct PageLoadFailureBanner: View {
 
     var body: some View {
         let _ = localizationLocale
-        if showsManualPrompt, let error = tab.loadingError {
+        if let error = terminalError {
             let failure = tab.lastMainFrameFailure
             let retry = availableProxyRetry
-            let originalRequest = originalRetryRequest(failure: failure, retry: retry)
+            let originalRequest = showsManualPrompt ? originalRetryRequest(failure: failure, retry: retry) : nil
             let inlineRetry = retry == .unavailable && originalRequest != nil && !dynamicTypeSize.isAccessibilitySize
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -873,7 +878,7 @@ struct PageLoadFailureBanner: View {
                     .accessibilityAddTraits(detailsExpanded ? .isSelected : [])
                     .accessibilityIdentifier("page-load-error-details")
                 }
-                if !inlineRetry, originalRequest != nil || retry != .unavailable {
+                if showsManualPrompt, !inlineRetry, originalRequest != nil || retry != .unavailable {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) {
                             retryButtons(failure: failure, request: originalRequest, retry: retry)
@@ -884,7 +889,7 @@ struct PageLoadFailureBanner: View {
                         }
                     }
                 }
-                if retry != .required, originalRequest == nil {
+                if showsManualPrompt, retry != .required, originalRequest == nil {
                     resubmissionActions
                 }
                 if detailsExpanded {
@@ -1063,6 +1068,7 @@ struct ActiveTabView: View {
             PageLoadFailureBanner(
                 tab: tab,
                 showsManualPrompt: hostStores.showsManualConnectionPrompt(for: tab),
+                recoveryInProgress: hostStores.isRecoveringPage(for: tab),
                 offersLocationService: hostStores.offersLocationService,
                 failureProxyRetry: hostStores.failureProxyRetry(for: tab),
                 autoRecoveryOn: site.autoRecoveryEnabled,

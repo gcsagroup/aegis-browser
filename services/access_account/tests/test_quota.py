@@ -75,10 +75,9 @@ class QuotaTest(unittest.TestCase):
         pool = ThreadPoolExecutor(1)
         try:
             with sqlite3.connect(self.db) as writer:
-                writer.execute("BEGIN IMMEDIATE")
+                writer.execute("BEGIN EXCLUSIVE")
                 writer.execute("UPDATE snapshots SET quota_bytes=200 WHERE account_id='a'")
-                # The guard allows 250 ms for a check. A healthy B flow must be
-                # readable while A holds the database's reserved writer lock.
+                # 覆盖排他写事务。账户 B 必须在内核的 250 毫秒时限内读到已提交快照。
                 check = pool.submit(self.send, 3, "check")
                 try:
                     self.assertEqual(check.result(timeout=0.2), {"ok": True, "expiresAt": 900})

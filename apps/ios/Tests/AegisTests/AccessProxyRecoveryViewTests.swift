@@ -64,6 +64,23 @@ final class AccessProxyRecoveryViewTests: XCTestCase {
         XCTAssertEqual(selected, "second")
     }
 
+    func testSmartModeKeepsTerminalErrorButHidesItDuringRecovery() throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        tab.load(URL(string: "https://example.invalid/failed")!)
+        tab.webView(tab.webView, didFailProvisionalNavigation: tab.currentNavigationForTests,
+                    withError: URLError(.cannotConnectToHost))
+        var banner = PageLoadFailureBanner(tab: tab, showsManualPrompt: false) { _ in XCTFail() }
+        XCTAssertNotNil(banner.terminalError)
+        banner.recoveryInProgress = true
+        XCTAssertNil(banner.terminalError)
+        banner.recoveryInProgress = false
+        XCTAssertEqual(banner.terminalError, tab.loadingError)
+        tab.load(URL(string: "https://example.invalid/next")!)
+        XCTAssertNil(banner.terminalError)
+    }
+
     func testBannerShowsProxyRetryOnlyForRecoverableNavigation() async throws {
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
         defer { browser.standardTabs.forEach { $0.stop() } }

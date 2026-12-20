@@ -1005,6 +1005,13 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 && (geoSiteCache == nil ? overseasAccelerationEnabled : overseasSettings.selection.enabled))
     }
 
+    func isRecoveringPage(for tab: BrowserTab) -> Bool {
+        switch phases[tab.instanceID.uuidString] {
+        case .preparing, .sent: return true
+        case .failed, nil: return false
+        }
+    }
+
     func showsManualConnectionPrompt(for tab: BrowserTab) -> Bool {
         guard offersWebsiteAcceleration(for: tab) else { return true }
         guard geoSiteCache == nil || websiteSelection != nil else { return false }

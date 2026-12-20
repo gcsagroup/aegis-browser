@@ -57,6 +57,55 @@ final class AccessNavigationRecoveryTests: XCTestCase {
         XCTAssertFalse(tab.reloadRequiresResubmission)
     }
 
+    func testCancelledProvisionalGetDoesNotReplaceCommittedPost() async throws {
+        let origin = try PreservingRedirectOrigin(status: 307)
+        defer { origin.stop() }
+        let root = try await origin.redirectURL().deletingLastPathComponent()
+        let original = root.appendingPathComponent("reload-cold-POST")
+        let tab = coldRequestTab(profile: .standard)
+        let window = try requestWindow(for: tab)
+        defer { window.isHidden = true; tab.stop() }
+        var request = URLRequest(url: original)
+        request.httpMethod = "POST"
+        request.httpBody = Data("test=original".utf8)
+        tab.load(request)
+        await waitUntil({ tab.liveCommittedDocumentURL == original && !tab.isLoading }, timeout: 10)
+        XCTAssertEqual(origin.receivedRequests.first?.method, "POST")
+        tab.adoptPolicyMainFrameNavigationForTests(url: root.appendingPathComponent("next"))
+        tab.webView(tab.webView, didFailProvisionalNavigation: nil, withError: URLError(.cancelled))
+        XCTAssertEqual(tab.requestedURL, original)
+        XCTAssertEqual(tab.liveCommittedDocumentURL, original)
+        tab.reload()
+        XCTAssertTrue(tab.reloadRequiresResubmission)
+    }
+
+    func testSelectedSiteRemovalPreservesLiveFormInAnotherWindow() async throws {
+        let origin = try PreservingRedirectOrigin(status: 307)
+        defer { origin.stop() }
+        let url = try await origin.redirectURL().deletingLastPathComponent().appendingPathComponent("reload-form")
+        let first = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let second = BrowserSession(dataStore: first.dataStore)
+        defer { first.closeWindow(); second.closeWindow() }
+        let tab = try XCTUnwrap(second.activeTab)
+        let window = try await attachPage(tab, at: url)
+        defer { window.isHidden = true }
+        let view = tab.webView
+        _ = try await view.evaluateJavaScript("document.body.innerHTML = '<input id=draft>'; document.getElementById('draft').value = 'unsent'")
+        let store = try XCTUnwrap(first.activeTab).websiteDataStore
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: "erase.example", .path: "/", .name: "sample", .value: "ok"
+        ]))
+        await store.httpCookieStore.setCookie(cookie)
+        let records = await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        let selected = try XCTUnwrap(records.first { $0.displayName == "erase.example" })
+        await first.clearWebsiteData(records: [selected])
+        let remaining = await store.httpCookieStore.allCookies()
+        XCTAssertFalse(remaining.contains { $0.domain == "erase.example" })
+        XCTAssertTrue(second.activeTab === tab && tab.webView === view)
+        let text = try await view.evaluateJavaScript("document.getElementById('draft').value")
+        XCTAssertEqual(text as? String, "unsent")
+    }
+
     func testReloadTargetsCommittedPageAfterSameHostProvisionalCancellation() async throws {
         for provisionalMethod in ["HEAD", "POST"] {
             let origin = try PreservingRedirectOrigin(status: 307)
