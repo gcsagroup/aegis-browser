@@ -354,7 +354,7 @@ struct WebsiteDataSettingsView: View {
             .task { await refresh() }
             .refreshable { await refresh() }
             .alert("清除此网站的数据？", isPresented: $confirmsRemoval) {
-                Button("关闭普通标签并清除", role: .destructive) {
+                Button(AegisLocalization.additional("清除"), role: .destructive) {
                     guard let selection else { return }
                     busy = true
                     Task { @MainActor in

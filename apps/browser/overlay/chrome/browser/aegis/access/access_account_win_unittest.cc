@@ -13,6 +13,7 @@
 #include "base/json/json_writer.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
+#include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/win/access_token.h"
 #include "base/win/scoped_handle.h"
@@ -115,6 +116,19 @@ TEST_F(AccessAccountWindowsTest, ValidatesAccountAndRetiresRemovedBinding) {
   auto replaced = snapshot.Run();
   ASSERT_TRUE(replaced.FindString("state"));
   EXPECT_EQ(*replaced.FindString("state"), "superseded");
+}
+
+TEST_F(AccessAccountWindowsTest, TimestampOnlyChangeKeepsBinding) {
+  ASSERT_NO_FATAL_FAILURE(WriteBinding());
+  base::test::TestFuture<AccountSnapshot> result;
+  QueryWindowsAccessAccount(profile_, result.GetCallback());
+  auto snapshot = result.Take();
+  const auto earlier = base::Time::Now() - base::Hours(1);
+  ASSERT_TRUE(base::TouchFile(File(), earlier, earlier));
+  auto active = snapshot.Run();
+  ASSERT_TRUE(active.FindString("state"));
+  EXPECT_EQ(*active.FindString("state"), "available");
+  EXPECT_TRUE(active.FindDict("entitlement"));
 }
 
 TEST_F(AccessAccountWindowsTest, RebindsBeforeOldSnapshotIsPolled) {

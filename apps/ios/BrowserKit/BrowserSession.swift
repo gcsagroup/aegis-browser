@@ -2369,7 +2369,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         retireUnboundAttempt(navigationID: recorded.navigationID)
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             loadingErrorAllowsProxyRetry = false
-            refreshState()
+            // 取消时 WebKit 的地址可能仍是临时目标，不能把它拼到已提交请求上。
+            refreshState(afterCancellation: true)
             updateMainFrameRouteTarget(nil)
             return
         }
@@ -2812,14 +2813,14 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         onSameDocumentAddressChange?(self)
     }
 
-    private func refreshState() {
-        updateTitle(webView.title, url: webView.url)
-        url = webView.url
-        if !isLoading, loadingErrorPresentation == nil, let url {
+    private func refreshState(afterCancellation: Bool = false) {
+        url = afterCancellation ? liveCommittedRequest?.url : webView.url
+        updateTitle(webView.title, url: url)
+        if !afterCancellation, !isLoading, loadingErrorPresentation == nil, let url {
             committedRequest?.url = url
         }
         if let failure = lastMainFrameFailure { requestedURL = failure.url }
-        else if let url { requestedURL = url }
+        else if afterCancellation || url != nil { requestedURL = url }
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
     }
@@ -3373,6 +3374,8 @@ public final class BrowserSession: ObservableObject {
             stores += session.hostCoordinator?.ordinaryHostStores() ?? []
             stores += session.standardTabs.flatMap { [$0.originalWebsiteDataStore, $0.websiteDataStore] }
             stores += Array(session.ordinaryDisposalStores.values)
+            // 单站清理只删除匹配的数据，保留各窗口的页面、表单和分组。
+            guard records == nil else { continue }
             let ids = Set(session.standardTabs.map(\.instanceID)).union(session.ordinaryDisposalStores.keys)
             closures.append((session, ids))
             guard !session.isWindowClosed else { continue }

@@ -1350,6 +1350,20 @@ final class AccessProxyRecoveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(tab.recoveryLoadCount, 1)
         XCTAssertEqual(tab.lastMainFrameFailure?.url, cart)
         XCTAssertEqual(publisher.provisionCount, 1)
+
+        // 重试已经发出，随后仍然失败。不能让已消费的票据一直盖住最终错误。
+        if tab.isLoading {
+            tab.webView(tab.webView, didFailProvisionalNavigation: tab.currentNavigationForTests,
+                        withError: URLError(.cannotConnectToHost))
+        }
+        XCTAssertNotNil(tab.lastMainFrameFailure?.recoveryOperationID)
+        XCTAssertFalse(tab.isLoading)
+        let banner = PageLoadFailureBanner(
+            tab: tab, showsManualPrompt: false,
+            preparingRecovery: coordinator.isPreparingPageRecovery(for: tab),
+            proxyRetry: { _ in XCTFail() })
+        XCTAssertNotNil(banner.terminalError)
+        XCTAssertEqual(tab.recoveryLoadCount, 1)
     }
 
     func testHealthyNewTabDoesNotInheritExecutingHostStore() async throws {

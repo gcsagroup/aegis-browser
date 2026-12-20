@@ -18,6 +18,9 @@ class SignoutDialog : public base::SupportsUserData::Data {
   SignoutDialog(base::OnceClosure close, std::string expected_epoch);
   ~SignoutDialog() override;
   // 普通标签也能打开历史退出地址，但不能据此关闭浏览器窗口。
+  static bool IsOpen(content::WebContents* contents) {
+    return contents->GetUserData(&kKey) != nullptr;
+  }
   static bool Close(content::WebContents* contents) {
     auto data = contents->TakeUserData(&kKey);
     if (!data) return false;

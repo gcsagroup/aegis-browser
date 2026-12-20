@@ -31,7 +31,7 @@ const identity = (u) => JSON.stringify([u.origin, u.id]);
 const selectionKey = (u) => "sync-profile-types:" + identity(u);
 
 // 损坏的关联标记不能授权同步，下一次经原生验证后重新划定本机资料边界。
-function activeAccount() {
+export function activeAccount() {
   const saved = localStorage.getItem(activeKey);
   if (!saved) return null;
   try {
