@@ -66,6 +66,25 @@ async function administratorInventory(repository, token, api) {
   }
 }
 
+async function requireHumanAdmins(repository, token, api, principals) {
+  try {
+    const admins = await administratorInventory(repository, token, api);
+    for (const user of principals) {
+      if (admins.some(admin => sameUser(admin, user))) continue;
+      // 安装令牌的列表可能缺人。只有完整读完且身份无冲突时，才逐人核对同一仓库的实时授权。
+      requireValue(user.type === 'User' && !admins.some(admin => admin.id === user.id ||
+        admin.login.toLowerCase() === user.login.toLowerCase()), 'Conflicting repository Admin identity');
+      const grant = await api(repository, `/collaborators/${encodeURIComponent(user.login)}/permission`, {token});
+      requireValue(grant?.permission === 'admin' && sameUser(grant.user, user) && grant.user.type === 'User' &&
+        (grant.user.permissions === undefined || grant.user.permissions?.admin === true),
+        'Repository Admin grant required for original actor and rerunner');
+    }
+  } catch (error) {
+    if (error instanceof OperatorError) throw error;
+    throw new OperatorError('Unable to verify individual repository Admin grant');
+  }
+}
+
 function botPolicy(environment) {
   let policy;
   try { policy = JSON.parse(environment.AEGIS_ANDROID_DELIVERY_BOT || 'null'); }
@@ -153,10 +172,8 @@ export async function requireReleaseControllerAuthorization({environment = proce
   const rerunner = run.triggering_actor;
   requireValue(validUser(original) && validUser(rerunner) && original.type !== 'Bot' && rerunner.type !== 'Bot' &&
     original.id === actorId && original.login === environment.CONTROLLER_ACTOR_LOGIN, 'Controller initiator must be the original human Admin');
-  const admins = await administratorInventory(repository, token, api);
   const principals = sameUser(original, rerunner) ? [original] : [original, rerunner];
-  requireValue(principals.every(user => admins.some(admin => sameUser(admin, user))),
-    'Original controller actor and rerunner must both remain repository Admins');
+  await requireHumanAdmins(repository, token, api, principals);
   const inventory = await api(repository, `/actions/runs/${runId}/attempts/1/jobs?per_page=100`, {token});
   requireValue(Array.isArray(inventory?.jobs) && inventory.jobs.length <= 100 && inventory.total_count === inventory.jobs.length,
     'Incomplete parent controller job inventory');
@@ -203,10 +220,7 @@ export async function requireAndroidAdministrator({environment = process.env, ap
     if (!sameUser(run.actor, run.triggering_actor)) principals.push(run.triggering_actor);
     for (const user of principals.filter(item => item.type === 'Bot')) await requireDeliveryBot(user, run, environment, identityApi, token, context);
     const humans = principals.filter(user => user.type !== 'Bot');
-    if (humans.length) {
-      const admins = await administratorInventory(repository, token, api);
-      requireValue(humans.every(user => admins.some(admin => sameUser(admin, user))), 'Repository Admin grant required for original actor and rerunner');
-    }
+    if (humans.length) await requireHumanAdmins(repository, token, api, humans);
     return {authorized: true, repository, mode: 'actions_run', runId: id, attempt, workflowPath: run.path,
       principals: principals.map(({id: userId, login}) => ({id: userId, login}))};
   } catch (error) {

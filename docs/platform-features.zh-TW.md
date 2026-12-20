@@ -8,10 +8,10 @@
 
 | 平台 | 原始碼接入 | 部分 | 未移植 | 系統 | 不適用 | 有執行紀錄 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 71 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 68 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 9 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 11 | 59 |
+| macOS | 72 | 6 | 2 | 1 | 5 | 64 |
+| Windows | 69 | 10 | 1 | 3 | 3 | 5 |
+| Android | 51 | 20 | 3 | 2 | 10 | 41 |
+| iOS | 17 | 41 | 6 | 10 | 12 | 59 |
 
 執行紀錄包括舊版、模擬器、獨立元件及部分流程，可能包含失敗結果。此欄與實作狀態重疊，不能相加或作為通過率。
 
@@ -102,6 +102,7 @@
 | 83 | [macOS 通行密鑰鑰匙圈](#item-macos-passkey-keychain) | 原始碼接入 | 系統 | 系統 | 系統 |
 | 84 | [Android 網頁通行密鑰與憑據選擇器](#item-android-credential-manager) | 系統 | 系統 | 原始碼接入 | 系統 |
 | 85 | [離線檔案預覽與安全開啟](#item-offline-file-preview) | 原始碼接入 | 原始碼接入 | 原始碼接入 | 原始碼接入 |
+| 86 | [桌面助理工作頁操作與長對話復原](#item-desktop-assistant-workpage) | 原始碼接入 | 原始碼接入 | 不適用 | 不適用 |
 
 ## 四端實作與驗證
 
@@ -1039,5 +1040,16 @@
 | Windows | **原始碼接入** · 本機文件在隔離頁面開啟，讀取權限限於發起預覽的分頁和文件。 | [aegis_file_handler.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc) · [enhancement_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc) | 未登記執行紀錄 |
 | Android | **原始碼接入** · 從檔案選擇器和下載清單開啟本機文件，PDF 由隔離服務繪製。 | [0404-open-local-documents-android.patch](../apps/browser/patches-android/0404-open-local-documents-android.patch) · [0408-offer-external-file-fallback-400.patch](../apps/browser/patches-android/0408-offer-external-file-fallback-400.patch) · [0410-localize-pdf-pagination-402.patch](../apps/browser/patches-android/0410-localize-pdf-pagination-402.patch) | 未登記執行紀錄 |
 | iOS | **原始碼接入** · 本機閱讀器使用 WebKit，RTF 等檔案由系統預覽。已在 iPhone 模擬器驗證文件顯示、外部檔案、選擇器與共享檔案處理。 | [FilePreviewView.swift](../apps/ios/AegisApp/FilePreviewView.swift) · [FilePreviewItem.swift](../apps/ios/Shared/FilePreviewItem.swift) | iOS 模擬器證據 · [offline-file-preview-2026-12-13.zh-CN.md](../docs/audit/offline-file-preview-2026-12-13.zh-CN.md) |
+
+<a id="item-desktop-assistant-workpage"></a>
+
+### 桌面助理工作頁操作與長對話復原
+
+| `desktop-assistant-workpage` | 四端實作與驗證 | 原始碼 | 驗收依據 |
+| --- | --- | --- | --- |
+| macOS | **原始碼接入** · 桌面助理支援工作頁操作和對話復原。仍需用正式安裝包驗證輸入、權限失效和操作去重。 | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | 未登記執行紀錄 |
+| Windows | **原始碼接入** · 桌面助理支援工作頁操作和對話復原。仍需用正式安裝包驗證輸入、權限失效和操作去重。 | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | 未登記執行紀錄 |
+| Android | **不適用** · 此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。 | [aegis_actor_bridge.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc) | — |
+| iOS | **不適用** · 此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。 | [BrowserOperations.swift](../apps/ios/AgentKit/BrowserOperations.swift) | — |
 
 維護方式：修改 JSON 後執行 `node scripts/check-platform-features.mjs --write` 產生三語頁面，再執行 `node scripts/check-platform-features.mjs` 檢查。現有發行合同新增功能時，缺少任意一端的說明會使儲存庫檢查失敗。

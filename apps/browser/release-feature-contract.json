@@ -285,7 +285,7 @@
         "scripts/aegis-link-sync_test.mjs",
         "scripts/aegis_link_environment_test.py"
       ],
-      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。 在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。",
+      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。密码同步须单独授权。启用原生密码库的 Windows 包还须验证首次保存确认、已同步的相同密码不重复提示、改密前核对版本和会话隔离。",
       "nativeTargets": [
         "aegis_browser_unittests",
         "components_unittests"
@@ -295,6 +295,22 @@
         "AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView",
         "AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage"
       ]
+    },
+    {
+      "id": "desktop-assistant-workpage",
+      "name": "桌面助手工作页操作与长会话恢复",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "unit_tests"
+      ],
+      "testFilters": [
+        "AssistantConversationTest.*",
+        "AssistantCaptureTest.*"
+      ],
+      "additionalChecks": "用本次安装的浏览器运行助手工作页和会话恢复测试。在隔离资料中验证嵌套编辑器输入、单击命中与遮挡、拖动、窗口归属和跨文档授权失效。中断后继续任务时核对会话、重新确认已撤销的权限，检查已提交动作没有重复执行。"
     },
     {
       "id": "MouseGestures",

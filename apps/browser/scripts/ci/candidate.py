@@ -501,6 +501,9 @@ def build(name, evidence, *, mac_upstream=False):
                     link = next(f for f in baseline['features'] if f['id'] == 'aegis-link-desktop-sync')
                     result['linkTests'] = run_filtered_tests(
                         link, name, src, out, evidence, minimum, prefix='link-', suite='账号同步')
+                    assistant = next(f for f in baseline['features'] if f['id'] == 'desktop-assistant-workpage')
+                    result['assistantTests'] = run_filtered_tests(
+                        assistant, name, src, out, evidence, minimum, prefix='assistant-', suite='助手工作页')
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'

@@ -95,6 +95,16 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 
 ## 真实验收接口
 
+桌面候选会串行执行 `unit_tests` 的 `AssistantConversationTest.*` 和 `AssistantCaptureTest.*`，把用例与摘要记入 `assistantTests`。任一组未命中、漏跑、跳过、重试或失败都会阻止通过。Android 沿用移动端助手验收。
+
+Mac 和 Windows 的验收程序还要从 `--baseline` 读取 `desktop-assistant-workpage`。核对本次安装包与安装路径后，将 `AEGIS_TEST_PLAYWRIGHT_EXECUTABLE` 指向隔离安装的浏览器可执行文件。在同一产品提交的 `apps/assistant` 目录按项目锁定的依赖构建测试，再运行以下命令。
+
+```sh
+node --test --test-concurrency=1 dist/tests/workpage-clear.test.js dist/tests/workpage-cu.test.js dist/tests/workpage-popup.test.js dist/tests/workpage-shadow.test.js dist/tests/task-continuation-app.test.js dist/tests/pending-continuation-recovery.test.js
+```
+
+逐项确认运行日志中没有跳过、取消或失败，保留单击与遮挡、拖动、会话中断和撤销授权的记录。部分恢复测试使用测试模型，仍需在实际安装包中核对授权提示、跨文档失效和恢复后不重复提交。全部通过后才能提交该功能的 `featureChecks` 和日志摘要。
+
 候选会按平台编译功能清单声明的 `nativeTargets`，并把目标列表写入 `feature-baseline.json`。Mac 和 Windows 会串行运行手势单元测试及原生交互测试，分别核对 GuestView 和 OOPIF 两种 PDF 模式。每次调用保留独立的 Chromium 测试摘要。`result.json` 中的 `gestureTests` 记录用例、摘要路径和 SHA-256。平台包装器仍须启动本次产物，完成其余功能和权限验收。
 
 `acceptanceCommand` 是由维护者在专用机器配置的参数数组，不经过 shell，也不接受 PR 文本作为命令。首项必须是专用机器上已存在、可执行的**绝对路径**；执行器禁止对该首项做 PATH 查找，以免本机 PATH 污染把验收替换成其他程序。执行器会追加：
