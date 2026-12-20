@@ -36,6 +36,18 @@ test('public Android release keeps write permission on the publisher only', () =
   }
 });
 
+test('管理员验证失败后不解析空计划，缺少计划时也不能进入源码预检', () => {
+  const {steps} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8')).jobs.admission;
+  const source = steps.find(step => step.id === 'source');
+  const runner = steps.find(step => step.id === 'runner');
+  for (const value of [source.env.RELEASE_DESTINATION, source.env.RELEASE_TAG,
+    runner.env.ANDROID_SIGNING_ROUTE, runner.env.ANDROID_PACKAGE_SOURCE_SHA]) {
+    assert(value.startsWith('${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).'));
+  }
+  assert(source.run.startsWith('test -n "$ANDROID_DELIVERY_PLAN"\n'));
+  assert.equal(spawnSync('bash', ['-e', '-c', source.run], {env: {ANDROID_DELIVERY_PLAN: ''}}).status, 1);
+});
+
 test('Android delivery runs on canonical main and records the sealed package before Play', () => {
   const simple = parse(readFileSync('.github/workflows/android-delivery.yml', 'utf8'));
   const full = parse(readFileSync('.github/workflows/android-delivery-full.yml', 'utf8'));

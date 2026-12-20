@@ -40,6 +40,49 @@ test('a current Admin can admit Android delivery on main', async () => {
   assert.equal((await requireAndroidAdministrator({environment, api: full.api, context: 'delivery'})).authorized, true);
 });
 
+test('名单未列出发起人与重跑人时，逐个向同一仓库核对实时管理员权限', async () => {
+  const {requireAndroidAdministrator} = await load();
+  const env = {...environment, GITHUB_TRIGGERING_ACTOR: rerunner.login, GITHUB_RUN_ATTEMPT: '2'};
+  const base = fixture({admins: [], trigger: rerunner, runChanges: {run_attempt: 2}});
+  const lookups = [];
+  const api = async (repo, request, {token}) => {
+    assert.equal(repo, repository);
+    assert.equal(token, env.GH_TOKEN);
+    if (!request.endsWith('/permission')) return base.api(repo, request);
+    lookups.push(request);
+    return {permission: 'admin', user: request.includes('/original/') ? original : admin(rerunner)};
+  };
+  assert.equal((await requireAndroidAdministrator({environment: env, api})).authorized, true);
+  assert.deepEqual(lookups, ['/collaborators/original/permission', '/collaborators/rerunner/permission']);
+});
+
+test('单人查权无响应、非管理员或身份不一致时均阻断交付', async () => {
+  const {requireAndroidAdministrator} = await load();
+  const base = fixture({admins: []});
+  for (const grant of [null, {permission: 'write', user: admin(original)}, {permission: 'admin'},
+    ...[{id: 8}, {login: 'wrong'}, {type: 'Bot'}, {permissions: {admin: false}}]
+      .map(change => ({permission: 'admin', user: {...original, ...change}}))]) {
+    const api = async (repo, path) => path.endsWith('/permission') ? grant : base.api(repo, path);
+    await assert.rejects(requireAndroidAdministrator({environment, api}), /Admin grant/u);
+  }
+});
+
+test('名单读取失败、重复或已有身份冲突时不能改用单人授权', async () => {
+  const {requireAndroidAdministrator} = await load();
+  for (const admins of [null, [admin(original), admin(original)], [admin({...original, id: 9})],
+    [admin({...original, login: 'renamed'})], [original]]) {
+    const base = fixture({admins});
+    let lookedUp = false;
+    const api = async (repo, path) => {
+      if (!path.endsWith('/permission')) return base.api(repo, path);
+      lookedUp = true;
+      return {permission: 'admin', user: original};
+    };
+    await assert.rejects(requireAndroidAdministrator({environment, api}), /Admin/u);
+    assert.equal(lookedUp, false);
+  }
+});
+
 test('the original actor and the rerunner both need Admin', async () => {
   const {requireAndroidAdministrator} = await load();
   const env = {...environment, GITHUB_TRIGGERING_ACTOR: rerunner.login, GITHUB_RUN_ATTEMPT: '2'};
@@ -86,6 +129,14 @@ test('promotion accepts the initiating Admin recorded by the controller receipt'
   };
   const result = await requireReleaseControllerAuthorization({environment: env, api, readReceipt: async () => ({childRunId: 90, inputs}), sleep: async () => {}});
   assert.equal(result.controllerRunId, 50);
+  const missing = async (repo, request) => {
+    if (request.startsWith('/collaborators?')) return [];
+    if (request === '/collaborators/original/permission') return {permission: 'admin', user: original};
+    return api(repo, request);
+  };
+  const checked = await requireReleaseControllerAuthorization({environment: env, api: missing,
+    readReceipt: async () => ({childRunId: 90, inputs}), sleep: async () => {}});
+  assert.equal(checked.controllerRunId, 50);
   await assert.rejects(requireReleaseControllerAuthorization({environment: env, api,
     readReceipt: async () => ({childRunId: 91, inputs}), sleep: async () => {}}), /receipt/iu);
 });

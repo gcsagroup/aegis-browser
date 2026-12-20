@@ -76,9 +76,10 @@ jobs:
         name: Require exact-source admission / 核验来源与质量门禁
         env:
           ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
-          RELEASE_DESTINATION: ${{ fromJSON(steps.plan.outputs.plan).destination }}
-          RELEASE_TAG: ${{ fromJSON(steps.plan.outputs.plan).tag }}
+          RELEASE_DESTINATION: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).destination }}
+          RELEASE_TAG: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).tag }}
         run: |
+          test -n "$ANDROID_DELIVERY_PLAN"
           result="$(node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission)"
           printf '%s\n' "$result"
           candidate="$(jq -c '.candidate // empty' <<< "$result")"
@@ -87,8 +88,8 @@ jobs:
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
         name: Require dedicated Android delivery runners / 核验 Android 专用 runner
         env:
-          ANDROID_SIGNING_ROUTE: ${{ fromJSON(steps.plan.outputs.plan).signing_route }}
-          ANDROID_PACKAGE_SOURCE_SHA: ${{ fromJSON(steps.plan.outputs.plan).package_source_sha }}
+          ANDROID_SIGNING_ROUTE: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).signing_route }}
+          ANDROID_PACKAGE_SOURCE_SHA: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).package_source_sha }}
           ANDROID_RUNNERS_READY: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNERS_READY }}
           AEGIS_ANDROID_RUNNER_ARCH: ${{ vars.AEGIS_ANDROID_RUNNER_ARCH }}
           AEGIS_ANDROID_EXPERIMENTAL_ARM64: ${{ vars.AEGIS_ANDROID_EXPERIMENTAL_ARM64 }}
