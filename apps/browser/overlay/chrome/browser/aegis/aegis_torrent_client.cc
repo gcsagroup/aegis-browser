@@ -6,7 +6,15 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/supports_user_data.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/service_process_host.h"
+#include "content/public/browser/weak_document_ptr.h"
+#include "content/public/browser/web_contents.h"
+#include "ui/base/page_transition_types.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #if BUILDFLAG(IS_WIN)
 #include "base/command_line.h"
@@ -21,6 +29,68 @@
 #endif
 
 namespace aegis {
+
+namespace {
+constexpr char kPreviewPage[] = "chrome://downloads/#magnet";
+constexpr char kPreviewKey[] = "aegis-magnet-preview";
+
+struct PendingMagnet final : base::SupportsUserData::Data {
+  PendingMagnet(int64_t id, std::string value)
+      : navigation_id(id), magnet(std::move(value)) {}
+  const int64_t navigation_id;
+  std::string magnet;
+};
+}  // namespace
+
+void OpenMagnetPreview(content::WeakDocumentPtr source,
+                       base::WeakPtr<content::WebContents> target,
+                       std::string magnet) {
+  auto* frame = source.AsRenderFrameHostIfValid();
+  if (!frame || !frame->IsActive() || !frame->IsInPrimaryMainFrame() ||
+      !target || target->GetBrowserContext() != frame->GetBrowserContext()) {
+    return;
+  }
+  auto* opener = content::WebContents::FromRenderFrameHost(frame);
+  // 新窗口链接已经分配了空标签。只替换这一次初始导航，不覆盖命名窗口的已有网页。
+  bool reuse = target.get() != opener && target->GetController().IsInitialNavigation();
+  if (reuse) {
+    auto* pending = target->GetController().GetPendingEntry();
+    if (pending && pending->GetURL() != GURL(magnet)) {
+      return;
+    }
+  }
+  using Disposition = ui::mojom::WindowOpenDisposition;
+  auto params = content::OpenURLParams::CreateBrowserInitiated(
+      GURL(kPreviewPage),
+      reuse ? Disposition::kCurrentTab : Disposition::kNewForegroundTab,
+      ui::PAGE_TRANSITION_LINK);
+  params.should_replace_current_entry = reuse;
+  params.user_gesture = true;
+  (reuse ? target.get() : opener)->OpenURL(
+      params, base::BindOnce(&AttachMagnetPreview, std::move(magnet)));
+}
+
+void AttachMagnetPreview(std::string magnet, content::NavigationHandle& handle) {
+  if (handle.IsRendererInitiated() || !handle.IsInPrimaryMainFrame() ||
+      handle.GetURL() != GURL(kPreviewPage) ||
+      !magnet.starts_with("magnet:") || magnet.size() > kMaxMagnetPreviewBytes) {
+    return;
+  }
+  handle.GetWebContents()->SetUserData(
+      kPreviewKey, std::make_unique<PendingMagnet>(handle.GetNavigationId(),
+                                                   std::move(magnet)));
+}
+
+std::string TakeMagnetPreview(content::WebContents& contents) {
+  auto data = contents.TakeUserData(kPreviewKey);
+  auto* pending = static_cast<PendingMagnet*>(data.get());
+  // 同一个标签里的刷新、后退或另一次导航不能领取之前的链接。
+  if (!pending || contents.GetLastCommittedURL() != GURL(kPreviewPage) ||
+      contents.GetPrimaryMainFrame()->GetNavigationId() != pending->navigation_id) {
+    return {};
+  }
+  return std::move(pending->magnet);
+}
 
 TorrentTaskRegistry::TorrentTaskRegistry() = default;
 TorrentTaskRegistry::~TorrentTaskRegistry() = default;
@@ -184,10 +254,11 @@ void AegisTorrentClient::ValidateTorrent(
     std::move(callback).Run(std::move(preview));
     return;
   }
+  // 沙箱服务启动失败或断开时，让界面区分服务不可用和文件格式错误。
   GetRemote()->ValidateTorrent(
       std::move(torrent_data),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          std::move(callback), mojom::TorrentPreview::New()));
+          std::move(callback), mojom::TorrentPreviewPtr()));
 }
 
 void AegisTorrentClient::ValidateMagnet(
@@ -202,7 +273,7 @@ void AegisTorrentClient::ValidateMagnet(
   GetRemote()->ValidateMagnet(
       std::move(magnet_uri),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          std::move(callback), mojom::TorrentPreview::New()));
+          std::move(callback), mojom::TorrentPreviewPtr()));
 }
 
 void AegisTorrentClient::StartTorrent(

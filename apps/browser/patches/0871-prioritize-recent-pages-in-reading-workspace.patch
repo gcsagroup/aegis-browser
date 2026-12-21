@@ -1,0 +1,120 @@
+From f5f1b0b6ff9a89d817100f746af009c7d9985be6 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:40:34 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=98=85=E8=AF=BB=E5=B7=A5=E4=BD=9C=E5=8C=BA?=
+ =?UTF-8?q?=E4=BC=98=E5=85=88=E4=BF=9D=E7=95=99=E6=9C=80=E8=BF=91=E4=BD=BF?=
+ =?UTF-8?q?=E7=94=A8=E7=9A=84=E7=BD=91=E9=A1=B5=E5=B9=B6=E8=AF=B4=E6=98=8E?=
+ =?UTF-8?q?=E5=88=97=E8=A1=A8=E4=B8=8A=E9=99=90=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20523?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis_agent/reading_workspace.ts          |  7 ++++
+ .../ui/webui/aegis_agent/reading_workspace.cc | 34 +++++++++++++++++--
+ .../ui/webui/help/aegis_github_update.h       |  6 ++--
+ 3 files changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 5a8f9f806ee46d8db87fd1c111d84651c3a87f7e..358143f0556ead9fc998f01656c124cf66cf42dd 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -14,6 +14,7 @@ interface ReadingRecord {
+ interface ReadingState {
+   method?: string; translated?: boolean; limited?: boolean;
+   records?: ReadingRecord[]; revision?: string;
++  tabsTruncated?: boolean;
+   tabs?: Array<{id: number, title: string, url: string}>;
+   draft?: ReadingRecord; canTranslate?: boolean;
+   destination?: string; model?: string;
+@@ -445,6 +446,12 @@ export class ReadingWorkspace {
+       if (state.tabs) {
+         this.selected.clear();
+         element('tabs').replaceChildren();
++        if (state.tabsTruncated) {
++          element('tabs').append(node('p', packText(
++              '仅显示最近使用的 100 个网页。要选择其他网页，请先切换到该页，再回来刷新列表。',
++              'Showing the 100 most recently used pages. To include another page, switch to it, then return and refresh the list.',
++              '僅顯示最近使用的 100 個網頁。若要選擇其他網頁，請先切換到該頁，再回來重新整理清單。')));
++        }
+         for (const tab of state.tabs) {
+           const row = node('label');
+           const check = node('input');
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index a2f3668c1ed9b75c3ee7b888af687f423f921e66..8888b26dae82ef3568d4fe988c1207423ef7bab0 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -3,6 +3,7 @@
+ 
+ #include <algorithm>
+ #include <set>
++#include <tuple>
+ #include <utility>
+ 
+ #include "base/base64.h"
+@@ -538,10 +539,36 @@ void AegisReadingWorkspace::Dispatch(
+   }
+   if (op == "list") {
+     listed_tabs_.clear();
++    constexpr size_t kMaxListedTabs = 100;
++    const auto all_tabs = tabs->GetAllTabs();
++    std::vector<size_t> visible;
++    for (size_t i = 0; i < all_tabs.size(); ++i) {
++      auto* tab = all_tabs[i];
++      if (tab->GetProfile() == profile_ && AllowedUrl(tab->GetURL())) {
++        visible.push_back(i);
++      }
++    }
++
++    // 先按访问时间选取，避免最近打开的网页被左边的旧标签挤掉。
++    // 同一时刻优先靠后的标签。显示时仍按标签栏顺序排列。
++    const bool truncated = visible.size() > kMaxListedTabs;
++    if (truncated) {
++      auto* active = tabs->GetActiveTab();
++      const auto priority = [&](size_t i) {
++        auto* tab = all_tabs[i];
++        return std::tuple(tab == active, tab->GetLastActiveTime(), i);
++      };
++      std::nth_element(visible.begin(), visible.begin() + kMaxListedTabs,
++                       visible.end(), [&](size_t a, size_t b) {
++                         return priority(a) > priority(b);
++                       });
++      visible.resize(kMaxListedTabs);
++      std::ranges::sort(visible);
++    }
++
+     base::ListValue values;
+-    for (auto* tab : tabs->GetAllTabs()) {
+-      if (values.size() >= 100 || tab->GetProfile() != profile_ ||
+-          !AllowedUrl(tab->GetURL())) continue;
++    for (size_t i : visible) {
++      auto* tab = all_tabs[i];
+       const int id = tab->GetHandle().raw_value();
+       listed_tabs_.emplace(id, tab->GetURL());
+       values.Append(base::DictValue().Set("id", id)
+@@ -550,6 +577,7 @@ void AegisReadingWorkspace::Dispatch(
+               base::UTF16ToUTF8(tab->GetTitle()), 512)));
+     }
+     auto state = State();
++    state.Set("tabsTruncated", truncated);
+     state.Set("tabs", std::move(values));
+     Reply(std::move(callback), std::move(state));
+     return;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 4eae0da67fcfff2d48b43ad74ebf0e7124bcfc3a..f8a7e16a418a40bf308d59e7a20f230df2bb09b5 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.522";
+-inline constexpr unsigned kMacInstallSerial = 522;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (522)";
++inline constexpr char kProductVersion[] = "12.0.0.523";
++inline constexpr unsigned kMacInstallSerial = 523;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (523)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

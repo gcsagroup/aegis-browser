@@ -20,10 +20,10 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/grit/aegis_resources_map.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/common/referrer.h"
 #include "net/base/filename_util.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/resource/resource_bundle.h"
@@ -31,6 +31,7 @@
 namespace aegis {
 namespace {
 constexpr int kMarkdownMaximumBytes = 16 * 1024 * 1024;
+constexpr char kMarkdownPreviewURL[] = "chrome://aegis/markdown.html";
 
 // 在线原文需同时满足来源与响应类型约束，避免把以 .md 结尾的 HTML 当作文档。
 bool IsOnlineMarkdown(const GURL& url, std::string_view mime) {
@@ -673,6 +674,7 @@ void EnhancementTabHelper::DidFinishNavigation(
   if (!handle->IsInPrimaryMainFrame() || !handle->HasCommitted() ||
       handle->IsSameDocument())
     return;
+  markdown_delivered_ = false;
   menus_.clear();
   statuses_.clear();
   std::erase_if(bindings_, [](const auto& i) { return i.second.trial; });
@@ -689,8 +691,31 @@ GURL EnhancementTabHelper::MarkdownReaderURL() const {
   return GURL("chrome://aegis/markdown.html#tab=" + id_ + "&document=" +
               base::NumberToString(navigation_id_));
 }
+void EnhancementTabHelper::OpenMarkdownPreview(base::DictValue document) {
+  auto& controller = web_contents()->GetController();
+  if (controller.GetPendingEntry())
+    return;
+  // 原文已成功载入并通过权限检查。保留原文历史项会在后退时重复预览。
+  content::NavigationController::LoadURLParams params{GURL(kMarkdownPreviewURL)};
+  params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  params.should_replace_current_entry = true;
+  auto navigation = controller.LoadURLWithParams(params);
+  auto* entry = navigation ? navigation->GetNavigationEntry() : nullptr;
+  if (!entry)
+    return;
+  markdown_entry_id_ = entry->GetUniqueID();
+  markdown_ = std::move(document);
+}
+
 base::DictValue EnhancementTabHelper::TakeMarkdown() {
-  return std::move(markdown_);
+  // 刷新或前进可重新显示同一份快照。其他同名页面、手动预览和设置页
+  // 不能取得正文，也不能通过历史记录里的路径重新读取文件。
+  auto* entry = web_contents()->GetController().GetLastCommittedEntry();
+  if (!entry || entry->GetUniqueID() != markdown_entry_id_ ||
+      entry->GetURL() != GURL(kMarkdownPreviewURL) || markdown_delivered_)
+    return {};
+  markdown_delivered_ = true;
+  return markdown_.Clone();
 }
 void EnhancementTabHelper::ReadMarkdownFile(base::FilePath path,
                                             GURL source,
@@ -752,10 +777,7 @@ void EnhancementTabHelper::DidFinishLoad(content::RenderFrameHost* frame,
                   self->web_contents()->GetLastCommittedURL() != source ||
                   result.FindString("error"))
                 return;
-              self->markdown_ = std::move(result);
-              self->web_contents()->GetController().LoadURL(
-                  GURL("chrome://aegis/markdown.html"), content::Referrer(),
-                  ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+              self->OpenMarkdownPreview(std::move(result));
             },
             weak_.GetWeakPtr(), navigation_id_, url));
     return;
@@ -786,12 +808,9 @@ void EnhancementTabHelper::TryAutoPreviewMarkdown() {
                            result.FindDictByDottedPath("result.result.value");
                        if (!value || !value->FindString("text"))
                          return;
-                       self->markdown_ = value->Clone();
-                       self->markdown_.Set("local", false);
-                       self->web_contents()->GetController().LoadURL(
-                           GURL("chrome://aegis/markdown.html"),
-                           content::Referrer(),
-                           ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+                       auto document = value->Clone();
+                       document.Set("local", false);
+                       self->OpenMarkdownPreview(std::move(document));
                      },
                      weak_.GetWeakPtr(), url, navigation_id_));
 }

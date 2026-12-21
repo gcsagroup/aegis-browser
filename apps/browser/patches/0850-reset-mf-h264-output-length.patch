@@ -1,0 +1,52 @@
+From d561973355e59632cc1bf37943cfe511b39ed154 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:39:33 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=94=A8=E7=B3=BB=E7=BB=9F=20H.264=20?=
+ =?UTF-8?q?=E8=BE=93=E5=87=BA=E6=A0=B7=E6=9C=AC=E5=89=8D=E6=B8=85=E7=A9=BA?=
+ =?UTF-8?q?=E4=B8=8A=E4=B8=80=E5=B8=A7=E7=9A=84=E6=9C=89=E6=95=88=E9=95=BF?=
+ =?UTF-8?q?=E5=BA=A6=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20504?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ media/filters/win/media_foundation_h264_decoder.cc | 8 ++++++++
+ 2 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 5b32e6f67c65e7d6820d395194efa2408dfdd154..32e4212894795ed3ed79b0e9de396f6de3bf4473 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.503";
+-inline constexpr unsigned kMacInstallSerial = 503;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (503)";
++inline constexpr char kProductVersion[] = "12.0.0.504";
++inline constexpr unsigned kMacInstallSerial = 504;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (504)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/media/filters/win/media_foundation_h264_decoder.cc b/media/filters/win/media_foundation_h264_decoder.cc
+index 3c99ec713815e7d2d3875f6e669ad7e09610e2c6..d7096e16b243ca26185103100c982e32b8ff7315 100644
+--- a/media/filters/win/media_foundation_h264_decoder.cc
++++ b/media/filters/win/media_foundation_h264_decoder.cc
+@@ -159,6 +159,14 @@ class SystemH264Decoder final : public VideoDecoder {
+ 
+   bool ReceiveFrames() {
+     for (;;) {
++      // 复用调用方提供的样本时，上一帧的有效长度会导致下一帧写入失败。
++      if (sample_) {
++        ComPtr<IMFMediaBuffer> buffer;
++        if (FAILED(sample_->GetBufferByIndex(0, &buffer)) ||
++            FAILED(buffer->SetCurrentLength(0))) {
++          return false;
++        }
++      }
+       MFT_OUTPUT_DATA_BUFFER out = {};
+       out.pSample = sample_.Get();
+       DWORD status = 0;

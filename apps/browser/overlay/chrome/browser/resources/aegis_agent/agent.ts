@@ -609,10 +609,19 @@ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
 function renderResult(next: TaskSnapshot) {
   const partial = hasPartialResult(next);
   const scheduled = scheduledTaskStatus(next);
+  // 历史回执记录的是创建时的状态。删除监控后，以实时列表为准。
+  const ended = !scheduled && !partial && next.mode === 'automate' &&
+      next.state === 'completed' &&
+      (next.resultOutcome === 'monitoring' ||
+       (next.resultOutcome === 'completed' &&
+        next.plan?.steps.some(step => step.toolName === 'monitor.create')));
   const summary = scheduled && !partial ?
       loadTimeData.getString(
           scheduled === 'paused' ? 'automationPausedHelp' :
                                    'automationScheduledHelp') :
+      ended ? packText('此任务已结束，当前没有运行中的监控。',
+          'This task has ended and has no active monitors.',
+          '此任務已結束，目前沒有執行中的監控。') :
       next.resultSummary;
   const card = element('result-card');
   card.hidden = !summary && !partial;
@@ -763,7 +772,8 @@ async function reviewCurrentDownload() {
 
 function renderTimeline(next: TaskSnapshot) {
   const partial = hasPartialResult(next);
-  const finished = next.resultOutcome === 'completed';
+  const finished = next.resultOutcome === 'completed' ||
+      (next.mode === 'automate' && next.resultOutcome === 'monitoring');
   const scheduled = scheduledTaskStatus(next);
   const monitoring = Boolean(scheduled);
   const events = next.timeline;
@@ -953,7 +963,11 @@ function renderMonitors(monitors: MonitorSummary[], task?: TaskSnapshot|null) {
       const title = document.createElement('strong');
       title.textContent = humanStatus(current);
       const description = document.createElement('small');
-      description.textContent = current.goal;
+      // 只在展示时去掉浏览器附加的定时约束，保留原任务及授权范围。
+      description.textContent = current.mode === 'automate' ?
+          current.goal.replace(
+              /\n\nBrowser-owned schedule: monitor\.create must use interval_minutes=(\d+)\. The user selected this frequency; do not change it\. \[AEGIS_SCHEDULE_INTERVAL_MINUTES=\1\]$/u,
+              '') : current.goal;
       const open = document.createElement('button');
       open.type = 'button';
       open.disabled = busy;
@@ -1343,13 +1357,37 @@ function reportSettingsDraft() {
   parent.postMessage({type: 'aegis-settings-dirty', dirty}, 'chrome://settings');
 }
 function render(next: TaskSnapshot) {
+  // 推送和请求响应走不同通道。迟到的初始回执不能覆盖计划或单步审批。
+  // 独立设置页没有选中的任务。保存连接时附带的任务可能已经切换，
+  // 仍须回读当前配置和版本，以免下一次保存误报冲突。
+  if (!settingsMode && next.taskId && snapshot?.taskId === next.taskId) {
+    if (next.state === 'planning' && snapshot.state !== 'draft' &&
+        snapshot.state !== 'planning') {
+      return;
+    }
+    if (next.state === 'running') {
+      // 时间线只保留最近 50 条。长度相同时，旧回执的末条事件
+      // 已在当前状态之前出现，不能靠长度或系统时钟先后来判断。
+      const previous = snapshot.timeline;
+      const last = next.timeline.at(-1);
+      if (next.timeline.length < previous.length ||
+          (last && next.timeline.length === previous.length &&
+           snapshot.state !== 'running' &&
+           previous.slice(0, -1).some(event =>
+               event.timestamp === last.timestamp &&
+               event.title === last.title && event.detail === last.detail))) {
+        return;
+      }
+    }
+  }
   if (creatingTask) {
     // 新请求有自己的等待态；旧任务事件不能带回旧结果或时间线。
     next = {...next, taskId: '', state: '', plan: null, resultSummary: '',
       researchSaveAvailable: false, downloadEvidence: [],
       resultOutcome: '', resultSources: [], unfinishedItems: [], timeline: [],
       pendingApproval: null, undoAvailable: false, lastError: ''};
-  } else if (selectedTaskId !== null && next.taskId !== selectedTaskId) {
+  } else if (!settingsMode && selectedTaskId !== null &&
+             next.taskId !== selectedTaskId) {
     // 监控列表属于整个工作区；旧任务结果仍隔离，但删除旧监控也必须更新列表。
     renderMonitors(next.monitors, snapshot);
     if (snapshot) {
@@ -1475,9 +1513,10 @@ function render(next: TaskSnapshot) {
     const takeover = pendingApproval.requiresUserTakeover;
     element('approval-title').textContent = loadTimeData.getString(
         takeover ? 'takeoverReady' : 'waitingApproval');
-    element('approval-detail').textContent =
-        `${pendingApproval.toolName} · ${pendingApproval.origin} · ` +
-        humanRisk(pendingApproval.risk);
+    element('approval-detail').textContent = [
+      pendingApproval.toolName, pendingApproval.origin,
+      humanRisk(pendingApproval.risk),
+    ].filter(Boolean).join(' · ');
     const transfer = pendingApproval.isDataTransfer;
     element('approval-data-flow').hidden = !transfer;
     element('approval-data-flow').textContent = transfer ?
@@ -2478,6 +2517,9 @@ try {
   proxy = BrowserProxy.getInstance();
   bindActions();
   const reading = new ReadingWorkspace(proxy);
+  if (settingsSection === 'reading') void reading.initializePageMethod();
+  proxy.callbackRouter.onPageTranslation.addListener(
+      (active: boolean) => void reading.showPageTranslation(active));
   if (loadTimeData.getBoolean('isAndroid')) {
     initializeMobileAgentSettings(() => reading.refresh(), () => {
       activeView = 'reading'; renderView();
@@ -2490,7 +2532,8 @@ try {
   document.body.classList.remove('initializing');
   if (!settingsMode && launchParameters.get('view') === 'reading') {
     document.body.classList.add('reading-workspace-only');
-    activeView = 'reading'; renderView(); void reading.refresh();
+    activeView = 'reading'; renderView();
+    void reading.refresh(Number(launchParameters.get('translate-tab')));
     const reportHeight = () => { parent.postMessage({type: 'aegis-workspace-height', height: main.getBoundingClientRect().height + 32}, 'chrome://aegis'); };
     new ResizeObserver(reportHeight).observe(main); reportHeight();
   }

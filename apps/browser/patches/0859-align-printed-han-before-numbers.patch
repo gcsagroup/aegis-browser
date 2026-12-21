@@ -1,0 +1,115 @@
+From 0ca60abbff0c7bf7dffaeb3a39384ebc8963e04a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:32:32 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AF=B9=E9=BD=90=E6=9C=AB=E5=B0=BE=E5=B8=A6?=
+ =?UTF-8?q?=E6=95=B0=E5=AD=97=E7=9A=84=E6=B1=89=E5=AD=97=E5=B9=B6=E6=A0=A1?=
+ =?UTF-8?q?=E5=AF=B9=E7=9B=B8=E9=82=BB=E7=AC=94=E7=94=BB=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20512?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/offline_ocr.js | 37 +++++++++++++------
+ .../ui/webui/help/aegis_github_update.h       |  6 +--
+ 2 files changed, 29 insertions(+), 14 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 7a923a94a1014619b14c8a62af699a1e1df5eede..00ffe252d28e4f9e49b869b4f3243cd65486ce1a 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -56,7 +56,7 @@ function shape(pixels, width, left, right) {
+   return result;
+ }
+ 
+-function spans(pixels, width, count) {
++function spans(pixels, width, count, digits = 0) {
+   const runs = [];
+   for (let x = 0; x < width; ++x) {
+     let i = x;
+@@ -66,6 +66,9 @@ function spans(pixels, width, count) {
+     else runs.push([x, x + 1]);
+   }
+   if (runs.length < count || runs.length > count * 3 + 16) return [];
++  // 末尾的数字比汉字窄。先按首轮字数保留它们，避免将两个数字当作左右偏旁。
++  const suffix = digits ? runs.splice(-digits) : [];
++  count -= digits;
+   // 偏旁之间也可能有空列，优先合并宽度较小且相邻的笔画。
+   while (runs.length > count) {
+     let best = Infinity, split = 0;
+@@ -76,7 +79,7 @@ function spans(pixels, width, count) {
+     runs[split - 1][1] = runs[split][1];
+     runs.splice(split, 1);
+   }
+-  return runs;
++  return runs.concat(suffix);
+ }
+ 
+ async function compareScripts(image, data, simplified, traditional) {
+@@ -109,28 +112,40 @@ async function compareScripts(image, data, simplified, traditional) {
+       const n = row++;
+       const [x, y, w, h] = rows[n].split('\t').slice(6, 10).map(Number);
+       const chars = s => Array.from(s.replace(/\s/g, ''));
+-      const [base, a, b] = [line, variants[0][n], variants[1][n]].map(chars);
++      const base = chars(line);
++      // 复核时数字可能被读成多个符号。只对齐到最后一个汉字。
++      const [a, b] = variants.map(lines => chars(lines[n].replace(/[^\p{Script=Han}]+$/u, '')));
++      const end = chars(line.replace(/[^\p{Script=Han}]+$/u, '')).length;
+       if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 ||
+           x + w > bitmap.width || y + h > bitmap.height ||
+-          a.length !== b.length || base.length !== a.length || base.length > 160 ||
++          a.length !== b.length || end !== a.length || base.length > 160 ||
+           h < 16 || h > 200 || w > 8192 || w <= 0 || !/\p{Script=Han}/u.test(line)) return line;
+       canvas.width = w;
+       canvas.height = h;
+       ctx.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
+       const pixels = ink(ctx, w, h);
+       if (!pixels) return line;
+-      const boxes = spans(pixels, w, base.length);
++      const boxes = spans(pixels, w, base.length, line.match(/\d+$/)?.[0].length);
+       if (!boxes.length) return line;
+-      let i = -1;
+-      return line.replace(/\S/gu, c => {
+-        ++i;
++      const votes = base.map((c, i) => {
+         const [left, right] = boxes[i];
+-        if (right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
+-            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return c;
++        if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
++            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return 0;
+         const input = shape(pixels, w, left, right);
+         const score = model => model?.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
+         const s = score(glyph(a[i])), t = score(glyph(b[i]));
+-        return s < t * .95 ? a[i] : t < s * .95 ? b[i] : c;
++        return (t - s) / (t + s) || 0;
++      });
++      let i = -1;
++      return line.replace(/\S/gu, c => {
++        ++i;
++        if (!votes[i]) return c;
++        // 相邻异体字可辅助分辨细小笔画。遇到空隙或无分歧的字即停止，
++        // 每个邻字的权重小于本字的一半，不把整行套用为同一种字形。
++        const nearby = k => votes[k] &&
++            boxes[Math.max(i, k)][0] - boxes[Math.min(i, k)][1] < h * .3 ? votes[k] : 0;
++        const vote = votes[i] + .4 * (nearby(i - 1) + nearby(i + 1));
++        return vote > .05 ? a[i] : vote < -.05 ? b[i] : c;
+       });
+     });
+   } finally {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 45163dcdf496d8f4f9da520b480477de01f43b89..33e7b5b02911d5368a117750cbd81a05f5faf5d9 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.511";
+-inline constexpr unsigned kMacInstallSerial = 511;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (511)";
++inline constexpr char kProductVersion[] = "12.0.0.512";
++inline constexpr unsigned kMacInstallSerial = 512;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (512)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

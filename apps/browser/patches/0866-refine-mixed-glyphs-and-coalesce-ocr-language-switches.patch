@@ -1,0 +1,320 @@
+From ea0c0c5378327fd59e35857850a61cfa839bb9e9 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:25:23 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=94=B9=E8=BF=9B=E8=BF=9E=E7=BB=AD=E6=B7=B7?=
+ =?UTF-8?q?=E6=8E=92=E5=AD=97=E5=BD=A2=E5=A4=8D=E6=A0=B8=E5=92=8C=E5=88=87?=
+ =?UTF-8?q?=E6=8D=A2=E8=AF=86=E5=88=AB=E8=AF=AD=E8=A8=80=E7=9A=84=E5=93=8D?=
+ =?UTF-8?q?=E5=BA=94=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20518?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/capture.js     |  52 ++++++--
+ chrome/browser/resources/aegis/offline_ocr.js | 117 ++++++++++++++++--
+ .../ui/webui/help/aegis_github_update.h       |   6 +-
+ 3 files changed, 152 insertions(+), 23 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 306d4e05ee7777e899bcbf6bbdfb43a25cde207a..8c4b9bb4400f1418464691b466ccd974750790ef 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -51,10 +51,21 @@ let masking = false;
+ let imageRevision = 0;
+ let localRequest = 0;
+ let cancelOffline;
++let offlineImage;
++let languageTimer;
++function cancelLocalRecognition() {
++  ++localRequest;
++  if (languageTimer !== undefined) {
++    clearTimeout(languageTimer);
++    languageTimer = undefined;
++  }
++  cancelOffline?.();
++}
+ const masks = [];
+ function invalidateResults() {
+   ++imageRevision;
+-  cancelOffline?.();
++  cancelLocalRecognition();
++  offlineImage = undefined;
+   requestImage = undefined;
+   setText('');
+ }
+@@ -153,20 +164,28 @@ function setText(text) {
+ async function localRecognition() {
+   if (remoteBusy) return;
+   const revision = imageRevision;
+-  const attempt = ++localRequest;
++  cancelLocalRecognition();
++  const attempt = localRequest;
+   const stale = () => remoteStarted || attempt !== localRequest || revision !== imageRevision;
+-  cancelOffline?.();
+   remoteStarted = false;
+   status('local');
+   try {
+-    const image = await capturePNG(true, true);
++    const image = offlineImage ?? await capturePNG(true, true);
+     if (stale()) return;
+     if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
+-    const encoded = await base64Image(image);
+-    if (stale()) return;
+-    const native = await sendWithPromise('aegisCaptureLocalOCR', encoded);
+-    if (stale()) return;
+-    const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
++    // 语言选择器只在本机系统识别已切换到离线字库后显示。
++    // 同一选区只生成一次本机图片，不重复编码或再次请求系统识别。
++    let result;
++    if ($('ocr-script').hidden) {
++      const encoded = await base64Image(image);
++      if (stale()) return;
++      result = await sendWithPromise('aegisCaptureLocalOCR', encoded);
++      if (stale()) return;
++    }
++    if (!result?.available) {
++      offlineImage = image;
++      result = {available: true, text: await recognizeOffline(image)};
++    }
+     if (stale()) return;
+     if (result.text) setText(result.text);
+     status(result.text ? '' : result.available ? 'empty' : 'noLocal');
+@@ -260,11 +279,19 @@ function addEvents() {
+     renderMasks();
+     invalidateResults();
+   };
+-  $('ocr-script').onchange = () => {
++  // 先清除旧结果，连续按键时只为最后选择的字库启动识别线程。
++  const picker = $('ocr-script');
++  picker.oninput = picker.onchange = () => {
+     if (remoteBusy) return;
++    cancelLocalRecognition();
+     setText('');
+-    void localRecognition();
++    status('local');
++    languageTimer = setTimeout(localRecognition, 140);
+   };
++  window.addEventListener('pagehide', () => {
++    cancelLocalRecognition();
++    offlineImage = undefined;
++  });
+   $('local-retry').onclick = localRecognition;
+   $('reset').onclick = () => {
+     endDrag();
+@@ -403,7 +430,8 @@ function addEvents() {
+     remoteBusy = true;
+     $('ocr-script').disabled = true;
+     remoteStarted = true;
+-    cancelOffline?.();
++    cancelLocalRecognition();
++    offlineImage = undefined;
+     $('server').disabled = true;
+     status('sending');
+     try {
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index f37e2884f624d907b73e031d92dbdca7265b7917..3710f00988d2158e249d3951dd482e76eae6edb6 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -12,7 +12,7 @@ if (globalThis.trustedTypes) {
+ }
+ 
+ // 只处理能逐字对齐的印刷文字。切分不准时保留原识别结果。
+-function ink(context, width, height) {
++function ink(context, width, height, smooth = false) {
+   const {data} = context.getImageData(0, 0, width, height);
+   const pixels = new Uint8Array(width * height);
+   let min = 255, max = 0, total = 0;
+@@ -26,7 +26,11 @@ function ink(context, width, height) {
+   if (max - min < 64) return;
+   const mid = (min + max) / 2;
+   const light = total > mid * width * 2;
+-  return pixels.map(p => (p < mid) === light ? 1 : 0);
++  if (!smooth) return pixels.map(p => (p < mid) === light ? 1 : 0);
++  return pixels.map(p => {
++    const strength = (light ? max - p : p - min) / (max - min);
++    return strength <= .2 ? 0 : 255 * strength;
++  });
+ }
+ 
+ // 将字形归一为 12 × 12 的笔画密度，再统计每行、每列跨过的笔画数。
+@@ -56,6 +60,38 @@ function shape(pixels, width, left, right) {
+   return result;
+ }
+ 
++// 按灰度分配到最近的四个格点，归一化笔画密度，降低字号、粗细和起笔位置对字形比较的影响。
++function density(pixels, width, left, right) {
++  let top = pixels.length, bottom = 0;
++  for (let y = 0; y < pixels.length / width; ++y) {
++    for (let x = left; x < right; ++x) {
++      if (!pixels[y * width + x]) continue;
++      top = Math.min(top, y);
++      bottom = y + 1;
++    }
++  }
++  const side = 12;
++  const result = new Float32Array(side * side);
++  const sx = (side - 1) / (right - left);
++  const sy = (side - 1) / (bottom - top);
++  for (let y = top; y < bottom; ++y) {
++    const fy = (y - top + .5) * sy;
++    const row = Math.floor(fy), dy = fy - row;
++    for (let x = left; x < right; ++x) {
++      if (!pixels[y * width + x]) continue;
++      const fx = (x - left + .5) * sx;
++      const col = Math.floor(fx), dx = fx - col;
++      const i = row * side + col;
++      const weight = pixels[y * width + x] / 255;
++      result[i] += (1 - dy) * (1 - dx) * weight;
++      result[i + 1] += (1 - dy) * dx * weight;
++      result[i + side] += dy * (1 - dx) * weight;
++      result[i + side + 1] += dy * dx * weight;
++    }
++  }
++  const norm = Math.sqrt(result.reduce((sum, d) => sum + d * d, 0));
++  return result.map(d => d / norm);
++}
+ function spans(pixels, width, count, digits = 0) {
+   const runs = [];
+   for (let x = 0; x < width; ++x) {
+@@ -99,19 +135,21 @@ function blankGap(ctx, width, height, start, end) {
+   return true;
+ }
+ 
+-async function compareScripts(image, data, simplified, traditional) {
++async function compareScripts(image, data, simplified, traditional, reduced) {
+   const rows = data.tsv.split('\n').filter(row => row.startsWith('4\t'));
+   const lines = data.text.trim().split(/\n+/);
++  const chars = s => Array.from(s.replace(/\s/g, ''));
+   const variants = [simplified, traditional].map(s => s.trim().split(/\n+/));
+   if ([rows, ...variants].some(a => a.length !== lines.length)) return data.text;
++  const extra = reduced?.trim().split(/\n+/);
+   const bitmap = await createImageBitmap(image);
+   const canvas = document.createElement('canvas');
+   const ctx = canvas.getContext('2d', {willReadFrequently: true});
+   const fonts = ['"Microsoft YaHei", "Heiti SC", sans-serif',
+                  'SimSun, "Songti SC", serif', 'SimHei, "PingFang SC", sans-serif'];
+   const models = new Map();
+-  function glyph(c, font, size) {
+-    const key = size + font + c;
++  function glyph(c, font, size, smooth = false) {
++    const key = (smooth ? 'smooth' : '') + size + font + c;
+     if (!models.has(key)) {
+       canvas.width = canvas.height = 64;
+       ctx.fillStyle = 'white';
+@@ -119,19 +157,56 @@ async function compareScripts(image, data, simplified, traditional) {
+       ctx.fillStyle = 'black';
+       ctx.font = size + 'px ' + font;
+       ctx.fillText(c, 6, 48);
+-      const pixels = ink(ctx, 64, 64);
++      const pixels = ink(ctx, 64, 64, smooth);
+       if (!pixels) return;
+       const [span] = spans(pixels, 64, 1);
+-      if (span) models.set(key, shape(pixels, 64, ...span));
++      if (span) models.set(key, (smooth ? density : shape)(pixels, 64, ...span));
+     }
+     return models.get(key);
+   }
++  // 连续等宽的汉字可能在词内切换简繁。直接按原字笔画决定，
++  // 不让相邻字符的字库倾向覆盖它；带数字、标点或不等宽的行仍走保守路径。
++  function matchRun(line, n, pixels, w, boxes, a, b, end) {
++    const small = extra?.length === lines.length ?
++        chars(extra[n].replace(/[^\p{Script=Han}]+$/u, '')) : [];
++    const pitch = (boxes[end - 1][0] - boxes[0][0]) / (end - 1);
++    const size = Math.min(48, Math.max(16, Math.round(pitch)));
++    const sizes = new Set([size, size - 1, size + 1, size - 2, size + 2, 36, 48]);
++    let i = -1;
++    return line.replace(/\S/gu, c => {
++      ++i;
++      const [left, right] = boxes[i];
++      const options = new Set([c]);
++      for (const alt of [a, b, small]) {
++        if (alt.length === end && /^\p{Script=Han}$/u.test(alt[i])) options.add(alt[i]);
++      }
++      // 分词多出一个字时，仅允许前半段且笔画高度吻合的候选。
++      const split = a.length === end + 1 ? a : b.length === end + 1 ? b : null;
++      if (split && i < end / 2 && /^\p{Script=Han}$/u.test(split[i])) options.add(split[i]);
++      if (options.size === 1) return c;
++      const input = density(pixels, w, left, right);
++      const ranked = Array.from(options, letter => {
++        let score = Infinity;
++        for (const family of fonts) {
++          for (const px of sizes) {
++            const model = glyph(letter, family, px, true);
++            if (!model) continue;
++            const distance = model.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
++            score = Math.min(score, distance);
++          }
++        }
++        return {letter, score};
++      }).sort((x, y) => x.score - y.score);
++      const [best, next] = ranked;
++      const margin = split && best.letter === split[i] ? .6 : .94;
++      return best.score < next.score * margin ? best.letter : c;
++    });
++  }
+   let row = 0;
+   try {
+     return data.text.trim().replace(/[^\n]+/g, line => {
+       const n = row++;
+       const [x, y, w, h] = rows[n].split('\t').slice(6, 10).map(Number);
+-      const chars = s => Array.from(s.replace(/\s/g, ''));
+       const base = chars(line);
+       // 复核时数字可能被读成多个符号。只对齐到最后一个汉字。
+       const [a, b] = variants.map(lines => chars(lines[n].replace(/[^\p{Script=Han}]+$/u, '')));
+@@ -142,6 +217,15 @@ async function compareScripts(image, data, simplified, traditional) {
+       canvas.width = w;
+       canvas.height = h;
+       ctx.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
++      if (h >= 26 && end > 1 && base.every(c => /^\p{Script=Han}$/u.test(c)) &&
++          (a.length === end || b.length === end)) {
++        const smooth = ink(ctx, w, h, true);
++        const cells = smooth && spans(smooth, w, end);
++        if (cells?.length && cells.every(([l, r], i) => r - l >= h * .55 && r - l <= h * 1.3 &&
++            (!i || l - cells[i - 1][1] < h * .3))) {
++          return matchRun(line, n, smooth, w, cells, a, b, end);
++        }
++      }
+       const pixels = ink(ctx, w, h);
+       if (!pixels) return line;
+       let boxes = spans(pixels, w, base.length, line.match(/\d+$/)?.[0].length);
+@@ -224,6 +308,23 @@ async function checkMixed(worker, image, data) {
+     const result = await worker.recognize(image);
+     results.push(result.data.text);
+   }
++  // 大号繁体字的细笔画有时会粘连。取一份缩小的候选，仍然在原图上决定每个字。
++  const lines = data.text.trim().split(/\n+/);
++  const rows = data.tsv.split('\n').filter(row => row.startsWith('4\t'));
++  if (rows.length === lines.length && rows.some((row, i) =>
++      Number(row.split('\t')[9]) >= 26 && /^\p{Script=Han}{2,160}$/u.test(lines[i].replace(/\s/g, '')))) {
++    const bitmap = await createImageBitmap(image);
++    try {
++      const canvas = document.createElement('canvas');
++      canvas.width = Math.round(bitmap.width * .75);
++      canvas.height = Math.round(bitmap.height * .75);
++      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
++      const small = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
++      if (small) results.push((await worker.recognize(small)).data.text);
++    } finally {
++      bitmap.close();
++    }
++  }
+   return compareScripts(image, data, ...results);
+ }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 70f1cf1b5c2231d9bc41ae0ea3afcefb0d8b86b8..d53384ed1a5ec869d0d3953f0b11d645e35490e2 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.517";
+-inline constexpr unsigned kMacInstallSerial = 517;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (517)";
++inline constexpr char kProductVersion[] = "12.0.0.518";
++inline constexpr unsigned kMacInstallSerial = 518;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (518)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,59 @@
+From 716b5b483fc7f617c89cc84e2ccc3ee81a7cd433 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:00:49 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=8F=AA=E7=BB=93=E6=9D=9F=E5=8E=9F=E7=AA=97?=
+ =?UTF-8?q?=E5=8F=A3=E7=9A=84=E8=AE=BE=E7=BD=AE=E6=A0=88=E4=BB=A5=E6=98=BE?=
+ =?UTF-8?q?=E7=A4=BA=E9=A6=96=E5=BC=A0=E5=88=86=E5=B1=8F=E6=A0=87=E7=AD=BE?=
+ =?UTF-8?q?=EF=BC=8C=E6=9B=B4=E6=96=B0=E6=9E=84=E5=BB=BA=E5=8F=B7=E8=87=B3?=
+ =?UTF-8?q?=20489?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chromium/chrome/browser/settings/AegisSettings.java  | 9 ++++++++-
+ chrome/browser/ui/webui/help/aegis_github_update.h       | 4 ++--
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index cea422bcd7b104df35748875f61f79295664532b..bea5d1f42d0eaf71ba6cf4eeeed0828d290cf758 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -19,6 +19,7 @@ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+ 
++import org.chromium.base.ApplicationStatus;
+ import org.chromium.base.TerminationStatus;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+@@ -205,7 +206,13 @@ public final class AegisSettings extends Fragment
+                     Toast.makeText(other, message[AegisSettingsCatalog.language(other)],
+                             Toast.LENGTH_LONG).show();
+                 }, NewWindowAppSource.SETTINGS);
+-        activity.finishSettings();
++        // 设置主菜单和阅读详情各自可能持有一个活动，只关闭原任务中的设置页。
++        for (var current : ApplicationStatus.getRunningActivities()) {
++            if (current instanceof SettingsActivity page
++                    && page.getTaskId() == browser.getTaskId() && !page.isFinishing()) {
++                page.finishSettings();
++            }
++        }
+         return "";
+     }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index cf9fe69335836d2aca74be0feba5bff9b478e466..dbda442c1a6901c7fc9a7de61997fd4aad7aa956 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.488";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (488)";
++inline constexpr char kProductVersion[] = "12.0.0.489";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (489)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

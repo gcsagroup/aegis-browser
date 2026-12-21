@@ -27,7 +27,7 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# 视频由 Windows 图形驱动提供，AAC 交给 Media Foundation。
+# H.264 优先使用图形驱动，缺少硬解时使用系统 Media Foundation。AAC 也使用该系统组件。
 # 保留 Chromium 的开放格式，不打包 H.264/AAC 软件解码器或 OpenH264。
 proprietary_codecs = true
 ffmpeg_branding = "Chromium"

@@ -55,6 +55,7 @@
 #include "chrome/browser/apps/platform_apps/app_load_service.h"
 #include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
 #include "chrome/browser/browser_features.h"
+#include "chrome/browser/aegis/reading_translation.h"
 #include "chrome/browser/aegis/webpage_capture.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/context_hub/context_hub_service.h"
@@ -769,13 +770,15 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
        {IDC_CONTENT_CONTEXT_INDIGO, 174},
        {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 175},
        {IDC_AEGIS_MARKDOWN, 176},
+       {IDC_CONTENT_CONTEXT_RECOGNIZE_IMAGE, 177},
+       {aegis::kTranslateInReading, 178},
        // To add new items:
        //   - Add one more line above this comment block, using the UMA value
        //     from the line below this comment block.
        //   - Increment the UMA value in that latter line.
        //   - Add the new item to the RenderViewContextMenuItem enum in
        //     tools/metrics/histograms/metadata/ui/enums.xml.
-       {kUmaMaxValueKey, 177}});
+       {kUmaMaxValueKey, 179}});
   // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
 
   // LINT.IfChange(ContextMenuOptionDesktop)
@@ -819,13 +822,15 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
        {IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT, 35},
        {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 36},
        {IDC_CONTENT_CONTEXT_INDIGO, 37},
+       {IDC_CONTENT_CONTEXT_RECOGNIZE_IMAGE, 38},
+       {aegis::kTranslateInReading, 39},
        // To add new items:
        //   - Add one more line above this comment block, using the UMA value
        //     from the line below this comment block.
        //   - Increment the UMA value in that latter line.
        //   - Add the new item to the ContextMenuOptionDesktop enum in
        //     tools/metrics/histograms/metadata/ui/enums.xml.
-       {kUmaMaxValueKey, 38}});
+       {kUmaMaxValueKey, 40}});
   // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:ContextMenuOptionDesktop)
 
   switch (type) {
@@ -1422,6 +1427,13 @@ void RenderViewContextMenu::InitMenu() {
                                       params_.selection_text.empty() &&
                                       !params_.is_editable;
     AppendPageItems();
+    if (params_.selection_text.empty() && !params_.is_editable &&
+        IsCommandIdEnabled(aegis::kTranslateInReading)) {
+      const auto index = menu_model_.GetIndexOfCommandId(IDC_CONTENT_CONTEXT_TRANSLATE);
+      menu_model_.InsertItemAt(index.value_or(menu_model_.GetItemCount()),
+          aegis::kTranslateInReading, base::UTF8ToUTF16(LocalizedAegisText(
+              "Translate this page…", "翻译此页…", "翻譯此頁…")));
+    }
   }
 
   if (content_type_->SupportsGroup(ContextMenuContentType::ITEM_GROUP_LINK)) {
@@ -3044,7 +3056,8 @@ void RenderViewContextMenu::AppendTranslateItem() {
       IDC_CONTENT_CONTEXT_TRANSLATE,
       l10n_util::GetStringFUTF16(
           IDS_CONTENT_CONTEXT_TRANSLATE,
-          GetTargetLanguageDisplayName(/*is_full_page_translation=*/true)),
+          GetTargetLanguageDisplayName(/*is_full_page_translation=*/true)) +
+          u" (Google)",
       ui::ImageModel::FromVectorIcon(vector_icons::kGTranslateIcon,
                                      ui::kColorMenuIcon, kTabMenuIconSize));
 }
@@ -3892,6 +3905,9 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
     case IDC_CONTENT_CONTEXT_RESTART_PACKAGED_APP:
       return IsDevCommandEnabled(id);
 
+    case aegis::kTranslateInReading:
+      return navigation_allowed && GetBrowser() &&
+             aegis::CanTranslateInReading(source_web_contents_);
     case IDC_CONTENT_CONTEXT_TRANSLATE:
       return navigation_allowed && IsTranslateEnabled();
 
@@ -4188,7 +4204,8 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
 }
 
 bool RenderViewContextMenu::IsCommandIdVisible(int id) const {
-  if (id == IDC_AEGIS_MARKDOWN || id == IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT) {
+  if (id == aegis::kTranslateInReading || id == IDC_AEGIS_MARKDOWN ||
+      id == IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT) {
     return true;
   }
   if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
@@ -4243,6 +4260,11 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
   }
 
   switch (id) {
+    case aegis::kTranslateInReading:
+      if (IsCommandIdEnabled(id)) {
+        aegis::TranslateInReading(source_web_contents_);
+      }
+      break;
     case IDC_AEGIS_MARKDOWN: {
       const GURL reader = MarkdownReaderForContext(source_web_contents_,
                                                    GetRenderFrameHost(), params_);

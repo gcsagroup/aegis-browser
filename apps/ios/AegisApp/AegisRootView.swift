@@ -265,6 +265,9 @@ struct AegisRootView: View {
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
         case .reading: ReadingLibraryView()
+        case let .pageTranslation(preview): PageTranslationView(preview: preview)
+        case let .readingTranslation(record): ReadingEditor(record: record, translationFirst: true)
+        case .assistantTranslation: PageAssistantView(startWithTranslation: true).presentationDragIndicator(.visible)
         case let .filePreview(item): FilePreviewView(item: item)
         case let .markdown(document): MarkdownReaderView(initial: document)
         case .windows: BrowserWindowsView()
@@ -394,6 +397,7 @@ final class BrowserInputOwner: ObservableObject {
 }
 
 private struct BrowserPane: View {
+    @EnvironmentObject private var settings: BrowserSettings
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @EnvironmentObject private var browser: BrowserSession
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -517,6 +521,58 @@ private struct BrowserPane: View {
         captureTask?.cancel()
         captureTask = nil
         presentation.invalidate(where: \.isPageCaptureOrShare)
+    }
+
+    @ViewBuilder private var translationAction: some View {
+        if tab.hasPageTranslation {
+            Button(interfaceText("还原原文"), systemImage: "arrow.uturn.backward") {
+                translatePage(.inline)
+            }.accessibilityIdentifier("restore-page-translation")
+        } else if settings.pageTranslationMethod == .ask {
+            Menu {
+                Button(PageTranslationMethod.inline.title, systemImage: "translate") { translatePage(.inline) }
+                    .accessibilityIdentifier("translate-in-place")
+                Button(PageTranslationMethod.reader.title, systemImage: "book") { translatePage(.reader) }
+                    .accessibilityIdentifier("translate-in-reader")
+                Button(PageTranslationMethod.assistant.title, systemImage: "sparkles") { translatePage(.assistant) }
+                    .disabled(!browser.agentIsAvailable)
+                    .accessibilityIdentifier("translate-in-assistant")
+            } label: { Label(interfaceText("翻译网页"), systemImage: "translate") }
+            .accessibilityIdentifier("translate-page")
+        } else {
+            Button(interfaceText("翻译网页"), systemImage: "translate") { translatePage(settings.pageTranslationMethod) }
+                .disabled(settings.pageTranslationMethod == .assistant && !browser.agentIsAvailable)
+                .accessibilityIdentifier("translate-page")
+        }
+    }
+
+    private func translatePage(_ method: PageTranslationMethod) {
+        guard captureTask == nil else { return }
+        let profile = browser.profile
+        captureTask = Task {
+            defer { if !Task.isCancelled { captureTask = nil } }
+            do {
+                let route: BrowserPresentationCoordinator.Route
+                switch method {
+                case .inline:
+                    if tab.hasPageTranslation { try await tab.restorePageTranslation(); return }
+                    let page = try await tab.pageTranslation(privateReadConfirmed: profile.isPrivate)
+                    route = .pageTranslation(try PageTranslationPreview(page: page, configuration: settings.model))
+                case .reader:
+                    let snapshot = try await tab.snapshot(privateReadConfirmed: profile.isPrivate)
+                    route = .readingTranslation(ReadingLibrary.fromSnapshot(snapshot))
+                case .assistant:
+                    guard browser.agentIsAvailable else { return }
+                    route = .assistantTranslation
+                case .ask: return
+                }
+                guard !Task.isCancelled, scenePhase == .active, browser.profile == profile, browser.activeTab === tab else { return }
+                presentation.request(route)
+            } catch {
+                guard !Task.isCancelled, scenePhase == .active, browser.profile == profile else { return }
+                presentation.request(.inputError(.error(error)))
+            }
+        }
     }
 
     private func capturePage(visibleOnly: Bool) {
@@ -714,6 +770,10 @@ private struct BrowserPane: View {
                     .accessibilityIdentifier("open-local-file")
                 Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
                     .accessibilityIdentifier("reading-library-button")
+                if let scheme = tab.url?.scheme, ["http", "https"].contains(scheme) {
+                    translationAction
+                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                }
             }
             Menu {
                 Button(browser.bookmarkIsActive ? "移除收藏" : "添加收藏", systemImage: browser.bookmarkIsActive ? "star.fill" : "star") {

@@ -5360,6 +5360,21 @@ void NavigationRequest::OnResponseStarted(
   response_head_ = std::move(response_head);
   response_body_ = std::move(response_body);
 
+  // 未声明字符集的顶层 Markdown 文档按 UTF-8 读取，避免跟随界面语言
+  // 误用本地旧编码。只有路径带 Markdown 后缀的纯文本才使用这条规则。
+  if (!is_download && IsInPrimaryMainFrame() && GetURL().SchemeIsHTTPOrHTTPS() &&
+      response_head_->charset.empty()) {
+    const auto& mime = response_head_->mime_type;
+    const auto path = GetURL().path();
+    if (mime == "text/markdown" || mime == "text/x-markdown" ||
+        (mime == "text/plain" &&
+         (base::EndsWith(path, ".md", base::CompareCase::INSENSITIVE_ASCII) ||
+          base::EndsWith(path, ".markdown",
+                         base::CompareCase::INSENSITIVE_ASCII)))) {
+      response_head_->charset = "utf-8";
+    }
+  }
+
   // If the navigation is activating a prefetched response, and the response
   // contains a valid same-origin activation beacon endpoint, we record it to
   // send the beacon when the navigation commits.

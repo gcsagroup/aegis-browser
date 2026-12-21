@@ -1,0 +1,130 @@
+From 1784cd025f7982736738a967889100d53050297c Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:11:16 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=91=98=E8=A6=81=E6=8E=92?=
+ =?UTF-8?q?=E9=99=A4=E8=84=9A=E6=9C=AC=E3=80=81=E9=9A=90=E8=97=8F=E5=86=85?=
+ =?UTF-8?q?=E5=AE=B9=E5=92=8C=E8=A1=A8=E5=8D=95=E5=B9=B6=E7=BB=9F=E4=B8=80?=
+ =?UTF-8?q?=E6=AD=A3=E6=96=87=E8=AE=A1=E6=95=B0=EF=BC=8C=E6=9E=84=E5=BB=BA?=
+ =?UTF-8?q?=20463?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_service.cc         |  8 +++-
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../renderer/chrome_render_frame_observer.cc  | 46 ++++++++++++++++++-
+ 3 files changed, 53 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 9f639461a36a0a3b2594e3ccc3ececdfa3c13822..e06ea966f5e82dfba1a5d36363f96d4ac3942f9e 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -19,6 +19,7 @@
+ #include "base/notreached.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "base/unguessable_token.h"
+ #include "base/values.h"
+@@ -1818,7 +1819,9 @@ std::vector<std::string> StringList(const base::DictValue& dict,
+ 
+ void AttachLocalProvenance(SummarizeResult* result,
+                            const PageSnapshot& snapshot) {
+-  result->chars_in = static_cast<int>(snapshot.text_sample.size());
++  // 与预览页的 String.length 使用相同的正文范围和 UTF-16 单位。
++  result->chars_in =
++      static_cast<int>(base::UTF8ToUTF16(snapshot.text_sample).size());
+   result->stayed_on_device = true;
+   if (result->destination.empty()) {
+     result->destination = "local";
+@@ -1939,7 +1942,8 @@ std::optional<std::string> AegisService::SummarizePreparedPage(
+     return std::nullopt;
+   }
+ 
+-  heuristic.chars_sent = static_cast<int>(prompt->user.size());
++  heuristic.chars_sent = static_cast<int>(
++      base::UTF8ToUTF16(prepared.snapshot.text_sample).size());
+   heuristic.destination = base_url;
+   heuristic.stayed_on_device = local;
+   return model_client_->Chat(
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index ff20278369ffaa67463a41be578c836a308687e4..9238cee6ef49fbe528e578b59b8c3d806de8943b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.461";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (461)";
++inline constexpr char kProductVersion[] = "12.0.0.463";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (463)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
+index df4d5d449c75d133137f7b30018d2a5c86d00d29..d1f299e4263ad606d3d3d2b31bf14b32e2c1f1d6 100644
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -676,6 +676,50 @@ void ChromeRenderFrameObserver::GetMediaFeedURL(
+   std::move(callback).Run(MediaFeeds::GetMediaFeedURL(render_frame()));
+ }
+ 
++namespace {
++
++// 只读取主文档正文，不把脚本源码、隐藏内容、编辑区和表单值带入摘要。
++// 限制遍历工作量，并在转换文本节点前截断，避免复制超长字符串。
++std::string AegisPageText(const WebElement& body) {
++  constexpr size_t kMaxLength = 2048;
++  constexpr size_t kMaxNodes = 4096;
++  std::u16string text;
++  WebNode node = body;
++  for (size_t i = 0; i < kMaxNodes && node && text.size() < kMaxLength; ++i) {
++    if (node.IsElementNode()) {
++      WebElement element = node.To<WebElement>();
++      const std::string tag = base::ToLowerASCII(element.TagName().Utf8());
++      if (tag == "script" || tag == "style" || tag == "noscript" ||
++          tag == "template" || tag == "iframe" || tag == "object" ||
++          element.IsFormControlElement() || element.HasAttribute("hidden") ||
++          element.IsContentEditable() || element.IsInUserAgentShadowRoot() ||
++          element.GetComputedValue("display").Utf8() == "none" ||
++          element.GetComputedValue("visibility").Utf8() != "visible" ||
++          element.GetComputedValue("opacity").Utf8() == "0") {
++        node = node.NextSkippingChildrenInFlatTree(body);
++        continue;
++      }
++    } else if (node.IsTextNode() && !node.IsInUserAgentShadowRoot()) {
++      const std::u16string part = base::CollapseWhitespace(
++          node.NodeValue().Substring(0, kMaxLength - text.size()).Utf16(),
++          false);
++      if (!part.empty()) {
++        if (!text.empty()) {
++          text.push_back(u' ');
++        }
++        text.append(part, 0, kMaxLength - text.size());
++      }
++    }
++    node = node.NextInFlatTree(body);
++  }
++  if (!text.empty() && text.back() >= 0xd800 && text.back() <= 0xdbff) {
++    text.pop_back();
++  }
++  return base::UTF16ToUTF8(text);
++}
++
++}  // namespace
++
+ void ChromeRenderFrameObserver::CollectAegisPageSignals(
+     bool include_text,
+     CollectAegisPageSignalsCallback callback) {
+@@ -728,7 +772,7 @@ void ChromeRenderFrameObserver::CollectAegisPageSignals(
+     if (include_text || password_fields > 0) {
+       blink::WebElement body = doc.Body();
+       if (!body.IsNull()) {
+-        text_sample = body.TextContentAbridged(2048).Utf8();
++        text_sample = AegisPageText(body);
+       }
+     }
+   }

@@ -78,6 +78,8 @@ async function download(pack, job) {
   const files = [], total = pack.bytes;
   let complete = 0;
   for (const row of pack.rows) {
+    // 原生层收完整个文件后才会交给 Worker，等待下一份期间应显示下载进度。
+    progress('download:' + Math.floor(complete * 100 / total));
     let response;
     try {
       response = await fetch(CDN + job + '/' + row.attachment.location, {credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error'});

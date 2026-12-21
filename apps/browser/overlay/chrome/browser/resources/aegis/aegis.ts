@@ -1865,7 +1865,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!container) throw Error('缺少阅读工作区容器');
       container.hidden = false;
       frame.title = title;
-      frame.src = 'chrome-untrusted://aegis-agent/?view=reading';
+      const readingUrl = new URL('chrome-untrusted://aegis-agent/?view=reading');
+      const tab = new URLSearchParams(location.hash.slice(1)).get('translate-tab');
+      if (tab && /^[1-9]\d{0,9}$/.test(tab)) {
+        readingUrl.searchParams.set('translate-tab', tab);
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      frame.src = readingUrl.href;
       window.addEventListener('message', event => {
         if (event.source !== frame.contentWindow || event.origin !== 'chrome-untrusted://aegis-agent' ||
             event.data?.type !== 'aegis-workspace-height') return;

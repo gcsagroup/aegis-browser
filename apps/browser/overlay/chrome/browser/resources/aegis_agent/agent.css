@@ -1342,3 +1342,20 @@ body.central-settings {
 .central-settings #plan-card:not([hidden]) {
   scroll-margin-top: 12px;
 }
+
+#page-translation { overflow-wrap: anywhere; }
+
+#page-translation > div:not(.section-heading) {
+  display: grid;
+  gap: 12px;
+}
+
+#page-translation .translation-preview {
+  max-height: 28vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 10px;
+}
+
+#page-translation [hidden] { display: none !important; }

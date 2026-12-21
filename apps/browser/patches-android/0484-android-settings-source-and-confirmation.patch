@@ -1,0 +1,335 @@
+From 2f04bd61f9bc126b1fe4530f87b768387e9aa225 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:11:16 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=9C=A8=E5=8E=9F=E6=9C=89?=
+ =?UTF-8?q?=E8=AE=BE=E7=BD=AE=E5=A7=94=E6=89=98=E6=8E=A5=E5=85=A5=E7=94=A8?=
+ =?UTF-8?q?=E6=88=B7=E7=A1=AE=E8=AE=A4=EF=BC=8C=E7=BB=91=E5=AE=9A=E6=91=98?=
+ =?UTF-8?q?=E8=A6=81=E6=9D=A5=E6=BA=90=E6=96=87=E6=A1=A3=EF=BC=8C=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20461?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/BUILD.gn                       |  1 +
+ .../browser/settings/AegisSettings.java       | 33 ++++++++--
+ .../settings/AegisSettingsCatalog.java        | 20 ++++++
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  1 +
+ chrome/browser/ui/webui/aegis/aegis_ui.cc     | 15 +++++
+ .../ui/webui/aegis/aegis_ui_handler.cc        | 64 +++++++++++++++++++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 7 files changed, 132 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index f26b6422f3067c12cf230599a519665a7efa2e5f..17163848431e1eb0e1271f52146afdeab9157b06 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2825,6 +2825,7 @@ if (_is_default_toolchain) {
+       "java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java",
+       "java/src/org/chromium/chrome/browser/aegis/AegisAgentNotificationBridge.java",
+       "java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java",
++      "java/src/org/chromium/chrome/browser/settings/AegisSettings.java",
+       "java/src/org/chromium/chrome/browser/announcement/AnnouncementNotificationManager.java",
+       "java/src/org/chromium/chrome/browser/app/feed/NavigationRecorder.java",
+       "java/src/org/chromium/chrome/browser/app/flags/ChromeCachedFlags.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index f1dad4a0297a1dd66448fa8c793a68943c3fe395..2fb5f7059aa8b12083a7fda3a0117d2a881e59f5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -12,6 +12,10 @@ import android.view.ViewGroup;
+ 
+ import androidx.fragment.app.Fragment;
+ 
++import org.jni_zero.JNINamespace;
++import org.jni_zero.JniType;
++import org.jni_zero.NativeMethods;
++
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+@@ -34,10 +38,13 @@ import org.chromium.content_public.browser.NavigationHandle;
+ import org.chromium.content_public.browser.Visibility;
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.content_public.browser.WebContentsObserver;
++import org.chromium.ui.base.ActivityWindowAndroid;
+ import org.chromium.ui.base.ViewAndroidDelegate;
++import org.chromium.ui.modaldialog.ModalDialogManager;
+ import org.chromium.url.GURL;
+ 
+ /** 在原生设置页面栈内承载 Aegis 设置，复用当前用户配置且不创建浏览器标签页。 */
++@JNINamespace("aegis")
+ @NullMarked
+ public final class AegisSettings extends Fragment
+         implements SettingsFragment, ProfileDependentSetting, BackPressHandler {
+@@ -52,6 +59,7 @@ public final class AegisSettings extends Fragment
+     private @Nullable WebContents mWebContents;
+     private @Nullable WebContentsObserver mObserver;
+     private @Nullable ThinWebView mThinWebView;
++    private @Nullable ActivityWindowAndroid mSettingsWindow;
+ 
+     @Override
+     public void setProfile(Profile profile) {
+@@ -82,16 +90,25 @@ public final class AegisSettings extends Fragment
+         // Fragment 切换时会调整透明度，需要可参与动画的 TextureView。
+         constraints.supportsOpacity = true;
+         constraints.backgroundColor = SemanticColorUtils.getSettingsBackgroundColor(activity);
+-        mThinWebView =
+-                ThinWebViewFactory.create(
++        // 单独持有渲染窗口，只复用设置页的弹窗管理器。不要为确认框开放网页权限请求。
++        mSettingsWindow =
++                new ActivityWindowAndroid(
+                         activity,
+-                        constraints,
++                        /* listenToActivityState= */ true,
+                         activity.getIntentRequestTracker(),
+-                        /* enablePermissionRequests= */ false);
++                        /* insetObserver= */ null,
++                        /* occlusionTrackingAllowed= */ true) {
++                    @Override
++                    public @Nullable ModalDialogManager getModalDialogManager() {
++                        return activity.getModalDialogManager();
++                    }
++                };
++        mThinWebView = ThinWebViewFactory.create(activity, constraints, mSettingsWindow);
+         mThinWebView.attachWebContents(
+                 contents,
+                 contentView,
+                 new ThinWebViewAttachParams.Builder().setSupportTheming(true).build());
++        AegisSettingsJni.get().attach(contents, AegisSettingsCatalog.summarySource(activity));
+         mObserver =
+                 new WebContentsObserver(contents) {
+                     @Override
+@@ -135,6 +152,12 @@ public final class AegisSettings extends Fragment
+         return mThinWebView.getView();
+     }
+ 
++    @NativeMethods
++    interface Natives {
++        void attach(@JniType("content::WebContents*") WebContents settings,
++                @JniType("content::WebContents*") @Nullable WebContents source);
++    }
++
+     private void updateBackState() {
+         if (mWebContents == null) return;
+         GURL url = mWebContents.getLastCommittedUrl();
+@@ -198,6 +221,8 @@ public final class AegisSettings extends Fragment
+         mObserver = null;
+         if (mThinWebView != null) mThinWebView.destroy();
+         mThinWebView = null;
++        if (mSettingsWindow != null) mSettingsWindow.destroy();
++        mSettingsWindow = null;
+         if (mWebContents != null) mWebContents.destroy();
+         mWebContents = null;
+         mCanGoBack.set(false);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 4e4c82e74409c0d43e67ec70dd47a2c95ff6ec71..9a7f2fc6be6043e1512487b8af19fd1133ce046d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -1,6 +1,7 @@
+ // Copyright 2026 GCSA
+ package org.chromium.chrome.browser.settings;
+ 
++import android.app.Activity;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.net.Uri;
+@@ -10,6 +11,7 @@ import android.widget.Toast;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceScreen;
+ 
++import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+@@ -17,6 +19,8 @@ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.components.browser_ui.settings.ExpandablePreferenceGroup;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.site_settings.SingleWebsiteSettings;
++import org.chromium.content_public.browser.WebContents;
++import org.chromium.ui.base.WindowAndroid;
+ 
+ import java.lang.ref.WeakReference;
+ import java.util.Locale;
+@@ -84,6 +88,22 @@ public final class AegisSettingsCatalog {
+     private String mExpanded;
+     private static WeakReference<Tab> sSource = new WeakReference<>(null);
+ 
++    // 内嵌设置不属于浏览器标签列表。只允许取同一任务中进入设置的普通页。
++    static @Nullable WebContents summarySource(Activity settings) {
++        Tab tab = sSource.get();
++        if (tab == null || tab.isDestroyed() || tab.isOffTheRecord()) return null;
++        WebContents source = tab.getWebContents();
++        if (source == null || source.isDestroyed()) return null;
++        WindowAndroid window = source.getTopLevelNativeWindow();
++        Activity owner = window == null ? null : window.getActivity().get();
++        if (!(owner instanceof ChromeTabbedActivity browser)
++                || browser.isDestroyed() || browser.isFinishing()
++                || browser.getTaskId() != settings.getTaskId() || browser.getActivityTab() != tab) {
++            return null;
++        }
++        return source;
++    }
++
+     public static void rememberSource(Tab tab) {
+         sSource = new WeakReference<>(tab == null || tab.isIncognito() ? null : tab);
+     }
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 1220227cf83324a45cd80f9d9c47905aa6747f75..0ae2830a7426a7df719db79c63426b30914877f4 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -129,6 +129,7 @@ source_set("aegis") {
+       "//components/bookmarks/browser",
+       "//crypto",
+       "//chrome/android:chrome_jni_headers",
++      "//components/javascript_dialogs",
+       "//chrome/browser/aegis:file_preview",
+       "//chrome/browser:file_select_helper",
+       "//chrome/browser/aegis/access:access_website_acceleration_controller",
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui.cc b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+index bcb61d0bba066d809d5f3ebe8ec018305958dfa0..0f4530aff2f87699d8a6ca4874e6ac1beefe4675 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+@@ -15,11 +15,13 @@
+ #include "chrome/browser/file_select_helper.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
++#include "components/javascript_dialogs/app_modal_dialog_manager.h"
+ #include "content/public/browser/file_select_listener.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_delegate.h"
+ #include "content/public/browser/web_contents_user_data.h"
++#include "url/origin.h"
+ #else
+ #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
+ #endif
+@@ -47,6 +49,19 @@ class AegisSettingsDelegate
+     : public content::WebContentsDelegate,
+       public content::WebContentsUserData<AegisSettingsDelegate> {
+  public:
++  // 只为设置页和内置助手显示确认弹窗，不给普通网页增加权限。
++  content::JavaScriptDialogManager* GetJavaScriptDialogManager(
++      content::WebContents* contents) override {
++    const auto origin = url::Origin::Create(contents->GetLastCommittedURL());
++    if (!contents->GetTopLevelNativeWindow() ||
++        (!origin.IsSameOriginWith(GURL(chrome::kChromeUIAegisURL)) &&
++         !origin.IsSameOriginWith(
++             GURL(chrome::kChromeUIUntrustedAegisAgentURL)))) {
++      return nullptr;
++    }
++    return javascript_dialogs::AppModalDialogManager::GetInstance();
++  }
++
+   content::WebContents* OpenURLFromTab(
+       content::WebContents* source,
+       const content::OpenURLParams& params,
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index f1f86bcb62faa32d22bf5bbecb994c0605d50080..34dbeb9e8edb550995c1a90dea4e6660ec1a0d39 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -59,6 +59,14 @@
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "base/supports_user_data.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/weak_document_ptr.h"
++
++#include "chrome/android/chrome_jni_headers/AegisSettings_jni.h"
++#endif
++
+ namespace {
+ 
+ constexpr base::TimeDelta kSummaryRequestTtl = base::Minutes(1);
+@@ -154,8 +162,53 @@ std::optional<aegis::PreparedSummary> ParsePreparedSummary(
+ 
+ }  // namespace
+ 
++#if BUILDFLAG(IS_ANDROID)
++namespace {
++const char kSettingsSourceKey = 0;
++
++// 只保存进入设置时的来源文档。窗口绑定、文件选择和弹窗仍由设置页委托负责。
++class AndroidSettingsSource final : public base::SupportsUserData::Data {
++ public:
++  AndroidSettingsSource(content::WebContents* settings,
++                        content::WebContents* source) {
++    if (source && !source->IsBeingDestroyed() &&
++        source->GetBrowserContext() == settings->GetBrowserContext() &&
++        !source->GetBrowserContext()->IsOffTheRecord() &&
++        source->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++      document_ = source->GetPrimaryMainFrame()->GetWeakDocumentPtr();
++    }
++  }
++
++  content::WebContents* SummarySource() const {
++    auto* frame = document_.AsRenderFrameHostIfValid();
++    if (!frame || !frame->IsInPrimaryMainFrame() ||
++        !frame->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
++      return nullptr;
++    }
++    return content::WebContents::FromRenderFrameHost(frame);
++  }
++
++ private:
++  content::WeakDocumentPtr document_;
++};
++}  // namespace
++#endif
++
+ namespace aegis {
+ 
++#if BUILDFLAG(IS_ANDROID)
++static void JNI_AegisSettings_Attach(JNIEnv*,
++                                      content::WebContents* settings,
++                                      content::WebContents* source) {
++  if (!settings || settings->GetDelegate()) {
++    return;
++  }
++  settings->SetUserData(
++      &kSettingsSourceKey,
++      std::make_unique<AndroidSettingsSource>(settings, source));
++}
++#endif
++
+ content::WebContents* FindSummarySourceTabInList(
+     TabListInterface* list,
+     content::WebContents* settings_tab) {
+@@ -208,6 +261,13 @@ content::WebContents* FindHttpTab(content::WebContents* skip) {
+   if (!skip) {
+     return nullptr;
+   }
++#if BUILDFLAG(IS_ANDROID)
++  // 原页面已关闭或跨文档导航时拒绝继续，不能改读相邻标签页。
++  if (auto* source = static_cast<AndroidSettingsSource*>(
++          skip->GetUserData(&kSettingsSourceKey))) {
++    return source->SummarySource();
++  }
++#endif
+   Profile* profile = Profile::FromBrowserContext(skip->GetBrowserContext());
+   content::WebContents* found = nullptr;
+   ProfileBrowserCollection::GetForProfile(profile)->ForEach(
+@@ -1499,3 +1559,7 @@ void AegisUIHandler::OnTorrentControlled(std::string callback_id,
+   ResolveJavascriptCallback(base::Value(callback_id), response);
+ }
+ #endif
++
++#if BUILDFLAG(IS_ANDROID)
++DEFINE_JNI(AegisSettings)
++#endif
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 429353202091a12fb6ff8b008f38df6e274f9ddb..ff20278369ffaa67463a41be578c836a308687e4 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.459";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (459)";
++inline constexpr char kProductVersion[] = "12.0.0.461";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (461)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

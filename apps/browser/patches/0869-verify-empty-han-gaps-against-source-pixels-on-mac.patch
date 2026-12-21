@@ -1,0 +1,145 @@
+From 3f55286ba7d254830172fda771858cda5de08969 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:46:57 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A0=B8=E5=AE=9E=E7=B3=BB=E7=BB=9F=E8=AF=86?=
+ =?UTF-8?q?=E5=AD=97=E4=B8=AD=E6=B1=89=E5=AD=97=E9=97=B4=E7=9A=84=E7=A9=BA?=
+ =?UTF-8?q?=E7=99=BD=EF=BC=8C=E4=BF=9D=E7=95=99=E7=9C=9F=E5=AE=9E=E6=A8=AA?=
+ =?UTF-8?q?=E7=AC=94=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20521?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/aegis/aegis_capture_vision.mm    | 63 +++++++++++++++++--
+ .../ui/webui/help/aegis_github_update.h       |  6 +-
+ 2 files changed, 61 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm b/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
+index 943ee93c50437c6207bde82b1157f9f7b77d686d..4078001ffbafc1f482bd82cb434a5efb94b543c0 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
++++ b/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
+@@ -3,7 +3,10 @@
+ #import <Foundation/Foundation.h>
+ #import <Vision/Vision.h>
+ 
++#include <algorithm>
++#include <cstdint>
+ #include <string>
++#include <vector>
+ 
+ #include "base/strings/sys_string_conversions.h"
+ 
+@@ -11,7 +14,57 @@ namespace aegis {
+ 
+ namespace {
+ 
+-NSArray<NSString*>* ReadLines(VNImageRequestHandler* handler) {
++// Vision 有时把汉字之间一个字宽的留白读作“一”。只在字框中部整列
++// 都接近不透明的白色时还原为空格，避免碰到邻字边缘或误删浅色横线。
++NSString* CheckSpaces(VNRecognizedText* candidate, CIImage* image) {
++  NSString* text = candidate.string;
++  if (!image || ![text containsString:@"一"]) {
++    return text;
++  }
++  auto is_han = [](unichar c) { return c >= 0x4e00 && c <= 0x9fff; };
++  NSMutableString* checked = [text mutableCopy];
++  CIContext* context = nil;
++  for (NSUInteger i = 1; i + 1 < text.length; ++i) {
++    if ([text characterAtIndex:i] != 0x4e00 ||
++        !is_han([text characterAtIndex:i - 1]) ||
++        !is_han([text characterAtIndex:i + 1])) {
++      continue;
++    }
++    NSRange range = NSMakeRange(i, 1);
++    VNRectangleObservation* glyph =
++        [candidate boundingBoxForRange:range error:nullptr];
++    CGRect box = VNImageRectForNormalizedRect(
++        glyph.boundingBox, image.extent.size.width, image.extent.size.height);
++    if (!CGRectContainsRect(image.extent, box) || box.size.width < 14 ||
++        box.size.height < 14 || box.size.width > 160 || box.size.height > 160 ||
++        box.size.width < box.size.height * 0.65 ||
++        box.size.width > box.size.height * 1.4) {
++      continue;
++    }
++    CGRect region = CGRectIntegral(CGRectInset(box, box.size.width * 0.16, 0));
++    const size_t width = static_cast<size_t>(region.size.width);
++    const size_t stride = width * 4;
++    std::vector<uint8_t> pixels(stride * static_cast<size_t>(region.size.height));
++    if (!context) {
++      context = [CIContext contextWithOptions:@{
++        kCIContextUseSoftwareRenderer : @YES
++      }];
++    }
++    [context render:image
++           toBitmap:pixels.data()
++           rowBytes:stride
++             bounds:region
++             format:kCIFormatRGBA8
++         colorSpace:nil];
++    // 允许亮色背景和不透明通道在图像转换时的微小舍入偏差。
++    if (std::ranges::all_of(pixels, [](uint8_t v) { return v >= 250; })) {
++      [checked replaceCharactersInRange:range withString:@" "];
++    }
++  }
++  return checked;
++}
++
++NSArray<NSString*>* ReadLines(VNImageRequestHandler* handler, CIImage* image) {
+   VNRecognizeTextRequest* request = [[VNRecognizeTextRequest alloc] init];
+   request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+   NSArray<NSString*>* supported =
+@@ -30,7 +83,7 @@ NSArray<NSString*>* ReadLines(VNImageRequestHandler* handler) {
+   }
+   NSMutableArray<NSString*>* lines = [NSMutableArray array];
+   for (VNRecognizedTextObservation* line in request.results) {
+-    NSString* text = [line topCandidates:1].firstObject.string;
++    NSString* text = CheckSpaces([line topCandidates:1].firstObject, image);
+     if (text.length) {
+       [lines addObject:text];
+     }
+@@ -65,9 +118,10 @@ NSString* CheckLine(NSString* original,
+ std::string RecognizeCaptureWithVision(std::string png) {
+   @autoreleasepool {
+     NSData* data = [NSData dataWithBytes:png.data() length:png.size()];
++    CIImage* image = [CIImage imageWithData:data];
+     NSArray<NSString*>* lines =
+         ReadLines([[VNImageRequestHandler alloc] initWithData:data
+-                                                      options:@{}]);
++                                                      options:@{}], image);
+     if (!lines.count) {
+       return {};
+     }
+@@ -77,7 +131,6 @@ std::string RecognizeCaptureWithVision(std::string png) {
+     if ([text rangeOfCharacterFromSet:extended].location == NSNotFound) {
+       return base::SysNSStringToUTF8(text);
+     }
+-    CIImage* image = [CIImage imageWithData:data];
+     if (!image) {
+       return base::SysNSStringToUTF8(text);
+     }
+@@ -85,7 +138,7 @@ std::string RecognizeCaptureWithVision(std::string png) {
+       CIImage* resized = [image
+           imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
+       return ReadLines([[VNImageRequestHandler alloc] initWithCIImage:resized
+-                                                              options:@{}]);
++                                                              options:@{}], nil);
+     };
+     NSArray<NSString*>* first = reduced(0.8);
+     NSArray<NSString*>* second = reduced(0.7);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 9cf03010e64a6720ba9d3a3487c711040d4eb3ea..b152255efb1a1d4c792275713032bbc1b59c349a 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.520";
+-inline constexpr unsigned kMacInstallSerial = 520;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (520)";
++inline constexpr char kProductVersion[] = "12.0.0.521";
++inline constexpr unsigned kMacInstallSerial = 521;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (521)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

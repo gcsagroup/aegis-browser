@@ -4,11 +4,13 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include "base/functional/callback.h"
 #include "base/component_export.h"
 #include "base/memory/weak_ptr.h"
+#include "base/unguessable_token.h"
 #include "mojo/public/cpp/bindings/receiver_set.h"
 #include "services/network/aegis/access_request_route_state.h"
 #include "services/network/cors/cors_url_loader_factory_owner.h"
@@ -64,6 +66,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) AccessPrivateURLLoaderFactory final
   const base::WeakPtr<AccessRouteRegistry> registry_;
   const aegis_access::BrowserOwnedRequestMetadata binding_;
   const bool ignore_factory_reset_;
+  const std::optional<base::UnguessableToken> network_restrictions_id_;
   const std::string incarnation_;
   base::OnceCallback<void(AccessPrivateURLLoaderFactory*)> on_destroy_;
   std::unique_ptr<cors::CorsURLLoaderFactory> cors_factory_;

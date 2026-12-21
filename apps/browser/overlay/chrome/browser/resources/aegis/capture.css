@@ -25,3 +25,8 @@ dialog form { display: flex; justify-content: flex-end; gap: 8px; }
 #masks > div { position: absolute; background-color: #000; pointer-events: none; forced-color-adjust: none; }
 #actions button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: 1px; }
 #actions button:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+
+/* 提示、识别结果切换时，选区和原图的屏幕坐标保持一致。 */
+#status { min-block-size: 1lh; }
+#crop, #mask { min-inline-size: 7em; }
+#preview { scrollbar-gutter: stable both-edges; }

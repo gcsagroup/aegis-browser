@@ -1,0 +1,48 @@
+From ce61e99eb74eed71e3af070c1b7ac84ee081ed2a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:56:15 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=88=86=E7=A6=BB=E5=AF=86=E7=A0=81=E5=BA=93?=
+ =?UTF-8?q?=E4=B8=8E=E5=8E=9F=E7=BD=91=E9=A1=B5=E7=BF=BB=E8=AF=91=E7=9A=84?=
+ =?UTF-8?q?=E8=8F=9C=E5=8D=95=E5=91=BD=E4=BB=A4=E5=B9=B6=E5=9C=A8=E7=BC=96?=
+ =?UTF-8?q?=E8=AF=91=E6=97=B6=E6=A3=80=E6=9F=A5=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20495?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/toolbar/app_menu_model.cc        | 3 ++-
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 7fe754702b49d0c3cd03326198ae1ef38a6847d7..974b3cb921f0ec875186c00474770b11eb69087b 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -256,7 +256,8 @@ namespace {
+ #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
+ // 仅在应用菜单内分发，不向快捷键或全局命令系统注册密码库操作。
+ // Chromium 158 默认按 Action 查询状态，未注册的独立命令会始终显示为禁用。
+-constexpr int kVaultCommand = 40315;
++constexpr int kVaultCommand = 40316;
++static_assert(kVaultCommand != aegis::kTranslateInReading);
+ 
+ bool CanOpenLinkVault(BrowserWindowInterface* browser) {
+   const Profile* profile = browser->GetProfile();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 907694d970f5c20b4a938dafbb78a83d25e46e18..565056e36493900fc2a7fd1be95d05614204db17 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.494";
+-inline constexpr unsigned kMacInstallSerial = 494;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (494)";
++inline constexpr char kProductVersion[] = "12.0.0.495";
++inline constexpr unsigned kMacInstallSerial = 495;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (495)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

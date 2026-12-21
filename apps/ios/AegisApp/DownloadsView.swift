@@ -363,9 +363,7 @@ struct DownloadsView: View {
             } else if item.state == .pausing { ProgressView("正在暂停") }
             else if item.state == .completed {
                 if let hash = item.sha256 {
-                    DisclosureGroup("SHA-256") {
-                        Text(verbatim: hash).font(.caption.monospaced()).textSelection(.enabled)
-                    }.accessibilityIdentifier("download-integrity")
+                    DownloadIntegrityView(hash: hash)
                     Text(item.expectedSHA256 == nil ? "已计算文件摘要，未提供可信预期值。" : "与预期 SHA-256 一致。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -442,6 +440,29 @@ struct DownloadsView: View {
     }
 }
 
+/// 摘要与文件操作位于同一个可选列表项，点整行都应展开摘要，避免误选下载记录。
+private struct DownloadIntegrityView: View {
+    let hash: String
+    @State private var expanded = false
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            HStack {
+                Text("SHA-256")
+                Spacer()
+                Image(systemName: expanded ? "chevron.down" : "chevron.forward").accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("download-integrity")
+        .accessibilityValue(expanded ? interfaceText("已展开") : interfaceText("已收起"))
+        if expanded {
+            Text(verbatim: hash).font(.caption.monospaced()).textSelection(.enabled)
+        }
+    }
+}
+
 @MainActor
 final class MarkdownFilePreview: ObservableObject {
     @Published var document: MarkdownDocument?
@@ -506,6 +527,18 @@ struct DownloadPreferenceControls: View {
             SettingsPicker("同时下载数量", selection: Binding(get: { downloads.maximumConcurrentDownloads }, set: { downloads.setConcurrencyLimit($0) }), value: AegisLocalization.string("\(downloads.maximumConcurrentDownloads) 个任务")) {
                 ForEach(1...4, id: \.self) { Text("\($0) 个任务").tag($0) }
             }.accessibilityIdentifier("download-concurrency")
+            Toggle(interfaceText("单文件多线程下载"), isOn: Binding(
+                get: { downloads.transferPreferences.parallelRanges == true },
+                set: { value in
+                    var next = downloads.transferPreferences
+                    next.parallelRanges = value
+                    do { try downloads.setTransferPreferences(next) } catch { self.error = .error(error) }
+                }))
+                .accessibilityIdentifier("download-parallel-ranges")
+            if downloads.transferPreferences.parallelRanges == true {
+                Text(interfaceText("前台下载 4 MiB 以上的文件时，最多并行下载 4 段。服务器不支持或转入后台时，改为从头单线下载。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Toggle("允许蜂窝网络下载", isOn: transferBinding(\.allowsCellular))
             Toggle("允许按流量计费的网络", isOn: transferBinding(\.allowsExpensive))
             Toggle("允许低数据模式下载", isOn: transferBinding(\.allowsConstrained))

@@ -1,0 +1,131 @@
+From 4ad5c00dadf4abc8a163e830cafc6de88e0d686d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:35:27 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E8=AE=A1=E5=88=92=E5=9B=9E?=
+ =?UTF-8?q?=E6=89=A7=E6=8C=89=E5=BA=8F=E6=98=BE=E7=A4=BA=EF=BC=8C=E5=A4=8D?=
+ =?UTF-8?q?=E6=A0=B8=E7=A1=AE=E8=AE=A4=E4=BB=BB=E5=8A=A1=E5=92=8C=E7=9B=91?=
+ =?UTF-8?q?=E6=8E=A7=E7=8A=B6=E6=80=81=EF=BC=8C=E6=9E=84=E5=BB=BA=20465?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts | 40 ++++++++++++++++---
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 2 files changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index db893262face2e7e8cb92d6e8b2ef57994aa4b51..121168a4dafb7559e49beb7eb17b133cfb20c471 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -176,7 +176,7 @@ function humanStatus(next: TaskSnapshot): string {
+   if (state === 'idle' || state === 'draft') {
+     return loadTimeData.getString('statusIdle');
+   }
+-  if (state === 'planning' || state === 'awaiting_task_consent') {
++  if (state === 'planning') {
+     return loadTimeData.getString('statusPlanning');
+   }
+   if (['running', 'reflecting', 'verifying'].includes(state)) {
+@@ -192,7 +192,7 @@ function humanStatus(next: TaskSnapshot): string {
+     return loadTimeData.getString(
+         state === 'cancelled' ? 'statusCancelled' : 'statusExpired');
+   }
+-  if (state === 'awaiting_action_approval') {
++  if (state === 'awaiting_action_approval' || state === 'awaiting_task_consent') {
+     return loadTimeData.getString('statusApproval');
+   }
+   if (state === 'user_takeover') {
+@@ -598,10 +598,17 @@ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
+ function renderResult(next: TaskSnapshot) {
+   const partial = hasPartialResult(next);
+   const scheduled = scheduledTaskStatus(next);
++  // 历史回执记录的是创建时的状态。删除监控后，以实时列表为准。
++  const ended = !scheduled && !partial && next.mode === 'automate' &&
++      next.state === 'completed' && next.resultOutcome === 'completed' &&
++      next.plan?.steps.some(step => step.toolName === 'monitor.create');
+   const summary = scheduled && !partial ?
+       loadTimeData.getString(
+           scheduled === 'paused' ? 'automationPausedHelp' :
+                                    'automationScheduledHelp') :
++      ended ? mobileCopy('此任务已结束，当前没有运行中的监控。',
++          'This task has ended and has no active monitors.',
++          '此任務已結束，目前沒有執行中的監控。') :
+       next.resultSummary;
+   const card = element('result-card');
+   card.hidden = !summary && !partial;
+@@ -1320,8 +1327,13 @@ function renderTaskEntries(next: TaskSnapshot) {
+     const waiting = !!next.pendingApproval || next.state === 'awaiting_task_consent' ||
+         next.state === 'user_takeover';
+     const paused = next.state === 'paused_by_user';
++    // 只在展示时去掉浏览器附加的定时约束，保留原任务及授权范围。
++    const goal = next.mode === 'automate' ?
++        next.goal.replace(
++            /\n\nBrowser-owned schedule: monitor\.create must use interval_minutes=(\d+)\. The user selected this frequency; do not change it\. \[AEGIS_SCHEDULE_INTERVAL_MINUTES=\1\]$/u,
++            '') : next.goal;
+     append(ended ? 'finished' : waiting ? 'waiting' : paused ? 'paused' : 'active',
+-        next.goal || humanStatus(next), () => {
++        goal || humanStatus(next), () => {
+           activeView = 'task';
+           renderView();
+           const id = next.pendingApproval ? 'approval-card' :
+@@ -1373,8 +1385,9 @@ function presentMobileTask(next: TaskSnapshot) {
+     start.textContent = mobileCopy('确认执行 ' + amount + ' 项操作', 'Confirm actions (' + amount + ')',
+         '確認執行 ' + amount + ' 項操作');
+     const details = document.querySelector<HTMLDetailsElement>('#plan-card .task-details');
+-    if (details) details.open = true;
++    if (details && start.dataset['task'] !== next.taskId) details.open = true;
+   }
++  start.dataset['task'] = pending ? next.taskId : '';
+   const banner = element('disabled-banner');
+   const disabled = !next.featureEnabled || !next.agentEnabled;
+   const local = next.modelSelectionMode === ModelSelectionMode.kLocalOnly ||
+@@ -1465,6 +1478,13 @@ function renderRoutingObservations(next: TaskSnapshot) {
+ }
+ 
+ function render(next: TaskSnapshot) {
++  // 计划推送和请求响应走不同通道。同一任务只有草稿能进入规划，
++  // 不能让迟到的初始响应把确认按钮或失败原因覆盖掉。
++  if (next.taskId && snapshot?.taskId === next.taskId &&
++      next.state === 'planning' && snapshot.state !== 'draft' &&
++      snapshot.state !== 'planning') {
++    return;
++  }
+   if (creatingTask) {
+     // 新请求有自己的等待态；旧任务事件不能带回旧结果或时间线。
+     next = {...next, taskId: '', state: '', plan: null, resultSummary: '',
+@@ -2194,9 +2214,17 @@ async function saveTypeSafe(clearApiKey = false) {
+ 
+ function bindActions() {
+   element('start-button').addEventListener('click', () => {
++    const start = element<HTMLButtonElement>('start-button');
+     const next = snapshot;
+-    if (!next?.agentEnabled || !next.plan || next.state !== 'awaiting_task_consent') return;
+-    void withBusy(() => proxy.handler.consentAndRun(next.taskId));
++    if (!next?.taskId || !next.agentEnabled || !next.plan || busy ||
++        start.hidden || start.disabled || start.dataset['task'] !== next.taskId ||
++        next.state !== 'awaiting_task_consent') return;
++    void withBusy(() => proxy.handler.consentAndRun(next.taskId)).catch(() => {
++      if (snapshot?.taskId !== next.taskId) return;
++      const error = element('error');
++      error.textContent = mobileCopy('未能确认执行，请核对任务状态。', 'Unable to confirm. Check task status.', '未能確認執行，請核對任務狀態。');
++      error.hidden = false;
++    });
+   });
+   element('protection-view-button').addEventListener('click', () => {
+     void proxy.handler.showProtection();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 7daa4591086331d435b778f3465ceac49659a39d..f61ca21da9cd876634157ac58a404d629924c138 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.464";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (464)";
++inline constexpr char kProductVersion[] = "12.0.0.465";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (465)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

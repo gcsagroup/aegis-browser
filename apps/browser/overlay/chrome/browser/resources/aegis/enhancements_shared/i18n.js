@@ -1359,6 +1359,10 @@
     "Open a document first.",
     "請先打開文檔。"
   ],
+  "松开以打开 Markdown 文件": [
+    "Drop to open a Markdown file",
+    "放開以開啟 Markdown 檔案"
+  ],
   "请选择 .md 或 .markdown 文件。": [
     "Choose an .md or .markdown file.",
     "請選擇 .md 或 .markdown 文件。"

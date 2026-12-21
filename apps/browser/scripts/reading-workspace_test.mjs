@@ -17,19 +17,21 @@ const code = ts.transpileModule(readFileSync(base + 'reading_workspace.ts', 'utf
 const exports = {};
 const localCalls = [];
 let localReply = {ready: false};
+let onReady;
 let researchManifest = {minim: {bundled: false}, phishlang: {bundled: false}};
 let manifestAvailable = true;
 const fetches = [];
 class LocalAiClient {
-  async run(request) { localCalls.push(request); return localReply; }
+  async run(request) { localCalls.push(request); if (localReply instanceof Error) throw localReply; return localReply; }
   cancel() {}
 }
-vm.runInNewContext(code, {exports, document, window: dom.window,
+vm.runInNewContext(code, {exports, document, Error, URL, TextEncoder, window: dom.window,
   fetch: async url => {
     fetches.push(url);
     return {ok: manifestAvailable, json: async () => researchManifest};
   },
   require: name => name.includes('language_packs') ? {packText: zh => zh, LanguagePacks: class {
+    constructor(root, callback) { onReady = callback; }
     fillDirections(select, text, selected) {
       for (const value of ['zh-en', 'fr-en']) { const option = document.createElement('option'); option.value = value; select.append(option); }
       if (selected) select.value = selected;
@@ -103,6 +105,16 @@ assert.equal(el('phishlang').checked, false);
 assert.equal(localCalls.length, 0);
 reply.minimEnabled = false;
 el('research-settings').open = false;
+// 网页翻译只预选原标签，不凭地址触发提取、模型调用或其他标签的读取。
+const beforeTranslation = calls.length;
+await workspace.refresh(7);
+assert.equal(el('tabs').querySelector('input').checked, true);
+assert.equal(el('capture').disabled, false);
+assert.match(el('status').textContent, /本机翻译/);
+await workspace.refresh(42);
+assert.equal(el('tabs').querySelector('input').checked, false);
+assert.equal(el('capture').disabled, true);
+assert.deepEqual(calls.slice(beforeTranslation).map(call => call.op), ['list', 'list']);
 await workspace.refresh();
 assert.equal(el('tabs').querySelector('img'), null);
 assert.equal(el('tabs').querySelector('span').textContent.includes(fixture.title), true);
@@ -154,6 +166,19 @@ assert.equal(button('Analyze').disabled, false);
 assert.equal(localCalls.length, 0, '开启开关本身也不执行推理');
 el('draft-note').value = '离线翻译前的批注';
 const chosenDirection = el('draft').querySelector('.reading-local-controls select');
+chosenDirection.value = 'fr-en'; event(chosenDirection, 'change');
+localReply = Error('package_missing_or_corrupt');
+event(button('LocalTranslate'), 'click'); await flush();
+const warning = el('draft').querySelector('[data-missing-route]');
+assert.equal(warning.textContent, 'readingPackMissing');
+onReady(new Set(['en-zh']));
+assert.notEqual(warning.textContent, '', '其他方向安装成功不能清除警告');
+onReady(new Set(['fr-en']));
+assert.equal(warning.textContent, '');
+assert.equal(el('draft-note').value, '离线翻译前的批注');
+event(button('LocalTranslate'), 'click'); await flush();
+chosenDirection.value = 'zh-en'; event(chosenDirection, 'change');
+assert.equal(warning.textContent, '', '切换方向不沿用上一方向的提醒');
 chosenDirection.value = 'fr-en'; event(chosenDirection, 'change');
 localReply = {translations: ['Offline translation'], language: 'en'};
 reply = {draft: {...fixture, translation: ['Offline translation'], note: '离线翻译前的批注'}};
@@ -234,5 +259,107 @@ for (const standalone of [false, true]) {
 }
 assert.equal(calls.length, callsBefore, '打开设置不修改资料或启动下载');
 assert.equal(localCalls.length, localCallsBefore, '打开管理器不执行本机模型或下载');
+// 网页翻译保留原文档。用户选择默认模型服务也需要确认每次发送。
+dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+const pageCalls = [];
+let preference = 'ask';
+let googleError = '';
+let modelError = '';
+let translated = false;
+let sensitive = false;
+const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire => {
+  const request = JSON.parse(wire.replace(/^page:/, ''));
+  pageCalls.push(request);
+  if (request.op === 'translate' && modelError) return {error: modelError};
+  if (request.op === 'google' && googleError) return {error: googleError};
+  if (request.op === 'page_method') preference = request.method || preference;
+  else assert.ok(wire.startsWith('page:'));
+  if (request.op === 'apply') translated = true;
+  if (request.op === 'restore') translated = false;
+  return {result: JSON.stringify({method: preference, translated, draft: fixture,
+    destination: 'http://127.0.0.1', model: 'fixture', canTranslate: !sensitive})};
+}}});
+await page.initializePageMethod();
+const pref = document.querySelector('select[aria-label="默认网页翻译方式"]');
+assert.equal(pref.value, 'ask');
+assert.deepEqual(Array.from(pref.options, option => option.value), ['ask', 'local', 'model', 'google']);
+const chooseDefault = async method => {
+  pref.value = method;
+  event(pref, 'change');
+  await flush();
+  assert.equal(preference, method);
+};
+const panel = selector => document.querySelector('#page-translation ' + selector);
+const action = text => [...document.querySelectorAll('#page-translation button')].find(b => b.textContent === text);
+await chooseDefault('model');
+await page.showPageTranslation(true);
+assert.equal(panel('select').value, 'model');
+assert.equal(action('在原网页翻译').disabled, true);
+const approve = panel('input[type="checkbox"]');
+approve.click();
+assert.equal(action('在原网页翻译').disabled, false);
+approve.click();
+assert.equal(action('在原网页翻译').disabled, true);
+assert.equal(pageCalls.some(r => r.op === 'translate'), false);
+// 返回结构不完整时不改写网页、不重发，允许重新确认后再试。
+modelError = 'translation_incomplete';
+const beforeInvalid = pageCalls.length;
+approve.click();
+action('在原网页翻译').click();
+await flush();
+assert.deepEqual(pageCalls.slice(beforeInvalid).map(r => r.op), ['translate']);
+assert.equal(translated, false);
+assert.ok(document.querySelector('#page-translation').textContent.includes('未取得可用的模型译文'));
+assert.equal(approve.checked, false);
+assert.equal(action('在原网页翻译').disabled, true);
+assert.equal(panel('select').disabled, false);
+modelError = '';
+approve.click();
+action('在原网页翻译').click();
+await flush();
+assert.deepEqual(pageCalls.slice(-2).map(r => r.op), ['translate', 'apply']);
+assert.equal(pageCalls.at(-1).id, fixture.id);
+assert.equal(pageCalls.at(-1).translation[0], fixture.translation[0]);
+// 即使翻译后更换默认方式，也要先提供还原，不能自动把译文交给其他服务。
+await chooseDefault('google');
+await page.showPageTranslation(true);
+assert.equal(pageCalls.some(r => r.op === 'google'), false);
+action('显示原文').click();
+await flush();
+assert.equal(translated, false);
+await page.showPageTranslation(true);
+assert.equal(panel('select').value, 'google');
+for (const [reason, message] of [
+  ['google_translation_unconfigured', '未配置 Google 翻译的 API 密钥'],
+  ['translation_unavailable', 'Google 翻译在此页面暂不可用'],
+]) {
+  googleError = reason;
+  const count = pageCalls.length;
+  action('打开 Google 翻译').click();
+  await flush();
+  assert.ok(document.querySelector('#page-translation').textContent.includes(message));
+  assert.equal(panel('select').disabled, false);
+  assert.deepEqual(pageCalls.slice(count).map(call => call.op), ['google']);
+}
+googleError = '';
+action('打开 Google 翻译').click();
+await flush();
+assert.equal(pageCalls.at(-1).op, 'google');
+await chooseDefault('model');
+sensitive = true;
+await page.showPageTranslation(true);
+assert.equal(panel('label').hidden, true);
+assert.equal(action('在原网页翻译').disabled, true);
+await chooseDefault('local');
+localReply = {translations: ['original'], language: 'en'};
+await page.showPageTranslation(true);
+assert.equal(panel('select').value, 'local');
+action('在原网页翻译').click();
+await flush();
+assert.equal(pageCalls.at(-1).op, 'apply');
+assert.deepEqual(pageCalls.at(-1).translation, ['original']);
+assert.equal(pageCalls.filter(r => r.op === 'translate').length, 2);
+await page.showPageTranslation(false);
+assert.equal(document.getElementById('page-translation'), null);
 dom.window.close();
 console.log('阅读模块真实 DOM 回归通过：选择、文本、高亮、搜索、授权、译文、冲突、实验默认关闭和本机译文保存。');

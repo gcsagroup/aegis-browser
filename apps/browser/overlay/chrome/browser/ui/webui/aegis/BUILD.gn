@@ -345,7 +345,10 @@ source_set("aegis") {
       "//chrome/browser/aegis/access:access_options_service",
     ]
     sources += [ "aegis_capture_vision.mm" ]
-    frameworks = [ "Vision.framework" ]
+    frameworks = [
+      "CoreImage.framework",
+      "Vision.framework",
+    ]
   }
   if (is_win && current_cpu == "x64") {
     deps += [ ":link_subscription" ]

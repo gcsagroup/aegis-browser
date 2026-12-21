@@ -11,12 +11,28 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "build/build_config.h"
 #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
 #include "mojo/public/cpp/bindings/remote.h"
 
+namespace content {
+class NavigationHandle;
+class WebContents;
+class WeakDocumentPtr;
+}  // namespace content
+
 namespace aegis {
+
+inline constexpr size_t kMaxMagnetPreviewBytes = 16 * 1024;
+
+// 仅在新打开的下载页接收一次，链接不进入地址栏或浏览历史。
+void OpenMagnetPreview(content::WeakDocumentPtr source,
+                       base::WeakPtr<content::WebContents> target,
+                       std::string magnet);
+void AttachMagnetPreview(std::string magnet, content::NavigationHandle& handle);
+std::string TakeMagnetPreview(content::WebContents& contents);
 
 #if BUILDFLAG(IS_WIN)
 class TorrentDestinationWin;

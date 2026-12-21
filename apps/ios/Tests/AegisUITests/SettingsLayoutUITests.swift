@@ -791,11 +791,16 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(automatic.isSelected)
         closeRoutingSettings()
 
-        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        // 智能模式仍显示最终失败原因，只有手动重试操作应当隐藏。
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertEqual(failedHost.label, "本机页面")
         XCTAssertFalse(retry.exists)
-        XCTAssertFalse(failedHost.exists)
+        XCTAssertFalse(app.buttons["page-load-proxy-retry"].exists)
         XCTAssertTrue((address.value as? String ?? "").contains("127.0.0.1"))
-        capture("自动模式-失败提示已隐藏", app)
+        details.tap()
+        XCTAssertTrue(diagnostic.waitForExistence(timeout: 5))
+        capture("自动模式-显示最终失败原因并隐藏重试", app)
+        details.tap()
 
         openRoutingSettings()
         let manual = app.buttons["website-acceleration-manual"]
@@ -809,6 +814,36 @@ final class SettingsLayoutUITests: XCTestCase {
 
 
     #endif
+
+    func testIndentedSettingsAndParallelDownloadSwitch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let expand = app.buttons["expand-general-browser-settings"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 10))
+        expand.tap()
+        let language = app.buttons["tree-language-settings-link"]
+        XCTAssertTrue(language.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(language.frame.height, 44)
+        capture("设置树展开浏览与外观", app)
+        language.tap()
+        XCTAssertTrue(app.navigationBars["语言"].waitForExistence(timeout: 5))
+        returnToDirectory(app)
+        expand.tap()
+        XCTAssertTrue(language.waitForNonExistence(timeout: 5))
+        enterCategory("aegis-downloads-settings", app)
+        let parallel = app.switches["download-parallel-ranges"]
+        XCTAssertTrue(reveal(parallel, app))
+        let switches = app.switches.matching(identifier: "download-parallel-ranges").allElementsBoundByIndex
+        let row = parallel.frame.midY
+        XCTAssertTrue(switches.allSatisfy { abs($0.frame.midY - row) < 10 }, "多线程开关只显示一行")
+        let value = parallel.value as? String
+        parallel.switches.firstMatch.exists ? parallel.switches.firstMatch.tap() : parallel.tap()
+        XCTAssertNotEqual(parallel.value as? String, value)
+        capture("单文件分段下载开关", app)
+        parallel.switches.firstMatch.exists ? parallel.switches.firstMatch.tap() : parallel.tap()
+        XCTAssertEqual(parallel.value as? String, value)
+    }
 
     func testUnifiedSearchRoutesAndPreservesQuery() {
         let app = XCUIApplication()
@@ -890,7 +925,8 @@ final class SettingsLayoutUITests: XCTestCase {
         let appField = largeText ? "应用" : "App"
         let nameLabels = NSPredicate(format: "label == %@ OR (label BEGINSWITH %@ AND label ENDSWITH %@)",
                                      appName, appField, appName)
-        let name = app.staticTexts.matching(nameLabels).firstMatch
+        // 设置表单背后的网页标题也可能叫 Aegis Browser，必须在表单里核对应用名称。
+        let name = app.collectionViews.staticTexts.matching(nameLabels).firstMatch
         XCTAssertTrue(reveal(name, app), "The About app name must remain visible at the requested text size")
         XCTAssertEqual(app.label, appName)
         XCTAssertTrue(name.label.hasSuffix(appName))
@@ -1114,6 +1150,55 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertGreaterThan(element.frame.width, 0)
     }
 
+    func testSingleSiteDataRemovalKeepsLiveTabAndDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+        let url = "http://127.0.0.1:8768/site-data-check"
+        let address = app.textFields["address-field"]
+        XCTAssertTrue(address.waitForExistence(timeout: 10))
+        address.tap()
+        address.typeText(url + "\n")
+        let fill = app.webViews.buttons["填写草稿"]
+        XCTAssertTrue(fill.waitForExistence(timeout: 8))
+        fill.tap()
+        XCTAssertTrue(app.webViews.staticTexts["已有草稿"].waitForExistence(timeout: 5))
+        capture("单站清理前保留的表单", app)
+        openSettings(app)
+        enterCategory("aegis-privacy-settings", app)
+        enterCategory("website-data-settings", app)
+        let text = app.staticTexts["website-data-description"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        let notice = text.label
+        capture("单站清理说明", app)
+        let site = app.buttons.matching(NSPredicate(format: "label CONTAINS '127.0.0.1'")).firstMatch
+        XCTAssertTrue(reveal(site, app))
+        site.tap()
+        let dialog = app.alerts.firstMatch
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        XCTAssertTrue(dialog.buttons["清除"].exists)
+        capture("单站清理确认", app)
+        dialog.buttons["取消"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(site.isHittable)
+        site.tap()
+        XCTAssertTrue(dialog.buttons["清除"].waitForExistence(timeout: 5))
+        dialog.buttons["清除"].tap()
+        XCTAssertTrue(app.staticTexts["所选网站的数据已清除。"].waitForExistence(timeout: 8))
+        capture("单站清理完成", app)
+        returnToDirectory(app)
+        app.buttons["settings-done"].tap()
+        XCTAssertTrue(app.webViews.buttons["检查草稿"].waitForExistence(timeout: 5))
+        app.webViews.buttons["检查草稿"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["草稿已保留"].waitForExistence(timeout: 5))
+        capture("单站清理后标签和草稿仍在", app)
+        app.webViews.links["验证存储"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["网站数据已清除"].waitForExistence(timeout: 5))
+        capture("单站清理后读取本地存储", app)
+        XCTAssertTrue(notice.contains("保留打开的标签页"), notice)
+    }
+
     func testSettingsPagesInLandscape() {
         XCUIDevice.shared.orientation = .landscapeLeft
         inspectSettings(largeText: false)
@@ -1204,7 +1289,7 @@ final class SettingsLayoutUITests: XCTestCase {
         let website = app.buttons["website-settings"]
         XCTAssertTrue(reveal(website, app)); website.tap()
         app.buttons["current-site-settings"].tap()
-        for title in ["网页缩放", "网站模式", "JavaScript", "系统加固", "严格指纹限制（实验）", "相机", "麦克风"] {
+        for title in ["网页缩放", "网站模式", "JavaScript", "系统加固", "指纹防护", "相机", "麦克风"] {
             // SwiftUI 菜单在不同系统快照中可报告为按钮或弹出菜单。
             let control = app.descendants(matching: .any).matching(NSPredicate(
                 format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@",
@@ -1213,6 +1298,12 @@ final class SettingsLayoutUITests: XCTestCase {
             XCTAssertTrue(reveal(control, app, dragOffsetX: 0.96), title)
             assertInsideWindow(control, app)
             capture("网站权限-" + title, app)
+            if title == "指纹防护" {
+                let strict = app.switches["严格指纹限制（实验）"].firstMatch
+                XCTAssertTrue(reveal(strict, app, dragOffsetX: 0.96))
+                assertInsideWindow(strict, app)
+                capture("网站权限-严格指纹限制（实验）", app)
+            }
         }
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -1229,12 +1320,17 @@ final class SettingsLayoutUITests: XCTestCase {
         app.navigationBars["编辑用户脚本"].buttons["完成"].tap()
         returnToDirectory(app)
         app.buttons["settings-done"].tap()
-        if !app.buttons["downloads-button"].isHittable { app.buttons["browser-more"].tap() }
-        app.buttons["downloads-button"].tap()
+        let downloads = app.buttons["downloads-button"]
+        if !downloads.isHittable {
+            app.buttons["browser-more"].tap()
+            // 极大字体下「更多」从底部展开，向下拖动菜单才会显示上方的下载入口。
+            XCTAssertTrue(reveal(downloads, app, scrollDown: true, dragOffsetX: 0.5))
+        }
+        downloads.tap()
         let storage = app.buttons["下载设置与存储"]
         XCTAssertTrue(reveal(storage, app)); storage.tap()
-        for name in ["download-concurrency", "download-size-limit", "download-recovery"] {
-            let control = app.buttons[name]
+        for name in ["download-concurrency", "download-parallel-ranges", "download-size-limit", "download-recovery"] {
+            let control = name == "download-parallel-ranges" ? app.switches[name] : app.buttons[name]
             XCTAssertTrue(reveal(control, app)); assertInsideWindow(control, app)
             capture("下载设置-" + name, app)
         }
@@ -1252,15 +1348,16 @@ final class SettingsLayoutUITests: XCTestCase {
         openSettings(app)
         capture("设置首页", app)
 
+        // 横屏目录只渲染可见行，按从上到下的顺序检查，避免从页尾继续向下找上方入口。
         for (entry, control, name) in [
             ("general-browser-settings", "search-engine-picker", "浏览设置"),
             ("website-settings", "已保存的网站设置", "网站设置"),
             ("website-data-settings", "website-data-description", "网站数据管理"),
-            ("enhancement-settings", "enhance-new-script", "网站增强"),
-            ("reading-preferences-settings", "reading-width-setting", "阅读外观"),
-            ("model-service-settings", "model-endpoint", "模型服务"),
             ("protection-options", "mining-protection", "保护选项"),
-            ("content-filter-settings", "filter-network-count", "广告过滤")
+            ("content-filter-settings", "filter-network-count", "广告过滤"),
+            ("model-service-settings", "model-endpoint", "模型服务"),
+            ("enhancement-settings", "enhance-new-script", "网站增强"),
+            ("reading-preferences-settings", "reading-width-setting", "阅读外观")
         ] {
             if entry == "reading-preferences-settings" {
                 enterCategory("aegis-reading-settings", app)
@@ -1896,9 +1993,14 @@ final class SettingsLayoutUITests: XCTestCase {
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let startX = bounds.minX + bounds.width * dragOffsetX - app.frame.minX
             let startY = top + height * (down ? 0.3 : 0.7) - app.frame.minY
-            origin.withOffset(CGVector(dx: startX, dy: startY)).press(forDuration: 0.1,
-                thenDragTo: origin.withOffset(CGVector(dx: startX, dy: startY + (down ? distance : -distance))))
-
+            let start = origin.withOffset(CGVector(dx: startX, dy: startY))
+            let end = origin.withOffset(CGVector(dx: startX, dy: startY + (down ? distance : -distance)))
+            if app.frame.width > app.frame.height {
+                // 横屏列表较矮，松手前停在落点，避免惯性滚动反复越过目标行。
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+            } else {
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
         }
         capture("无法定位设置控件", app)
         let hierarchy = XCTAttachment(string: app.debugDescription)

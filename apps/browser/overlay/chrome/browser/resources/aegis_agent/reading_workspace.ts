@@ -12,7 +12,9 @@ interface ReadingRecord {
   archived: boolean; created: string;
 }
 interface ReadingState {
+  method?: string; translated?: boolean; limited?: boolean;
   records?: ReadingRecord[]; revision?: string;
+  tabsTruncated?: boolean;
   tabs?: Array<{id: number, title: string, url: string}>;
   draft?: ReadingRecord; canTranslate?: boolean;
   destination?: string; model?: string;
@@ -87,7 +89,14 @@ export class ReadingWorkspace {
   private edits = new Map<string, Record<string, string>>();
   private localDirections = new Map<string, string>();
   constructor(private proxy: BrowserProxy) {
-    this.packs = new LanguagePacks(element('language-packs'));
+    this.packs = new LanguagePacks(element('language-packs'), routes => {
+      for (const status of document.querySelectorAll<HTMLElement>('[data-missing-route]')) {
+        if (routes.has(status.dataset['missingRoute'] || '')) {
+          status.textContent = '';
+          delete status.dataset['missingRoute'];
+        }
+      }
+    });
     void this.describeExperiments();
     element('refresh').addEventListener('click', () => void this.refresh());
     element('search').addEventListener('input', () => this.renderRecords());
@@ -118,6 +127,208 @@ export class ReadingWorkspace {
     window.addEventListener('pagehide', () => this.local.cancel());
     this.updateButtons();
   }
+  private pageLocal = new LocalAiClient();
+
+  private methodPicker(settings: boolean) {
+    const select = node('select');
+    const title = settings ?
+        packText('默认网页翻译方式', 'Default page translation', '預設網頁翻譯方式') :
+        packText('翻译方式', 'Translation method', '翻譯方式');
+    select.setAttribute('aria-label', title);
+    const methods = {
+      ask: settings ? packText('每次询问', 'Ask every time', '每次詢問') :
+                      packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式'),
+      local: label('LocalTranslate'), model: label('Translate'),
+      google: packText('Google 翻译', 'Google Translate', 'Google 翻譯'),
+    };
+    for (const [value, name] of Object.entries(methods)) {
+      const option = node('option', name);
+      option.value = value;
+      select.append(option);
+    }
+    return select;
+  }
+
+  async initializePageMethod() {
+    const picker = this.methodPicker(true);
+    const row = node('label', picker.getAttribute('aria-label') || '');
+    const status = node('span');
+    status.setAttribute('role', 'status');
+    row.append(picker, status);
+    element('language-packs').before(row);
+    const update = async (method?: string) => {
+      picker.disabled = true;
+      try {
+        const reply = await this.proxy.handler.readingCommand(
+            JSON.stringify({op: 'page_method', method}));
+        if (reply.error) throw Error(reply.error);
+        picker.value = JSON.parse(reply.result).method;
+        status.textContent = method ? packText('已保存', 'Saved', '已儲存') : '';
+      } catch {
+        status.textContent = label('Error');
+      } finally {
+        picker.disabled = false;
+      }
+    };
+    picker.onchange = () => void update(picker.value);
+    await update();
+  }
+
+  private async pageCommand(request: Record<string, unknown>): Promise<ReadingState> {
+    const reply = await this.proxy.handler.readingCommand('page:' + JSON.stringify(request));
+    if (reply.error) throw Error(reply.error);
+    return JSON.parse(reply.result);
+  }
+
+  // 单次输入沿用阅读语言包的上限。所有批次完成且文档仍匹配才一起应用。
+  private async translateNodes(lines: string[], direction: string, status: HTMLElement) {
+    const result: string[] = [];
+    const encoder = new TextEncoder();
+    while (result.length < lines.length) {
+      const paragraphs: string[] = [];
+      let bytes = 0;
+      for (const line of lines.slice(result.length, result.length + 128)) {
+        bytes += encoder.encode(line).length + 1;
+        if (bytes > 32768) break;
+        paragraphs.push(line);
+      }
+      if (!paragraphs.length) throw Error('invalid_input');
+      const batch = await this.pageLocal.run({op: 'translate', direction, paragraphs},
+          progress => this.localProgress(status, progress));
+      if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
+      result.push(...batch.translations);
+    }
+    return result;
+  }
+
+  async showPageTranslation(active: boolean) {
+    this.pageLocal.cancel();
+    document.getElementById('page-translation')?.remove();
+    if (!active) return;
+    const card = node('section');
+    card.className = 'card';
+    card.id = 'page-translation';
+    const title = node('h2', packText('翻译此页', 'Translate this page', '翻譯此頁'));
+    const close = node('button', packText('关闭', 'Close', '關閉'));
+    close.onclick = () => { this.pageLocal.cancel(); card.remove(); };
+    const heading = node('div');
+    heading.className = 'section-heading';
+    heading.append(title, close);
+    const status = node('p', label('Busy'));
+    status.setAttribute('role', 'status');
+    const choices = node('div');
+    card.append(heading, choices, status);
+    document.querySelector('main')!.prepend(card);
+    card.scrollIntoView({block: 'start'});
+    try {
+      const state = await this.pageCommand({op: 'capture'});
+      const record = state.draft;
+      if (!record || !card.isConnected) throw Error('tabs_changed');
+      const id = record.id;
+      const host = node('p', new URL(record.url).host);
+      host.className = 'help';
+      heading.after(host);
+      const offerRestore = () => {
+        status.textContent = packText('已在原网页显示译文。', 'The translation is on the page.', '已在原網頁顯示譯文。');
+        const restore = node('button', packText('显示原文', 'Show original', '顯示原文'));
+        restore.onclick = async () => {
+          restore.disabled = true;
+          try {
+            await this.pageCommand({op: 'restore', id});
+            choices.replaceChildren();
+            status.textContent = packText('已恢复原文。', 'Original restored.', '已還原原文。');
+          } catch {
+            status.textContent = label('TextUnavailable');
+          }
+        };
+        choices.replaceChildren(restore);
+      };
+      if (state.translated) { offerRestore(); return; }
+      if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
+      const picker = this.methodPicker(false);
+      picker.value = state.method || 'ask';
+      const direction = node('select');
+      direction.setAttribute('aria-label', label('Direction'));
+      const target = node('select');
+      target.setAttribute('aria-label', label('Language'));
+      for (const [value, text] of Object.entries({'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English'})) {
+        const option = node('option', text); option.value = value; target.append(option);
+      }
+      const preview = node('p', record.text);
+      preview.className = 'translation-preview';
+      const consent = node('label', label('Consent') + ' ' + state.destination + ' · ' + state.model);
+      const checked = node('input'); checked.type = 'checkbox'; consent.prepend(checked);
+      const start = node('button');
+      const cancel = node('button', label('Cancel'));
+      cancel.onclick = () => this.pageLocal.cancel();
+      cancel.hidden = true;
+      const settings = node('a', label('ManagePacks'));
+      settings.href = 'chrome://settings/aegisReading';
+      settings.target = '_blank';
+      const render = () => {
+        const method = picker.value;
+        checked.checked = false;
+        direction.hidden = settings.hidden = method !== 'local';
+        target.hidden = preview.hidden = consent.hidden = method !== 'model' || !state.canTranslate;
+        start.hidden = method === 'ask';
+        start.disabled = method === 'model' || (method === 'local' && !direction.value);
+        start.textContent = method === 'google' ? packText('打开 Google 翻译', 'Open Google Translate', '開啟 Google 翻譯') :
+            packText('在原网页翻译', 'Translate in place', '在原網頁翻譯');
+        status.textContent = method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
+      };
+      checked.onchange = () => { start.disabled = !checked.checked; };
+      picker.onchange = render;
+      start.onclick = async () => {
+        const method = picker.value;
+        if (method === 'model' && (!checked.checked || !state.canTranslate)) return;
+        start.disabled = picker.disabled = direction.disabled = target.disabled = checked.disabled = true;
+        cancel.hidden = method !== 'local';
+        status.textContent = label('Busy');
+        try {
+          if (method === 'google') {
+            await this.pageCommand({op: 'google', id});
+            card.remove();
+            return;
+          }
+          const translation = method === 'local' ?
+              await this.translateNodes(record.paragraphs, direction.value, status) :
+              (await this.pageCommand({op: 'translate', id, language: target.value,
+                destination: state.destination, model: state.model})).draft?.translation;
+          if (!card.isConnected) return;
+          await this.pageCommand({op: 'apply', id, translation});
+          offerRestore();
+        } catch (error) {
+          picker.disabled = direction.disabled = target.disabled = checked.disabled = false;
+          cancel.hidden = true;
+          render();
+          status.textContent = error instanceof Error && error.message === 'tabs_changed' ?
+              packText('网页已更改，请重新选择翻译此页。', 'The page changed. Start again.', '網頁已變更，請重新選擇翻譯此頁。') :
+              error instanceof Error && error.message === 'translation_unchanged' ?
+              packText('译文与原文相同，网页未改动。请检查目标语言或更换翻译方式。', 'The translation matches the original. Check the target language or try another method.', '譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。') :
+              method === 'model' && error instanceof Error && error.message === 'translation_incomplete' ?
+              packText('未取得可用的模型译文，原网页未改动。请重试或改选其他翻译方式。',
+                       'The model returned no usable translation. The page is unchanged. Try again or choose another method.',
+                       '未取得可用的模型譯文，原網頁未更動。請重試或改選其他翻譯方式。') :
+              error instanceof Error && error.message === 'google_translation_unconfigured' ?
+              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或模型服务。',
+                       'Google Translate has no API key configured. Choose on-device translation or a model service.',
+                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或模型服務。') :
+              method === 'google' ?
+              packText('Google 翻译在此页面暂不可用，请检查网络或改选其他方式。',
+                       'Google Translate is unavailable on this page. Check the connection or choose another method.',
+                       'Google 翻譯在此頁面暫時無法使用，請檢查網路或改選其他方式。') :
+              method === 'local' ? this.localError(error) : label('TranslationUnavailable');
+        }
+      };
+      choices.append(picker, direction, settings, target, preview, consent, start, cancel);
+      render();
+      await this.packs.fillDirections(direction, record.text);
+      if (picker.value === 'local') start.disabled = !direction.value;
+    } catch {
+      status.textContent = label('TextUnavailable');
+    }
+  }
+
   private async describeExperiments() {
     element('minim-description').textContent = packText('按阅读目标评估段落的必要性与敏感性。仅提供人工参考，不删除或改写正文。', 'Scores paragraph relevance and sensitivity for a reading goal. For human review; it does not remove or rewrite text.', '依閱讀目標評估段落的必要性與敏感性。僅供人工參考，不刪除或改寫正文。');
     element('phishlang-description').textContent = packText('对提取的文字给出钓鱼风险参考。不是网页安全结论，不自动拦截页面。', 'Estimates phishing risk from extracted text. It is not a website safety verdict and never automatically blocks pages.', '對擷取的文字提供釣魚風險參考。並非網頁安全結論，不自動攔截頁面。');
@@ -153,9 +364,17 @@ export class ReadingWorkspace {
       }
     } catch { /* 清单读取错误由基础说明保留，绝不将未知状态标为就绪。 */ }
   }
-  async refresh() {
-    // 编辑中的草稿保留；原生会重新核对选中标签。
-    await this.run({op: 'list'});
+  async refresh(translationTab = 0) {
+    // 地址中的编号仅用于预选。用户确认后才提取，原生仍会核对标签和网址。
+    if (!await this.run({op: 'list'}, translationTab) || !translationTab) return;
+    if (!this.selected.has(translationTab)) {
+      element('status').textContent = label('TextUnavailable');
+      return;
+    }
+    element('status').textContent = packText(
+        '请核对所选网页，点击读取后可选择本机翻译或模型翻译。',
+        'Check the selected page, then read it to choose on-device or model translation.',
+        '請核對所選網頁，點選讀取後可選擇本機翻譯或模型翻譯。');
   }
   private updateButtons() {
     const count = this.selected.size, busy = this.busy || this.localBusy;
@@ -188,7 +407,7 @@ export class ReadingWorkspace {
     const [kind, value = ''] = message.split(':');
     target.textContent = label(kind === 'download' ? 'Downloading' : kind === 'translate' ? 'Translating' : 'Analyzing') + ' ' + value + (kind === 'download' ? '%' : '');
   }
-  private async run(request: Record<string, unknown>): Promise<boolean> {
+  private async run(request: Record<string, unknown>, translationTab = 0): Promise<boolean> {
     if (this.busy || this.localBusy) return false;
     this.busy = true;
     this.updateButtons();
@@ -227,10 +446,20 @@ export class ReadingWorkspace {
       if (state.tabs) {
         this.selected.clear();
         element('tabs').replaceChildren();
+        if (state.tabsTruncated) {
+          element('tabs').append(node('p', packText(
+              '仅显示最近使用的 100 个网页。要选择其他网页，请先切换到该页，再回来刷新列表。',
+              'Showing the 100 most recently used pages. To include another page, switch to it, then return and refresh the list.',
+              '僅顯示最近使用的 100 個網頁。若要選擇其他網頁，請先切換到該頁，再回來重新整理清單。')));
+        }
         for (const tab of state.tabs) {
           const row = node('label');
           const check = node('input');
           check.type = 'checkbox';
+          if (translationTab && tab.id === translationTab && /^https?:/.test(tab.url)) {
+            check.checked = true;
+            this.selected.add(tab.id);
+          }
           check.addEventListener('change', () => {
             if (check.checked) this.selected.add(tab.id);
             else this.selected.delete(tab.id);
@@ -365,7 +594,13 @@ export class ReadingWorkspace {
       const direction = node('select');
       const directionKey = draft ? 'draft' : record.id;
       void this.packs.fillDirections(direction, record.text, this.localDirections.get(directionKey));
-      direction.addEventListener('change', () => this.localDirections.set(directionKey, direction.value));
+      direction.addEventListener('change', () => {
+        this.localDirections.set(directionKey, direction.value);
+        if (status.dataset['missingRoute']) {
+          delete status.dataset['missingRoute'];
+          status.textContent = '';
+        }
+      });
       const directionLabel = node('label', label('Direction')); directionLabel.append(direction); controls.append(directionLabel);
       const status = node('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
       const translate = node('button', label('LocalTranslate')); translate.type = 'button'; translate.dataset['localTranslate'] = '';
@@ -382,6 +617,7 @@ export class ReadingWorkspace {
         this.localDirections.set(directionKey, direction.value);
         direction.disabled = true;
         this.localBusy = true; this.updateButtons(); cancel.disabled = false;
+        delete status.dataset['missingRoute'];
         status.textContent = label('Busy');
         try {
           const result = await this.local.run({op: 'translate', direction: direction.value, paragraphs: record.paragraphs}, text => this.localProgress(status, text));
@@ -390,7 +626,12 @@ export class ReadingWorkspace {
           const ok = await this.run({op: 'translate_local', id: record.id, draft, language: result.language,
             translation: result.translations, quote: quote.value, note: note.value, group: group.value});
           if (!ok) status.textContent = element('status').textContent;
-        } catch (error) { status.textContent = this.localError(error); }
+        } catch (error) {
+          status.textContent = this.localError(error);
+          if (error instanceof Error && error.message === 'package_missing_or_corrupt') {
+            status.dataset['missingRoute'] = direction.value;
+          }
+        }
         finally { this.localBusy = false; cancel.disabled = true; direction.disabled = false; this.updateButtons(); }
       });
       controls.append(translate, settings, cancel, status);
@@ -408,6 +649,7 @@ export class ReadingWorkspace {
       research.addEventListener('click', async () => {
         if (this.localBusy || this.busy || (!this.minimEnabled && !this.phishlangEnabled)) return;
         this.localBusy = true; this.updateButtons(); cancel.disabled = false; results.textContent = '';
+        delete status.dataset['missingRoute'];
         try {
           const reply = await this.proxy.handler.readingCommand(JSON.stringify({op: 'research_input', id: record.id, draft}));
           if (reply.error) throw new Error(reply.error);

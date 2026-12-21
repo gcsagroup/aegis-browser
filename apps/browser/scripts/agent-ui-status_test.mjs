@@ -522,6 +522,7 @@ const timelineCases = [
   ['普通任务完整完成', task({state: 'completed', resultOutcome: 'completed'}), 'timelineCompleted', 'timelineCompletedDetail'],
   ['尚无结果不能伪报成功', task({state: 'completed'}), 'statusEnded', 'timelineEndedDetail'],
   ['监控创建完成不是尚无结果', {...scheduled, state: 'completed', resultOutcome: 'monitoring'}, 'timelineMonitorReady', 'timelineMonitorReadyDetail'],
+  ['删除最后一个监控后仍保留已核对的创建结果', {...scheduled, state: 'completed', resultOutcome: 'monitoring', monitors: []}, 'timelineCompleted', 'timelineCompletedDetail'],
   ['重启后的已完成监控保持准确说明', {...scheduled, state: 'completed', resultSummary: ''}, 'timelineMonitorReady', 'timelineMonitorReadyDetail'],
   ['暂停监控不改写已完成的创建记录', {...scheduled, state: 'completed', monitors: [{...monitor, paused: true}]}, 'timelineMonitorReady', 'timelineMonitorReadyDetail'],
   ['仍有未完成事项时明确部分完成', {...scheduled, state: 'completed', resultOutcome: 'partial', unfinishedItems: ['另一个来源尚未检查']}, 'statusPartial', 'timelinePartialDetail'],
@@ -533,7 +534,7 @@ for (const [label, input, title, detail] of timelineCases) {
   if (row.textContent !== title || !row.children[0].textContent.startsWith(detail)) timelineFailures.push(label);
 }
 assert.equal(timelineFailures.length, 0, `时间线误报：${timelineFailures.join(' | ')}`);
-console.log('PASS: 监控收尾与部分完成时间线 6/6（DOM 单元测试，非实机验收）');
+console.log('PASS: 监控收尾与部分完成时间线 7/7（DOM 单元测试，非实机验收）');
 
 // 重启后的监控没有活动计划和内存时间线，不能因此显示仍在规划或暂无任务。
 const planRenderer = tree.statements.find(node =>
@@ -754,6 +755,29 @@ console.log('PASS: 模板编辑与监控筛选');
   rendererContext.humanStatus = task => task.state;
   rendererContext.packText = zh => zh;
   const filter = element('monitor-filter');
+  filter.value = '';
+  const goal = '每小时检查当前页面的内容变化';
+  const suffix = '\n\nBrowser-owned schedule: monitor.create must use interval_minutes=60. ' +
+      'The user selected this frequency; do not change it. [AEGIS_SCHEDULE_INTERVAL_MINUTES=60]';
+  const removed = {...sourceResult, mode: 'automate', goal: goal + suffix,
+    resultOutcome: 'monitoring', resultSummary: '将继续监控', monitors: []};
+  rendererContext.renderMonitors([], removed);
+  assert.equal(element('monitors').children[0].children[1].textContent, goal);
+  rendererContext.renderMonitors([], {...removed, mode: 'act'});
+  assert.equal(element('monitors').children[0].children[1].textContent, goal + suffix);
+  rendererContext.renderResult(removed);
+  assert.equal(element('result-summary').textContent, '此任务已结束，当前没有运行中的监控。');
+  // 模型返回时监控已被暂停，执行回执会标为普通完成。删除后不能沿用旧承诺。
+  const pausedAtCompletion = {...removed, resultOutcome: 'completed',
+    plan: {steps: [{toolName: 'page.observe'}, {toolName: 'monitor.create'}]}};
+  rendererContext.renderResult(pausedAtCompletion);
+  assert.equal(element('result-summary').textContent, '此任务已结束，当前没有运行中的监控。');
+  rendererContext.renderResult({...pausedAtCompletion, plan: {steps: [{toolName: 'page.observe'}]},
+    resultSummary: '单次检查成功'});
+  assert.equal(element('result-summary').textContent, '单次检查成功');
+  rendererContext.renderResult({...pausedAtCompletion, resultOutcome: 'partial', resultSummary: '仍有步骤未完成'});
+  assert.equal(element('result-summary').textContent, '仍有步骤未完成');
+  console.log('PASS: 自动化仅显示用户目标，删除监控后不再提示仍将继续');
   for (const [state, value] of [['awaiting_action_approval', 'pending'],
        ['running', 'active'], ['paused_by_user', 'paused'], ['completed', 'done']]) {
     const task = {taskId: 'one', state, goal: '本页任务'};

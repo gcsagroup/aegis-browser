@@ -1,0 +1,398 @@
+From 77b717db360b0c2c0485e75b210377614d60d47d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:16:29 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E5=88=86=E6=AE=B5=E4=B8=8B?=
+ =?UTF-8?q?=E8=BD=BD=E5=92=8C=20Windows=20AAC=20=E6=92=AD=E6=94=BE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../webui/downloads/downloads_list_tracker.cc |  11 +-
+ .../downloads_list_tracker_unittest.cc        |  18 +-
+ media/filters/ffmpeg_glue.cc                  | 192 +++++++++++++++++-
+ media/filters/ffmpeg_glue_unittest.cc         |  82 ++++++++
+ 4 files changed, 297 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc b/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
+index 25098e4607c6908b4f7b005787533fcbc0e74634..bb452084a9f00d49262b652b2523f272af8845ad 100644
+--- a/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
++++ b/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
+@@ -91,10 +91,13 @@ std::string GetAegisAccelerationStatusText(const DownloadItem& item,
+                                               : "Aegis smart parallel (up to ",
+                                   base::NumberToString(request_limit),
+                                   is_zh ? " 路）" : ")"}));
+-    parts.push_back(base::StrCat({base::NumberToString(completed_slices),
+-                                  traditional ? " 個分段已完成"
+-                                  : is_zh     ? " 个分片已完成"
+-                                              : " slices completed"}));
++    // 文件写完后内核会清空分片记录，不能把空记录显示为完成了零个分片。
++    if (completed_slices > 0) {
++      parts.push_back(base::StrCat({base::NumberToString(completed_slices),
++                                    traditional ? " 個分段已完成"
++                                    : is_zh     ? " 个分片已完成"
++                                                : " slices completed"}));
++    }
+     if (integrity_hash_available) {
+       parts.push_back(traditional ? "已產生 SHA-256 雜湊值"
+                       : is_zh     ? "SHA-256 散列已生成"
+diff --git a/chrome/browser/ui/webui/downloads/downloads_list_tracker_unittest.cc b/chrome/browser/ui/webui/downloads/downloads_list_tracker_unittest.cc
+index 08fdc73b45ace7446e346c007388a9c1427117df..c6a4c6f4dffdc64e72858e45d3720c59d99dbfa8 100644
+--- a/chrome/browser/ui/webui/downloads/downloads_list_tracker_unittest.cc
++++ b/chrome/browser/ui/webui/downloads/downloads_list_tracker_unittest.cc
+@@ -494,7 +494,23 @@ TEST_F(DownloadsListTrackerTest, CreateDownloadData_AegisParallelEvidence) {
+   EXPECT_LE(data->aegis_parallel_request_limit, 6);
+   EXPECT_EQ(data->aegis_completed_slice_count, 1u);
+   EXPECT_FALSE(data->aegis_integrity_hash_available);
+-  EXPECT_FALSE(data->aegis_acceleration_status_text.empty());
++  EXPECT_THAT(data->aegis_acceleration_status_text,
++              testing::HasSubstr(" · 1 "));
++
++  // 内核写完同一文件后会清空分片列表，完成页应只保留策略和散列状态。
++  ON_CALL(*item, GetState()).WillByDefault(Return(DownloadItem::COMPLETE));
++  ON_CALL(*item, GetReceivedSlices())
++      .WillByDefault(ReturnRefOfCopy(DownloadItem::ReceivedSlices{}));
++  ON_CALL(*item, GetHash()).WillByDefault(ReturnRefOfCopy(std::string(32, 'x')));
++
++  data = tracker->CreateDownloadData(item);
++  EXPECT_TRUE(data->aegis_parallel);
++  EXPECT_EQ(data->aegis_completed_slice_count, 0u);
++  EXPECT_TRUE(data->aegis_integrity_hash_available);
++  EXPECT_THAT(data->aegis_acceleration_status_text,
++              testing::Not(testing::HasSubstr(" · 0 ")));
++  EXPECT_THAT(data->aegis_acceleration_status_text,
++              testing::HasSubstr("SHA-256"));
+ }
+ 
+ TEST_F(DownloadsListTrackerTest, CreateDownloadData_MetalinkVerifiedEvidence) {
+diff --git a/media/filters/ffmpeg_glue.cc b/media/filters/ffmpeg_glue.cc
+index a8fb5de0b5a99198c901e81a2df54d7fcb9c7dd2..891efdceaec8b63909ed771a3aa7ea6389965d05 100644
+--- a/media/filters/ffmpeg_glue.cc
++++ b/media/filters/ffmpeg_glue.cc
+@@ -17,6 +17,21 @@
+ #include "media/base/media_switches.h"
+ #include "media/base/supported_types.h"
+ #include "media/ffmpeg/ffmpeg_common.h"
++#include "media/media_buildflags.h"
++
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) && \
++    !defined(COMPONENT_BUILD)
++#include <array>
++#include <optional>
++
++#include "media/formats/mpeg/adts_constants.h"
++#include "media/formats/mpeg/adts_stream_parser.h"
++
++extern "C" {
++#include <libavformat/avio_internal.h>
++#include <libavformat/demux.h>
++}
++#endif
+ 
+ namespace media {
+ 
+@@ -26,6 +41,162 @@ namespace media {
+ // with the previous URLProtocol based approach.
+ enum { kBufferSize = 32 * 1024 };
+ 
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) && \
++    !defined(COMPONENT_BUILD)
++namespace {
++
++// 允许常见的单个 ID3v2 标签。长度使用四个 7 位整数编码，含封面图片
++// 时也只按长度跳过，不按文件中声明的大小分配内存或解码元数据。
++std::optional<int64_t> ProbeAdts(AVIOContext* io) {
++  constexpr int kMaxTagSize = 4 * 1024 * 1024;
++  std::array<uint8_t, 10> bytes;
++  if (avio_read(io, bytes.data(), bytes.size()) != 10) {
++    return std::nullopt;
++  }
++  int offset = 0;
++  if (bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3') {
++    if (bytes[3] < 2 || bytes[3] > 4 || bytes[4] == 0xff) {
++      return std::nullopt;
++    }
++    for (const auto value : base::span(bytes).last<4>()) {
++      if (value & 0x80) {
++        return std::nullopt;
++      }
++      offset = (offset << 7) | value;
++    }
++    offset += (bytes[3] == 4 && (bytes[5] & 0x10)) ? 20 : 10;
++    // 流式输入只探测能完整回退的前缀，较大的标签交给原格式探测。
++    const int limit = (io->seekable & AVIO_SEEKABLE_NORMAL)
++                          ? kMaxTagSize
++                          : kBufferSize - static_cast<int>(bytes.size());
++    if (offset > limit || avio_seek(io, offset, SEEK_SET) != offset ||
++        avio_read(io, bytes.data(), bytes.size()) != 10) {
++      return std::nullopt;
++    }
++  }
++  if (!ADTSStreamParser::ParseHeader(bytes)) {
++    return std::nullopt;
++  }
++  return offset;
++}
++
++// Windows 静态构建的 Chromium FFmpeg 没有 AAC 文件解封装器。使用与
++// MediaSource 相同的帧头解析器，保留 ADTS 头交由系统音频解码器处理。
++int ReadAdtsHeader(AVFormatContext* context) {
++  std::array<uint8_t, kBufferSize> bytes;
++  const int64_t start = avio_tell(context->pb);
++  int size = avio_read_partial(context->pb, bytes.data(), bytes.size());
++  if (size > 0 && size < kADTSHeaderSizeWithCrc) {
++    auto rest = base::span(bytes).first<kADTSHeaderSizeWithCrc>().subspan(
++        base::checked_cast<size_t>(size));
++    if (avio_read(context->pb, rest.data(), rest.size()) !=
++        base::checked_cast<int>(rest.size())) {
++      return AVERROR_INVALIDDATA;
++    }
++    size = kADTSHeaderSizeWithCrc;
++  }
++  if (size < kADTSHeaderMinSize ||
++      avio_seek(context->pb, start, SEEK_SET) != start) {
++    return AVERROR_INVALIDDATA;
++  }
++
++  auto data = base::span(bytes).first(base::checked_cast<size_t>(size));
++  auto header = ADTSStreamParser::ParseHeader(data);
++  if (!header || header->channel_layout == CHANNEL_LAYOUT_NONE ||
++      header->sample_count != kSamplesPerAACFrame) {
++    return AVERROR_INVALIDDATA;
++  }
++
++  // 帧头可读不代表首帧完整。补足短读，避免把残帧当作空音频。
++  if (header->frame_size > data.size()) {
++    if (header->frame_size > bytes.size()) {
++      return AVERROR_INVALIDDATA;
++    }
++    const int required = base::checked_cast<int>(header->frame_size);
++    if (ffio_ensure_seekback(context->pb, required) < 0 ||
++        avio_read(context->pb, bytes.data(), required) != required ||
++        avio_seek(context->pb, start, SEEK_SET) != start) {
++      return AVERROR_INVALIDDATA;
++    }
++    data = base::span(bytes).first(header->frame_size);
++  }
++
++  // 仅根据已缓存的完整帧估计码率，避免为计算时长读取整个文件。
++  size_t total = 0;
++  int samples = 0;
++  while (auto frame = ADTSStreamParser::ParseHeader(data.subspan(total))) {
++    if (frame->extra_data != header->extra_data ||
++        frame->frame_size > data.size() - total) {
++      break;
++    }
++    total += frame->frame_size;
++    samples += frame->sample_count;
++  }
++
++  AVStream* stream = avformat_new_stream(context, nullptr);
++  if (!stream) {
++    return AVERROR(ENOMEM);
++  }
++  stream->time_base = {1, header->sample_rate};
++  stream->pts_wrap_bits = 64;
++  AVCodecParameters* params = stream->codecpar;
++  params->codec_type = AVMEDIA_TYPE_AUDIO;
++  params->codec_id = AV_CODEC_ID_AAC;
++  params->sample_rate = header->sample_rate;
++  params->frame_size = header->sample_count;
++  params->format = AV_SAMPLE_FMT_S16;
++  av_channel_layout_default(&params->ch_layout,
++                            ChannelLayoutToChannelCount(header->channel_layout));
++  if (samples) {
++    params->bit_rate = base::checked_cast<int64_t>(total) * 8 *
++                       header->sample_rate / samples;
++  }
++  return 0;
++}
++
++int ReadAdtsPacket(AVFormatContext* context, AVPacket* packet) {
++  const int size = av_get_packet(context->pb, packet, kADTSHeaderMinSize);
++  if (size < 0) {
++    return size;
++  }
++  if (size != kADTSHeaderMinSize ||
++      (!(AVPacketData(*packet)[1] & 1) &&
++       av_append_packet(context->pb, packet, 2) != 2)) {
++    av_packet_unref(packet);
++    return AVERROR_INVALIDDATA;
++  }
++
++  auto header = ADTSStreamParser::ParseHeader(AVPacketData(*packet));
++  const auto* params = AVFormatContextToSpan(context).front()->codecpar;
++  if (!header || header->frame_size <= AVPacketData(*packet).size() ||
++      header->sample_rate != params->sample_rate ||
++      header->sample_count != params->frame_size ||
++      ChannelLayoutToChannelCount(header->channel_layout) !=
++          params->ch_layout.nb_channels) {
++    av_packet_unref(packet);
++    return AVERROR_INVALIDDATA;
++  }
++
++  const int bytes = base::checked_cast<int>(header->frame_size) - packet->size;
++  if (av_append_packet(context->pb, packet, bytes) != bytes) {
++    av_packet_unref(packet);
++    return AVERROR_INVALIDDATA;
++  }
++  packet->duration = header->sample_count;
++  packet->flags |= AV_PKT_FLAG_KEY;
++  return 0;
++}
++
++constexpr FFInputFormat kAdtsInput = {
++    .p = {.name = "aac", .flags = AVFMT_GENERIC_INDEX},
++    .raw_codec_id = AV_CODEC_ID_AAC,
++    .read_header = ReadAdtsHeader,
++    .read_packet = ReadAdtsPacket,
++};
++
++}  // namespace
++#endif
++
+ static int AVIOReadOperation(void* opaque, uint8_t* buf, int buf_size) {
+   // Not sure this can happen, but it's unclear from the ffmpeg code, so guard
+   // against it.
+@@ -148,6 +319,25 @@ bool FFmpegGlue::OpenContext(bool is_local_file) {
+   // destruction path to avoid double frees.
+   open_called_ = true;
+ 
++  const AVInputFormat* input = nullptr;
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) && \
++    !defined(COMPONENT_BUILD)
++  // 不支持 Range 的响应不能回源跳转。先确保探测窗口可在本地回退，
++  // 识别失败时让 FFmpeg 从首字节开始，保留原有媒体格式的处理路径。
++  AVIOContext* io = avio_context_.get();
++  if ((io->seekable & AVIO_SEEKABLE_NORMAL) ||
++      ffio_ensure_seekback(io, kBufferSize) >= 0) {
++    const auto offset = ProbeAdts(io);
++    const int64_t start = offset.value_or(0);
++    if (avio_seek(io, start, SEEK_SET) != start) {
++      return false;
++    }
++    if (offset) {
++      input = &kAdtsInput.p;
++    }
++  }
++#endif
++
+   // We need to set the WAV decoder max size to what it had previously been set
+   // to. The auto-selectable max size ends up at 64k, which is larger than the
+   // read size from a MultiBufferDataSource, causing demuxer init to never
+@@ -158,7 +348,7 @@ bool FFmpegGlue::OpenContext(bool is_local_file) {
+   // By passing nullptr for the filename (second parameter) we are telling
+   // FFmpeg to use the AVIO context we setup from the AVFormatContext structure.
+   const int ret = avformat_open_input(&format_context_.AsEphemeralRawAddr(),
+-                                      nullptr, nullptr, &options);
++                                      nullptr, input, &options);
+ 
+   if (options) {
+     av_dict_free(&options);
+diff --git a/media/filters/ffmpeg_glue_unittest.cc b/media/filters/ffmpeg_glue_unittest.cc
+index 94178098cdba461656155bdac081e7399ca9c0f9..c6c6062f24ab5247d977dccb19eaae59d4973f29 100644
+--- a/media/filters/ffmpeg_glue_unittest.cc
++++ b/media/filters/ffmpeg_glue_unittest.cc
+@@ -8,6 +8,7 @@
+ 
+ #include <algorithm>
+ #include <memory>
++#include <vector>
+ 
+ #include "base/check.h"
+ #include "base/test/metrics/histogram_tester.h"
+@@ -19,6 +20,7 @@
+ #include "media/ffmpeg/ffmpeg_common.h"
+ #include "media/ffmpeg/ffmpeg_deleters.h"
+ #include "media/filters/in_memory_url_protocol.h"
++#include "media/media_buildflags.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ using ::testing::_;
+@@ -320,6 +322,86 @@ TEST_F(FFmpegGlueContainerTest, AAC) {
+   InitializeAndOpen("sfx.adts");
+   ExpectContainer(container_names::MediaContainerName::kContainerAAC);
+ }
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) && \
++    !defined(COMPONENT_BUILD)
++TEST_F(FFmpegGlueContainerTest, WindowsAdtsFrames) {
++  InitializeAndOpen("bear-audio-lc-aac.aac");
++  auto* context = glue_->format_context();
++  ASSERT_EQ(avformat_find_stream_info(context, nullptr), 0);
++  ASSERT_EQ(context->nb_streams, 1u);
++  const auto* stream = AVFormatContextToSpan(context).front();
++  EXPECT_EQ(stream->codecpar->codec_id, AV_CODEC_ID_AAC);
++  EXPECT_EQ(stream->codecpar->sample_rate, 48000);
++  EXPECT_EQ(stream->codecpar->ch_layout.nb_channels, 2);
++  std::unique_ptr<AVPacket, ScopedPtrAVFreePacket> packet(av_packet_alloc());
++  ASSERT_EQ(av_read_frame(context, packet.get()), 0);
++  EXPECT_EQ(packet->duration, 1024);
++  EXPECT_EQ(AVPacketData(*packet).front(), 0xff);
++  const int64_t first = packet->pts;
++  ASSERT_EQ(av_read_frame(context, packet.get()), 0);
++  EXPECT_EQ(packet->pts - first, 1024);
++}
++
++TEST(WindowsAdtsTest, TruncatedFrameFails) {
++  auto file = ReadTestDataFile("bear-audio-lc-aac.aac");
++  for (bool streaming : {false, true}) {
++    InMemoryUrlProtocol protocol(base::span(*file).first(12u), streaming);
++    FFmpegGlue glue(&protocol);
++    EXPECT_FALSE(glue.OpenContext());
++  }
++}
++
++namespace {
++class StreamingShortReads : public InMemoryUrlProtocol {
++ public:
++  explicit StreamingShortReads(base::span<const uint8_t> data)
++      : InMemoryUrlProtocol(data, true) {}
++
++  int Read(base::span<uint8_t> data) override {
++    return InMemoryUrlProtocol::Read(
++        data.first(std::min(data.size(), size_t{3})));
++  }
++
++  bool SetPosition(int64_t position) override { return false; }
++};
++}  // namespace
++
++TEST(WindowsAdtsTest, StreamingAacWithoutRange) {
++  auto file = ReadTestDataFile("bear-audio-lc-aac.aac");
++  StreamingShortReads protocol(*file);
++  FFmpegGlue glue(&protocol);
++  ASSERT_TRUE(glue.OpenContext());
++  std::unique_ptr<AVPacket, ScopedPtrAVFreePacket> packet(av_packet_alloc());
++  ASSERT_EQ(av_read_frame(glue.format_context(), packet.get()), 0);
++  EXPECT_EQ(packet->pos, 0);
++  EXPECT_EQ(packet->size, 372);
++}
++
++TEST(WindowsAdtsTest, BoundedId3AndShortReads) {
++  auto audio = ReadTestDataFile("bear-audio-lc-aac.aac");
++  std::vector<uint8_t> bytes{'I', 'D', '3', 4, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0};
++  auto payload = base::span(*audio);
++  bytes.insert(bytes.end(), payload.begin(), payload.end());
++  StreamingShortReads protocol(bytes);
++  FFmpegGlue glue(&protocol);
++  ASSERT_TRUE(glue.OpenContext());
++  EXPECT_EQ(glue.container(), container_names::MediaContainerName::kContainerAAC);
++  std::unique_ptr<AVPacket, ScopedPtrAVFreePacket> packet(av_packet_alloc());
++  ASSERT_EQ(av_read_frame(glue.format_context(), packet.get()), 0);
++  EXPECT_EQ(packet->pos, 14);
++  EXPECT_EQ(packet->size, 372);
++}
++
++TEST(WindowsAdtsTest, WindowsStreamingMp3) {
++  auto audio = ReadTestDataFile("sfx.mp3");
++  StreamingShortReads protocol(*audio);
++  FFmpegGlue glue(&protocol);
++  ASSERT_TRUE(glue.OpenContext());
++  EXPECT_EQ(glue.container(), container_names::MediaContainerName::kContainerMP3);
++}
++
++#endif
++
+ #endif  // BUILDFLAG(USE_PROPRIETARY_CODECS)
+ 
+ // Probe something unsupported to ensure we fall back to the our internal guess.
