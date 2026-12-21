@@ -144,7 +144,11 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "regressionScripts": [
+        "tests/enhancements/android-interface.test.mjs"
+      ],
+      "additionalChecks": "Android 从网页助手打开任务记录，空输入进入历史，有草稿时原样进入编辑页。追加和撤销模板后核对空格、换行和特殊字符。不得自动提交，刷新或返回不得重放，隐私资料不得泄露草稿。"
     },
     {
       "id": "kAegisAgentPageActions",
@@ -170,7 +174,16 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/*"
+        ],
+        "win-x64": [
+          "AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/*"
+        ]
+      },
+      "additionalChecks": "在隔离资料内保存并恢复已授权网页工作区，核对路径、查询和片段，排除网址中的用户名和密码。验证未授权来源被拒绝，模型只收到脱敏地址。桌面端另查标签组颜色、顺序和固定状态。"
     },
     {
       "id": "kAegisAgentWebMcp",

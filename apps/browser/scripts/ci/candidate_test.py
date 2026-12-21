@@ -67,9 +67,11 @@ class CandidateTests(unittest.TestCase):
         mac, win, android = (ci.build_targets(name, features) for name in ('mac', 'windows', 'android'))
         for desktop in (mac, win):
             self.assertIn('aegis_gesture_unittests', desktop)
+            self.assertEqual(desktop.count('aegis_browser_unittests'), 1)
             self.assertEqual(desktop.count('aegis_torrent_unittests'), 1)
             self.assertEqual(desktop.count('interactive_ui_tests'), 1)
         self.assertNotIn('aegis_gesture_unittests', android)
+        self.assertNotIn('aegis_browser_unittests', android)
         self.assertNotIn('aegis_torrent_unittests', android)
         self.assertIn('aegis_uninstall_view_unittests', win)
         self.assertNotIn('aegis_uninstall_view_unittests', mac)
@@ -77,6 +79,35 @@ class CandidateTests(unittest.TestCase):
         self.assertNotIn('access_internal_test_core_mac_unittests', win)
         future = [{'id': 'next', 'platforms': ['android-arm64'], 'nativeTargets': ['new_unittests']}]
         self.assertIn('new_unittests', ci.build_targets('android', future))
+
+    def test_workspace_requires_all_listed_colors_on_both_desktops(self):
+        rows = {f['id']: f for f in ci.contract.load(ci.BROWSER)[0]['features']}
+        feature = rows['kAegisAgentBrowserTools']
+        self.assertEqual(set(feature['testFiltersByPlatform']), {'mac-arm64', 'win-x64'})
+        self.assertIn('tests/enhancements/android-interface.test.mjs', rows['kAegisAgent']['regressionScripts'])
+        prefix = 'AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/'
+        cases = [prefix + '0', prefix + '1']
+        results = {case: [{'status': 'SUCCESS'}] for case in cases}
+
+        def emit(argv, cwd, log, source, minimum):
+            self.assertEqual(Path(argv[0]).stem, 'aegis_browser_unittests')
+            self.assertIn('--gtest_filter=' + prefix + '*', argv)
+            self.assertIn('--test-launcher-retry-limit=0', argv)
+            path = next(a.split('=', 1)[1] for a in argv if str(a).startswith('--test-launcher-summary-output='))
+            Path(path).write_text(json.dumps({'all_tests': cases, 'per_iteration_data': [results]}))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run', side_effect=emit):
+            root = Path(tmp)
+            for name in ('mac', 'windows'):
+                report = ci.run_workspace_tests(feature, name, root, root, root, 0)
+                self.assertEqual(report['cases'], cases)
+            results.pop(cases[1])
+            with self.assertRaisesRegex(ValueError, '不完整'):
+                ci.run_workspace_tests(feature, 'windows', root, root, root, 0)
+            cases.clear()
+            results.clear()
+            with self.assertRaisesRegex(ValueError, '清单为空'):
+                ci.run_workspace_tests(feature, 'mac', root, root, root, 0)
 
     def test_link_requires_history_and_both_account_cases(self):
         feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'aegis-link-desktop-sync')

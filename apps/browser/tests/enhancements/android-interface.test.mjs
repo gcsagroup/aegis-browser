@@ -82,6 +82,35 @@ test('设置原生详情单标题和返回，账号请求只在账号或网络�
   assert.equal(apiKey.value, 'fixture');
 });
 
+test('Android 助手原样接收面板草稿，不能自动提交或刷新重放', t => {
+  const sheet = java + 'aegis/AegisAgentBottomSheetCoordinator.java';
+  const agent = 'chrome/browser/resources/aegis_agent/agent.ts';
+  const current = patchedResources('patches-android', [sheet, agent],
+      'add-browser-agent-side-panel-and-entry-po.patch');
+  assert.match(current.get(sheet), /open\.accept\(draft\.value\.isEmpty\(\) \? "history" : "question"\)/);
+  assert.match(current.get(sheet), /launcher\.launch\("question"\.equals\(destination\) \? draft\.value : ""/);
+  assert.match(current.get(sheet), /encodedFragment\("draft=" \+ Uri\.encode\(goal\)\)/);
+
+  const dom = new JSDOM('', {url: 'https://agent.test/', runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  w.loadTimeData = {getBoolean: key => key === 'isAndroid'};
+  const code = current.get(agent);
+  const start = code.indexOf('function consumeLaunchRequest()');
+  const end = code.indexOf('\n}', start);
+  assert.ok(start >= 0 && end > start);
+  evaluate(w, code.slice(start, end + 2) + '\nexport {consumeLaunchRequest};');
+  const read = w.exports.consumeLaunchRequest;
+  for (const draft of ['  草稿 & ?#% +📎  ', '  草稿\n快捷操作\n', '   ', '', '长'.repeat(4097)]) {
+    w.history.replaceState(null, '', '?goal=other&autostart=1#draft=' + encodeURIComponent(draft));
+    const request = read();
+    assert.equal(request.goal, draft.slice(0, 4096));
+    assert.equal(request.autoStart, false);
+    assert.equal(w.location.href, 'https://agent.test/');
+    assert.equal(read().goal, '');
+  }
+});
+
 test('工作区模板追加、替换、撤销和超长保护都不发送，编辑后旧撤销失效', t => {
   const dom = new JSDOM('<html lang="zh-CN"><main><textarea maxlength="18"></textarea></main></html>',
     {runScripts: 'outside-only'});
