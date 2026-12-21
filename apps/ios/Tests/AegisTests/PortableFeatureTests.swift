@@ -527,6 +527,14 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertThrowsError(try ReadingTranslation.preparedText("password=my-secret-password"))
     }
 
+    func testPageTranslationRequiresCompleteOrderedText() throws {
+        XCTAssertEqual(try ReadingTranslation.decodeSegments(#"{"translations":["甲","乙"]}"#, count: 2), ["甲", "乙"])
+        for value in [#"{"translations":["甲"]}"#, #"{"translations":["甲","乙"],"html":"x"}"#,
+                      #"{"translations":["甲"," "]}"#, #"{"translations":[1,2]}"#] {
+            XCTAssertThrowsError(try ReadingTranslation.decodeSegments(value, count: 2))
+        }
+    }
+
     func testStrictModelPlanRejectsScriptAndNewURLs() throws {
         XCTAssertEqual(try BrowserPlanDecoder.decode("{\"steps\":[{\"kind\":\"groupTabs\",\"name\":\"研究\"}]}").first?.kind, .groupTabs)
         for text in ["{\"steps\":[{\"kind\":\"eval\"}]}", "{\"steps\":[{\"kind\":\"openURLs\",\"urls\":[\"https://evil.example\"]}]}", "{\"steps\":[],\"script\":\"x\"}", "{\"steps\":[{\"kind\":\"closeTabs\",\"name\":1}]}"] {

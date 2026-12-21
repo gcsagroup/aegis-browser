@@ -1,0 +1,53 @@
+From 42006e5f77c1a0842ee92a81d6829189445803b0 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:34:47 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=9C=AC=E6=9C=BA=E8=AF=86=E5=AD=97=E5=8D=95?=
+ =?UTF-8?q?=E7=8B=AC=E7=94=A8=E7=99=BD=E8=89=B2=E9=81=AE=E7=9B=96=EF=BC=8C?=
+ =?UTF-8?q?=E9=98=B2=E6=AD=A2=E9=BB=91=E5=9D=97=E8=A2=AB=E8=AF=AF=E8=AF=BB?=
+ =?UTF-8?q?=E6=88=90=E6=96=87=E5=AD=97=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20522?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/capture.js          | 5 +++--
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index b004e188de8784ab17dafb141af887be6935e4ec..b54f5c8a3d83683789ec97e8f777cd2ac984b686 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -135,11 +135,12 @@ function capturePNG(ocr = false, local = false) {
+   const context = canvas.getContext('2d');
+   if (!context) return Promise.resolve(null);
+   context.drawImage(source, x, y, width, height, 0, 0, width, height);
+-  // 在原图像素上向外取整并实心覆盖。存储、剪贴板、本机识别和外发使用同一份像素。
++  // 遮盖范围按原图像素向外取整。仅本机识字用白色实心块，避免黑块被读成文字。
++  // 预览、保存、复制和外发仍使用黑色，任何路径都不从被遮盖区取样。
+   for (const area of masks) {
+     const left = Math.floor(area.left * source.naturalWidth);
+     const top = Math.floor(area.top * source.naturalHeight);
+-    context.fillStyle = '#000';
++    context.fillStyle = local && ocr ? '#fff' : '#000';
+     context.fillRect(left - x, top - y, Math.ceil(area.right * source.naturalWidth) - left,
+         Math.ceil(area.bottom * source.naturalHeight) - top);
+   }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b152255efb1a1d4c792275713032bbc1b59c349a..4eae0da67fcfff2d48b43ad74ebf0e7124bcfc3a 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.521";
+-inline constexpr unsigned kMacInstallSerial = 521;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (521)";
++inline constexpr char kProductVersion[] = "12.0.0.522";
++inline constexpr unsigned kMacInstallSerial = 522;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (522)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,142 @@
+From d27e1e9f7d1e1f5e4815b097f683096c30f5b7ff Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:29:07 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=AD=A3=E6=96=87=E6=8B=96=E5=85=A5=E6=97=B6?=
+ =?UTF-8?q?=E7=94=B1=E9=98=85=E8=AF=BB=E5=99=A8=E6=8C=81=E7=BB=AD=E6=8E=A5?=
+ =?UTF-8?q?=E6=94=B6=E5=B9=B6=E7=B2=BE=E7=AE=80=E5=AD=97=E5=BD=A2=E5=A4=8D?=
+ =?UTF-8?q?=E6=A0=B8=E5=8A=A0=E8=BD=BD=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20511?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/enhancements_shared/viewer.js       | 12 +++++++---
+ chrome/browser/resources/aegis/markdown.css   |  2 ++
+ chrome/browser/resources/aegis/markdown.js    | 24 +++++++++++++++----
+ chrome/browser/resources/aegis/offline_ocr.js |  4 +++-
+ .../ui/webui/help/aegis_github_update.h       |  6 ++---
+ 5 files changed, 36 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.js b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+index 934c46a08ef2bbb5436d1a82efd4c09c10495a0c..9eebcf4df5c4f21489d014eccf4dd2002928de55 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+@@ -335,9 +335,15 @@
+   if (narrow.matches) $("outline-toggle").click();
+   // 正文位于独立子框架，文件拖放不会冒泡到外层工具栏。
+   if (parent !== window && location.protocol === "chrome-untrusted:") {
+-    document.addEventListener("dragover", event => {
+-      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+-    });
++    // 直接从窗口外移入正文时也通知外层接管后续拖动。
++    function acceptFiles(event) {
++      if (!event.dataTransfer?.types.includes("Files")) return;
++      event.preventDefault();
++      event.dataTransfer.dropEffect = "copy";
++      if (event.type === "dragenter") send("file-drag-enter", true);
++    }
++    document.addEventListener("dragenter", acceptFiles, true);
++    document.addEventListener("dragover", acceptFiles, true);
+     document.addEventListener("drop", event => {
+       const file = event.dataTransfer?.files[0];
+       if (!file) return;
+diff --git a/chrome/browser/resources/aegis/markdown.css b/chrome/browser/resources/aegis/markdown.css
+index f9ecc2d563daea8711a4091bb1aa890212043d46..2a065d13c802240f6dcb29171ab0b03904c3cb68 100644
+--- a/chrome/browser/resources/aegis/markdown.css
++++ b/chrome/browser/resources/aegis/markdown.css
+@@ -9,6 +9,8 @@ body.reading { padding: 0; height: 100vh; display: flex; flex-direction: column;
+   position: fixed; inset: 0 0 auto; z-index: 1; pointer-events: none;
+   background: var(--accent); color: var(--surface); padding: 14px; text-align: center;
+ }
++/* 保留正文尺寸和滚动位置，只在文件拖入时由外层接收命中。 */
++#drop-hint:not([hidden]) ~ .reader-workspace > iframe.reader { pointer-events: none; }
+ .reading #notice { padding: 5px 20px; min-height: 0; font-size: 12px; }
+ .reader-workspace { display: flex; flex: 1; min-height: 0; }
+ iframe.reader { flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; }
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index bad90abdef79b7d3ae52a45a794055a0361228b8..ff3f37517d10dd137513623f273197d5e046c6b0 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -118,7 +118,10 @@ window.addEventListener("message", (event) => {
+     ready = true;
+     send("configure", {embedded: true, locale: loadTimeData.getString("aegisLocale"), preferences: state.readingPreferences});
+     if (current) send("load", current);
++  } else if (type === "file-drag-enter" && value === true) {
++    showDropHint();
+   } else if (type === "dropped-file" && value instanceof File) {
++    hideDropHint();
+     file(value).catch(error => notify(error.message));
+   } else if (type === "copy" && typeof value === "string" && value.length <= maximumBytes &&
+              new TextEncoder().encode(value).length <= maximumBytes)
+@@ -153,22 +156,33 @@ $("file").onchange = async () => {
+     $("file").value = "";
+   }
+ };
+-// 从正文子框架移到标题后，浏览器会重新协商拖放。进入时就接受文件，
+-// 不依赖松手前还有下一次 dragover。提示不参与命中测试或改变布局。
++// 拖动期间由同一文档接收整个阅读区的文件，避免刚跨过子框架就
++// 松开时，浏览器在投放目标协商结束前按默认行为另开标签。
+ const dropHint = $("drop-hint");
++let dragTimer;
++function hideDropHint() {
++  clearTimeout(dragTimer);
++  dropHint.hidden = true;
++}
++function showDropHint() {
++  dropHint.hidden = false;
++  // 系统取消拖动时可能没有对应的离开事件，防止正文一直无法点击。
++  clearTimeout(dragTimer);
++  dragTimer = setTimeout(hideDropHint, 1500);
++}
+ function acceptFiles(event) {
+   if (!event.dataTransfer?.types.includes("Files")) return;
+   event.preventDefault();
+   event.dataTransfer.dropEffect = "copy";
+-  dropHint.hidden = false;
++  showDropHint();
+ }
+ document.addEventListener("dragenter", acceptFiles, true);
+ document.addEventListener("dragover", acceptFiles, true);
+ document.addEventListener("dragleave", event => {
+-  if (!event.relatedTarget || event.relatedTarget === reader) dropHint.hidden = true;
++  if (!event.relatedTarget) hideDropHint();
+ }, true);
+ document.addEventListener("drop", event => {
+-  dropHint.hidden = true;
++  hideDropHint();
+   if (!event.dataTransfer?.types.includes("Files")) return;
+   event.preventDefault();
+   file(event.dataTransfer.files[0]).catch(error => notify(error.message));
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index bde6e604f65d9aa57fc48ae4b412421af1080ef2..7a923a94a1014619b14c8a62af699a1e1df5eede 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -143,7 +143,9 @@ async function compareScripts(image, data, simplified, traditional) {
+ async function checkMixed(worker, image, data) {
+   const results = [];
+   for (const lang of ['chi_sim', 'chi_tra']) {
+-    await worker.reinitialize([lang, 'eng'], 1);
++    // 英文和数字沿用首轮。复核只加载一种中文字库，避免切换时
++    // 重复初始化英文模型，也不让拉丁字母参与汉字的候选比较。
++    await worker.reinitialize([lang], 1);
+     const result = await worker.recognize(image);
+     results.push(result.data.text);
+   }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 7d925257cebc6beb851551f86e52c152add56dac..45163dcdf496d8f4f9da520b480477de01f43b89 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.510";
+-inline constexpr unsigned kMacInstallSerial = 510;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (510)";
++inline constexpr char kProductVersion[] = "12.0.0.511";
++inline constexpr unsigned kMacInstallSerial = 511;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (511)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,350 @@
+From d50b7c9907f398d2e02bb6ba5f2cd3f4a19088e5 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 21:07:37 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=9B=B4=E6=8E=A5=E7=AD=89=E5=BE=85=E8=AF=86?=
+ =?UTF-8?q?=E5=AD=97=E9=A1=B5=E9=9D=A2=E7=BB=93=E6=9E=9C=E5=B9=B6=E5=87=8F?=
+ =?UTF-8?q?=E5=B0=91=E6=9C=AC=E5=9C=B0=20Qwen=20=E7=BF=BB=E8=AF=91?=
+ =?UTF-8?q?=E7=9A=84=E9=9A=8F=E6=9C=BA=E8=AF=AF=E8=AF=91=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20524?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/model_provider_client.cc | 27 ++++---
+ chrome/browser/aegis/model_provider_client.h  | 18 ++---
+ .../aegis/model_provider_client_unittest.cc   | 49 +++++++------
+ .../aegis/webpage_capture_browsertest.cc      | 71 ++++++++++++-------
+ .../webui/aegis/aegis_enhancement_handler.cc  |  3 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc |  3 +-
+ .../ui/webui/help/aegis_github_update.h       |  6 +-
+ 7 files changed, 107 insertions(+), 70 deletions(-)
+
+diff --git a/chrome/browser/aegis/model_provider_client.cc b/chrome/browser/aegis/model_provider_client.cc
+index b1070034ac1c13f72cd155b3dd45d0945b802262..9ab8042a3b750c3875a1f02aaa90c43316db3302 100644
+--- a/chrome/browser/aegis/model_provider_client.cc
++++ b/chrome/browser/aegis/model_provider_client.cc
+@@ -247,11 +247,12 @@ base::DictValue GeminiTextPart(std::string_view text) {
+   return part;
+ }
+ 
+-std::optional<std::string> BuildChatBody(ModelProvider provider,
+-                                         const std::string& model,
+-                                         const std::string& system,
+-                                         const std::string& user,
+-                                         bool disable_thinking) {
++std::optional<std::string> BuildChatBody(
++    ModelProvider provider,
++    const std::string& model,
++    const std::string& system,
++    const std::string& user,
++    ModelProviderClient::ChatPurpose local_qwen) {
+   base::DictValue payload;
+   payload.Set("model", model);
+ 
+@@ -262,7 +263,11 @@ std::optional<std::string> BuildChatBody(ModelProvider provider,
+       messages.Append(TextMessage("user", user));
+       payload.Set("messages", std::move(messages));
+       payload.Set("stream", false);
+-      if (disable_thinking) {
++      if (local_qwen != ModelProviderClient::ChatPurpose::kDefault) {
++        // 同一段原文曾被随机译成相反的方位或开闭状态。仅翻译使用零温度。
++        if (local_qwen == ModelProviderClient::ChatPurpose::kTranslation) {
++          payload.Set("temperature", 0);
++        }
+         payload.Set("chat_template_kwargs",
+                     base::DictValue().Set("enable_thinking", false));
+       }
+@@ -537,7 +542,7 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
+     const std::string& system,
+     const std::string& user,
+     ChatCallback done,
+-    bool disable_local_qwen_thinking) {
++    ChatPurpose purpose) {
+   if (request_in_flight_) {
+     std::move(done).Run(false, "model request already in progress", {});
+     return std::nullopt;
+@@ -566,12 +571,12 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
+     std::move(done).Run(false, "invalid model prompt", {});
+     return std::nullopt;
+   }
++  const bool local_qwen = provider == ModelProvider::kOpenAI &&
++                          IsLocalModelEndpoint(provider, *parsed_base) &&
++                          agent::IsQwenModelName(model);
+   const std::optional<std::string> body =
+       BuildChatBody(provider, model, system, user,
+-                    disable_local_qwen_thinking &&
+-                        provider == ModelProvider::kOpenAI &&
+-                        IsLocalModelEndpoint(provider, *parsed_base) &&
+-                        agent::IsQwenModelName(model));
++                    local_qwen ? purpose : ChatPurpose::kDefault);
+   if (!body) {
+     std::move(done).Run(false, "failed to encode model request", {});
+     return std::nullopt;
+diff --git a/chrome/browser/aegis/model_provider_client.h b/chrome/browser/aegis/model_provider_client.h
+index 9646321f20cd50c5c5414ce9f7e22856a277c0e4..a67ff469ecbb0234f702964e45f7cc87c8efcf61 100644
+--- a/chrome/browser/aegis/model_provider_client.h
++++ b/chrome/browser/aegis/model_provider_client.h
+@@ -24,6 +24,7 @@ namespace aegis {
+ 
+ class ModelProviderClient {
+  public:
++  enum class ChatPurpose { kDefault, kScript, kTranslation };
+   using ChatRequestId = std::string;
+   using ListModelsCallback = base::OnceCallback<
+       void(bool ok, std::string error, std::vector<std::string> models)>;
+@@ -39,14 +40,15 @@ class ModelProviderClient {
+                   const std::string& base_url,
+                   const std::string& api_key,
+                   ListModelsCallback done);
+-  std::optional<ChatRequestId> Chat(ModelProvider provider,
+-                                    const std::string& base_url,
+-                                    const std::string& api_key,
+-                                    const std::string& model,
+-                                    const std::string& system,
+-                                    const std::string& user,
+-                                    ChatCallback done,
+-                                    bool disable_local_qwen_thinking = false);
++  std::optional<ChatRequestId> Chat(
++      ModelProvider provider,
++      const std::string& base_url,
++      const std::string& api_key,
++      const std::string& model,
++      const std::string& system,
++      const std::string& user,
++      ChatCallback done,
++      ChatPurpose purpose = ChatPurpose::kDefault);
+   bool CancelChat(ChatRequestId request_id);
+ 
+   bool busy() const { return request_in_flight_; }
+diff --git a/chrome/browser/aegis/model_provider_client_unittest.cc b/chrome/browser/aegis/model_provider_client_unittest.cc
+index 5eeb18411f8dbfb2d28a9d49ef7accd9507d42ed..f4c33cda8fb5ba8c2e6b610d62f69f8b1c2869c5 100644
+--- a/chrome/browser/aegis/model_provider_client_unittest.cc
++++ b/chrome/browser/aegis/model_provider_client_unittest.cc
+@@ -211,38 +211,41 @@ TEST_F(ModelProviderClientNetworkTest,
+ 
+ TEST_F(ModelProviderClientNetworkTest,
+        LimitsQwenThinkingOverrideToOptedInLocalRequests) {
++  using Purpose = ModelProviderClient::ChatPurpose;
+   struct Case {
+     ModelProvider provider;
+-    const char *base;
+-    const char *model;
+-    bool opt_in;
++    const char* base;
++    const char* model;
++    Purpose purpose;
+     bool expected;
+   };
+-  for (const auto &item : {
++  for (const auto& item : {
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "Qwen3",
++                Purpose::kScript, true},
+            Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1",
+-                "mlx/Qwen3.8-Flash-Next", true, true},
+-           Case{ModelProvider::kOpenAI, "http://[::1]:8000/v1", "QWEN3", true,
+-                true},
++                "mlx/Qwen3.8-Flash-Next", Purpose::kTranslation, true},
++           Case{ModelProvider::kOpenAI, "http://[::1]:8000/v1", "QWEN3",
++                Purpose::kTranslation, true},
+            Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "Qwen3",
+-                false, false},
++                Purpose::kDefault, false},
+            Case{ModelProvider::kOpenAI, "https://model.example/v1", "Qwen3",
+-                true, false},
+-           Case{ModelProvider::kOpenAI, "https://localhost/v1", "Qwen3", true,
+-                false},
++                Purpose::kTranslation, false},
++           Case{ModelProvider::kOpenAI, "https://localhost/v1", "Qwen3",
++                Purpose::kTranslation, false},
+            Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1",
+-                "other-model", true, false},
++                "other-model", Purpose::kTranslation, false},
+            Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "notqwen3",
+-                true, false},
++                Purpose::kTranslation, false},
+            Case{ModelProvider::kAnthropic, "http://127.0.0.1:8000/v1", "Qwen3",
+-                true, false},
++                Purpose::kTranslation, false},
+        }) {
+     SCOPED_TRACE(item.model);
+     SCOPED_TRACE(item.base);
+     ModelProviderClient client;
+     base::test::TestFuture<bool, std::string, std::string> result;
+     const auto id =
+-        client.Chat(item.provider, item.base, "", item.model, "生成脚本草稿",
+-                    "隐藏测试侧栏", result.GetCallback(), item.opt_in);
++        client.Chat(item.provider, item.base, "", item.model, "测试用途",
++                    "隐藏测试侧栏", result.GetCallback(), item.purpose);
+     ASSERT_TRUE(id);
+     const GURL endpoint(std::string(item.base) +
+                         (item.provider == ModelProvider::kAnthropic
+@@ -251,17 +254,23 @@ TEST_F(ModelProviderClientNetworkTest,
+     const auto payload = base::JSONReader::Read(
+         network::GetUploadData(PendingRequest(endpoint)), base::JSON_PARSE_RFC);
+     ASSERT_TRUE(payload && payload->is_dict());
+-    const auto *options = payload->GetDict().FindDict("chat_template_kwargs");
++    const auto* options = payload->GetDict().FindDict("chat_template_kwargs");
+     if (item.expected) {
+       ASSERT_TRUE(options);
+       EXPECT_EQ(false, options->FindBool("enable_thinking"));
+     } else {
+       EXPECT_FALSE(options);
+     }
++    if (item.expected && item.purpose == Purpose::kTranslation) {
++      EXPECT_EQ(0, payload->GetDict().FindInt("temperature"));
++    } else {
++      EXPECT_FALSE(payload->GetDict().contains("temperature"));
++    }
+     EXPECT_TRUE(test_url_loader_factory_.SimulateResponseForPendingRequest(
+-        endpoint.spec(), item.provider == ModelProvider::kAnthropic
+-                             ? R"({"content":[{"type":"text","text":"草稿"}]})"
+-                             : R"({"choices":[{"message":{"content":"草稿"}}]})"));
++        endpoint.spec(),
++        item.provider == ModelProvider::kAnthropic
++            ? R"({"content":[{"type":"text","text":"草稿"}]})"
++            : R"({"choices":[{"message":{"content":"草稿"}}]})"));
+     EXPECT_TRUE(result.Get<0>());
+   }
+ }
+diff --git a/chrome/browser/aegis/webpage_capture_browsertest.cc b/chrome/browser/aegis/webpage_capture_browsertest.cc
+index 2543c50be63d111c6c8ec4955321405ff94b9a57..7a8341352192a22242dc51ff4e97517139113c2b 100644
+--- a/chrome/browser/aegis/webpage_capture_browsertest.cc
++++ b/chrome/browser/aegis/webpage_capture_browsertest.cc
+@@ -169,20 +169,43 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+                        ImageMenuRecognizesDigitsWithVisionAndMixedOffline) {
+   ASSERT_NO_FATAL_FAILURE(OpenImageRecognition("测试 測試 123"));
++  // 识别结果在渲染进程内更新，不能靠浏览器主线程下次空闲来发现它。
++  ASSERT_TRUE(content::ExecJs(contents(), R"JS(
++    const picker = document.querySelector('#ocr-script');
++    const text = document.querySelector('#text');
++    const statusText = document.querySelector('#status');
++    const events = [];
++    window.addEventListener('message', e => {
++      if (e.origin === 'chrome-untrusted://aegis-ocr') {
++        events.push(e.data?.type);
++      }
++    });
++    window.waitForOCR = async (stage, ready) => {
++      const start = performance.now();
++      while (!ready(picker, text, statusText)) {
++        if (performance.now() - start > 35000) {
++          throw new Error(JSON.stringify({
++            stage, events, script: picker.value, hidden: picker.hidden,
++            cleared: window.mixedSelectionClearedText, text: text.value,
++            status: statusText.textContent, frames: window.frames.length,
++            copyDisabled: document.querySelector('#copy-text').disabled
++          }));
++        }
++        await new Promise(resolve => setTimeout(resolve, 50));
++      }
++      return true;
++    };
++    void 0;
++  )JS"));
+   // 首次识别走 Vision。确认读到本图数字，且尚未显示离线字库。
+-  ASSERT_TRUE(base::test::RunUntil([&] {
+-    return content::EvalJs(contents(), R"JS(
+-      document.querySelector('#ocr-script').hidden &&
+-      document.querySelector('#text').value.includes('123') &&
+-      !document.querySelector('#status').textContent
+-    )JS").ExtractBool();
+-  }));
++  ASSERT_EQ(true, content::EvalJs(contents(), R"JS(
++    waitForOCR('Vision', (picker, text, statusText) =>
++        picker.hidden && text.value.includes('123') && !statusText.textContent)
++  )JS"));
+   content::SimulateMouseClickOrTapElementWithId(contents(), "local-retry");
+-  ASSERT_TRUE(base::test::RunUntil([&] {
+-    return content::EvalJs(contents(), R"JS(
+-      !document.querySelector('#ocr-script').hidden
+-    )JS").ExtractBool();
+-  }));
++  ASSERT_EQ(true, content::EvalJs(contents(), R"JS(
++    waitForOCR('local-retry', picker => !picker.hidden)
++  )JS"));
+ 
+   // 通过下拉框的键盘首字选择触发真实 change。切换前重置按键前缀。
+   auto choose = [&](const char* mode) {
+@@ -198,11 +221,9 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+     content::SimulateKeyPress(contents(), ui::DomKey::FromCharacter(initial),
+                               ui::DomCode::US_M, ui::VKEY_M, false, false,
+                               false, false);
+-    ASSERT_TRUE(base::test::RunUntil([&] {
+-      return content::EvalJs(contents(), content::JsReplace(R"JS(
+-        document.querySelector('#ocr-script').value === $1
+-      )JS", mode)).ExtractBool();
+-    }));
++    ASSERT_EQ(true, content::EvalJs(contents(), content::JsReplace(R"JS(
++      waitForOCR($1, picker => picker.value === $1)
++    )JS", mode)));
+   };
+   // 英文界面初值已是混合，先选另一项，避免把首次识别结果当作复测。
+   if (content::EvalJs(contents(), R"JS(
+@@ -217,15 +238,13 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+     }, {once: true});
+   )JS"));
+   ASSERT_NO_FATAL_FAILURE(choose("mixed"));
+-  ASSERT_TRUE(base::test::RunUntil([&] {
+-    return content::EvalJs(contents(), R"JS(
+-      window.mixedSelectionClearedText === true &&
+-      document.querySelector('#ocr-script').value === 'mixed' &&
+-      !document.querySelector('#status').textContent &&
+-      !document.querySelector('#copy-text').disabled &&
+-      document.querySelector('#text').value.includes('123')
+-    )JS").ExtractBool();
+-  }));
++  ASSERT_EQ(true, content::EvalJs(contents(), R"JS(
++    waitForOCR('mixed-result', (picker, text, statusText) =>
++        window.mixedSelectionClearedText === true &&
++        picker.value === 'mixed' && !statusText.textContent &&
++        !document.querySelector('#copy-text').disabled &&
++        text.value.includes('123'))
++  )JS"));
+ }
+ #endif
+ 
+diff --git a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+index c0dfa16a4ad3c79fb48de6f975de88f584dccbe4..f4fa3bbeffafd89d793807cfb35bae292fff8746 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+@@ -254,7 +254,8 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
+             },
+             weak_.GetWeakPtr(), std::move(callback), target, address,
+             document),
+-        /*disable_local_qwen_thinking=*/kind == "script");
++        kind == "script" ? aegis::ModelProviderClient::ChatPurpose::kScript
++                         : aegis::ModelProviderClient::ChatPurpose::kDefault);
+     return;
+   }
+   if (op == "trial" || op == "menu" || op == "read-page" ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 8888b26dae82ef3568d4fe988c1207423ef7bab0..9daacd51c32853a989d8e9d4c6e6679dc5f3d44c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -925,5 +925,6 @@ void AegisReadingWorkspace::Translate(const base::DictValue& request,
+             auto state = self->State(); state.Set("draft", self->draft_.Clone());
+             self->Reply(std::move(done), std::move(state));
+           }, weak_factory_.GetWeakPtr(), std::move(callback), target,
+-          paragraphs->size()), /*disable_local_qwen_thinking=*/true);
++          paragraphs->size()),
++      aegis::ModelProviderClient::ChatPurpose::kTranslation);
+ }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index f8a7e16a418a40bf308d59e7a20f230df2bb09b5..93a7fbc54dbb031399f60667af307fd035b60940 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.523";
+-inline constexpr unsigned kMacInstallSerial = 523;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (523)";
++inline constexpr char kProductVersion[] = "12.0.0.524";
++inline constexpr unsigned kMacInstallSerial = 524;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (524)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

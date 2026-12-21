@@ -1,0 +1,179 @@
+From 9b2a87bae2079fa40ae46af89942940b4b2fed0a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:01:43 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=8F=90=E5=89=8D=E8=A7=A3=E6=9E=90=E7=B3=BB?=
+ =?UTF-8?q?=E7=BB=9F=E5=AA=92=E4=BD=93=E5=BA=93=E5=AF=BC=E5=85=A5=E5=B9=B6?=
+ =?UTF-8?q?=E6=98=8E=E7=A1=AE=E8=B0=B7=E6=AD=8C=E7=BF=BB=E8=AF=91=E7=BC=BA?=
+ =?UTF-8?q?=E5=B0=91=E5=AF=86=E9=92=A5=E7=9A=84=E5=8E=9F=E5=9B=A0=EF=BC=8C?=
+ =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20502?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis_agent/reading_workspace.ts          |  8 +++++
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |  1 +
+ .../ui/webui/aegis_agent/reading_workspace.cc |  6 ++++
+ .../ui/webui/help/aegis_github_update.h       |  6 ++--
+ media/base/win/mf_initializer.cc              | 14 +++++++--
+ .../win/media_foundation_h264_decoder.cc      | 31 +++++++++++++------
+ 6 files changed, 50 insertions(+), 16 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 205a651703a7d508be78dc2d7765be562d194ecc..2f1d3c2abb61de5ee3b403bed83591feae5083ac 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -304,6 +304,14 @@ export class ReadingWorkspace {
+               packText('网页已更改，请重新选择翻译此页。', 'The page changed. Start again.', '網頁已變更，請重新選擇翻譯此頁。') :
+               error instanceof Error && error.message === 'translation_unchanged' ?
+               packText('译文与原文相同，网页未改动。请检查目标语言或更换翻译方式。', 'The translation matches the original. Check the target language or try another method.', '譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。') :
++              error instanceof Error && error.message === 'google_translation_unconfigured' ?
++              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或模型服务。',
++                       'Google Translate has no API key configured. Choose on-device translation or a model service.',
++                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或模型服務。') :
++              method === 'google' ?
++              packText('Google 翻译在此页面暂不可用，请检查网络或改选其他方式。',
++                       'Google Translate is unavailable on this page. Check the connection or choose another method.',
++                       'Google 翻譯在此頁面暫時無法使用，請檢查網路或改選其他方式。') :
+               method === 'local' ? this.localError(error) : label('TranslationUnavailable');
+         }
+       };
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 1bb901e0106a998360b60a3668e52a418bf1bd1b..da500aec81f0d2c3d32e0252a75c63787b7be158 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -178,6 +178,7 @@ source_set("impl") {
+     "//components/os_crypt/async/browser",
+     "//components/os_crypt/async/common",
+     "//crypto",
++    "//google_apis",
+     "//net",
+     "//services/network/public/cpp",
+     "//services/service_manager/public/cpp",
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 4c620cb2ee10bdc62ff490bcfb217452aa35338e..3096b9291c9b282bc58e9b05182d9b9c57d0d645 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -36,6 +36,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
+ #include "crypto/sha2.h"
++#include "google_apis/google_api_keys.h"
+ #include "pdf/buildflags.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "ui/gfx/geometry/size.h"
+@@ -200,6 +201,11 @@ void AegisReadingWorkspace::PageCommand(const base::DictValue& request,
+     return;
+   }
+   if (op == "google") {
++    // 仅返回可用性。缺少凭据时让用户自行改选，不把内容转发到其他服务。
++    if (!google_apis::HasAPIKeyConfigured()) {
++      Reply(std::move(callback), {}, "google_translation_unconfigured");
++      return;
++    }
+     if (!chrome::IsCommandEnabled(browser_, IDC_SHOW_TRANSLATE) ||
+         !chrome::ExecuteCommand(browser_, IDC_SHOW_TRANSLATE)) {
+       Reply(std::move(callback), {}, "translation_unavailable");
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 5292f1687449c20845fb9784c96f99a4baa419f4..3259cb00c0d2eff62fa54365b9a8f7f8820317e1 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.501";
+-inline constexpr unsigned kMacInstallSerial = 501;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (501)";
++inline constexpr char kProductVersion[] = "12.0.0.502";
++inline constexpr unsigned kMacInstallSerial = 502;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (502)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/media/base/win/mf_initializer.cc b/media/base/win/mf_initializer.cc
+index 011a712a434c456dc50d2e9486bdba429e8ba24b..0177e6c323c771bd47531370563792c39976414e 100644
+--- a/media/base/win/mf_initializer.cc
++++ b/media/base/win/mf_initializer.cc
+@@ -101,12 +101,19 @@ class MediaFoundationSession {
+ 
+   bool has_media_foundation() const { return has_media_foundation_; }
+ 
++  // 渲染进程在启用沙箱前解析已加载系统库的延迟导入。缓存结果，避免降权后
++  // 再次尝试按路径加载。MFStartup 和所有媒体处理仍在使用时才执行。
++  static bool PrepareImports() {
++    static const bool kPrepared = ResolveMediaFoundationDelayloads();
++    return kPrepared;
++  }
++
+  private:
+   friend struct base::StaticMemorySingletonTraits<MediaFoundationSession>;
+ 
+   MediaFoundationSession() {
+     HRESULT hr = E_FAIL;
+-    if (ResolveMediaFoundationDelayloads()) {
++    if (PrepareImports()) {
+       hr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+       has_media_foundation_ = hr == S_OK;
+     }
+@@ -116,7 +123,7 @@ class MediaFoundationSession {
+         << logging::SystemErrorCodeToString(hr);
+   }
+ 
+-  bool ResolveMediaFoundationDelayloads() {
++  static bool ResolveMediaFoundationDelayloads() {
+     // Mitigate the issues caused by loading DLLs on a background thread; see
+     // https://crbug.com/41464781. The DLLs should already be loaded on account
+     // of `LoadMediaFoundationLibraries()`, but it is possible that resolving
+@@ -152,7 +159,8 @@ bool InitializeMediaFoundation() {
+ }
+ 
+ bool PreloadMediaFoundationForDecoding() {
+-  return LoadMediaFoundationLibraries();
++  return LoadMediaFoundationLibraries() &&
++         MediaFoundationSession::PrepareImports();
+ }
+ 
+ bool PreSandboxMediaFoundationInitialization() {
+diff --git a/media/filters/win/media_foundation_h264_decoder.cc b/media/filters/win/media_foundation_h264_decoder.cc
+index e4285b68e1c3973d442a9d639cdd81c59015bd20..825cab8921206bc7d678302c8c8c4cb94bc46107 100644
+--- a/media/filters/win/media_foundation_h264_decoder.cc
++++ b/media/filters/win/media_foundation_h264_decoder.cc
+@@ -40,16 +40,27 @@ class SystemH264Decoder final : public VideoDecoder {
+     }
+     ComPtr<IClassFactory> factory;
+     ComPtr<IMFMediaType> input;
+-    return SUCCEEDED(g_get_class_object(__uuidof(CMSH264DecoderMFT),
+-                                        IID_PPV_ARGS(&factory))) &&
+-           SUCCEEDED(factory->CreateInstance(nullptr, IID_PPV_ARGS(&decoder_))) &&
+-           SUCCEEDED(MFCreateMediaType(&input)) &&
+-           SUCCEEDED(input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) &&
+-           SUCCEEDED(input->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264)) &&
+-           SUCCEEDED(MFSetAttributeSize(input.Get(), MF_MT_FRAME_SIZE,
+-                                        size.width(), size.height())) &&
+-           SUCCEEDED(decoder_->SetInputType(0, input.Get(), 0)) &&
+-           SelectOutput();
++    RETURN_ON_HR_FAILURE(g_get_class_object(__uuidof(CMSH264DecoderMFT),
++                                            IID_PPV_ARGS(&factory)),
++                         "H.264 factory", false);
++    RETURN_ON_HR_FAILURE(
++        factory->CreateInstance(nullptr, IID_PPV_ARGS(&decoder_)),
++        "H.264 decoder", false);
++    RETURN_ON_HR_FAILURE(MFCreateMediaType(&input), "H.264 media type", false);
++    RETURN_ON_HR_FAILURE(input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video),
++                         "H.264 major type", false);
++    RETURN_ON_HR_FAILURE(input->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264),
++                         "H.264 subtype", false);
++    RETURN_ON_HR_FAILURE(MFSetAttributeSize(input.Get(), MF_MT_FRAME_SIZE,
++                                            size.width(), size.height()),
++                         "H.264 frame size", false);
++    RETURN_ON_HR_FAILURE(decoder_->SetInputType(0, input.Get(), 0),
++                         "H.264 input", false);
++    if (!SelectOutput()) {
++      LOG(ERROR) << "H.264 NV12 output unavailable";
++      return false;
++    }
++    return true;
+   }
+ 
+   void Initialize(const VideoDecoderConfig& config,

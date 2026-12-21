@@ -18,6 +18,7 @@ struct PageAssistantView: View {
     @EnvironmentObject private var tasks: AssistantTaskStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @State var startWithTranslation = false
     @StateObject private var model = PageAssistantModel()
     @State private var showingBookmarks = false
     @State private var export = false
@@ -107,7 +108,13 @@ struct PageAssistantView: View {
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .background(AssistantSceneAttachment(lifetime: model.lifetime).frame(width: 0, height: 0))
-        .onAppear { model.attach(browser: browser, settings: settings, tasks: tasks) }
+        .onAppear {
+            model.attach(browser: browser, settings: settings, tasks: tasks)
+            if startWithTranslation {
+                startWithTranslation = false
+                proposeTranslation()
+            }
+        }
         .onDisappear { model.revoke(clearSources: true) }
         .onChange(of: browser.profile) { _, _ in model.revoke(clearSources: true); dismiss() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.revoke(clearSources: true) } }
@@ -319,12 +326,12 @@ struct PageAssistantView: View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
                 Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
-                Button("翻译") { propose(AegisLocalization.string("将正文完整翻译为简体中文；如果篇幅过长，请明确标注未完成的范围。")) }
+                Button("翻译", action: proposeTranslation)
             }
             Menu {
                 if typeSize.isAccessibilitySize {
                     Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
-                    Button("翻译") { propose(AegisLocalization.string("将正文完整翻译为简体中文；如果篇幅过长，请明确标注未完成的范围。")) }
+                    Button("翻译", action: proposeTranslation)
                 }
                 Button("研究比较") { choosePageGoal(.research) }
                 Button("商品比较") { choosePageGoal(.shopping) }
@@ -334,6 +341,10 @@ struct PageAssistantView: View {
                     .labelStyle(.iconOnly).accessibilityIdentifier("assistant-template-undo")
             }
         }.buttonStyle(.bordered).controlSize(.large).frame(minHeight: 44)
+    }
+
+    private func proposeTranslation() {
+        propose(AegisLocalization.string("将正文完整翻译为简体中文；如果篇幅过长，请明确标注未完成的范围。"))
     }
 
     private func propose(_ text: String) {

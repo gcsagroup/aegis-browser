@@ -1,0 +1,100 @@
+From 1b2e7ecd11e89d029b84b9a50ecbd3ec64e7aafe Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:52:11 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=BD=91=E9=A1=B5=E5=88=86=E6=AE=B5=E8=A7=86?=
+ =?UTF-8?q?=E9=A2=91=E8=AF=B7=E6=B1=82=E4=BD=8E=E5=BB=B6=E8=BF=9F=E6=97=B6?=
+ =?UTF-8?q?=E5=90=AF=E7=94=A8=E7=B3=BB=E7=BB=9F=20H.264=20=E4=BD=8E?=
+ =?UTF-8?q?=E5=BB=B6=E8=BF=9F=E8=A7=A3=E7=A0=81=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20505?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/help/aegis_github_update.h       |  6 ++---
+ .../win/media_foundation_h264_decoder.cc      | 22 +++++++++++++++----
+ 2 files changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 32e4212894795ed3ed79b0e9de396f6de3bf4473..2554091c06ce5d91bfe37a3825584e8ad8ba8bc6 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.504";
+-inline constexpr unsigned kMacInstallSerial = 504;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (504)";
++inline constexpr char kProductVersion[] = "12.0.0.505";
++inline constexpr unsigned kMacInstallSerial = 505;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (505)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/media/filters/win/media_foundation_h264_decoder.cc b/media/filters/win/media_foundation_h264_decoder.cc
+index d7096e16b243ca26185103100c982e32b8ff7315..64b529e6c052db7477b0e9d9a69d2551dc573617 100644
+--- a/media/filters/win/media_foundation_h264_decoder.cc
++++ b/media/filters/win/media_foundation_h264_decoder.cc
+@@ -1,5 +1,6 @@
+ #include "media/filters/win/media_foundation_h264_decoder.h"
+ 
++#include <codecapi.h>
+ #include <mfapi.h>
+ #include <mferror.h>
+ #include <mfidl.h>
+@@ -34,7 +35,7 @@ class SystemH264Decoder final : public VideoDecoder {
+   }
+   bool NeedsBitstreamConversion() const override { return true; }
+ 
+-  bool Configure(const gfx::Size& size) {
++  bool Configure(const gfx::Size& size, bool low_delay) {
+     if (!g_get_class_object || !InitializeMediaFoundation()) {
+       return false;
+     }
+@@ -46,6 +47,18 @@ class SystemH264Decoder final : public VideoDecoder {
+     RETURN_ON_HR_FAILURE(
+         factory->CreateInstance(nullptr, IID_PPV_ARGS(&decoder_)),
+         "H.264 decoder", false);
++    if (low_delay) {
++      // 未在初始化段给出时长的 MSE 视频也会请求低延迟。系统 H.264
++      // 解码器对这一选项要求 VT_UI4，不能用编码器的 VT_BOOL。
++      ComPtr<ICodecAPI> codec;
++      RETURN_ON_HR_FAILURE(decoder_.As(&codec), "H.264 codec API", false);
++      VARIANT value = {};
++      value.vt = VT_UI4;
++      value.ulVal = 1;
++      RETURN_ON_HR_FAILURE(
++          codec->SetValue(&CODECAPI_AVLowLatencyMode, &value),
++          "H.264 low latency", false);
++    }
+     RETURN_ON_HR_FAILURE(MFCreateMediaType(&input), "H.264 media type", false);
+     RETURN_ON_HR_FAILURE(input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video),
+                          "H.264 major type", false);
+@@ -73,14 +86,14 @@ class SystemH264Decoder final : public VideoDecoder {
+     sample_.Reset();
+     auto complete = base::BindPostTaskToCurrentDefault(std::move(init_cb));
+     if (config.codec() != VideoCodec::kH264 || config.is_encrypted() ||
+-        !config.IsValidConfig() || low_delay ||
++        !config.IsValidConfig() ||
+         (config.profile() != H264PROFILE_BASELINE &&
+          config.profile() != H264PROFILE_MAIN &&
+          config.profile() != H264PROFILE_HIGH)) {
+       std::move(complete).Run(DecoderStatus::Codes::kUnsupportedConfig);
+       return;
+     }
+-    if (!Configure(config.coded_size()) ||
++    if (!Configure(config.coded_size(), low_delay) ||
+         FAILED(decoder_->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)) ||
+         FAILED(decoder_->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0))) {
+       LOG(ERROR) << "Media Foundation H.264 initialization failed";
+@@ -256,7 +269,8 @@ void PreloadSystemH264Decoder() {
+ }
+ 
+ bool IsSystemH264DecoderAvailable() {
+-  static const bool available = SystemH264Decoder().Configure(gfx::Size(320, 240));
++  static const bool available =
++      SystemH264Decoder().Configure(gfx::Size(320, 240), false);
+   return available;
+ }
+ 

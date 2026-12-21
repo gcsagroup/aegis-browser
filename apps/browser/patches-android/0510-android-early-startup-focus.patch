@@ -1,0 +1,90 @@
+From db268eb9354c8ddb82d5f5e19bd779afbd7f5a6a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:28:03 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BB=8E=E9=A6=96=E4=B8=AA=E5=AE=89=E5=8D=93?=
+ =?UTF-8?q?=E5=8E=9F=E7=94=9F=E5=90=AF=E5=8A=A8=E4=BB=BB=E5=8A=A1=E8=B5=B7?=
+ =?UTF-8?q?=E5=93=8D=E5=BA=94=E7=84=A6=E7=82=B9=EF=BC=8C=E6=9B=B4=E6=96=B0?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=E5=8F=B7=E8=87=B3=20487?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/after_startup_task_utils.cc         | 7 +------
+ chrome/browser/chrome_browser_main_android.cc      | 9 +++++++++
+ chrome/browser/ui/webui/help/aegis_github_update.h | 4 ++--
+ 3 files changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/after_startup_task_utils.cc b/chrome/browser/after_startup_task_utils.cc
+index 3e0fbe2..00c09ff 100644
+--- a/chrome/browser/after_startup_task_utils.cc
++++ b/chrome/browser/after_startup_task_utils.cc
+@@ -433,12 +433,7 @@ void AfterStartupTaskUtils::FinishStartupRegistration(
+   }
+ #endif
+ 
+-#if BUILDFLAG(IS_ANDROID)
+-  // 首帧显示时系统可能已发送窗口焦点事件。让原生启动任务之间
+-  // 回到 Android 消息循环处理输入，避免整批任务连续占用主线程。
+-  base::android::YieldToLooperChecker::GetInstance().SetStartupRunning(
+-      !IsBrowserStartupComplete());
+-#else
++#if !BUILDFLAG(IS_ANDROID)
+   StartupObserver::Start(graph);
+ 
+   // Release the implicit reference representing the startup sequence. This
+diff --git a/chrome/browser/chrome_browser_main_android.cc b/chrome/browser/chrome_browser_main_android.cc
+index 9562d93..8125313 100644
+--- a/chrome/browser/chrome_browser_main_android.cc
++++ b/chrome/browser/chrome_browser_main_android.cc
+@@ -10,12 +10,14 @@
+ #include "base/android/jni_android.h"
+ #include "base/android/scudo_features.h"
+ #include "base/android/scudo_purge_coordinator.h"
++#include "base/android/yield_to_looper_checker.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/path_service.h"
+ #include "base/task/current_thread.h"
+ #include "base/task/thread_pool.h"
+ #include "base/trace_event/trace_event.h"
++#include "chrome/browser/after_startup_task_utils.h"
+ #include "chrome/browser/android/metrics/android_atoms_logger.h"
+ #include "chrome/browser/android/mojo/chrome_interface_registrar_android.h"
+ #include "chrome/browser/android/preferences/clipboard_android.h"
+@@ -32,6 +34,7 @@
+ #include "content/public/browser/android/compositor.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/common/main_function_params.h"
++#include "content/public/common/result_codes.h"
+ #include "net/base/network_change_notifier.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/resource/resource_bundle_android.h"
+@@ -51,6 +54,12 @@ int ChromeBrowserMainPartsAndroid::PreCreateThreads() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainPartsAndroid::PreCreateThreads");
+ 
+   int result_code = ChromeBrowserMainParts::PreCreateThreads();
++  if (result_code == content::RESULT_CODE_NORMAL_EXIT &&
++      !AfterStartupTaskUtils::IsBrowserStartupComplete()) {
++    // 首帧之后系统可能已经发来窗口焦点事件。从第一项原生启动任务
++    // 起就让任务间的输入得到处理，直至启动完成或兜底超时。
++    base::android::YieldToLooperChecker::GetInstance().SetStartupRunning(true);
++  }
+ 
+   // The ChildExitObserver needs to be created before any child process is
+   // created because it needs to be notified during process creation.
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 955fe14..0f3efa6 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.486";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (486)";
++inline constexpr char kProductVersion[] = "12.0.0.487";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (487)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,138 @@
+From 244a231bb372cec87f1480bebfdd6b93f2a11a05 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 21:16:42 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=BF=AB=E9=80=9F=E5=88=87=E6=8D=A2=E8=AF=86?=
+ =?UTF-8?q?=E5=88=AB=E8=AF=AD=E8=A8=80=E6=97=B6=E5=9B=9E=E6=94=B6=E7=A6=BB?=
+ =?UTF-8?q?=E7=BA=BF=E4=BB=BB=E5=8A=A1=EF=BC=8C=E5=85=BC=E5=AE=B9=E5=8D=95?=
+ =?UTF-8?q?=E6=89=B9=E6=A8=A1=E5=9E=8B=E8=AF=91=E6=96=87=E5=B9=B6=E6=8F=90?=
+ =?UTF-8?q?=E7=A4=BA=E6=97=A0=E6=95=88=E5=9B=9E=E5=A4=8D=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20508?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/capture.js     | 22 ++++++++++++++-----
+ .../aegis_agent/reading_workspace.ts          |  4 ++++
+ .../ui/webui/aegis_agent/reading_workspace.cc |  6 +++++
+ .../ui/webui/help/aegis_github_update.h       |  6 ++---
+ 4 files changed, 30 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 6fc1b8239c878c1514c60470bad6ee530f8040a8..306d4e05ee7777e899bcbf6bbdfb43a25cde207a 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -50,9 +50,11 @@ let selection;
+ let masking = false;
+ let imageRevision = 0;
+ let localRequest = 0;
++let cancelOffline;
+ const masks = [];
+ function invalidateResults() {
+   ++imageRevision;
++  cancelOffline?.();
+   requestImage = undefined;
+   setText('');
+ }
+@@ -149,22 +151,27 @@ function setText(text) {
+ }
+ 
+ async function localRecognition() {
++  if (remoteBusy) return;
+   const revision = imageRevision;
+   const attempt = ++localRequest;
+-  if (remoteBusy) return;
++  const stale = () => remoteStarted || attempt !== localRequest || revision !== imageRevision;
++  cancelOffline?.();
+   remoteStarted = false;
+   status('local');
+   try {
+     const image = await capturePNG(true, true);
+-    if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
++    if (stale()) return;
+     if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
+-    const native = await sendWithPromise('aegisCaptureLocalOCR', await base64Image(image));
++    const encoded = await base64Image(image);
++    if (stale()) return;
++    const native = await sendWithPromise('aegisCaptureLocalOCR', encoded);
++    if (stale()) return;
+     const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
+-    if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
++    if (stale()) return;
+     if (result.text) setText(result.text);
+     status(result.text ? '' : result.available ? 'empty' : 'noLocal');
+   } catch (_) {
+-    if (!remoteStarted && attempt === localRequest && revision === imageRevision) status('noLocal');
++    if (!stale()) status('noLocal');
+   }
+ }
+ 
+@@ -183,7 +190,11 @@ function recognizeOffline(image) {
+     frame.hidden = true;
+     frame.src = origin + '/';
+     const timer = setTimeout(() => finish(null), 30000);
++    // 每个离线页面独占识别工作线程。换图或换字库时立即拆除旧页面。
++    cancelOffline = finish;
+     function finish(text) {
++      if (cancelOffline !== finish) return;
++      cancelOffline = undefined;
+       clearTimeout(timer);
+       window.removeEventListener('message', onMessage);
+       frame.remove();
+@@ -392,6 +403,7 @@ function addEvents() {
+     remoteBusy = true;
+     $('ocr-script').disabled = true;
+     remoteStarted = true;
++    cancelOffline?.();
+     $('server').disabled = true;
+     status('sending');
+     try {
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 2f1d3c2abb61de5ee3b403bed83591feae5083ac..5a8f9f806ee46d8db87fd1c111d84651c3a87f7e 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -304,6 +304,10 @@ export class ReadingWorkspace {
+               packText('网页已更改，请重新选择翻译此页。', 'The page changed. Start again.', '網頁已變更，請重新選擇翻譯此頁。') :
+               error instanceof Error && error.message === 'translation_unchanged' ?
+               packText('译文与原文相同，网页未改动。请检查目标语言或更换翻译方式。', 'The translation matches the original. Check the target language or try another method.', '譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。') :
++              method === 'model' && error instanceof Error && error.message === 'translation_incomplete' ?
++              packText('未取得可用的模型译文，原网页未改动。请重试或改选其他翻译方式。',
++                       'The model returned no usable translation. The page is unchanged. Try again or choose another method.',
++                       '未取得可用的模型譯文，原網頁未更動。請重試或改選其他翻譯方式。') :
+               error instanceof Error && error.message === 'google_translation_unconfigured' ?
+               packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或模型服务。',
+                        'Google Translate has no API key configured. Choose on-device translation or a model service.',
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 3096b9291c9b282bc58e9b05182d9b9c57d0d645..a2f3668c1ed9b75c3ee7b888af687f423f921e66 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -876,6 +876,12 @@ void AegisReadingWorkspace::Translate(const base::DictValue& request,
+             auto values = output.size() <= 2 * kMaxText
+                 ? base::JSONReader::ReadList(output, base::JSON_PARSE_RFC)
+                 : std::nullopt;
++            // 有的模型会把整批译文再包一层数组。只拆这一层，不拼接多份
++            // 答案，仍要求完整 JSON、段数一致且每一项都是非空字符串。
++            if (values && values->size() == 1 && values->front().is_list()) {
++              auto batch = std::move(values->front()).TakeList();
++              values = std::move(batch);
++            }
+             if (!ok || !values || values->size() != count ||
+                 !self->SourceCurrent()) {
+               self->Reply(std::move(done), {}, "translation_incomplete"); return;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index f85f05164278ae7efc6f19b27e0ebcc00f3ebe48..09e1015678f125ff7b0b3e39496cab59c420ea98 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.507";
+-inline constexpr unsigned kMacInstallSerial = 507;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (507)";
++inline constexpr char kProductVersion[] = "12.0.0.508";
++inline constexpr unsigned kMacInstallSerial = 508;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (508)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

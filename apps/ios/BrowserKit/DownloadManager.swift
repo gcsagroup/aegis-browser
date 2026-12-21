@@ -32,6 +32,7 @@ public final class AccessDownloadTransport {
 }
 
 public struct DownloadTransferPreferences: Codable, Equatable, Sendable {
+    public var parallelRanges: Bool?
     public var allowsCellular = true
     public var allowsExpensive = true
     public var allowsConstrained = true
@@ -117,6 +118,7 @@ struct PendingDownloadReceipt: Codable {
     enum Kind: String, Codable { case stop, resume }
     var taskDescription: String
     var status: Int?
+    var rangeTotal: Int64?
     var finalURL: URL?
     var suggestedFilename: String?
     var error: String?
@@ -158,6 +160,9 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
     private var recovering = false
     private var recoveryRequested = false
     private var tasks: [UUID: URLSessionDownloadTask] = [:]
+    private var ranges: [UUID: Task<Void, Never>] = [:]
+    private var singleTransferRevision = 0
+    private var activeCount: Int { tasks.count + ranges.count }
     private var accessTransfers: [UUID: AccessDownloadTransport] = [:]
     private var pausingTransfers: Set<String> = []
     private struct NativePause {
@@ -258,6 +263,8 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
                                                name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(storageMayBeAvailable),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(continueInBackground),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
         if automaticallyRecover { requestRecovery() }
     }
 
@@ -334,11 +341,17 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
             // after the await to include stops accepted while discovery was pending.
             let beforeDiscovery = pendingReceipts()
             storageFailure = storageFailure ?? beforeDiscovery.error
+            let discoveryRevision = singleTransferRevision
             var existing: [URLSessionTask]
             if let enumerateTasks { existing = await enumerateTasks(session) }
             else { existing = await session.allTasks }
             for transfer in Set(accessTransfers.values.compactMap(\.session)) { existing += await transfer.allTasks }
             do { try flushPendingEvents() } catch { storageFailure = storageFailure ?? error }
+            // 枚举期间，前台分段可能已经切回了系统后台任务。不能用旧快照覆盖新任务。
+            if discoveryRevision != singleTransferRevision && storageFailure == nil {
+                recoveryRequested = true
+                return
+            }
             let afterDiscovery = pendingReceipts()
             storageFailure = storageFailure ?? afterDiscovery.error
             let decoded = afterDiscovery.receipts
@@ -369,7 +382,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
                 recoveryRequested = true
                 return
             }
-            for index in items.indices where [.running, .pausing].contains(items[index].state) && tasks[items[index].id] == nil && !pausingTransfers.contains(description(items[index])) {
+            for index in items.indices where [.running, .pausing].contains(items[index].state) && tasks[items[index].id] == nil && ranges[items[index].id] == nil && !pausingTransfers.contains(description(items[index])) {
                 items[index].inferredInterruption = items[index].state == .running ? true : nil
                 items[index].state = .paused
                 items[index].message = AegisLocalization.string("上次下载已中断，可继续或重新下载。")
@@ -609,7 +622,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
     private func scheduleQueuedDownloads() {
         guard isReady, !recovering, !isRecovering else { return }
         for id in items.reversed().filter({ $0.state == .queued }).map(\.id) {
-            guard tasks.count < maximumConcurrentDownloads,
+            guard activeCount < maximumConcurrentDownloads,
                   let index = items.firstIndex(where: { $0.id == id }) else { break }
             var candidate = items
             candidate[index].state = .running
@@ -724,7 +737,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
         let folders = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey])
         var recovered: [BrowserDownload] = []
         for folder in folders {
-            guard let id = UUID(uuidString: folder.lastPathComponent), tasks[id] == nil,
+            guard let id = UUID(uuidString: folder.lastPathComponent), tasks[id] == nil, ranges[id] == nil,
                   (try? folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { continue }
             let existing = items.first { $0.id == id }
             guard existing?.state != .completed, includeUnlisted || existing != nil else { continue }
@@ -744,7 +757,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
             }.value
             try Task.checkCancellation()
             guard generation == recordGeneration else { throw RecordRecoveryError.busy }
-            if valid, tasks[id] == nil {
+            if valid, tasks[id] == nil, ranges[id] == nil {
                 item.received = Int64(values.fileSize ?? 0)
                 item.message = AegisLocalization.string("已按文件校验值恢复记录。")
                 recovered.append(item)
@@ -872,7 +885,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
             else { throw DownloadError.invalidURL }
         }
         let item = BrowserDownload(id: UUID(), url: urls[0], filename: Self.safeFilename(plan.filename ?? urls[0].lastPathComponent),
-                                   state: tasks.count < maximumConcurrentDownloads ? .running : .queued,
+                                   state: activeCount < maximumConcurrentDownloads ? .running : .queued,
                                    expectedSHA256: hash.isEmpty ? nil : hash, mirrors: urls, mirrorIndex: 0,
                                    expectedSize: plan.size, expectedSHA512: hash512.isEmpty ? nil : hash512,
                                    plannedFilename: plan.filename, createdAt: Date(), transferID: UUID(), resumeDataUsable: false,
@@ -892,6 +905,63 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
     }
 
     private func begin(_ item: BrowserDownload, useResumeData: Bool) {
+        if item.transferPreferences?.parallelRanges == true, item.requiresAccessSession != true, !useResumeData,
+           (item.expectedSize ?? ParallelDownload.minimumSize) >= ParallelDownload.minimumSize,
+           UIApplication.shared.applicationState != .background {
+            let name = description(item)
+            ranges[item.id] = Task {
+                let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: scratch) }
+                do {
+                    let response = try await ParallelDownload.fetch(item, to: scratch) { received, total in
+                        try await self.rangeProgress(name, received: received, total: total)
+                    }
+                    try Task.checkCancellation()
+                    guard let index = itemIndex(name), items[index].state == .running else { return }
+                    ranges[item.id] = nil
+                    stageCompletion(name, response: response, location: scratch)
+                } catch {
+                    guard !Task.isCancelled, let index = itemIndex(name), items[index].state == .running else { return }
+                    // 超限只淘汰当前镜像。网络或分段协议异常才改用整包，本机存储问题仍暂停。
+                    if case DownloadError.tooLarge = error {
+                        ranges[item.id] = nil
+                        stageFailure(name, message: error.localizedDescription)
+                    } else if error is URLError {
+                        useSingleTransfer(name)
+                    } else {
+                        items[index].message = error.localizedDescription
+                        pause(item.id)
+                    }
+                }
+            }
+        } else {
+            beginSingle(item, useResumeData: useResumeData)
+        }
+    }
+
+    private func rangeProgress(_ name: String, received: Int64, total: Int64) throws {
+        try Task.checkCancellation()
+        guard let index = itemIndex(name), items[index].state == .running else { throw CancellationError() }
+        try checkCapacity(required: total - received)
+        items[index].received = received
+        items[index].expected = total
+    }
+
+    @objc private func continueInBackground() {
+        for item in items where ranges[item.id] != nil { useSingleTransfer(description(item)) }
+    }
+
+    private func useSingleTransfer(_ name: String) {
+        guard let index = itemIndex(name), items[index].state == .running,
+              let task = ranges.removeValue(forKey: items[index].id) else { return }
+        task.cancel()
+        singleTransferRevision += 1
+        items[index].received = 0
+        items[index].expected = 0
+        beginSingle(items[index], useResumeData: false)
+    }
+
+    private func beginSingle(_ item: BrowserDownload, useResumeData: Bool) {
         let task: URLSessionDownloadTask
         let transport: URLSession
         if item.requiresAccessSession == true {
@@ -937,6 +1007,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
         items[index].userStopState = .paused
         items[index].resumeDataUsable = false
         items[index].state = .paused
+        ranges.removeValue(forKey: id)?.cancel()
         recordStop(name, state: .paused)
         do { _ = try mergeStopIntents([]) } catch { reportStorage(error) }
         if !pausingTransfers.contains(name) { requestRecovery() }
@@ -980,7 +1051,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
         let useResumeData = items[index].state == .paused && items[index].resumeDataUsable != false
         var candidate = items
         if !useResumeData { candidate[index].mirrorIndex = 0 }
-        candidate[index].state = tasks.count < maximumConcurrentDownloads ? .running : .queued
+        candidate[index].state = activeCount < maximumConcurrentDownloads ? .running : .queued
         candidate[index].inferredInterruption = nil
         candidate[index].userStopState = nil
         candidate[index].resumeDataUsable = useResumeData
@@ -1006,6 +1077,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
         items[index].state = .cancelled
         recordStop(name, state: .cancelled)
         saveOrReport()
+        ranges.removeValue(forKey: id)?.cancel()
         tasks.removeValue(forKey: id)?.cancel()
         try? FileManager.default.removeItem(at: resumeURL(id))
         releasePause(name)
@@ -1018,19 +1090,20 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
         try JSONEncoder().encode(receipt).write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
-    private func stageCompletion(_ task: URLSessionDownloadTask, location: URL) {
-        guard let name = task.taskDescription,
-              (1...2).contains(name.split(separator: "|").count),
+    private func stageCompletion(_ name: String, response: HTTPURLResponse?, location: URL) {
+        guard (1...2).contains(name.split(separator: "|").count),
               name.split(separator: "|").allSatisfy({ UUID(uuidString: String($0)) != nil }) else { return }
         if manifestLoaded && itemIndex(name) == nil { return }
         if durablyTerminal(name) { return }
         ingressRevision += 1
         let receiptURL = pendingDirectory.appendingPathComponent(name + "--" + UUID().uuidString + ".json")
         let staged = receiptURL.deletingPathExtension().appendingPathExtension("bin")
-        let response = downloadResponse(task)
         var receipt = PendingDownloadReceipt(taskDescription: name, status: response?.statusCode,
                                              finalURL: response?.url, suggestedFilename: response?.suggestedFilename,
                                              payloadStaged: false, userStopState: stopState(name))
+        if response?.statusCode == 206 {
+            receipt.rangeTotal = Self.finalRangeLength(response?.value(forHTTPHeaderField: "Content-Range"))
+        }
         pendingReceiptWrites[receiptURL] = receipt
         do {
             try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
@@ -1055,6 +1128,17 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
             if recovering { recoveryRequested = true }
         }
         finishBackgroundEventsIfReady()
+    }
+
+    // 系统续传可能只请求末段，但交付的文件必须已经拼成完整资源。
+    static func finalRangeLength(_ header: String?) -> Int64? {
+        guard let header, header.lowercased().hasPrefix("bytes ") else { return nil }
+        let parts = header.dropFirst(6).split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let total = Int64(parts[1]), total > 0 else { return nil }
+        let bounds = parts[0].split(separator: "-", omittingEmptySubsequences: false)
+        guard bounds.count == 2, let start = Int64(bounds[0]), start >= 0, start < total,
+              Int64(bounds[1]) == total - 1 else { return nil }
+        return total
     }
 
     private func discardReceipt(_ url: URL, receipt: PendingDownloadReceipt, removeFinal: Bool = false) throws {
@@ -1159,6 +1243,7 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
                 guard let finalURL = receipt.finalURL else { throw DownloadError.invalidURL }
                 _ = try Self.validatedURL(finalURL.absoluteString)
                 let length = try staged.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                if status == 206, receipt.rangeTotal != Int64(length) { throw DownloadPlanError.sizeMismatch }
                 guard Int64(length) <= items[index].maximumBytes else { throw DownloadError.tooLarge }
                 if let expected = items[index].expectedSize, expected != Int64(length) { throw DownloadPlanError.sizeMismatch }
                 let hashes = try await payloadHashes(staged)
@@ -1253,7 +1338,10 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
 
     nonisolated public func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                        didFinishDownloadingTo location: URL) {
-        MainActor.assumeIsolated { stageCompletion(downloadTask, location: location) }
+        MainActor.assumeIsolated {
+            guard let name = downloadTask.taskDescription else { return }
+            stageCompletion(name, response: downloadResponse(downloadTask), location: location)
+        }
     }
 
     nonisolated public func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -1287,26 +1375,30 @@ public final class DownloadManager: NSObject, ObservableObject, URLSessionDownlo
                 finishBackgroundEventsIfReady()
                 return
             }
-            ingressRevision += 1
-            let receiptURL = pendingDirectory.appendingPathComponent(UUID().uuidString + ".json")
             let exceedsLimit = itemIndex(name).map { items[$0].received > items[$0].maximumBytes || items[$0].expected > items[$0].maximumBytes } ?? false
             let failureMessage: String
             if exceedsLimit { failureMessage = DownloadError.tooLarge.localizedDescription }
             else if !managed { failureMessage = error.localizedDescription }
             else { failureMessage = AegisLocalization.string("账户代理下载已中断。") }
-            let receipt = PendingDownloadReceipt(taskDescription: name, error: failureMessage, userStopState: stopState(name))
-            pendingReceiptWrites[receiptURL] = receipt
-            do {
-                try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
-                try writeReceipt(receipt, to: receiptURL)
-                pendingReceiptWrites[receiptURL] = nil
-                requestRecovery()
-            } catch {
-                reportStorage(error)
-                if recovering { recoveryRequested = true }
-            }
-            finishBackgroundEventsIfReady()
+            stageFailure(name, message: failureMessage)
         }
+    }
+
+    private func stageFailure(_ name: String, message: String) {
+        ingressRevision += 1
+        let receiptURL = pendingDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        let receipt = PendingDownloadReceipt(taskDescription: name, error: message, userStopState: stopState(name))
+        pendingReceiptWrites[receiptURL] = receipt
+        do {
+            try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
+            try writeReceipt(receipt, to: receiptURL)
+            pendingReceiptWrites[receiptURL] = nil
+            requestRecovery()
+        } catch {
+            reportStorage(error)
+            if recovering { recoveryRequested = true }
+        }
+        finishBackgroundEventsIfReady()
     }
 
     nonisolated public func urlSession(_ session: URLSession, didBecomeInvalidWithError error: Error?) {

@@ -1,0 +1,374 @@
+From 5275c9f1e1c766ff0108940535e24aec737c6450 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 19:19:05 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=8A=98=E5=8F=A0=E5=B1=8F?=
+ =?UTF-8?q?=E6=95=B4=E9=A1=B5=E6=88=AA=E5=9B=BE=E3=80=81=E8=BF=9E=E7=BB=AD?=
+ =?UTF-8?q?=E8=A3=81=E5=89=AA=E3=80=81=E7=A6=BB=E7=BA=BF=E8=AF=86=E5=88=AB?=
+ =?UTF-8?q?=E5=92=8C=E8=AE=BE=E7=BD=AE=E7=BC=A9=E8=BF=9B=EF=BC=8C=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20457?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../settings/AegisSettingsCatalog.java        | 12 ++++-
+ .../chrome/browser/settings/MainSettings.java | 51 ++++++++++++++++++-
+ chrome/browser/resources/aegis/capture.js     | 27 +++++++---
+ .../bitmap_generation/BitmapGenerator.java    | 35 ++++++++++---
+ .../ScreenshotBoundsManager.java              | 16 +++++-
+ .../BitmapGeneratorTest.java                  | 12 +++++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 7 files changed, 140 insertions(+), 17 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 12f813f84bbd05174f21e2810af423433e7f8057..4e4c82e74409c0d43e67ec70dd47a2c95ff6ec71 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -103,7 +103,11 @@ public final class AegisSettingsCatalog {
+         return -1;
+     }
+ 
+-    AegisSettingsCatalog(PreferenceScreen screen, String expanded) {
++    static boolean isSubmenu(String key) {
++        return key != null && section(key) >= 0;
++    }
++
++    AegisSettingsCatalog(PreferenceScreen screen, String expanded, Runnable onExpandedChanged) {
+         mScreen = screen;
+         mExpanded = expanded;
+         Context context = screen.getContext();
+@@ -117,6 +121,8 @@ public final class AegisSettingsCatalog {
+             group.setOnPreferenceClickListener(pref -> {
+                 mExpanded = key.equals(mExpanded) ? "" : key;
+                 refresh();
++                // 通知设置容器重算卡片边距，避免列表复用后末尾项目突然向左移动。
++                onExpandedChanged.run();
+                 return true;
+             });
+             screen.addPreference(group);
+@@ -153,6 +159,10 @@ public final class AegisSettingsCatalog {
+                 if (key.equals("aegis_settings") || key.endsWith("_section")) entry.setVisible(false);
+                 continue;
+             }
++            if ("downloads".equals(key)) {
++                entry.setSummary(new String[]{"HTTP(S) 并行下载、保存位置",
++                        "Parallel HTTP(S) downloads and location", "HTTP(S) 並行下載、儲存位置"}[lang]);
++            }
+             if (!key.startsWith(TARGET)) {
+                 entry.setOrder(group * 100 + 32 + SECTIONS[group][3].indexOf(key) / 2);
+             }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index 5ef6a56486cf12dba37b1f644719e74885a9f3be..f9c1ab070d612ea3a4191f435408a5866a01b083 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -19,10 +19,14 @@ import android.os.Handler;
+ import android.os.Parcelable;
+ import android.provider.Settings;
+ import android.view.View;
++import android.view.ViewGroup;
+ 
+ import androidx.lifecycle.Lifecycle;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceGroupAdapter;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.PreferenceViewHolder;
+ import androidx.recyclerview.widget.RecyclerView.LayoutManager;
+ 
+ import org.chromium.base.CallbackController;
+@@ -95,6 +99,7 @@ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.WeakHashMap;
+ import java.util.function.Supplier;
+ 
+ /** The main settings screen, shown when the user first opens Settings. */
+@@ -210,7 +215,51 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         }
+         createPreferences();
+         mAegisCatalog = new AegisSettingsCatalog(getPreferenceScreen(),
+-                savedInstanceState == null ? "" : savedInstanceState.getString(AegisSettingsCatalog.EXPANDED, ""));
++                savedInstanceState == null ? "" : savedInstanceState.getString(AegisSettingsCatalog.EXPANDED, ""),
++                this::notifyPreferencesUpdated);
++    }
++
++    @Override
++    protected PreferenceGroupAdapter onCreateAdapter(PreferenceScreen screen) {
++        final int inset = Math.round(20 * screen.getContext().getResources().getDisplayMetrics().density);
++        return new PreferenceGroupAdapter(screen) {
++            private final Map<View, Integer> mOriginalMargins = new WeakHashMap<>();
++
++            @Override
++            public void onBindViewHolder(PreferenceViewHolder holder, int position) {
++                super.onBindViewHolder(holder, position);
++                Preference item = getItem(position);
++                boolean child = item != null && AegisSettingsCatalog.isSubmenu(item.getKey());
++                // 只移动标题和摘要，不缩小整行点击区域。每次绑定都重置，防止回收时叠加。
++                View title = holder.findViewById(android.R.id.title);
++                if (title == null) return;
++                int offset = child ? inset : 0;
++                if (title.getParent() == holder.itemView) {
++                    // 受管理的首选项直接将两个文字控件放在根布局。
++                    indent(title, offset);
++                    indent(holder.findViewById(android.R.id.summary), offset);
++                } else if (title.getParent() instanceof View text) {
++                    indent(text, offset);
++                }
++            }
++
++            private void indent(@Nullable View text, int offset) {
++                if (text == null
++                        || !(text.getLayoutParams() instanceof ViewGroup.MarginLayoutParams layout)) {
++                    return;
++                }
++                Integer original = mOriginalMargins.get(text);
++                if (original == null) {
++                    original = layout.getMarginStart();
++                    mOriginalMargins.put(text, original);
++                }
++                int start = original + offset;
++                if (layout.getMarginStart() != start) {
++                    layout.setMarginStart(start);
++                    text.setLayoutParams(layout);
++                }
++            }
++        };
+     }
+ 
+     @Override
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 8c84b6c2f2c1f2901ee4700b4cfb7abff61bc085..010b83012604a845445836f529c8e664ae680424 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -37,6 +37,7 @@ const copy = new Map(Object.entries({
+   noText: ['The server found no text in the image.', '服务器未识别到文字。', '伺服器未辨識到文字。'],
+   remoteDone: ['Recognized on server.', '已用服务器识别。', '已用伺服器辨識。'],
+   settingsChanged: ['Server settings changed. Open the upload preview again.', '服务器设置已变更，请重新打开上传预览。', '伺服器設定已變更，請重新開啟上傳預覽。'],
++  localLimited: ['Crop to a smaller area, then recognize again.', '请先裁剪较小区域，再点“在本机重新识别”。', '請先裁剪較小範圍，再點「在本機重新辨識」。'],
+   limited: ['Crop to a smaller area to send it.', '请裁成更小的区域后发送。', '請裁成更小的區域後傳送。'],
+ }));
+ 
+@@ -138,7 +139,8 @@ async function localRecognition() {
+   status('local');
+   try {
+     const image = await capturePNG(true);
+-    if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
++    if (attempt !== localRequest || revision !== imageRevision) return;
++    if (!image || image.size > 8 * 1024 * 1024) { status('localLimited'); return; }
+     const native = await sendWithPromise('aegisCaptureLocalOCR', await base64Image(image));
+     const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
+     if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
+@@ -155,7 +157,8 @@ function recognizeOffline(image) {
+     const frame = document.createElement('iframe');
+     frame.hidden = true;
+     frame.src = origin + '/';
+-    const timer = setTimeout(() => finish(null), 30000);
++    // Android 冷启动需要同时解压简中、繁中和英文模型，繁忙设备可能超过 30 秒。
++    const timer = setTimeout(() => finish(null), 60000);
+     function finish(text) {
+       clearTimeout(timer);
+       window.removeEventListener('message', onMessage);
+@@ -222,14 +225,20 @@ function addEvents() {
+   };
+   $('zoom').oninput = resize;
+   new ResizeObserver(resize).observe($('preview'));
++  let dragPointer;
+   source.onpointerdown = event => {
+     if ((!cropped && !masking) || start || (event.pointerType === 'mouse' && event.button !== 0)) return;
++    try {
++      source.setPointerCapture(event.pointerId);
++    } catch {
++      return;  // 切屏时上一块屏的指针可能已经失效。
++    }
++    dragPointer = event.pointerId;
+     start = position(event);
+     if (masking) masks.push({left: start[0], top: start[1], right: start[0], bottom: start[1]});
+-    source.setPointerCapture(event.pointerId);
+   };
+   function updateSelection(event) {
+-    if (!start || !source.hasPointerCapture(event.pointerId)) return;
++    if (!start || event.pointerId !== dragPointer || !source.hasPointerCapture(event.pointerId)) return;
+     const [x, y] = position(event);
+     if (Math.abs(x - start[0]) * source.naturalWidth < 2 ||
+         Math.abs(y - start[1]) * source.naturalHeight < 2) return;
+@@ -246,7 +255,9 @@ function addEvents() {
+   }
+   source.onpointermove = updateSelection;
+   source.onpointerup = updateSelection;
+-  source.onlostpointercapture = () => {
++  function endDrag(event) {
++    if (!start || (event?.pointerId !== undefined && event.pointerId !== dragPointer)) return;
++    dragPointer = undefined;
+     const last = masks.at(-1);
+     if (masking && last && last.left === last.right) {
+       masks.pop();
+@@ -254,7 +265,11 @@ function addEvents() {
+     }
+     start = undefined;
+     updateEditButtons();
+-  };
++  }
++  source.onlostpointercapture = endDrag;
++  source.onpointercancel = endDrag;
++  window.addEventListener('blur', endDrag);
++  window.addEventListener('resize', endDrag);
+   $('copy').onclick = async () => {
+     try {
+       await navigator.clipboard.write([new ClipboardItem({'image/png': capturePNG()})]);
+diff --git a/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGenerator.java b/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGenerator.java
+index ea37ca5f993c97ebae9b7446b1c15f38c7e3900c..48c48f6d8c74afbde94921a4be78fcc4bae7c6af 100644
+--- a/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGenerator.java
++++ b/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGenerator.java
+@@ -54,7 +54,13 @@ public class BitmapGenerator implements LongScreenshotsTabService.CaptureProcess
+     /** Captures the main document from the first row without scrolling the original tab. */
+     public static void captureWebpage(
+             android.content.Context context, Tab tab, Callback<@Nullable Bitmap> callback) {
+-        var contents = tab.getWebContents();
++        captureWebpage(context, tab, callback, 3);
++    }
++
++    private static void captureWebpage(
++            android.content.Context context, Tab tab, Callback<@Nullable Bitmap> callback,
++            int retries) {
++        var contents = tab.isDestroyed() ? null : tab.getWebContents();
+         if (contents == null) {
+             callback.onResult(null);
+             return;
+@@ -62,13 +68,29 @@ public class BitmapGenerator implements LongScreenshotsTabService.CaptureProcess
+         var coordinates = org.chromium.content_public.browser.RenderCoordinates.fromWebContents(contents);
+         int height = coordinates.getContentHeightPixInt();
+         int width = coordinates.getLastFrameViewportWidthPixInt();
+-        if (height <= 0 || width <= 0 || height > 36_000 || (long) height * width > 16_000_000) {
++        // 切换内外屏的首帧可能尚未产生有效尺寸。只等待原标签的同一 WebContents，
++        // 页面身份和可见性仍由原生截图事务在交付前核对。
++        if ((height <= 0 || width <= 0) && retries > 0) {
++            org.chromium.base.task.PostTask.postDelayedTask(
++                    org.chromium.base.task.TaskTraits.UI_DEFAULT,
++                    () -> {
++                        if (!tab.isDestroyed() && tab.getWebContents() == contents) {
++                            captureWebpage(context, tab, callback, retries - 1);
++                        } else {
++                            callback.onResult(null);
++                        }
++                    }, 100);
++            return;
++        }
++        // 页面长度按 CSS 像素判断，内外屏使用同一上限。栅格化时再控制输出像素预算。
++        if (height <= 0 || width <= 0
++                || height > Math.ceil(coordinates.fromLocalCssToPix(36_000))) {
+             callback.onResult(null);
+             return;
+         }
+         class Capture implements GeneratorCallBack {
+             final BitmapGenerator generator =
+-                    new BitmapGenerator(tab, new ScreenshotBoundsManager(context, tab, height), this);
++                    new BitmapGenerator(tab, new ScreenshotBoundsManager(context, tab, width, height), this);
+             boolean finished;
+ 
+             void complete(@Nullable Bitmap bitmap) {
+@@ -81,12 +103,13 @@ public class BitmapGenerator implements LongScreenshotsTabService.CaptureProcess
+             @Override
+             public void onCompositorResult(@CompositorStatus int status) {
+                 var size = generator.getContentSize();
+-                if (status != CompositorStatus.OK || size == null || size.getHeight() <= 0) {
++                if (status != CompositorStatus.OK || size == null
++                        || size.getWidth() <= 0 || size.getHeight() <= 0) {
+                     complete(null);
+                     return;
+                 }
+-                generator.compositeBitmap(new Rect(0, 0, 0, size.getHeight()),
+-                        () -> complete(null), this::complete);
++                // 合成器的裁剪范围按缩放后像素计算。空矩形表示整张，避免缩放后截掉页尾。
++                generator.compositeBitmap(new Rect(), () -> complete(null), this::complete);
+             }
+ 
+             @Override
+diff --git a/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/ScreenshotBoundsManager.java b/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/ScreenshotBoundsManager.java
+index abd375ddd836f96b22c24ea1cae6fe688106f9be..d9173f42790384374d3d64c71c0b492df02b5bc3 100644
+--- a/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/ScreenshotBoundsManager.java
++++ b/chrome/browser/share/android/java/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/ScreenshotBoundsManager.java
+@@ -37,6 +37,7 @@ public class ScreenshotBoundsManager {
+     private @Nullable Point mScrollOffset;
+     private int mClipHeightScaled;
+     private boolean mFullPage;
++    private int mCaptureWidth;
+ 
+     /**
+      * @param context An instance of current Android {@link Context}.
+@@ -48,9 +49,10 @@ public class ScreenshotBoundsManager {
+         calculateCaptureBounds();
+     }
+ 
+-    public ScreenshotBoundsManager(Context context, Tab tab, int height) {
++    public ScreenshotBoundsManager(Context context, Tab tab, int width, int height) {
+         this(context, tab);
+         mFullPage = true;
++        mCaptureWidth = width;
+         mCaptureRect = new Rect(0, 0, 0, height + 1);
+     }
+ 
+@@ -207,6 +209,15 @@ public class ScreenshotBoundsManager {
+         return new Rect(0, startYAxis, 0, endYAxis);
+     }
+ 
++    // 使用点击时的宽度，禁止切换屏幕后按新窗口尺寸放大上一帧。合成器会向上取整，
++    // 预留两条边的像素误差，保证单张图片不超过 1600 万像素。
++    static float fullPageScale(int viewport, int width, int height) {
++        double fit = (double) viewport / width;
++        double maxSide = 16_384d / Math.max(width, height);
++        double budget = Math.sqrt((16_000_000d - 32_769) / ((double) width * height));
++        return (float) Math.min(fit, Math.min(maxSide, budget));
++    }
++
+     /**
+      * Calculates the scale factor to be used for bitmaps based on the composited width of the frame
+      * at default scale.
+@@ -214,6 +225,9 @@ public class ScreenshotBoundsManager {
+      * @return the scale factor to be used for generating bitmaps.
+      */
+     public float getBitmapScaleFactor() {
++        if (mFullPage && mContentSize != null) {
++            return fullPageScale(mCaptureWidth, mContentSize.getWidth(), mContentSize.getHeight());
++        }
+         if (mTab.getWebContents() == null || mContentSize == null || mContentSize.getWidth() == 0) {
+             // If the web contents crashes/vanished during capture then assume 1f.
+             return 1f;
+diff --git a/chrome/browser/share/android/javatests/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGeneratorTest.java b/chrome/browser/share/android/javatests/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGeneratorTest.java
+index 64ac225588e3a9079dd731ce416163957a4d0e0b..4334824fd8180137853884580a5798454680dabc 100644
+--- a/chrome/browser/share/android/javatests/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGeneratorTest.java
++++ b/chrome/browser/share/android/javatests/src/org/chromium/chrome/browser/share/long_screenshots/bitmap_generation/BitmapGeneratorTest.java
+@@ -64,6 +64,18 @@ public class BitmapGeneratorTest {
+                 });
+     }
+ 
++    @Test
++    @LargeTest
++    @Feature({"LongScreenshots"})
++    public void testFullPageScaleAfterUnfold() {
++        Assert.assertEquals(1f, ScreenshotBoundsManager.fullPageScale(1080, 1080, 9740), 0f);
++        Assert.assertEquals(0.5f, ScreenshotBoundsManager.fullPageScale(1080, 2160, 9740), 0f);
++        float scale = ScreenshotBoundsManager.fullPageScale(2208, 2208, 10054);
++        Assert.assertTrue(scale > 0.8f && scale < 1f);
++        Assert.assertTrue(Math.ceil(2208 * scale) * Math.ceil(10054 * scale) <= 16_000_000);
++        Assert.assertTrue(ScreenshotBoundsManager.fullPageScale(1080, 1080, 36000) * 36000 <= 16384);
++    }
++
+     /** Verifies that a Tab's contents are captured and rastered. */
+     @Test
+     @LargeTest
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 6a9486c65e743118cd2d02ace15561ecac723f51..2db22e8aa40ad8ddc8c48c1447465247abb51625 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.455";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (455)";
++inline constexpr char kProductVersion[] = "12.0.0.457";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (457)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -8,7 +8,9 @@ const ts = createRequire(new URL('../../../packages/core/package.json', import.m
 const source = readFileSync(new URL('../overlay/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts', import.meta.url), 'utf8');
 const tree = ts.createSourceFile('downloads.ts', source, ts.ScriptTarget.Latest, true);
 const product = tree.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'AegisDownloadPanelElement');
-const names = ['errorText_', 'formatPreviewError_', 'descriptorPrompt_', 'onInspectClick_', 'setMetalinkPreview_'];
+const names = ['errorText_', 'formatPreviewError_', 'descriptorPrompt_', 'onInspectClick_', 'setMetalinkPreview_',
+  'setTorrentPreview_', 'resetPreview_', 'restoreTask_', 'inDownloads_', 'isMagnetPage_', 'handleSource_',
+  'onToggleClick_', 'onMagnetInput_', 'previewRevision_'];
 const methods = product.members.filter(n => names.includes(n.name?.getText(tree)));
 assert.equal(methods.length, names.length);
 const code = ts.transpileModule(`class Panel {${methods.map(n => n.getText(tree)).join('\n')}};globalThis.panel = new Panel();`, {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
@@ -66,3 +68,74 @@ for (const lang of ['en-US', 'zh-CN', 'zh-TW']) {
   }
 }
 console.log('PASS: 三语错误提示、诊断保留和平台一致的下载输入校验');
+
+// 网页发起的预览只能来自本次浏览器导航，地址栏参数不能成为下载输入。
+const uri = 'magnet:?xt=urn:btih:1234567890ABCDEF1234567890ABCDEF12345678&dn=Sample';
+async function previewFixture(magnetPreview, hash = '#magnet', nextHash) {
+  const context = vm.createContext({
+    document: {documentElement: {lang: 'zh-CN'}},
+    location: {hostname: 'downloads', hash},
+  });
+  vm.runInContext(code, context);
+  const input = {value: '', focus() {}};
+  const calls = [];
+  const panel = context.panel;
+  Object.assign(panel, {
+    isConnected: true, updateComplete: Promise.resolve(), requestUpdate() {},
+    selectedFiles_: new Set(), descriptor_: () => null,
+    shadowRoot: {querySelector: id => id === '#magnet' ? input : null},
+    request_: async (method, ...args) => {
+      calls.push([method, ...args]);
+      if (method === 'getStatus') {
+        return {profileAvailable: true, torrentSupported: true, magnetPreview};
+      }
+      return {ok: true, requestId: 'preview', name: 'Sample', hasV1: true};
+    },
+  });
+  if (nextHash) {
+    // 初次状态已返回，面板渲染完成前用户切换到另一种下载来源。
+    panel.updateComplete = new Promise(resolve => {
+      setImmediate(() => {
+        context.location.hash = nextHash;
+        resolve();
+      });
+    });
+  }
+  await panel.restoreTask_();
+  return {panel, input, calls};
+}
+for (const hash of ['#magnet', '#magnet=' + encodeURIComponent(uri), '#torrent']) {
+  const {input, calls} = await previewFixture(undefined, hash);
+  assert.deepEqual(calls, [['getStatus']]);
+  assert.equal(input.value, '');
+}
+{
+  const {panel, input, calls} = await previewFixture(uri, '#magnet', '#torrent');
+  assert.equal(panel.expanded_, true);
+  assert.deepEqual(calls, [['getStatus']], '切换来源后不得解析旧链接');
+  assert.equal(input.value, '', '切换来源后不得填入旧链接');
+}
+{
+  const {panel, input, calls} = await previewFixture(uri);
+  assert.deepEqual(calls, [['getStatus'], ['parseMagnet', uri]]);
+  assert.equal(input.value, uri);
+  assert.match(panel.previewText_, /Sample/);
+  assert.equal(panel.requestId_, 'preview');
+  panel.onToggleClick_();
+  panel.onToggleClick_();
+  assert.equal(panel.requestId_, '', '收起重开不能保留旧的开始下载凭据');
+  assert.equal(panel.previewText_, '');
+}
+{
+  const {panel, input} = await previewFixture(uri);
+  let respond;
+  panel.request_ = () => new Promise(resolve => { respond = resolve; });
+  const inflight = panel.onInspectClick_();
+  input.value = 'magnet:?xt=bad';
+  panel.onMagnetInput_({target: input});
+  respond({ok: true, requestId: 'stale', name: 'Stale'});
+  await inflight;
+  assert.equal(panel.requestId_, '', '改动输入后到达的旧预览不可开始下载');
+  assert.equal(panel.previewText_, '');
+}
+console.log('通过磁力链接预览、深链接隔离、收起重开和输入变更复核');

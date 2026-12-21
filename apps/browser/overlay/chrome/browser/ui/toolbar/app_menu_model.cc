@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
+#include "chrome/browser/aegis/reading_translation.h"
 #include "chrome/browser/aegis/webpage_capture.h"
 
 #include <algorithm>
@@ -255,7 +256,8 @@ namespace {
 #if BUILDFLAG(AEGIS_LINK_NATIVE_VAULT)
 // 仅在应用菜单内分发，不向快捷键或全局命令系统注册密码库操作。
 // Chromium 158 默认按 Action 查询状态，未注册的独立命令会始终显示为禁用。
-constexpr int kVaultCommand = 40315;
+constexpr int kVaultCommand = 40316;
+static_assert(kVaultCommand != aegis::kTranslateInReading);
 
 bool CanOpenLinkVault(BrowserWindowInterface* browser) {
   const Profile* profile = browser->GetProfile();
@@ -1355,6 +1357,13 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
   LogMenuMetrics(command_id);
 
   switch (command_id) {
+    case aegis::kTranslateInReading:
+      // 菜单操作与网页右键共用入口，执行前再次核对活动标签和阅读权限。
+      if (IsCommandIdEnabled(command_id)) {
+        aegis::TranslateInReading(
+            browser_->GetTabStripModel()->GetActiveWebContents());
+      }
+      break;
     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
     case IDC_SHOW_HISTORY_CLUSTERS_SIDE_PANEL:
     case IDC_SHOW_READING_MODE:
@@ -2131,6 +2140,10 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
   }
 
   switch (command_id) {
+    case aegis::kTranslateInReading:
+      return chrome::IsCommandEnabled(browser_, IDC_AEGIS_MARKDOWN) &&
+             aegis::CanTranslateInReading(
+                 browser_->GetTabStripModel()->GetActiveWebContents());
     case IDC_NEW_INCOGNITO_WINDOW:
       return IncognitoModePrefs::IsIncognitoTypeAllowed(
           browser_->GetProfile(),
@@ -2507,8 +2520,19 @@ void AppMenuModel::Build() {
     }
   }
 
-  AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TRANSLATE, IDS_SHOW_TRANSLATE,
-                                   vector_icons::kGTranslateIcon);
+  if (aegis::CanTranslateInReading(
+          browser_->GetTabStripModel()->GetActiveWebContents())) {
+    const std::string locale = g_browser_process->GetApplicationLocale();
+    AddItem(aegis::kTranslateInReading,
+            locale == "zh-TW" ? u"翻譯此頁…"
+            : locale.starts_with("zh") ? u"翻译此页…"
+                                       : u"Translate this page…");
+  }
+  AddItemWithIcon(IDC_SHOW_TRANSLATE,
+                  l10n_util::GetStringUTF16(IDS_SHOW_TRANSLATE) + u" (Google)",
+                  ui::ImageModel::FromVectorIcon(
+                      vector_icons::kGTranslateIcon, ui::kColorMenuIcon,
+                      ui::SimpleMenuModel::kDefaultIconSize));
 
   CreateFindAndEditSubMenu();
 

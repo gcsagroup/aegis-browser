@@ -189,6 +189,9 @@ class AegisAgentPageHandler : public aegis_agent::mojom::PageHandler,
                       aegis::agent::AgentToolResult result);
 
   std::unique_ptr<AegisReadingWorkspace> reading_workspace_;
+  void StartPageTranslation(BrowserWindowInterface* window);
+  base::CallbackListSubscription translation_subscription_;
+  std::unique_ptr<AegisReadingWorkspace> page_translation_;
   raw_ptr<Profile> profile_;
   raw_ptr<BrowserWindowInterface> browser_ = nullptr;
   raw_ptr<AegisAgentUI> ui_ = nullptr;

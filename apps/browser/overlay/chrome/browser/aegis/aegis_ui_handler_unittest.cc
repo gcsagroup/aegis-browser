@@ -28,6 +28,9 @@
 #endif
 #include "chrome/browser/aegis/agent/aegis_browser_tools.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/aegis_torrent_client.h"
+#endif
 #include "chrome/browser/aegis/metalink_download_verifier.h"
 #include "chrome/browser/chrome_content_browser_client.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
@@ -387,6 +390,39 @@ TEST_F(AegisUIHandlerTest, KeepsCnamePreferenceSeparateFromRuntimeDependency) {
 }
 
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+TEST_F(AegisUIHandlerTest, MagnetPreviewIsPrivateToOneNavigation) {
+  auto contents = content::WebContents::Create(
+      content::WebContents::CreateParams(profile()));
+  auto other = content::WebContents::Create(
+      content::WebContents::CreateParams(profile()));
+  const GURL page("chrome://downloads/#magnet");
+  const std::string link =
+      "magnet:?xt=urn:btih:1234567890ABCDEF1234567890ABCDEF12345678";
+  auto open = [&](const GURL& target, std::string magnet) {
+    auto navigation = content::NavigationSimulator::CreateBrowserInitiated(
+        target, contents.get());
+    navigation->Start();
+    AttachMagnetPreview(std::move(magnet), *navigation->GetNavigationHandle());
+    navigation->Commit();
+  };
+  open(page, link);
+  EXPECT_TRUE(TakeMagnetPreview(*other).empty());
+  EXPECT_EQ(link, TakeMagnetPreview(*contents));
+  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
+
+  NavigateAndCommit(contents.get(), GURL("about:blank"));
+  open(page, link);
+  NavigateAndCommit(contents.get(), GURL("about:blank"));
+  NavigateAndCommit(contents.get(), page);
+  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
+  NavigateAndCommit(contents.get(), GURL("about:blank"));
+  open(page, link + std::string(kMaxMagnetPreviewBytes, 'x'));
+  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
+  NavigateAndCommit(contents.get(), GURL("about:blank"));
+  open(page, "https://example.test/");
+  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
+}
+
 bool SetAccountBindingPermissions(const base::FilePath& file) {
 #if BUILDFLAG(IS_WIN)
   auto token = base::win::AccessToken::FromCurrentProcess();

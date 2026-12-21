@@ -1,0 +1,57 @@
+From 2af0a4c8975ee7614e495fa67a4e2877c7877b9f Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 19:57:45 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=20Android=20=E6=9C=AC?=
+ =?UTF-8?q?=E7=AB=99=E6=9D=83=E9=99=90=E8=AF=BB=E5=B1=8F=E6=91=98=E8=A6=81?=
+ =?UTF-8?q?=E5=B9=B6=E6=9B=B4=E6=96=B0=E6=9E=84=E5=BB=BA=E5=8F=B7=E8=87=B3?=
+ =?UTF-8?q?=20483?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h  |  4 ++--
+ .../site_settings/SingleWebsiteSettings.java        | 13 +------------
+ 2 files changed, 3 insertions(+), 14 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 54777d477372c952b17f5aaa2125e9632eaf3460..60c01fb210af2a853e547c32e61dbb012b84b4bb 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.482";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (482)";
++inline constexpr char kProductVersion[] = "12.0.0.483";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (483)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+index 6eda197116e69cc90c6869c0742e480e70a1292e..c74b9c4e2eb99dc39c0c7d9fa1ea614b798bc567 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -1552,20 +1552,9 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+         } else {
+             ChromeSwitchPreference switchPreference = (ChromeSwitchPreference) preference;
+             @ContentSetting int enabledValue = getEnabledValue(contentType);
++            // 本站权限摘要随开关更新，读屏沿用界面实际值，避免拒绝后仍播报允许。
+             switchPreference.setChecked(value == enabledValue);
+ 
+-            if (!isEmbargoed) {
+-                String a11ySummary =
+-                        getString(
+-                                ContentSettingsResources.getCategorySummary(
+-                                        contentType,
+-                                        enabledValue,
+-                                        isOneTime,
+-                                        mHasApproximateLocationGrant,
+-                                        isOnlyPreciseLocationBlockedInOs));
+-                switchPreference.setSummaryOverrideForScreenReader(a11ySummary);
+-            }
+-
+             if (contentType == mHighlightedPermission) {
+                 switchPreference.setBackgroundColor(getContext().getColor(mHighlightColor));
+             }

@@ -3,6 +3,8 @@ import {sendWithPromise} from 'chrome://resources/js/cr.js';
 const locale = navigator.language.toLowerCase();
 const language = /^zh-(tw|hk|mo|hant)/.test(locale) ? 2 : locale.startsWith('zh') ? 1 : 0;
 const copy = new Map(Object.entries({
+  scriptLabel: ['Recognition languages', '识别语言', '辨識語言'],
+  mixedScript: ['Mixed Chinese + English', '简繁混合 + English', '簡繁混合 + English'],
   screenshot: ['Full page screenshot', '整页截图', '整頁截圖'],
   recognize: ['Recognize image text', '识别图片文字', '辨識圖片文字'],
   unavailable: ['The page could not be captured.', '无法截取这个网页。', '無法截取這個網頁。'],
@@ -50,9 +52,22 @@ let selection;
 let masking = false;
 let imageRevision = 0;
 let localRequest = 0;
+let cancelOffline;
+let offlineImage;
+let languageTimer;
+function cancelLocalRecognition() {
+  ++localRequest;
+  if (languageTimer !== undefined) {
+    clearTimeout(languageTimer);
+    languageTimer = undefined;
+  }
+  cancelOffline?.();
+}
 const masks = [];
 function invalidateResults() {
   ++imageRevision;
+  cancelLocalRecognition();
+  offlineImage = undefined;
   requestImage = undefined;
   setText('');
 }
@@ -69,9 +84,9 @@ function renderMasks() {
 
 // 工具栏可能换行。开始拖动前就给撤销和重置留出位置，避免首次拖动时画布跳动。
 function updateEditButtons() {
-  $('undo-mask').hidden = !masking && !masks.length;
+  $('undo-mask').hidden = false;
   $('undo-mask').disabled = !masks.length;
-  $('reset').hidden = !cropped && !selection;
+  $('reset').hidden = false;
   $('reset').disabled = !selection;
 }
 
@@ -100,7 +115,7 @@ function position(event) {
   return [clamp((event.clientX - rect.left) / rect.width), clamp((event.clientY - rect.top) / rect.height)];
 }
 
-function capturePNG(ocr = false) {
+function capturePNG(ocr = false, local = false) {
   const {left, top, right, bottom} = selection || {left: 0, top: 0, right: 1, bottom: 1};
   const x = Math.floor(left * source.naturalWidth), y = Math.floor(top * source.naturalHeight);
   const width = Math.ceil(right * source.naturalWidth) - x;
@@ -108,55 +123,108 @@ function capturePNG(ocr = false) {
   if (!width || !height || (ocr && (width > 8192 || height > 8192 || width * height > 12000000))) {
     return Promise.resolve(null);
   }
+  // 本机整图识别直接读取原来的 PNG，避免画布再次编码改变细笔画。
+  // 有裁剪、遮盖时仍从合成后的画布取图，复制、保存和外发也保持原路径。
+  const prefix = 'data:image/png;base64,';
+  if (local && ocr && !selection && !masks.length && source.src?.startsWith(prefix) &&
+      source.src.length - prefix.length <= 4 * Math.ceil(8 * 1024 * 1024 / 3)) {
+    const bytes = Uint8Array.fromBase64(source.src.slice(prefix.length));
+    return Promise.resolve(new Blob([bytes], {type: 'image/png'}));
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) return Promise.resolve(null);
   context.drawImage(source, x, y, width, height, 0, 0, width, height);
-  // 在原图像素上向外取整并实心覆盖。存储、剪贴板、本机识别和外发使用同一份像素。
+  // 遮盖范围按原图像素向外取整。仅本机识字用白色实心块，避免黑块被读成文字。
+  // 预览、保存、复制和外发仍使用黑色，任何路径都不从被遮盖区取样。
   for (const area of masks) {
     const left = Math.floor(area.left * source.naturalWidth);
     const top = Math.floor(area.top * source.naturalHeight);
-    context.fillStyle = '#000';
+    context.fillStyle = local && ocr ? '#fff' : '#000';
     context.fillRect(left - x, top - y, Math.ceil(area.right * source.naturalWidth) - left,
         Math.ceil(area.bottom * source.naturalHeight) - top);
+  }
+  // 仅为本机裁图识字留出边距。先裁剪和遮盖，填充只使用选区内的底色。
+  // 不扩大原图取样范围，保存、复制和预览发送的像素保持不变。
+  if (local && selection && width + 32 <= 8192 && height + 32 <= 8192 &&
+      (width + 32) * (height + 32) <= 12000000) {
+    const padded = document.createElement('canvas');
+    padded.width = width + 32;
+    padded.height = height + 32;
+    const buffer = padded.getContext('2d');
+    if (buffer) {
+      const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data;
+      buffer.fillStyle = alpha === 255 ? 'rgb(' + [r, g, b].join(',') + ')' : '#fff';
+      buffer.fillRect(0, 0, padded.width, padded.height);
+      buffer.drawImage(canvas, 16, 16);
+      return new Promise(resolve => padded.toBlob(resolve, 'image/png'));
+    }
   }
   return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }
 
 function setText(text) {
-  $('text').value = text;
-  $('copy-text').hidden = !text;
+  // 只拼合汉字间被识别器插入的空格，保留换行、制表符和混排边界。
+  $('text').value = text.replace(/(\p{Script=Han})\p{Zs}+(?=\p{Script=Han})/gu, '$1');
+  $('copy-text').hidden = false;
+  $('copy-text').disabled = !text;
 }
 
 async function localRecognition() {
-  const revision = imageRevision;
-  const attempt = ++localRequest;
   if (remoteBusy) return;
+  const revision = imageRevision;
+  cancelLocalRecognition();
+  const attempt = localRequest;
+  const stale = () => remoteStarted || attempt !== localRequest || revision !== imageRevision;
   remoteStarted = false;
   status('local');
   try {
-    const image = await capturePNG(true);
+    const image = offlineImage ?? await capturePNG(true, true);
+    if (stale()) return;
     if (!image || image.size > 8 * 1024 * 1024) { status('limited'); return; }
-    const native = await sendWithPromise('aegisCaptureLocalOCR', await base64Image(image));
-    const result = native.available ? native : {available: true, text: await recognizeOffline(image)};
-    if (remoteStarted || attempt !== localRequest || revision !== imageRevision) return;
+    // 语言选择器只在本机系统识别已切换到离线字库后显示。
+    // 同一选区只生成一次本机图片，不重复编码或再次请求系统识别。
+    let result;
+    if ($('ocr-script').hidden) {
+      const encoded = await base64Image(image);
+      if (stale()) return;
+      result = await sendWithPromise('aegisCaptureLocalOCR', encoded);
+      if (stale()) return;
+    }
+    if (!result?.available) {
+      offlineImage = image;
+      result = {available: true, text: await recognizeOffline(image)};
+    }
+    if (stale()) return;
     if (result.text) setText(result.text);
     status(result.text ? '' : result.available ? 'empty' : 'noLocal');
   } catch (_) {
-    if (!remoteStarted && attempt === localRequest && revision === imageRevision) status('noLocal');
+    if (!stale()) status('noLocal');
   }
 }
 
 function recognizeOffline(image) {
   const origin = 'chrome-untrusted://aegis-ocr';
+  const picker = $('ocr-script');
+  if (picker.hidden) {
+    picker.value = ['mixed', 'simplified', 'traditional'].at(language);
+    picker.setAttribute('aria-label', t('scriptLabel'));
+    picker.options[2].text = t('mixedScript');
+    picker.hidden = false;
+  }
+  const script = picker.value;
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
     frame.hidden = true;
     frame.src = origin + '/';
     const timer = setTimeout(() => finish(null), 30000);
+    // 每个离线页面独占识别工作线程。换图或换字库时立即拆除旧页面。
+    cancelOffline = finish;
     function finish(text) {
+      if (cancelOffline !== finish) return;
+      cancelOffline = undefined;
       clearTimeout(timer);
       window.removeEventListener('message', onMessage);
       frame.remove();
@@ -167,7 +235,7 @@ function recognizeOffline(image) {
       if (event.source !== frame.contentWindow || event.origin !== origin) return;
       const message = event.data;
       if (message?.type === 'ready') {
-        frame.contentWindow.postMessage({image, traditional: language === 2}, origin);
+        frame.contentWindow.postMessage({image, script}, origin);
       } else if (message?.type === 'result') {
         finish(message.text);
       }
@@ -195,7 +263,9 @@ async function refreshRemoteAvailability() {
 }
 
 function addEvents() {
+  let dragPointer;
   function setMode(crop, mask) {
+    endDrag();
     cropped = crop;
     masking = mask;
     paper.classList.toggle('cropping', cropped || masking);
@@ -206,30 +276,59 @@ function addEvents() {
     updateEditButtons();
     status(masking ? 'maskHelp' : cropped ? 'select' : '');
   }
-  $('crop').onclick = () => setMode(!cropped, false);
+  $('crop').onclick = () => {
+    setMode(!cropped, false);
+    if (!cropped && selection && !$('ocr').hidden && !$('text').value) void localRecognition();
+  };
   $('mask').onclick = () => setMode(false, !masking);
   $('undo-mask').onclick = () => {
+    const count = masks.length;
+    endDrag();
+    // 未画出面积的临时遮盖已被清理，不能再删除前一块。
+    if (masks.length !== count) return;
     masks.pop();
     renderMasks();
     invalidateResults();
   };
+  // 先清除旧结果，连续按键时只为最后选择的字库启动识别线程。
+  const picker = $('ocr-script');
+  picker.oninput = picker.onchange = () => {
+    if (remoteBusy) return;
+    cancelLocalRecognition();
+    setText('');
+    status('local');
+    languageTimer = setTimeout(localRecognition, 140);
+  };
+  window.addEventListener('pagehide', () => {
+    cancelLocalRecognition();
+    offlineImage = undefined;
+  });
   $('local-retry').onclick = localRecognition;
   $('reset').onclick = () => {
+    endDrag();
     selection = undefined;
     invalidateResults();
     updateEditButtons();
     renderSelection();
+    if (!$('ocr').hidden) void localRecognition();
   };
   $('zoom').oninput = resize;
   new ResizeObserver(resize).observe($('preview'));
   source.onpointerdown = event => {
-    if ((!cropped && !masking) || start || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if ((!cropped && !masking) || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (start && dragPointer !== event.pointerId) return;
+    endDrag(event);
+    try {
+      source.setPointerCapture(event.pointerId);
+    } catch {
+      return;
+    }
+    dragPointer = event.pointerId;
     start = position(event);
     if (masking) masks.push({left: start[0], top: start[1], right: start[0], bottom: start[1]});
-    source.setPointerCapture(event.pointerId);
   };
   function updateSelection(event) {
-    if (!start || !source.hasPointerCapture(event.pointerId)) return;
+    if (!start || event.pointerId !== dragPointer) return;
     const [x, y] = position(event);
     if (Math.abs(x - start[0]) * source.naturalWidth < 2 ||
         Math.abs(y - start[1]) * source.naturalHeight < 2) return;
@@ -244,9 +343,18 @@ function addEvents() {
       renderSelection();
     }
   }
-  source.onpointermove = updateSelection;
-  source.onpointerup = updateSelection;
-  source.onlostpointercapture = () => {
+  source.onpointermove = event => {
+    if (source.hasPointerCapture(event.pointerId)) updateSelection(event);
+  };
+  // 桌面鼠标可能在松开前失去捕获，或完全没有捕获通知。
+  // 只接受原指针在图片上的松开位置，落在外面的松开仅结束手势。
+  source.onpointerup = event => {
+    updateSelection(event);
+    endDrag(event);
+  };
+  function endDrag(event) {
+    if (!start || (event?.pointerId !== undefined && event.pointerId !== dragPointer)) return;
+    dragPointer = undefined;
     const last = masks.at(-1);
     if (masking && last && last.left === last.right) {
       masks.pop();
@@ -254,7 +362,15 @@ function addEvents() {
     }
     start = undefined;
     updateEditButtons();
+  }
+  source.onlostpointercapture = event => {
+    if (event?.pointerType !== 'mouse') endDrag(event);
   };
+  window.addEventListener('pointerup', endDrag);
+  source.onpointercancel = endDrag;
+  window.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', endDrag);
+  window.addEventListener('resize', endDrag);
   $('copy').onclick = async () => {
     try {
       await navigator.clipboard.write([new ClipboardItem({'image/png': capturePNG()})]);
@@ -323,7 +439,10 @@ function addEvents() {
     const revision = imageRevision;
     dialog.close();
     remoteBusy = true;
+    $('ocr-script').disabled = true;
     remoteStarted = true;
+    cancelLocalRecognition();
+    offlineImage = undefined;
     $('server').disabled = true;
     status('sending');
     try {
@@ -337,6 +456,7 @@ function addEvents() {
       status('retry');
     } finally {
       remoteBusy = false;
+      $('ocr-script').disabled = false;
       $('server').disabled = false;
     }
   };
@@ -364,6 +484,8 @@ async function startPreview() {
   $('share').hidden = isOCR || !navigator.share;
   $('ocr').hidden = !isOCR;
   addEvents();
+  updateEditButtons();
+  setText('');
   resize();
   if (isOCR) {
     void localRecognition();

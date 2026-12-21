@@ -1,0 +1,59 @@
+From c42ba2682fc81409dfa7f65dd6ad79f2aa542358 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:55:38 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=8B=AC=E7=AB=8B=E8=AE=BE=E7=BD=AE=E9=A1=B5?=
+ =?UTF-8?q?=E5=9C=A8=E5=8A=A9=E6=89=8B=E4=BB=BB=E5=8A=A1=E5=88=87=E6=8D=A2?=
+ =?UTF-8?q?=E5=90=8E=E7=BB=A7=E7=BB=AD=E5=9B=9E=E8=AF=BB=E6=9C=80=E6=96=B0?=
+ =?UTF-8?q?=E6=A8=A1=E5=9E=8B=E5=8F=8A=E8=BF=9E=E6=8E=A5=E7=89=88=E6=9C=AC?=
+ =?UTF-8?q?=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20506?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts      | 7 +++++--
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 84a5679ffbb4327a71bdd62f0a080b5518e5547b..144f9f2d51c225c785f0967bb16c0c4542814e5a 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -1355,7 +1355,9 @@ function reportSettingsDraft() {
+ }
+ function render(next: TaskSnapshot) {
+   // 推送和请求响应走不同通道。迟到的初始回执不能覆盖计划或单步审批。
+-  if (next.taskId && snapshot?.taskId === next.taskId) {
++  // 独立设置页没有选中的任务。保存连接时附带的任务可能已经切换，
++  // 仍须回读当前配置和版本，以免下一次保存误报冲突。
++  if (!settingsMode && next.taskId && snapshot?.taskId === next.taskId) {
+     if (next.state === 'planning' && snapshot.state !== 'draft' &&
+         snapshot.state !== 'planning') {
+       return;
+@@ -1381,7 +1383,8 @@ function render(next: TaskSnapshot) {
+       researchSaveAvailable: false, downloadEvidence: [],
+       resultOutcome: '', resultSources: [], unfinishedItems: [], timeline: [],
+       pendingApproval: null, undoAvailable: false, lastError: ''};
+-  } else if (selectedTaskId !== null && next.taskId !== selectedTaskId) {
++  } else if (!settingsMode && selectedTaskId !== null &&
++             next.taskId !== selectedTaskId) {
+     // 监控列表属于整个工作区；旧任务结果仍隔离，但删除旧监控也必须更新列表。
+     renderMonitors(next.monitors, snapshot);
+     if (snapshot) {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 2554091c06ce5d91bfe37a3825584e8ad8ba8bc6..5686b3de9a9aa874f2eb258ceef3c6f6192f0fad 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.505";
+-inline constexpr unsigned kMacInstallSerial = 505;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (505)";
++inline constexpr char kProductVersion[] = "12.0.0.506";
++inline constexpr unsigned kMacInstallSerial = 506;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (506)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

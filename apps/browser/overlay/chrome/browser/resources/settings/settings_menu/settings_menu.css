@@ -140,7 +140,8 @@
 #menu .child {
   min-height: 36px;
   margin-inline-start: 26px;
-  padding-inline-start: 26px;
+  /* 从父项文字起再缩进一级，保留整行的点击范围。 */
+  padding-inline-start: 56px;
   padding-block: 6px;
   font-size: .94em;
 }

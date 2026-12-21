@@ -24,6 +24,7 @@ namespace aegis {
 
 class ModelProviderClient {
  public:
+  enum class ChatPurpose { kDefault, kScript, kTranslation };
   using ChatRequestId = std::string;
   using ListModelsCallback = base::OnceCallback<
       void(bool ok, std::string error, std::vector<std::string> models)>;
@@ -39,14 +40,15 @@ class ModelProviderClient {
                   const std::string& base_url,
                   const std::string& api_key,
                   ListModelsCallback done);
-  std::optional<ChatRequestId> Chat(ModelProvider provider,
-                                    const std::string& base_url,
-                                    const std::string& api_key,
-                                    const std::string& model,
-                                    const std::string& system,
-                                    const std::string& user,
-                                    ChatCallback done,
-                                    bool disable_local_qwen_thinking = false);
+  std::optional<ChatRequestId> Chat(
+      ModelProvider provider,
+      const std::string& base_url,
+      const std::string& api_key,
+      const std::string& model,
+      const std::string& system,
+      const std::string& user,
+      ChatCallback done,
+      ChatPurpose purpose = ChatPurpose::kDefault);
   bool CancelChat(ChatRequestId request_id);
 
   bool busy() const { return request_in_flight_; }

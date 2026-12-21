@@ -13,8 +13,8 @@
 #include "base/json/json_writer.h"
 #include "base/test/scoped_command_line.h"
 #include "base/values.h"
+#include "chrome/test/base/chrome_render_view_host_test_harness.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/test/test_renderer_host.h"
 #include "content/public/test/web_contents_tester.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
@@ -30,10 +30,10 @@ RestoreData Record(const std::string& session) {
   return {{AssistantTabData::kRestoreDataKey, base::WriteJson(value).value()}};
 }
 
-class AssistantTabRestoreDataTest : public content::RenderViewHostTestHarness {
+class AssistantTabRestoreDataTest : public ChromeRenderViewHostTestHarness {
  public:
   void SetUp() override {
-    RenderViewHostTestHarness::SetUp();
+    ChromeRenderViewHostTestHarness::SetUp();
     command_line_.GetProcessCommandLine()->AppendSwitchASCII(
         "aegis-assistant-native-channel", "stdio-v2");
   }

@@ -306,15 +306,21 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, MarkdownReaderSourceResponses) {
           response->set_content_type("text/plain");
         else if (path == "/raw")
           response->set_content_type("text/markdown");
+        else if (path == "/legacy")
+          response->set_content_type("text/markdown; charset=GBK");
+        else if (path == "/alternate")
+          response->set_content_type("text/x-markdown");
         else
           response->set_content_type("text/html");
-        response->set_content("# Markdown");
+        response->set_content(path == "/legacy" ? "# \xD6\xD0\xCE\xC4"
+                                                : "# 中文");
         return response;
       }));
   ASSERT_TRUE(server.Start());
   for (const auto& [path, readable] : {
            std::pair{"/plain/README.MD?version=1", true},
            std::pair{"/plain/notes.markdown", true}, std::pair{"/raw", true},
+           std::pair{"/alternate", true}, std::pair{"/legacy", true},
            std::pair{"/rendered/README.md", false},
            std::pair{"/plain/notes.txt?name=README.md", false}}) {
     SCOPED_TRACE(path);
@@ -322,6 +328,8 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, MarkdownReaderSourceResponses) {
     auto* helper = EnhancementTabHelper::FromWebContents(contents());
     ASSERT_TRUE(helper);
     if (readable) {
+      EXPECT_EQ("# 中文",
+                content::EvalJs(contents(), "document.body.textContent"));
       ASSERT_TRUE(base::test::RunUntil(
           [&] { return helper->MarkdownReaderURL().is_valid(); }));
     } else {
@@ -360,6 +368,45 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), net::FilePathToFileURL(page)));
   ASSERT_TRUE(content::ExecJs(contents(), "document.querySelector('#open').click()"));
   ExpectMarkdownPreview();
+  auto* helper = EnhancementTabHelper::FromWebContents(contents());
+  ASSERT_TRUE(helper);
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  ASSERT_TRUE(content::HistoryGoBack(contents()));
+  EXPECT_EQ(net::FilePathToFileURL(page), contents()->GetLastCommittedURL());
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  // 前进和刷新只恢复原预览，不重新读取已变化的本地文件。
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(base::WriteFile(path, "# 文件已变化"));
+  }
+  ASSERT_TRUE(content::HistoryGoForward(contents()));
+  ExpectMarkdownPreview();
+  content::TestNavigationObserver reload(contents());
+  contents()->GetController().Reload(content::ReloadType::NORMAL, false);
+  reload.Wait();
+  ExpectMarkdownPreview();
+  // 手选另一份文档只在当前页面显示，不能让刷新再次显示上一份原文。
+  EXPECT_EQ("second.md", content::EvalJs(contents(), R"JS(
+    (async () => {
+      const input = document.getElementById('file');
+      const data = new DataTransfer();
+      data.items.add(new File(['# 第二份'], 'second.md'));
+      input.files = data.files;
+      await input.onchange();
+      return document.getElementById('document-title').textContent;
+    })()
+  )JS"));
+  EXPECT_EQ("#file", content::EvalJs(contents(), "location.hash"));
+  content::TestNavigationObserver after_switch(contents());
+  contents()->GetController().Reload(content::ReloadType::NORMAL, false);
+  after_switch.Wait();
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  EXPECT_EQ(true, content::EvalJs(contents(), R"JS(
+    !document.getElementById('start').hidden &&
+        document.getElementById('workspace').hidden
+  )JS"));
+  ASSERT_TRUE(content::HistoryGoBack(contents()));
+  EXPECT_EQ(net::FilePathToFileURL(page), contents()->GetLastCommittedURL());
 }
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
                        MarkdownFirstFileDropRendersWithoutReload) {
@@ -627,7 +674,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
       const notice = window.__managerRoot.querySelector('#notice').textContent;
       if ($1 === 'save_error') {
         if (nativeError !== '脚本元数据、网址或权限不受支持。' ||
-            notice !== nativeError || trials.length !== 0)
+            notice !== AegisI18n.t(nativeError) || trials.length !== 0)
           throw Error('Expected the injected native save validation failure');
       } else {
         if (nativeError || !saved.response.scripts?.some(script =>

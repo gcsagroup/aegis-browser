@@ -80,10 +80,12 @@
 #include "components/permissions/permission_decision_auto_blocker.h"
 #include "components/permissions/permissions_client.h"
 #include "components/vector_icons/vector_icons.h"
+#include "content/public/browser/back_forward_cache.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page_navigator.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
 #include "net/base/is_potentially_trustworthy.h"
@@ -1313,6 +1315,25 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   }
   void Reload() {
     if (!Valid()) return;
+    if (privacy_reload_pending_) {
+      // 后退时旧文档可能沿用已缓存的语言，和新建的工作线程不一致。
+      // 仅在用户确认重载后，让当前标签中本站的旧页面重新请求。
+      using Frame = content::RenderFrameHost;
+      using Cache = content::BackForwardCache;
+      std::vector<content::GlobalRenderFrameHostId> stale;
+      source_->ForEachRenderFrameHost([&](Frame* frame) {
+        if (!frame->GetParentOrOuterDocument() &&
+            frame->IsInLifecycleState(Frame::LifecycleState::kInBackForwardCache) &&
+            frame->GetLastCommittedURL().host() == address_.host()) {
+          stale.push_back(frame->GetGlobalId());
+        }
+      });
+      for (auto id : stale) {
+        Cache::DisableForRenderFrameHost(
+            id, {Cache::DisabledSource::kEmbedder, /*id=*/0,
+                 "AegisSitePreferences", "", "masked"});
+      }
+    }
     if (GetWidget()) GetWidget()->Close();
     source_->GetController().Reload(content::ReloadType::NORMAL, true);
   }
@@ -2422,19 +2443,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     privacy_reload_pending_ = true;
   }
 
-  void AddSiteTimeZone(views::View* parent) {
-    auto* service = ServiceForWebContents(browser_, source_.get());
-    if (!service) {
-      return;
-    }
-    const auto title = Copy(u"时区", u"Time zone", u"時區");
-    AddLabel(parent, title);
+  std::unique_ptr<ui::SimpleComboboxModel> TimeZoneModel(
+      const std::string& saved, size_t& selected) {
     zone_ids_.clear();
     zone_ids_.push_back("");
     std::vector<ui::SimpleComboboxModel::Item> items;
     items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
-    const std::string saved = service->SiteTimeZone(address_);
-    size_t selected = 0;
+    selected = 0;
     const std::string query = base::ToLowerASCII(base::UTF16ToUTF8(zone_query_text_));
     for (const auto& zone : kReadingTimeZones) {
       const std::string haystack = base::ToLowerASCII(std::string(zone.city) + " " + zone.id);
@@ -2448,14 +2463,29 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       items.emplace_back(base::UTF8ToUTF16(zone.id));
       zone_ids_.push_back(zone.id);
     }
-    if (query.find('/') != std::string::npos) {
-      items.emplace_back(base::UTF8ToUTF16(base::UTF16ToUTF8(zone_query_text_)));
-      zone_ids_.push_back(base::UTF16ToUTF8(zone_query_text_));
-    } else if (!saved.empty() && selected == 0) {
+    // 保留未列入常用城市的已选时区。只为尚未列出的 IANA 名称增加候选。
+    if (!saved.empty() && !selected) {
+      selected = items.size();
       items.emplace_back(base::UTF8ToUTF16(saved));
       zone_ids_.push_back(saved);
-      selected = items.size() - 1;
     }
+    if (query.find('/') != std::string::npos &&
+        !std::ranges::any_of(zone_ids_, [&](const std::string& id) {
+          return base::EqualsCaseInsensitiveASCII(id, query);
+        })) {
+      items.emplace_back(zone_query_text_);
+      zone_ids_.push_back(base::UTF16ToUTF8(zone_query_text_));
+    }
+    return std::make_unique<ui::SimpleComboboxModel>(std::move(items));
+  }
+
+  void AddSiteTimeZone(views::View* parent) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const auto title = Copy(u"时区", u"Time zone", u"時區");
+    AddLabel(parent, title);
     auto* query_field = parent->AddChildView(std::make_unique<views::Textfield>());
     query_field->SetPlaceholderText(Copy(u"搜索城市或 IANA 时区", u"Search a city or IANA time zone", u"搜尋城市或 IANA 時區"));
     query_field->GetViewAccessibility().SetName(Copy(u"搜索时区", u"Search time zones", u"搜尋時區"));
@@ -2463,8 +2493,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     zone_query_ = query_field;
     zone_query_subscription_ = query_field->AddTextChangedCallback(base::BindRepeating(
         &AegisPageBubble::FilterTimeZones, base::Unretained(this)));
+    size_t selected;
     auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
-        std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
+        TimeZoneModel(service->SiteTimeZone(address_), selected)));
     select->GetViewAccessibility().SetName(title);
     select->SetSelectedIndex(selected);
     zone_select_ = select;
@@ -2478,30 +2509,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
     zone_query_text_ = std::u16string(zone_query_->GetText());
     auto* service = ServiceForWebContents(browser_, source_.get());
-    const std::string saved = service ? service->SiteTimeZone(address_) : std::string();
-    const std::string query = base::ToLowerASCII(base::UTF16ToUTF8(zone_query_text_));
-    zone_ids_.clear();
-    zone_ids_.push_back("");
-    std::vector<ui::SimpleComboboxModel::Item> items;
-    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
-    size_t selected = 0;
-    for (const auto& zone : kReadingTimeZones) {
-      const std::string haystack = base::ToLowerASCII(std::string(zone.city) + " " + zone.id);
-      if (!query.empty() && haystack.find(query) == std::string::npos && saved != zone.id) {
-        continue;
-      }
-      if (saved == zone.id) {
-        selected = items.size();
-      }
-      items.emplace_back(base::UTF8ToUTF16(zone.id));
-      zone_ids_.push_back(zone.id);
+    if (!service) {
+      return;
     }
-    if (!query.empty() && query.find('/') != std::string::npos) {
-      items.emplace_back(zone_query_text_);
-      zone_ids_.push_back(base::UTF16ToUTF8(zone_query_text_));
-    }
-    zone_select_->SetOwnedModel(std::make_unique<ui::SimpleComboboxModel>(std::move(items)));
-    zone_select_->SetSelectedIndex(selected < zone_ids_.size() ? selected : 0);
+    size_t selected;
+    zone_select_->SetOwnedModel(
+        TimeZoneModel(service->SiteTimeZone(address_), selected));
+    zone_select_->SetSelectedIndex(selected);
   }
 
   void SaveSiteTimeZone(views::Combobox* select) {
@@ -3970,6 +3984,7 @@ AegisToolbarButton::AegisToolbarButton(
 }
 
 AegisToolbarButton::~AegisToolbarButton() {
+  Observe(nullptr);
   if (observed_service_) {
     observed_service_->RemoveObserver(this);
     observed_service_ = nullptr;
@@ -3980,7 +3995,12 @@ AegisToolbarButton::~AegisToolbarButton() {
 }
 
 void AegisToolbarButton::Update(content::WebContents* web_contents) {
-  web_contents_ = web_contents ? web_contents->GetWeakPtr() : nullptr;
+  Observe(web_contents);
+  Refresh();
+}
+
+void AegisToolbarButton::DidChangeVisibleSecurityState() {
+  // 拦截页可能在工具栏更新之后才完成登记或撤销，按最终状态刷新。
   Refresh();
 }
 
@@ -3996,7 +4016,7 @@ void AegisToolbarButton::OnPressed() {
     bubble_tracker_.view()->GetWidget()->Close();
     return;
   }
-  content::WebContents* const contents = web_contents_.get();
+  content::WebContents* const contents = web_contents();
   if (!contents) {
     return;
   }
@@ -4050,7 +4070,7 @@ void AegisToolbarButton::Refresh() {
     return;
   }
 
-  content::WebContents* const contents = web_contents_.get();
+  content::WebContents* const contents = web_contents();
   aegis::AegisService* service = ServiceForWebContents(browser_, contents);
   if (!service) {
     intro_timer_.Stop();

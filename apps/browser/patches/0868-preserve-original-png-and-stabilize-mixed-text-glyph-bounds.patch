@@ -1,0 +1,67 @@
+From 8e984ed7a0df891562485c63528628e4b903f8ab Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 15:19:11 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=9D=E7=95=99=E6=9C=AC=E6=9C=BA=E6=95=B4?=
+ =?UTF-8?q?=E5=9B=BE=E8=AF=86=E5=AD=97=E5=8E=9F=E5=A7=8B=E5=83=8F=E7=B4=A0?=
+ =?UTF-8?q?=E5=B9=B6=E7=A8=B3=E5=AE=9A=E6=B7=B7=E6=8E=92=E5=AD=97=E6=A1=86?=
+ =?UTF-8?q?=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20520?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/capture.js          | 8 ++++++++
+ chrome/browser/resources/aegis/offline_ocr.js      | 3 ++-
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 3 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 8c4b9bb4400f1418464691b466ccd974750790ef..b004e188de8784ab17dafb141af887be6935e4ec 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -121,6 +121,14 @@ function capturePNG(ocr = false, local = false) {
+   if (!width || !height || (ocr && (width > 8192 || height > 8192 || width * height > 12000000))) {
+     return Promise.resolve(null);
+   }
++  // 本机整图识别直接读取原来的 PNG，避免画布再次编码改变细笔画。
++  // 有裁剪、遮盖时仍从合成后的画布取图，复制、保存和外发也保持原路径。
++  const prefix = 'data:image/png;base64,';
++  if (local && ocr && !selection && !masks.length && source.src?.startsWith(prefix) &&
++      source.src.length - prefix.length <= 4 * Math.ceil(8 * 1024 * 1024 / 3)) {
++    const bytes = Uint8Array.fromBase64(source.src.slice(prefix.length));
++    return Promise.resolve(new Blob([bytes], {type: 'image/png'}));
++  }
+   const canvas = document.createElement('canvas');
+   canvas.width = width;
+   canvas.height = height;
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 3710f00988d2158e249d3951dd482e76eae6edb6..1bf2259de38e3c342a57b8784cf387f8b3008c3d 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -29,7 +29,8 @@ function ink(context, width, height, smooth = false) {
+   if (!smooth) return pixels.map(p => (p < mid) === light ? 1 : 0);
+   return pixels.map(p => {
+     const strength = (light ? max - p : p - min) / (max - min);
+-    return strength <= .2 ? 0 : 255 * strength;
++    // 去掉低对比度的笔画边缘，防止抗锯齿像素的轻微变化挪动字框。
++    return strength <= .25 ? 0 : 255 * strength;
+   });
+ }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 1acd2fdb9c1311e076909c2b9787994c5be9cdb2..9cf03010e64a6720ba9d3a3487c711040d4eb3ea 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.519";
+-inline constexpr unsigned kMacInstallSerial = 519;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (519)";
++inline constexpr char kProductVersion[] = "12.0.0.520";
++inline constexpr unsigned kMacInstallSerial = 520;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (520)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

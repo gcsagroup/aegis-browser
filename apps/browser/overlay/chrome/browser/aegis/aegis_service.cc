@@ -25,6 +25,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
 #include "base/values.h"
@@ -1837,7 +1838,9 @@ std::vector<std::string> StringList(const base::DictValue& dict,
 
 void AttachLocalProvenance(SummarizeResult* result,
                            const PageSnapshot& snapshot) {
-  result->chars_in = static_cast<int>(snapshot.text_sample.size());
+  // 与预览页的 String.length 使用相同的正文范围和 UTF-16 单位。
+  result->chars_in =
+      static_cast<int>(base::UTF8ToUTF16(snapshot.text_sample).size());
   result->stayed_on_device = true;
   if (result->destination.empty()) {
     result->destination = "local";
@@ -1958,7 +1961,8 @@ std::optional<std::string> AegisService::SummarizePreparedPage(
     return std::nullopt;
   }
 
-  heuristic.chars_sent = static_cast<int>(prompt->user.size());
+  heuristic.chars_sent = static_cast<int>(
+      base::UTF8ToUTF16(prepared.snapshot.text_sample).size());
   heuristic.destination = base_url;
   heuristic.stayed_on_device = local;
   return model_client_->Chat(

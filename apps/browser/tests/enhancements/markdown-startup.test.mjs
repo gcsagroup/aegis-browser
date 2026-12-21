@@ -238,3 +238,137 @@ for (const narrow of [true, false]) test('阅读目录从源码定位章节，�
     assert.equal(h.c.AegisMarkdown.text(), text);
   } finally { h.close(); }
 });
+
+test('文件拖到正文或标题都能替换当前文档，较早的慢读不能覆盖新选择', async t => {
+  const h = harness();
+  t.after(() => h.close());
+  h.p.TextDecoder = TextDecoder;
+  const history = [];
+  h.p.history.replaceState = (_state, _unused, url) => history.push(url);
+  h.startChild();
+  await h.startParent();
+  await tick();
+  function drop(w, name, contents) {
+    const file = new h.p.File(['test'], name);
+    file.arrayBuffer = async () => new TextEncoder().encode(await contents).buffer;
+    for (const type of ['dragover', 'drop']) {
+      const event = new w.Event(type, {cancelable: true, bubbles: true});
+      Object.defineProperty(event, 'dataTransfer', {value: {types: ['Files'], files: [file]}});
+      w.document.body.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, true);
+    }
+  }
+  const title = () => h.p.document.getElementById('document-title').textContent;
+  const heading = () => h.c.document.querySelector('#document h1').textContent;
+  drop(h.c, '正文.md', '# 正文区');
+  await tick();
+  assert.equal(title(), '正文.md');
+  assert.equal(heading(), '正文区');
+  let finish;
+  drop(h.c, '较早.md', new Promise(resolve => { finish = resolve; }));
+  await tick();
+  drop(h.p, '标题.markdown', '# 最新文件');
+  await tick();
+  finish('# 旧文档');
+  await tick();
+  assert.equal(title(), '标题.markdown');
+  assert.equal(heading(), '最新文件');
+  assert.deepEqual(history, ['#file', '#file']);
+  drop(h.c, '错误类型.txt', '# 不接受');
+  await tick();
+  assert.equal(heading(), '最新文件');
+  assert.match(h.p.document.getElementById('notice').textContent, /\.md/);
+  h.p.dispatchEvent(new h.p.MessageEvent('message', {
+    origin: 'chrome-untrusted://aegis-markdown', source: h.c,
+    data: {type: 'dropped-file', value: {name: '伪造.md', arrayBuffer: () => new ArrayBuffer(0)}},
+  }));
+  await tick();
+  assert.equal(title(), '标题.markdown');
+});
+
+test('文件从正文移到标题即可投放，离开、拒绝和松手后清除提示', async t => {
+  const h = harness();
+  t.after(() => h.close());
+  h.p.TextDecoder = TextDecoder;
+  h.p.history.replaceState = () => {};
+  h.startChild();
+  await h.startParent();
+  await tick();
+  const doc = h.p.document;
+  const title = doc.getElementById('document-title');
+  const hint = doc.getElementById('drop-hint');
+  function drag(type, types = ['Files'], files = []) {
+    const e = new h.p.Event(type, {bubbles: true, cancelable: true});
+    const dataTransfer = {types, files, dropEffect: 'none'};
+    Object.defineProperty(e, 'dataTransfer', {value: dataTransfer});
+    title.dispatchEvent(e);
+    return [e.defaultPrevented, dataTransfer.dropEffect, hint.hidden];
+  }
+  assert.deepEqual(drag('dragenter', ['text/plain']), [false, 'none', true]);
+  assert.deepEqual(drag('dragenter'), [true, 'copy', false]);
+  assert.deepEqual(drag('dragover'), [true, 'copy', false]);
+  assert.equal(drag('dragleave')[2], true);
+  drag('dragenter');
+  assert.deepEqual(drag('drop'), [true, 'none', true]);
+  await tick();
+  assert.match(doc.getElementById('notice').textContent, /请选择/);
+  const file = new h.p.File(['test'], '快速投放.md');
+  file.arrayBuffer = async () => new TextEncoder().encode('# 新正文').buffer;
+  title.addEventListener('drop', e => e.stopPropagation());
+  drag('dragenter');
+  assert.deepEqual(drag('drop', ['Files'], [file]), [true, 'none', true]);
+  await tick();
+  assert.equal(title.textContent, file.name);
+  assert.equal(h.c.document.querySelector('#document h1').textContent, '新正文');
+  assert.equal(doc.getElementById('notice').textContent, '');
+});
+
+test('从正文直接拖入时外层接收标题快速投放，取消或拖出后恢复正文', async t => {
+  const h = harness();
+  t.after(() => h.close());
+  h.p.TextDecoder = TextDecoder;
+  const history = [];
+  h.p.history.replaceState = (_state, _unused, url) => history.push(url);
+  h.startChild();
+  await h.startParent();
+  await tick();
+  const hint = h.p.document.getElementById('drop-hint');
+  const title = h.p.document.getElementById('document-title');
+  const body = h.c.document.getElementById('document');
+  function drag(target, type, files = []) {
+    const e = new target.ownerDocument.defaultView.Event(type, {bubbles: true, cancelable: true});
+    Object.defineProperty(e, 'dataTransfer', {value: {types: ['Files'], files, dropEffect: 'none'}});
+    target.dispatchEvent(e);
+    return e;
+  }
+  let expire;
+  h.p.setTimeout = fn => { expire = fn; };
+  h.p.clearTimeout = () => { expire = null; };
+  const file = new h.p.File(['test'], '另一份.md');
+  file.arrayBuffer = async () => new TextEncoder().encode('# 新文件').buffer;
+  const enter = drag(body, 'dragenter');
+  await tick();
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(enter.dataTransfer.dropEffect, 'copy');
+  assert.equal(hint.hidden, false);
+  assert.equal(drag(title, 'drop', [file]).defaultPrevented, true);
+  await tick();
+  assert.equal(title.textContent, file.name);
+  assert.equal(h.c.document.querySelector('#document h1').textContent, '新文件');
+  assert.deepEqual(history, ['#file']);
+  assert.equal(hint.hidden, true);
+  assert.equal(expire, null);
+  drag(body, 'dragenter');
+  await tick();
+  expire();
+  assert.equal(hint.hidden, true);
+  drag(body, 'dragenter');
+  await tick();
+  drag(title, 'dragleave');
+  assert.equal(hint.hidden, true);
+  drag(body, 'dragenter');
+  drag(body, 'drop', [file]);
+  await tick();
+  assert.equal(hint.hidden, true);
+  assert.deepEqual(history, ['#file', '#file']);
+});

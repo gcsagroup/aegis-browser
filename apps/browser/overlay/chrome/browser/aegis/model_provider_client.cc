@@ -247,11 +247,12 @@ base::DictValue GeminiTextPart(std::string_view text) {
   return part;
 }
 
-std::optional<std::string> BuildChatBody(ModelProvider provider,
-                                         const std::string& model,
-                                         const std::string& system,
-                                         const std::string& user,
-                                         bool disable_thinking) {
+std::optional<std::string> BuildChatBody(
+    ModelProvider provider,
+    const std::string& model,
+    const std::string& system,
+    const std::string& user,
+    ModelProviderClient::ChatPurpose local_qwen) {
   base::DictValue payload;
   payload.Set("model", model);
 
@@ -262,7 +263,11 @@ std::optional<std::string> BuildChatBody(ModelProvider provider,
       messages.Append(TextMessage("user", user));
       payload.Set("messages", std::move(messages));
       payload.Set("stream", false);
-      if (disable_thinking) {
+      if (local_qwen != ModelProviderClient::ChatPurpose::kDefault) {
+        // 同一段原文曾被随机译成相反的方位或开闭状态。仅翻译使用零温度。
+        if (local_qwen == ModelProviderClient::ChatPurpose::kTranslation) {
+          payload.Set("temperature", 0);
+        }
         payload.Set("chat_template_kwargs",
                     base::DictValue().Set("enable_thinking", false));
       }
@@ -537,7 +542,7 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
     const std::string& system,
     const std::string& user,
     ChatCallback done,
-    bool disable_local_qwen_thinking) {
+    ChatPurpose purpose) {
   if (request_in_flight_) {
     std::move(done).Run(false, "model request already in progress", {});
     return std::nullopt;
@@ -566,12 +571,12 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
     std::move(done).Run(false, "invalid model prompt", {});
     return std::nullopt;
   }
+  const bool local_qwen = provider == ModelProvider::kOpenAI &&
+                          IsLocalModelEndpoint(provider, *parsed_base) &&
+                          agent::IsQwenModelName(model);
   const std::optional<std::string> body =
       BuildChatBody(provider, model, system, user,
-                    disable_local_qwen_thinking &&
-                        provider == ModelProvider::kOpenAI &&
-                        IsLocalModelEndpoint(provider, *parsed_base) &&
-                        agent::IsQwenModelName(model));
+                    local_qwen ? purpose : ChatPurpose::kDefault);
   if (!body) {
     std::move(done).Run(false, "failed to encode model request", {});
     return std::nullopt;

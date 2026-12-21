@@ -1042,7 +1042,7 @@ async function runVerification(options, chromiumExecutable) {
             ) {
               throw error;
             }
-            handshakeRetries += 1;
+            if (retryHandshake) handshakeRetries++;
             await delay(POLL_INTERVAL_MS);
           }
         } while (performance.now() < connectionDeadline);

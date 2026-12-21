@@ -41,7 +41,7 @@ vm.runInContext(compiled, context);
 context.bindActions();
 const a = {taskId: 'A', state: 'completed', resultOutcome: 'completed', mode: 'act',
   monitors: [], unfinishedItems: [], lastError: '', modelConfigured: true, agentEnabled: true,
-  resultSummary: '旧任务结果'};
+  resultSummary: '旧任务结果', timeline: []};
 const b = {...a, taskId: 'B', state: 'planning', resultOutcome: '', resultSummary: ''};
 const observations = [];
 const capture = (label, expected) => observations.push({label, expected,
@@ -56,7 +56,13 @@ resolveCreate({snapshot: b});
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(typeof resolvePlan, 'function', '必须已进入真实规划调用');
 capture('创建成功后立即显示新任务', c => c.snapshot.taskId === 'B' && c.snapshot.resultSummary === '');
+// 快速模型的计划推送可能先于 requestPlan 的初始响应到达。
+context.render({...b, state: 'awaiting_task_consent', plan: {steps: [{title: '读取标题'}]}});
 resolvePlan({snapshot: b}); await flushEvents();
+assert.equal(context.snapshot.state, 'awaiting_task_consent', '迟到的规划响应不能覆盖已生成的计划');
+assert.equal(element('start-button').hidden, false);
+assert.equal(element('start-button').disabled, false);
+assert.equal(element('start-button').textContent, '确认执行 1 个步骤');
 context.render(a);
 capture('迟到旧任务快照不覆盖新任务', c => c.snapshot.taskId === 'B');
 // 对照：已有任务暂停期间仍保留任务，不应由未来修复一律清空。
@@ -138,6 +144,34 @@ assert.match(element('approval-detail').textContent, /riskLevel2/);
 assert.match(element('approval-data-flow').textContent, /https:\/\/source.example/);
 assert.equal(element('approval-target-url').textContent, transferTask.pendingApproval.targetUrl);
 assert.equal(element('approval-target-url').hidden, false);
+// 执行回执可能晚于单步审批。旧的执行状态不能让待批准的按钮消失。
+// 原生快照仅返回最近 50 条。批准后的新回执即使长度相同也要正常渲染。
+for (const count of [1, 49, 50, 51, 100]) {
+  const task = {...transferTask, taskId: 'approval-' + count};
+  context.selectedTaskId = null;
+  const events = Array.from({length: count}, (_, i) =>
+    ({title: 'running', timestamp: String(i + 1)}));
+  const executing = {...task, state: 'running', pendingApproval: null,
+    timeline: events.slice(-50)};
+  events.push({title: 'awaiting_action_approval', timestamp: String(count + 1)});
+  const awaiting = {...task, timeline: events.slice(-50)};
+  context.render(executing);
+  await context.withBusy(async () => {
+    context.render(awaiting);
+    return {snapshot: structuredClone(executing)};
+  });
+  assert.equal(context.snapshot.state, 'awaiting_action_approval', '审批前事件数 ' + count);
+  assert.equal(element('approval-card').hidden, false);
+  assert.equal(element('approve-button').disabled, false);
+  events.push({title: 'running', timestamp: String(count + 2)});
+  context.render({...executing, timeline: events.slice(-50)});
+  assert.equal(element('approval-card').hidden, true);
+  assert.equal(context.snapshot.state, 'running');
+}
+context.selectedTaskId = null;
+context.render({...transferTask, pendingApproval: {...transferTask.pendingApproval,
+  toolName: 'window.close', origin: '', isDataTransfer: false}});
+assert.doesNotMatch(element('approval-detail').textContent, /·\s*·/);
 context.render({...transferTask, pendingApproval: {...transferTask.pendingApproval,
   toolName: 'page.click', targetUrl: '', targetDescription: '执行操作 <示例>'}});
 assert.equal(element('approval-target-url').textContent, '执行操作 <示例>');
@@ -219,4 +253,19 @@ console.log('PASS: 原生启动一次性消费、刷新返回恢复、新请求�
   assert.equal(start.hidden, true);
   assert.equal(start.disabled, true);
   console.log('PASS: 展示计划后等待确认，旧任务、禁用与重复点击不授权');
+}
+
+// 先开设置页，再从侧栏发起任务。保存连接的回执会带回新的任务编号。
+{
+  context.settingsMode = true;
+  context.selectedTaskId = null;
+  context.render({...a, taskId: '', modelName: '旧模型'});
+  context.render({...b, modelName: '新模型', modelConnectionRevision: '2'});
+  assert.equal(context.snapshot.modelName, '新模型', '任务变化不能吞掉设置页的保存回执');
+  assert.equal(context.snapshot.modelConnectionRevision, '2');
+  context.render({...b, state: 'completed', modelName: '新模型', modelConnectionRevision: '2'});
+  context.render({...b, modelName: '修改后的模型', modelConnectionRevision: '3'});
+  assert.equal(context.snapshot.modelName, '修改后的模型');
+  assert.equal(context.snapshot.modelConnectionRevision, '3');
+  console.log('PASS: 独立设置页在助手任务切换后仍能回读新连接及其版本');
 }

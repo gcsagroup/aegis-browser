@@ -1,0 +1,113 @@
+From 137f87f603d2e03ef2d0464f57ae3bf4acd57df1 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 01:23:19 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=8C=89=E9=98=85=E8=AF=BB?=
+ =?UTF-8?q?=E8=BF=9B=E5=BA=A6=E6=98=BE=E7=A4=BA=E6=9D=A5=E6=BA=90=E5=92=8C?=
+ =?UTF-8?q?=E8=AF=AD=E8=A8=80=E5=8C=85=E7=8A=B6=E6=80=81=EF=BC=8C=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20472?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/settings/AegisSettingsCatalog.java    |  5 ++++-
+ .../resources/aegis_agent/mobile_settings.ts      |  1 +
+ .../resources/aegis_agent/reading_workspace.ts    | 15 ++++++++++++---
+ .../browser/ui/webui/help/aegis_github_update.h   |  4 ++--
+ 4 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 19a0b89..27a4b7d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -121,9 +121,12 @@ public final class AegisSettingsCatalog {
+         String online = new String[]{"Google 翻译（在线）", "Google Translate (online)",
+                 "Google 翻譯（線上）"}[lang];
+         boolean available = TranslateUtils.canTranslateCurrentTab(tab);
++        String unavailable = new String[]{"此页暂时无法使用 Google 翻译",
++                "Google Translate is unavailable for this page",
++                "此頁暫時無法使用 Google 翻譯"}[lang];
+         String url = tab.getUrl().getSpec();
+         new AlertDialog.Builder(browser)
+-                .setTitle(title)
++                .setTitle(available ? title : unavailable)
+                 .setItems(available ? new String[]{local, online} : new String[]{local},
+                         (dialog, choice) -> {
+                             if (browser.isFinishing() || browser.isDestroyed()
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index ffe3d37..0cf81a2 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -41,6 +41,7 @@ export function initializeMobileAgentSettings(
+           '确认来源后读取正文（最多 32 KiB）。翻译在本机完成，不会改动原网页。',
+           'Check the source before reading up to 32 KiB. Translation stays on this device and leaves the page unchanged.',
+           '確認來源後讀取正文（最多 32 KiB）。翻譯在本機完成，不會改動原網頁。');
++      document.getElementById('reading-status')!.dataset['instruction'] = subtitle.textContent;
+       document.getElementById('reading-capture')!.textContent =
+           text('读取这页正文', 'Read page text', '讀取這頁正文');
+     }
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 6adefcf..7f72651 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -213,7 +213,12 @@ export class ReadingWorkspace {
+           element('draft').scrollIntoView({block: 'start'});
+         }
+       }
+-      element('status').textContent = label('Done');
++      if (this.pageTranslation && request['op'] !== 'translate_local') {
++        const status = element('status');
++        status.textContent = request['op'] === 'list' ? status.dataset['instruction'] || '' : '';
++      } else {
++        element('status').textContent = label('Done');
++      }
+       return true;
+     } catch {
+       element('status').textContent = label('Error');
+@@ -247,8 +252,10 @@ export class ReadingWorkspace {
+   private editor(record: ReadingRecord, draft: boolean): HTMLElement {
+     const section = node('section');
+     section.className = 'reading-editor';
+-    section.append(node('h3', record.title), node('p', record.url +
+-        (record.kind === 'pdf' ? (record.url ? ' · ' : '') + 'PDF ' + record.page : '')));
++    if (!this.pageTranslation) {
++      section.append(node('h3', record.title), node('p', record.url +
++          (record.kind === 'pdf' ? (record.url ? ' · ' : '') + 'PDF ' + record.page : '')));
++    }
+     const original = node('div');
+     original.className = 'reading-original';
+     const originalText = node('pre');
+@@ -308,6 +315,7 @@ export class ReadingWorkspace {
+       cancel.addEventListener('click', () => this.local.cancel());
+       const settings = node('button', label('ManagePacks')); settings.type = 'button';
+       settings.addEventListener('click', () => {
++        status.textContent = '';
+         element<HTMLSelectElement>('direction').value = direction.value;
+         element<HTMLDetailsElement>('ai-settings').open = true;
+         element('ai-settings').scrollIntoView({block: 'nearest'});
+@@ -315,6 +323,7 @@ export class ReadingWorkspace {
+       });
+       translate.addEventListener('click', async () => {
+         if (this.localBusy || this.busy) return;
++        if (this.pageTranslation) element<HTMLSelectElement>('direction').value = direction.value;
+         this.localBusy = true; this.updateButtons(); cancel.disabled = false;
+         status.textContent = label('Busy');
+         try {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 3de59b6..6156710 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.471";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (471)";
++inline constexpr char kProductVersion[] = "12.0.0.472";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (472)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

@@ -63,6 +63,7 @@
 #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
 #include "chrome/browser/aegis/agent/agent_model_client.h"
 #include "chrome/browser/aegis/agent/agent_monitor_summary.h"
+#include "chrome/browser/aegis/agent/agent_planner.h"
 #include "chrome/browser/aegis/agent/v2_runtime_spike.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/browser_process.h"
@@ -97,6 +98,7 @@
 #include "chrome/common/aegis/features.h"
 #include "chrome/common/aegis/pref_names.h"
 #include "chrome/common/chrome_paths.h"
+#include "chrome/common/chrome_render_frame.mojom.h"
 #include "chrome/common/chrome_switches.h"
 #include "chrome/common/chrome_features.h"
 #include "chrome/common/webui_url_constants.h"
@@ -126,12 +128,14 @@
 #include "content/public/test/browser_test_utils.h"
 #include "content/public/test/test_navigation_observer.h"
 #include "crypto/sha2.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
 #include "net/dns/mock_host_resolver.h"
 #include "net/http/http_status_code.h"
 #include "net/test/embedded_test_server/controllable_http_response.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_request.h"
 #include "net/test/embedded_test_server/http_response.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
 #include "services/network/test/test_url_loader_factory.h"
 #include "services/network/test/test_utils.h"
@@ -336,25 +340,64 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
                        FirstTaskConfiguresAndEnablesAgentInPanel) {
   Profile* profile = browser()->GetProfile();
   ASSERT_FALSE(profile->GetPrefs()->GetBoolean(prefs::kAgentEnabled));
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), GURL("chrome://settings/aegisAi")));
+  auto* settings = browser()->GetTabStripModel()->GetActiveWebContents();
+  ASSERT_TRUE(settings);
   content::WebContents* panel = ShowAgentPanel(browser());
   ASSERT_TRUE(panel);
 
-  const std::string task_id = content::EvalJs(panel, R"JS(
+  // 保存连接不是授权。先验证禁用时无法创建任务，再从设置显式开启。
+  ASSERT_EQ("Browser Agent is disabled", content::EvalJs(panel, R"JS(
     (async () => {
       const {BrowserProxy} = await import('./browser_proxy.js');
       const handler = BrowserProxy.getInstance().handler;
+      const {snapshot} = await handler.getSnapshot();
+      const baseline = JSON.stringify([snapshot.modelProvider, snapshot.modelBaseUrl,
+                                       snapshot.modelName, snapshot.modelConnectionRevision]);
       const configured = await handler.configureModel(
-          'openai', 'http://127.0.0.1:8000/v1', 'fixture-local', '', false);
+          'openai', 'http://127.0.0.1:8000/v1', 'fixture-local', '', false, baseline);
       if (!configured.snapshot.modelConfigured) {
         return `CONFIG_ERROR:${configured.snapshot.lastError}`;
       }
       const created = await handler.createTask(
           'organize my bookmarks with a preview', 1, 1, [], 0);
+      return created.snapshot.taskId || created.snapshot.lastError;
+    })()
+  )JS"));
+  ASSERT_FALSE(profile->GetPrefs()->GetBoolean(prefs::kAgentEnabled));
+  ASSERT_TRUE(base::test::RunUntil([&]() {
+    auto* frame = content::FrameMatchingPredicateOrNullptr(
+        settings->GetPrimaryPage(),
+        base::BindRepeating(&content::FrameHasSourceUrl,
+                            GURL("chrome://aegis/?settings=ai")));
+    return frame && content::EvalJs(frame, R"JS(
+      (() => {
+        const toggle = document.querySelector('#browser-agent');
+        if (!toggle || toggle.disabled || !toggle.getClientRects().length)
+          return false;
+        if (toggle.checked) return false;
+        toggle.click();
+        return true;
+      })()
+    )JS") == true;
+  }));
+  ASSERT_TRUE(base::test::RunUntil([&]() {
+    return profile->GetPrefs()->GetBoolean(prefs::kAgentEnabled);
+  }));
+  panel = ShowAgentPanel(browser());
+  ASSERT_TRUE(panel);
+  const auto result = content::EvalJs(panel, R"JS(
+    (async () => {
+      const {BrowserProxy} = await import('./browser_proxy.js');
+      const created = await BrowserProxy.getInstance().handler.createTask(
+          'organize my bookmarks with a preview', 1, 1, [], 0);
       return created.snapshot.taskId || `TASK_ERROR:${created.snapshot.lastError}`;
     })()
-  )JS")
-                                  .ExtractString();
-  ASSERT_FALSE(task_id.starts_with("CONFIG_ERROR:")) << task_id;
+  )JS");
+  ASSERT_TRUE(result.is_string()) << result;
+  const std::string task_id = result.ExtractString();
+  ASSERT_FALSE(task_id.empty());
   ASSERT_FALSE(task_id.starts_with("TASK_ERROR:")) << task_id;
   EXPECT_TRUE(profile->GetPrefs()->GetBoolean(prefs::kAgentEnabled));
   AegisAgentService* service = AegisAgentServiceFactory::GetForProfile(profile);
@@ -440,6 +483,10 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
         }
       };
       await waitFor(() => element('model-base-url').value.length > 0);
+      const {packText} = await import('./language_packs.js');
+      const saved = packText('默认连接已保存，摘要与助手共用。',
+          'Default connection saved for summaries and the assistant.',
+          '預設連線已儲存，摘要與助手共用。');
       const save = async (baseUrl, name) => {
         element('model-details').open = true;
         element('model-provider').value = 'openai';
@@ -455,13 +502,24 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
       const first = await save(baseUrl, 'previous-model');
       if (!first.modelConfigured || first.lastError ||
           first.modelName !== 'previous-model' ||
-          element('model-details').open) return 'initial save failed';
-      const rejected = await save('file:///invalid-model', 'requested-model');
+          element('model-feedback').textContent !== saved ||
+          !element('model-state').textContent.includes('previous-model')) {
+        return 'initial save failed';
+      }
+      // 本地表单拦截非法协议，带查询参数的 HTTP 地址则由原生配置层拒绝。
+      const blocked = await save('file:///invalid-model', 'requested-model');
+      if (element('model-base-url').validity.valid ||
+          element('model-name').value !== 'requested-model' ||
+          blocked.modelName !== 'previous-model' || blocked.modelBaseUrl !== baseUrl) {
+        return 'invalid protocol was not blocked';
+      }
+      const invalid = baseUrl + '?invalid=1';
+      const rejected = await save(invalid, 'requested-model');
       if (!rejected.modelConfigured || !rejected.lastError ||
           rejected.modelBaseUrl !== baseUrl ||
           rejected.modelName !== 'previous-model') return 'old setting changed';
       if (!element('model-details').open ||
-          element('model-base-url').value !== 'file:///invalid-model' ||
+          element('model-base-url').value !== invalid ||
           element('model-name').value !== 'requested-model' ||
           element('model-api-key').value !== '' ||
           element('model-feedback').textContent !==
@@ -471,9 +529,8 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
       const retried = await save(baseUrl, 'requested-model');
       if (!retried.modelConfigured || retried.lastError ||
           retried.modelName !== 'requested-model' ||
-          element('model-details').open ||
-          element('model-feedback').textContent !==
-              loadTimeData.getString('modelSaved')) return 'retry failed';
+          !element('model-state').textContent.includes('requested-model') ||
+          element('model-feedback').textContent !== saved) return 'retry failed';
       return 'ok';
     })()
   )JS"));
@@ -2042,7 +2099,14 @@ IN_PROC_BROWSER_TEST_F(
     EXPECT_EQ(task->scope().allowed_tools.size(), 2u);
     EXPECT_TRUE(task->scope().AllowsTool("bookmark.list"));
     EXPECT_TRUE(task->scope().AllowsTool("bookmark.check_urls"));
-    // 展开真实计划详情，核对展示的模型及网络预算，再通过 handler 授权。
+    // 展开真实计划详情，按界面语言核对两项授权额度。
+    const AgentUiText ui(g_browser_process->GetApplicationLocale());
+    const auto budget_text = [&](int requests) {
+      return base::NumberToString(model_budget) +
+             ui(" 次模型调用", " model calls", " 次模型呼叫") + " · " +
+             base::NumberToString(requests) +
+             ui(" 次网络请求", " network requests", " 次網路請求");
+    };
     ASSERT_TRUE(base::test::RunUntil([&]() {
       return content::EvalJs(panel, content::JsReplace(R"JS(
         (() => {
@@ -2052,15 +2116,13 @@ IN_PROC_BROWSER_TEST_F(
           details.open = true;
           const scope = document.querySelector('#scope-grid');
           return scope.getBoundingClientRect().height > 0 &&
-              scope.innerText.includes($2 + ' model · ' + $1 + ' network');
+              scope.innerText.includes($1);
         })()
-      )JS", task->scope().budgets.max_network_requests,
-          model_budget)).ExtractBool();
+      )JS", budget_text(task->scope().budgets.max_network_requests))).ExtractBool();
     }));
     EXPECT_TRUE(content::EvalJs(panel, content::JsReplace(R"JS(
-      document.querySelector('#scope-grid').innerText.includes(
-          $2 + ' model · ' + $1 + ' network')
-    )JS", budget, model_budget)).ExtractBool());
+      document.querySelector('#scope-grid').innerText.includes($1)
+    )JS", budget_text(budget))).ExtractBool());
     ASSERT_EQ(content::EvalJs(panel, content::JsReplace(R"JS(
       (async () => {
         const {BrowserProxy} = await import('./browser_proxy.js');
@@ -2203,12 +2265,14 @@ IN_PROC_BROWSER_TEST_F(
         << "检查步骤完成后必须保留浏览器检查证据及真实完成程度";
     EXPECT_EQ(completion->outcome, narrowed ? "partial" : "completed");
     EXPECT_EQ(completion->unfinished_items.empty(), !narrowed);
-    EXPECT_NE(completion->summary.find("实际发起检查 " +
-                                       base::NumberToString(attempted) + " 条"),
-              std::string::npos);
+    EXPECT_NE(completion->summary.find(
+                  ui("实际发起检查 ", "Checks started: ", "實際開始檢查 ") +
+                  base::NumberToString(attempted) + ui(" 条。", ".", " 筆。")),
+              std::string::npos) << completion->summary;
     if (narrowed) {
-      EXPECT_NE(completion->summary.find("预算不足，未检查：3 条"),
-                std::string::npos);
+      EXPECT_NE(completion->summary.find(ui("预算不足，未检查：3 条",
+                  "Not checked due to the task limit: 3.", "額度不足，未檢查：3 筆")),
+                std::string::npos) << completion->summary;
     }
     ASSERT_TRUE(base::test::RunUntil([&]() {
       return content::EvalJs(panel, content::JsReplace(R"JS(
@@ -2906,7 +2970,8 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
         !document.querySelector('#workflow') &&
         !document.querySelector('#origins') &&
         !document.querySelector('#current-page') &&
-        document.querySelectorAll('#quick-actions button').length === 6 &&
+        document.querySelectorAll('#quick-actions button').length === 2 &&
+        document.querySelectorAll('#other-actions > button').length === 8 &&
         document.querySelectorAll('#automation-presets button').length === 4 &&
         document.querySelector('#automation-schedule').value === '60'
   )JS")
@@ -4334,8 +4399,10 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
         service->GetCompletionSummary(task_id);
     ASSERT_TRUE(completion);
     EXPECT_EQ(completion->outcome, "partial");
-    EXPECT_NE(completion->summary.find("尚未完成内容整理"),
-              std::string::npos);
+    const AgentUiText ui(g_browser_process->GetApplicationLocale());
+    EXPECT_NE(completion->summary.find(
+                  ui("尚未完成内容整理", "The summary is incomplete", "尚未完成內容整理")),
+              std::string::npos) << completion->summary;
     EXPECT_EQ(completion->unfinished_items.size(), 1u);
     EXPECT_EQ(completion->source_urls,
               std::vector<std::string>{page_url.spec()});
@@ -4839,7 +4906,10 @@ IN_PROC_BROWSER_TEST_F(
       EXPECT_EQ(completion->unfinished_items,
                 std::vector<std::string>{"仍需人工检查译文。"});
     } else {
-      EXPECT_NE(completion->summary.find("不能认定翻译完成"), std::string::npos);
+      const AgentUiText ui(g_browser_process->GetApplicationLocale());
+      EXPECT_NE(completion->summary.find(
+                    ui("不能认定翻译完成", "Translation is incomplete.", "不能認定翻譯完成")),
+                std::string::npos) << completion->summary;
       EXPECT_EQ(completion->unfinished_items.size(), 1u);
     }
     EXPECT_EQ(completion->source_urls,
@@ -5205,16 +5275,20 @@ IN_PROC_BROWSER_TEST_F(
     EXPECT_TRUE(completion->source_urls.empty());
     EXPECT_TRUE(completion->unfinished_items.empty());
     EXPECT_NE(completion->summary.find("500"), std::string::npos);
+    const AgentUiText ui(g_browser_process->GetApplicationLocale());
     for (const auto& [category, count] : counts) {
-      EXPECT_NE(completion->summary.find(category + "：" +
-                                        base::NumberToString(count) + " 条"),
+      EXPECT_NE(completion->summary.find(category + ui("：", ": ", "：") +
+                                        base::NumberToString(count) +
+                                        ui(" 条。", ". Sample titles:", " 筆。")),
                 std::string::npos) << completion->summary;
       EXPECT_NE(completion->summary.find(representatives.at(category)),
                 std::string::npos) << completion->summary;
     }
     EXPECT_EQ(completion->summary.find("496"), std::string::npos);
     EXPECT_EQ(completion->summary.find("研究报告"), std::string::npos);
-    EXPECT_NE(completion->summary.find("尚未应用"), std::string::npos);
+    EXPECT_NE(completion->summary.find(ui("尚未应用",
+                  "No changes have been applied.", "尚未套用")),
+              std::string::npos) << completion->summary;
     EXPECT_EQ(task->tool_calls_used(), 2);
     EXPECT_EQ(task->model_calls_used(), malformed_final ? 4 : 3);
     // 网络预算包含模型请求；本轮不应额外访问任何书签网址。
@@ -5558,6 +5632,37 @@ class AegisPrivacyProtectionBrowserTest : public InProcessBrowserTest {
   base::test::ScopedFeatureList features_;
 };
 
+IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                       SummaryExcludesScriptsHiddenTextAndForms) {
+  ASSERT_TRUE(embedded_test_server()->Start());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), embedded_test_server()->GetURL("/empty.html")));
+  auto* contents = browser()->tab_strip_model()->GetActiveWebContents();
+  ASSERT_TRUE(content::ExecJs(contents, R"JS(
+    document.body.innerHTML = `
+      <p>正文 Aegis</p>
+      <script>const internal = "script-data";</script>
+      <style>span { display: none }</style>
+      <span>hidden-css</span><div hidden>hidden-attribute</div>
+      <div style="visibility:hidden">hidden-visibility</div>
+      <div style="opacity:0">hidden-opacity</div>
+      <form><input type="password" value="not-page-text">
+        <textarea>private-draft</textarea></form>
+      <div contenteditable>editing</div>
+      <iframe srcdoc="<p>nested-frame</p>"></iframe><p>尾段</p>`;
+  )JS"));
+  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> frame;
+  contents->GetPrimaryMainFrame()->GetRemoteAssociatedInterfaces()->GetInterface(
+      &frame);
+  base::test::TestFuture<int32_t, int32_t, const std::vector<std::string>&,
+                         const std::string&, const std::string&> signals;
+  frame->CollectAegisPageSignals(true, signals.GetCallback());
+  ASSERT_TRUE(signals.Wait());
+  EXPECT_EQ(1, signals.Get<0>());
+  EXPECT_EQ(1, signals.Get<1>());
+  EXPECT_EQ("正文 Aegis 尾段", signals.Get<4>());
+}
+
 class AegisIncognitoGuardDisabledFeatureBrowserTest
     : public InProcessBrowserTest {
  public:
@@ -5751,12 +5856,20 @@ IN_PROC_BROWSER_TEST_F(
   ASSERT_TRUE(embedded_test_server()->Start());
   Profile* regular_profile = browser()->GetProfile();
   ASSERT_TRUE(
-      ui_test_utils::NavigateToURL(browser(), GURL(chrome::kChromeUIAegisURL)));
+      ui_test_utils::NavigateToURL(browser(), GURL("chrome://settings/aegisTools")));
   content::WebContents* regular_contents =
       browser()->GetTabStripModel()->GetActiveWebContents();
   ASSERT_TRUE(regular_contents);
+  // 本机工具控件在设置页的独立子框架内，切换隐私模式时该文档不应重载。
+  const auto tools_frame = [&]() {
+    return content::FrameMatchingPredicateOrNullptr(
+        regular_contents->GetPrimaryPage(),
+        base::BindRepeating(&content::FrameHasSourceUrl,
+                            GURL("chrome://aegis/?settings=tools")));
+  };
+  ASSERT_TRUE(base::test::RunUntil([&]() { return tools_frame() != nullptr; }));
   ASSERT_TRUE(base::test::RunUntil([&]() {
-    return content::EvalJs(regular_contents, R"JS(
+    return tools_frame() && content::EvalJs(tools_frame(), R"JS(
       (() => {
         const toggle = document.querySelector('#ai-control');
         return !!toggle && !toggle.disabled;
@@ -5764,7 +5877,7 @@ IN_PROC_BROWSER_TEST_F(
     )JS")
         .ExtractBool();
   }));
-  EXPECT_TRUE(content::EvalJs(regular_contents, R"JS(
+  EXPECT_TRUE(content::EvalJs(tools_frame(), R"JS(
     (() => {
       window.aegisIncognitoRefreshSentinel = true;
       return true;
@@ -5785,7 +5898,7 @@ IN_PROC_BROWSER_TEST_F(
                              embedded_test_server()->GetURL("/title2.html")));
   ProfileDestructionProbe destruction_probe(incognito_profile);
   ASSERT_TRUE(base::test::RunUntil([&]() {
-    return content::EvalJs(regular_contents, R"JS(
+    return tools_frame() && content::EvalJs(tools_frame(), R"JS(
       document.querySelector('#ai-control').disabled
     )JS")
         .ExtractBool();
@@ -5799,21 +5912,21 @@ IN_PROC_BROWSER_TEST_F(
       base::test::RunUntil([&]() { return destruction_probe.notified(); }));
   EXPECT_TRUE(destruction_probe.original_had_primary_otr());
   EXPECT_TRUE(regular_profile->HasPrimaryOTRProfile());
-  EXPECT_TRUE(content::EvalJs(regular_contents, R"JS(
+  EXPECT_TRUE(content::EvalJs(tools_frame(), R"JS(
     document.querySelector('#ai-control').disabled
   )JS")
                   .ExtractBool());
   delayed_otr_contents.reset();
   ASSERT_TRUE(base::test::RunUntil([&]() {
-    if (regular_profile->HasPrimaryOTRProfile()) {
+    if (!tools_frame() || regular_profile->HasPrimaryOTRProfile()) {
       return false;
     }
-    return !content::EvalJs(regular_contents, R"JS(
+    return !content::EvalJs(tools_frame(), R"JS(
       document.querySelector('#ai-control').disabled
     )JS")
                 .ExtractBool();
   }));
-  EXPECT_TRUE(content::EvalJs(regular_contents, R"JS(
+  EXPECT_TRUE(content::EvalJs(tools_frame(), R"JS(
     window.aegisIncognitoRefreshSentinel === true
   )JS")
                   .ExtractBool());
@@ -5891,6 +6004,11 @@ IN_PROC_BROWSER_TEST_F(
 IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
                        BuiltInPhishingFixtureShowsAegisInterstitial) {
   ASSERT_TRUE(embedded_test_server()->Start());
+  const GURL safe_url = embedded_test_server()->GetURL("/title1.html");
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), safe_url));
+  AegisToolbarButton shield(browser());
+  const std::u16string normal = shield.GetTooltipText();
+  ASSERT_FALSE(normal.empty());
   const GURL phishing_url =
       embedded_test_server()->GetURL("paypal-secure-login.com", "/title1.html");
   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), phishing_url));
@@ -5911,15 +6029,12 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
             GetShieldStatus(
                 AegisServiceFactory::GetForProfile(browser()->GetProfile()),
                 contents, PagePrivacySummary{}));
-  const bool chinese_locale =
-      base::StartsWith(g_browser_process->GetApplicationLocale(), "zh",
-                       base::CompareCase::INSENSITIVE_ASCII);
-  EXPECT_EQ(true, content::EvalJs(
-                      contents,
-                      content::JsReplace(
-                          "document.body.innerText.includes($1)",
-                          chinese_locale ? "Aegis 检测到疑似钓鱼线索"
-                                         : "Aegis detected phishing signals")));
+  const AgentUiText ui(g_browser_process->GetApplicationLocale());
+  EXPECT_EQ(true, content::EvalJs(contents, content::JsReplace(
+                      "document.body.innerText.includes($1)",
+                      ui("Aegis Browser 检测到疑似钓鱼线索",
+                         "Aegis Browser detected phishing signals",
+                         "Aegis Browser 檢測到疑似釣魚線索"))));
 
   bool found_event = false;
   AegisService* service =
@@ -5930,6 +6045,11 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
                    event.display_domain == "paypal-secure-login.com";
   }
   EXPECT_TRUE(found_event);
+  EXPECT_NE(normal, shield.GetTooltipText());
+  ASSERT_TRUE(content::HistoryGoBack(contents));
+  EXPECT_EQ(safe_url, contents->GetLastCommittedURL());
+  EXPECT_FALSE(helper->IsDisplayingInterstitial());
+  EXPECT_EQ(normal, shield.GetTooltipText());
 }
 
 // 计数和站点历史不决定告警级别，当前文档的明确风险优先于本站防护停止状态。
@@ -6178,7 +6298,10 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
     const auto* completion = service->GetCompletionSummary(task_id);
     ASSERT_TRUE(completion);
     EXPECT_EQ(completion->outcome, "completed");
-    EXPECT_NE(completion->summary.find("3 个来源"), std::string::npos);
+    const AgentUiText ui(g_browser_process->GetApplicationLocale());
+    EXPECT_NE(completion->summary.find(
+                  ui("3 个来源", "3 sources", "3 個來源")),
+              std::string::npos) << completion->summary;
     EXPECT_EQ(completion->summary.find("secret_query_"), std::string::npos);
     // FinishRuntime consumes trusted evidence even after CompleteTask stops Actor.
     const auto* record = service->GetResearchRecord(task_id);
@@ -6237,6 +6360,66 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingWorkspaceStorageAndConflict
   profile->GetPrefs()->SetString(AegisReadingWorkspace::kStoragePref, "broken");
   run(base::DictValue().Set("op", "list"), "stored_library_unreadable");
   EXPECT_EQ(profile->GetPrefs()->GetString(AegisReadingWorkspace::kStoragePref), "broken");
+}
+
+IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocument) {
+  ASSERT_TRUE(embedded_test_server()->Start());
+  const GURL url = embedded_test_server()->GetURL("/title1.html");
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), url));
+  auto* source = browser()->tab_strip_model()->GetActiveWebContents();
+  ASSERT_TRUE(content::ExecJs(source, R"JS(
+    document.body.innerHTML = '<h1>Title</h1><a href="#ok"> Open link </a>' +
+        '<input value="private"><p hidden>secret</p><p translate="no">unchanged</p>' +
+        '<section contenteditable="true">draft</section><i style="opacity:0">hidden</i>';
+    document.querySelector('a').addEventListener('click', e => {
+      e.preventDefault(); document.title = 'clicked';
+    });
+  )JS"));
+  AegisReadingWorkspace workspace(browser()->GetProfile(), browser());
+  auto run = [&](base::DictValue request, const std::string& expected = "") {
+    base::test::TestFuture<std::string, std::string> done;
+    workspace.Run(base::WriteJson(request).value(), done.GetCallback());
+    EXPECT_EQ(done.Get<1>(), expected);
+    return base::JSONReader::ReadDict(done.Get<0>(), base::JSON_PARSE_RFC).value();
+  };
+  auto preference = base::DictValue().Set("op", "page_method");
+  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "ask");
+  run(preference.Clone().Set("method", "local"));
+  run(preference.Clone().Set("method", "invalid"), "invalid_request");
+  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
+  workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
+  auto result = run(base::DictValue().Set("op", "capture"));
+  const auto* draft = result.FindDict("draft");
+  ASSERT_TRUE(draft);
+  EXPECT_FALSE(result.FindBool("canTranslate").value_or(true));
+  EXPECT_EQ(*draft->FindList("paragraphs"),
+            base::ListValue().Append("Title").Append("Open link"));
+  const std::string id = *draft->FindString("id");
+  auto apply = base::DictValue().Set("op", "apply").Set("id", id)
+      .Set("translation", base::ListValue().Append("标题").Append("<img>链接$&"));
+  auto restore = base::DictValue().Set("op", "restore").Set("id", id);
+  run(apply.Clone().Set("translation", base::ListValue().Append("少一行")),
+      "translation_incomplete");
+  run(apply.Clone().Set("translation", base::ListValue().Append("标题").Append("   ")),
+      "translation_incomplete");
+  run(apply.Clone().Set("translation", draft->FindList("paragraphs")->Clone()),
+      "translation_unchanged");
+  EXPECT_EQ("Title", content::EvalJs(source, "document.querySelector('h1').textContent"));
+  ASSERT_TRUE(content::ExecJs(source, "document.querySelector('a').firstChild.data='changed'"));
+  run(apply.Clone(), "tabs_changed");
+  EXPECT_EQ("Title", content::EvalJs(source, "document.querySelector('h1').textContent"));
+  ASSERT_TRUE(content::ExecJs(source, "document.querySelector('a').firstChild.data=' Open link '"));
+  run(apply.Clone());
+  EXPECT_EQ(" <img>链接$& ", content::EvalJs(source, "document.querySelector('a').textContent"));
+  EXPECT_EQ(0, content::EvalJs(source, "document.images.length"));
+  EXPECT_EQ("private", content::EvalJs(source, "document.querySelector('input').value"));
+  EXPECT_EQ("clicked", content::EvalJs(source, "document.querySelector('a').click();document.title"));
+  ASSERT_TRUE(content::ExecJs(source, "document.querySelector('h1').firstChild.data='live'"));
+  run(restore.Clone());
+  EXPECT_EQ("live", content::EvalJs(source, "document.querySelector('h1').textContent"));
+  EXPECT_EQ(" Open link ", content::EvalJs(source, "document.querySelector('a').textContent"));
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), url));
+  run(apply.Clone(), "tabs_changed");
 }
 
 IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingWorkspaceCaptureAndAnnotation) {
