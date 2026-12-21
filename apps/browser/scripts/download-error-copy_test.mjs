@@ -9,7 +9,7 @@ const source = readFileSync(new URL('../overlay/ui/webui/resources/cr_components
 const tree = ts.createSourceFile('downloads.ts', source, ts.ScriptTarget.Latest, true);
 const product = tree.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'AegisDownloadPanelElement');
 const names = ['errorText_', 'formatPreviewError_', 'descriptorPrompt_', 'onInspectClick_', 'setMetalinkPreview_',
-  'setTorrentPreview_', 'resetPreview_', 'restoreTask_', 'inDownloads_', 'handleSource_',
+  'setTorrentPreview_', 'resetPreview_', 'restoreTask_', 'inDownloads_', 'isMagnetPage_', 'handleSource_',
   'onToggleClick_', 'onMagnetInput_', 'previewRevision_'];
 const methods = product.members.filter(n => names.includes(n.name?.getText(tree)));
 assert.equal(methods.length, names.length);
@@ -71,7 +71,7 @@ console.log('PASS: 三语错误提示、诊断保留和平台一致的下载输�
 
 // 网页发起的预览只能来自本次浏览器导航，地址栏参数不能成为下载输入。
 const uri = 'magnet:?xt=urn:btih:1234567890ABCDEF1234567890ABCDEF12345678&dn=Sample';
-async function previewFixture(magnetPreview, hash = '#magnet') {
+async function previewFixture(magnetPreview, hash = '#magnet', nextHash) {
   const context = vm.createContext({
     document: {documentElement: {lang: 'zh-CN'}},
     location: {hostname: 'downloads', hash},
@@ -92,6 +92,15 @@ async function previewFixture(magnetPreview, hash = '#magnet') {
       return {ok: true, requestId: 'preview', name: 'Sample', hasV1: true};
     },
   });
+  if (nextHash) {
+    // 初次状态已返回，面板渲染完成前用户切换到另一种下载来源。
+    panel.updateComplete = new Promise(resolve => {
+      setImmediate(() => {
+        context.location.hash = nextHash;
+        resolve();
+      });
+    });
+  }
   await panel.restoreTask_();
   return {panel, input, calls};
 }
@@ -99,6 +108,12 @@ for (const hash of ['#magnet', '#magnet=' + encodeURIComponent(uri), '#torrent']
   const {input, calls} = await previewFixture(undefined, hash);
   assert.deepEqual(calls, [['getStatus']]);
   assert.equal(input.value, '');
+}
+{
+  const {panel, input, calls} = await previewFixture(uri, '#magnet', '#torrent');
+  assert.equal(panel.expanded_, true);
+  assert.deepEqual(calls, [['getStatus']], '切换来源后不得解析旧链接');
+  assert.equal(input.value, '', '切换来源后不得填入旧链接');
 }
 {
   const {panel, input, calls} = await previewFixture(uri);
