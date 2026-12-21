@@ -16,12 +16,16 @@ function ink(context, width, height, smooth = false) {
   const {data} = context.getImageData(0, 0, width, height);
   const pixels = new Uint8Array(width * height);
   let min = 255, max = 0, total = 0;
-  for (let i = 0; i < pixels.length; ++i) {
-    const value = data[4 * i + 1];
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-    if (i < width || i >= pixels.length - width) total += value;
-    pixels[i] = value;
+  for (let y = 0; y < height; ++y) {
+    const offset = y * width;
+    const edge = y === 0 || y === height - 1;
+    for (let x = 0; x < width; ++x) {
+      const value = data[4 * (offset + x) + 1];
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+      if (edge) total += value;
+      pixels[offset + x] = value;
+    }
   }
   if (max - min < 64) return;
   const mid = (min + max) / 2;
@@ -52,7 +56,7 @@ function shape(pixels, width, left, right) {
     for (let x = left; x < right; ++x) {
       const col = Math.floor(12 * (x - left) / (right - left));
       const i = y * width + x;
-      if (!pixels[i]) continue;
+      if (!pixels.at(i)) continue;
       result[12 * row + col] += scale;
       if (y === top || !pixels[i - width]) result[144 + col] += 3 / (right - left);
       if (x === left || !pixels[i - 1]) result[156 + row] += 3 / (bottom - top);
@@ -82,12 +86,12 @@ function density(pixels, width, left, right) {
       if (!pixels[y * width + x]) continue;
       const fx = (x - left + .5) * sx;
       const col = Math.floor(fx), dx = fx - col;
-      const i = row * side + col;
+      const offset = row * side;
       const weight = pixels[y * width + x] / 255;
-      result[i] += (1 - dy) * (1 - dx) * weight;
-      result[i + 1] += (1 - dy) * dx * weight;
-      result[i + side] += dy * (1 - dx) * weight;
-      result[i + side + 1] += dy * dx * weight;
+      result[offset + col] += (1 - dy) * (1 - dx) * weight;
+      result[offset + col + 1] += (1 - dy) * dx * weight;
+      result[offset + col + side] += dy * (1 - dx) * weight;
+      result[offset + col + side + 1] += dy * dx * weight;
     }
   }
   const norm = Math.sqrt(result.reduce((sum, d) => sum + d * d, 0));
@@ -97,7 +101,7 @@ function spans(pixels, width, count, digits = 0) {
   const runs = [];
   for (let x = 0; x < width; ++x) {
     let i = x;
-    while (i < pixels.length && !pixels[i]) i += width;
+    while (i < pixels.length && !pixels.at(i)) i += width;
     if (i >= pixels.length) continue;
     if (runs.at(-1)?.[1] === x) runs.at(-1)[1]++;
     else runs.push([x, x + 1]);
@@ -110,10 +114,12 @@ function spans(pixels, width, count, digits = 0) {
   while (runs.length > count) {
     let best = Infinity, split = 0;
     for (let i = 1; i < runs.length; ++i) {
-      const score = runs[i][1] - runs[i - 1][0] + 3 * (runs[i][0] - runs[i - 1][1]);
+      const [left, right] = runs.at(i);
+      const [start, end] = runs.at(i - 1);
+      const score = right - start + 3 * (left - end);
       if (score < best) { best = score; split = i; }
     }
-    runs[split - 1][1] = runs[split][1];
+    runs.at(split - 1)[1] = runs.at(split)[1];
     runs.splice(split, 1);
   }
   return runs.concat(suffix);
@@ -169,21 +175,21 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
   // 不让相邻字符的字库倾向覆盖它；带数字、标点或不等宽的行仍走保守路径。
   function matchRun(line, n, pixels, w, boxes, a, b, end) {
     const small = extra?.length === lines.length ?
-        chars(extra[n].replace(/[^\p{Script=Han}]+$/u, '')) : [];
+        chars(extra.at(n).replace(/[^\p{Script=Han}]+$/u, '')) : [];
     const pitch = (boxes[end - 1][0] - boxes[0][0]) / (end - 1);
     const size = Math.min(48, Math.max(16, Math.round(pitch)));
     const sizes = new Set([size, size - 1, size + 1, size - 2, size + 2, 36, 48]);
     let i = -1;
     return line.replace(/\S/gu, c => {
       ++i;
-      const [left, right] = boxes[i];
+      const [left, right] = boxes.at(i);
       const options = new Set([c]);
       for (const alt of [a, b, small]) {
-        if (alt.length === end && /^\p{Script=Han}$/u.test(alt[i])) options.add(alt[i]);
+        if (alt.length === end && /^\p{Script=Han}$/u.test(alt.at(i))) options.add(alt.at(i));
       }
       // 分词多出一个字时，仅允许前半段且笔画高度吻合的候选。
       const split = a.length === end + 1 ? a : b.length === end + 1 ? b : null;
-      if (split && i < end / 2 && /^\p{Script=Han}$/u.test(split[i])) options.add(split[i]);
+      if (split && i < end / 2 && /^\p{Script=Han}$/u.test(split.at(i))) options.add(split.at(i));
       if (options.size === 1) return c;
       const input = density(pixels, w, left, right);
       const ranked = Array.from(options, letter => {
@@ -192,14 +198,14 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
           for (const px of sizes) {
             const model = glyph(letter, family, px, true);
             if (!model) continue;
-            const distance = model.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
+            const distance = model.reduce((sum, v, k) => sum + (input.at(k) - v) ** 2, 0);
             score = Math.min(score, distance);
           }
         }
         return {letter, score};
       }).sort((x, y) => x.score - y.score);
       const [best, next] = ranked;
-      const margin = split && best.letter === split[i] ? .6 : .94;
+      const margin = split && best.letter === split.at(i) ? .6 : .94;
       return best.score < next.score * margin ? best.letter : c;
     });
   }
@@ -207,10 +213,10 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
   try {
     return data.text.trim().replace(/[^\n]+/g, line => {
       const n = row++;
-      const [x, y, w, h] = rows[n].split('\t').slice(6, 10).map(Number);
+      const [x, y, w, h] = rows.at(n).split('\t').slice(6, 10).map(Number);
       const base = chars(line);
       // 复核时数字可能被读成多个符号。只对齐到最后一个汉字。
-      const [a, b] = variants.map(lines => chars(lines[n].replace(/[^\p{Script=Han}]+$/u, '')));
+      const [a, b] = variants.map(lines => chars(lines.at(n).replace(/[^\p{Script=Han}]+$/u, '')));
       const end = chars(line.replace(/[^\p{Script=Han}]+$/u, '')).length;
       if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 ||
           x + w > bitmap.width || y + h > bitmap.height ||
@@ -236,9 +242,11 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
       if (!boxes.length && gap > 0 && gap + 1 < base.length &&
           base.every((c, i) => i === gap || /\p{Script=Han}/u.test(c))) {
         const words = spans(pixels, w, base.length - 1);
-        if (words.length && words[gap][0] - words[gap - 1][1] > h * .8 &&
+        const gapStart = words.at(gap - 1)?.[1];
+        const gapEnd = words.at(gap)?.[0];
+        if (words.length && gapEnd - gapStart > h * .8 &&
             words.every(([start, end]) => end - start > h * .6 && end - start < h * 1.3) &&
-            blankGap(ctx, w, h, words[gap - 1][1], words[gap][0])) {
+            blankGap(ctx, w, h, gapStart, gapEnd)) {
           // 其中一个字库可能已正确略去空白。为它补一个空位后再逐字比较。
           for (const variant of [a, b]) {
             if (variant.length === words.length && variant.every(c => /\p{Script=Han}/u.test(c)))
@@ -250,13 +258,13 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
       }
       if (!boxes.length || a.length !== b.length || end !== a.length) return line;
       const compare = (i, size) => {
-        const input = shape(pixels, w, ...boxes[i]);
-        const score = model => model?.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
+        const input = shape(pixels, w, ...boxes.at(i));
+        const score = model => model?.reduce((sum, v, k) => sum + (input.at(k) - v) ** 2, 0);
         // 同一对候选用相同字体比对，避免字库风格差异盖过实际笔画。
         let s, t, best = Infinity;
         for (const family of fonts) {
-          const first = score(glyph(a[i], family, size));
-          const second = score(glyph(b[i], family, size));
+          const first = score(glyph(a.at(i), family, size));
+          const second = score(glyph(b.at(i), family, size));
           const distance = Math.min(first, second);
           if (distance < best) {
             best = distance;
@@ -267,29 +275,34 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
         return (t - s) / (t + s) || 0;
       };
       const votes = base.map((c, i) => {
-        const [left, right] = boxes[i];
-        if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
-            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return 0;
+        const [left, right] = boxes.at(i);
+        if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a.at(i) === b.at(i) ||
+            (c !== a.at(i) && c !== b.at(i)) || !/^\p{Script=Han}{2}$/u.test(a.at(i) + b.at(i))) return 0;
         return compare(i, 48);
       });
       let i = -1;
       return line.replace(/\S/gu, c => {
         ++i;
-        if (i === gap && boxes[i][1] === 0) return '';
-        if (!votes[i]) return c;
+        if (i === gap && boxes.at(i)[1] === 0) return '';
+        const current = votes.at(i);
+        if (!current) return c;
         // 本字与某一候选明显更接近时，不能让左右相同的字形覆盖它。
-        if (Math.abs(votes[i]) >= .2) return votes[i] > 0 ? a[i] : b[i];
+        if (Math.abs(current) >= .2) return current > 0 ? a.at(i) : b.at(i);
         // 相邻异体字可辅助分辨细小笔画。遇到空隙或无分歧的字即停止，
         // 两侧字形一致时提高参考权重，不把整行套用为同一种字形。
-        const nearby = k => votes[k] &&
-            boxes[Math.max(i, k)][0] - boxes[Math.min(i, k)][1] < h * .3 ? votes[k] : 0;
+        const nearby = k => {
+          // 行首没有左邻字，负下标不能回绕到行尾。
+          if (k < 0 || k >= votes.length) return 0;
+          const gapWidth = boxes.at(Math.max(i, k))[0] - boxes.at(Math.min(i, k))[1];
+          return gapWidth < h * .3 ? votes.at(k) : 0;
+        };
         const left = nearby(i - 1), right = nearby(i + 1);
-        const vote = votes[i] + (left * right > 0 ? .65 : .4) * (left + right);
-        const next = vote > .05 ? a[i] : vote < -.05 ? b[i] : c;
-        if (next === c || (Math.abs(votes[i]) > .05 && votes[i] * vote > 0)) return next;
+        const vote = current + (left * right > 0 ? .65 : .4) * (left + right);
+        const next = vote > .05 ? a.at(i) : vote < -.05 ? b.at(i) : c;
+        if (next === c || (Math.abs(current) > .05 && current * vote > 0)) return next;
         // 细笔画随字号变化。若另一字号支持首轮结果，避免仅因邻字而换字。
         const alternate = compare(i, 36);
-        if (c === a[i] ? alternate > .1 : alternate < -.1) return c;
+        if (c === a.at(i) ? alternate > .1 : alternate < -.1) return c;
         return next;
       });
     });
@@ -313,7 +326,7 @@ async function checkMixed(worker, image, data) {
   const lines = data.text.trim().split(/\n+/);
   const rows = data.tsv.split('\n').filter(row => row.startsWith('4\t'));
   if (rows.length === lines.length && rows.some((row, i) =>
-      Number(row.split('\t')[9]) >= 26 && /^\p{Script=Han}{2,160}$/u.test(lines[i].replace(/\s/g, '')))) {
+      Number(row.split('\t')[9]) >= 26 && /^\p{Script=Han}{2,160}$/u.test(lines.at(i).replace(/\s/g, '')))) {
     const bitmap = await createImageBitmap(image);
     try {
       const canvas = document.createElement('canvas');

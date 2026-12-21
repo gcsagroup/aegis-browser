@@ -3,16 +3,17 @@
 // 在 Windows 交互桌面执行 node verify-windows-private-exit.mjs <chrome.exe> normal|private
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
-import {mkdtemp, readFile, realpath, rm} from 'node:fs/promises';
+import {lstatSync, readFileSync} from 'node:fs';
+import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const [, , path, mode] = process.argv;
 assert(process.platform === 'win32' && typeof WebSocket === 'function',
        '需要 Windows 交互桌面及支持 WebSocket 的 Node.js');
 assert(path && ['normal', 'private'].includes(mode), '请指定浏览器路径及 normal 或 private');
-const executable = await realpath(path);
+const executable = resolve(path);
 const powershell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
 
 function desktop(script, env = {}) {
@@ -22,8 +23,12 @@ function desktop(script, env = {}) {
   }).trim();
 }
 
-assert.equal(desktop('[Environment]::UserInteractive -and (Get-Process -Id $PID).SessionId -gt 0'),
-             'True', '请在 Windows 交互桌面运行');
+assert.equal(desktop(`
+  $app = Get-Item -LiteralPath $env:QA_BROWSER_PATH
+  if ($app -isnot [IO.FileInfo] -or $app.Extension -ne '.exe' -or
+      ($app.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid browser executable' }
+  [Environment]::UserInteractive -and (Get-Process -Id $PID).SessionId -gt 0
+`, {QA_BROWSER_PATH: executable}), 'True', '请在 Windows 交互桌面运行');
 const profile = await mkdtemp(join(tmpdir(), 'aegis-exit-'));
 const options = ['--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check',
   '--disable-background-networking', '--disable-component-update', '--disable-sync',
@@ -46,7 +51,21 @@ async function waitFor(check, reason) {
     if (await check()) return;
     await delay(150);
   }
-  throw new Error(reason);
+  assert.fail(reason);
+}
+
+// 只在本次独立资料目录中同步读取端口文件。切换目录期间不启动进程或等待异步操作。
+function readBrowserPort() {
+  const original = process.cwd();
+  try {
+    process.chdir(profile);
+    const entry = lstatSync('DevToolsActivePort', {throwIfNoEntry: false});
+    if (!entry) return '';
+    assert(entry.isFile() && entry.size <= 1024, '调试端口文件异常');
+    return readFileSync('DevToolsActivePort', 'utf8');
+  } finally {
+    process.chdir(original);
+  }
 }
 
 function send(method) {
@@ -78,8 +97,8 @@ function closeWindows() {
 
 try {
   let endpoint;
-  await waitFor(async () => {
-    const file = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+  await waitFor(() => {
+    const file = readBrowserPort();
     const [port, target] = file.split(/\r?\n/);
     if (!/^\d+$/.test(port) || !/^\/devtools\/browser\/[\da-f-]{36}$/i.test(target)) return false;
     endpoint = 'ws://127.0.0.1:' + port + target;

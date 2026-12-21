@@ -194,7 +194,7 @@ export class ReadingWorkspace {
       }
       if (!paragraphs.length) throw Error('invalid_input');
       const batch = await this.pageLocal.run({op: 'translate', direction, paragraphs},
-          progress => this.localProgress(status, progress));
+          progress => { this.localProgress(status, progress); });
       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
       result.push(...batch.translations);
     }
@@ -218,7 +218,9 @@ export class ReadingWorkspace {
     status.setAttribute('role', 'status');
     const choices = node('div');
     card.append(heading, choices, status);
-    document.querySelector('main')!.prepend(card);
+    const main = document.querySelector('main');
+    if (!main) return;
+    main.prepend(card);
     card.scrollIntoView({block: 'start'});
     try {
       const state = await this.pageCommand({op: 'capture'});
@@ -260,7 +262,7 @@ export class ReadingWorkspace {
       const checked = node('input'); checked.type = 'checkbox'; consent.prepend(checked);
       const start = node('button');
       const cancel = node('button', label('Cancel'));
-      cancel.onclick = () => this.pageLocal.cancel();
+      cancel.onclick = () => { this.pageLocal.cancel(); };
       cancel.hidden = true;
       const settings = node('a', label('ManagePacks'));
       settings.href = 'chrome://settings/aegisReading';

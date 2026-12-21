@@ -610,6 +610,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
     }
   }
 
+  private isMagnetPage_(): boolean {
+    return this.inDownloads_() && location.hash === '#magnet';
+  }
+
   private async restoreTask_() {
     try {
       const status: AegisStatus = await this.request_('getStatus');
@@ -623,12 +627,11 @@ export class AegisDownloadPanelElement extends CrLitElement {
       }
       this.handleSource_();
       // 仅消费浏览器为本次导航交付的内容，沿用手动预览的解析及确认流程。
-      if (this.torrentSupported_ && this.inDownloads_() &&
-          location.hash === '#magnet' && status.magnetPreview) {
+      if (this.torrentSupported_ && this.isMagnetPage_() && status.magnetPreview) {
         await this.updateComplete;
         const input = this.shadowRoot.querySelector<HTMLTextAreaElement>('#magnet');
         if (this.isConnected && input && !input.value && !this.working_ &&
-            location.hash === '#magnet' && !this.descriptor_()?.files?.length) {
+            this.isMagnetPage_() && !this.descriptor_()?.files?.length) {
           input.value = status.magnetPreview;
           await this.onInspectClick_();
         }

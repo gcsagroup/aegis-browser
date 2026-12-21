@@ -336,12 +336,12 @@
   // 正文位于独立子框架，文件拖放不会冒泡到外层工具栏。
   if (parent !== window && location.protocol === "chrome-untrusted:") {
     // 直接从窗口外移入正文时也通知外层接管后续拖动。
-    function acceptFiles(event) {
+    const acceptFiles = event => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       if (event.type === "dragenter") send("file-drag-enter", true);
-    }
+    };
     document.addEventListener("dragenter", acceptFiles, true);
     document.addEventListener("dragover", acceptFiles, true);
     document.addEventListener("drop", event => {

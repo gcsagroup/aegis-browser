@@ -3,6 +3,8 @@ import {sendWithPromise} from 'chrome://resources/js/cr.js';
 const locale = navigator.language.toLowerCase();
 const language = /^zh-(tw|hk|mo|hant)/.test(locale) ? 2 : locale.startsWith('zh') ? 1 : 0;
 const copy = new Map(Object.entries({
+  scriptLabel: ['Recognition languages', '识别语言', '辨識語言'],
+  mixedScript: ['Mixed Chinese + English', '简繁混合 + English', '簡繁混合 + English'],
   screenshot: ['Full page screenshot', '整页截图', '整頁截圖'],
   recognize: ['Recognize image text', '识别图片文字', '辨識圖片文字'],
   unavailable: ['The page could not be captured.', '无法截取这个网页。', '無法截取這個網頁。'],
@@ -207,9 +209,9 @@ function recognizeOffline(image) {
   const origin = 'chrome-untrusted://aegis-ocr';
   const picker = $('ocr-script');
   if (picker.hidden) {
-    picker.value = ['mixed', 'simplified', 'traditional'][language];
-    picker.setAttribute('aria-label', ['Recognition languages', '识别语言', '辨識語言'][language]);
-    picker.options[2].text = ['Mixed Chinese + English', '简繁混合 + English', '簡繁混合 + English'][language];
+    picker.value = ['mixed', 'simplified', 'traditional'].at(language);
+    picker.setAttribute('aria-label', t('scriptLabel'));
+    picker.options[2].text = t('mixedScript');
     picker.hidden = false;
   }
   const script = picker.value;
