@@ -1,0 +1,63 @@
+From 9c36bbf68d472faeef2c84ba7d2f55c407953dca Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:31:42 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E8=AE=BE=E7=BD=AE=E5=86=85?=
+ =?UTF-8?q?=E5=8D=95=E9=A1=B5=E5=8F=AA=E8=AF=BB=E4=BB=BB=E5=8A=A1=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=E5=90=8E=E5=8F=B0=E6=AD=A3=E6=96=87=E6=A0=B8=E9=AA=8C?=
+ =?UTF-8?q?=EF=BC=8C=E6=9E=84=E5=BB=BA=20464?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/aegis/agent/aegis_actor_bridge.cc  | 18 ++++++++++++++++--
+ .../ui/webui/help/aegis_github_update.h        |  4 ++--
+ 2 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_actor_bridge.cc b/chrome/browser/aegis/agent/aegis_actor_bridge.cc
+index 97fc42392052644479b97c2eae17689754793542..4ab784f66b85783d8d56ee61bd5a36c7d2211276 100644
+--- a/chrome/browser/aegis/agent/aegis_actor_bridge.cc
++++ b/chrome/browser/aegis/agent/aegis_actor_bridge.cc
+@@ -1266,11 +1266,25 @@ void AegisActorBridge::OnObservation(
+       scope_it->second.allowed_tab_ids.size() == 1u &&
+       scope_it->second.allowed_tools ==
+           base::flat_set<std::string>{"page.observe"};
++  // Android 设置覆盖浏览器时，后台标签可能没有可复制的画面。仅当用户
++  // 授权单个来源、单个标签的正文读取时复用语义结果。交互和操作后的
++  // 核验仍须走完整观察流程，不能因截图失败放宽权限或更换文档。
++  const auto& scope = scope_it->second;
++  const bool background_text_read =
++      !post_action && expected_url.has_value() &&
++      tab->GetContents()->GetVisibility() == content::Visibility::HIDDEN &&
++      scope.allowed_origins.size() == 1u &&
++      scope.allowed_tab_ids.size() == 1u &&
++      scope.allowed_tab_ids.contains(tab_id) &&
++      scope.allowed_tools ==
++          base::flat_set<std::string>{"page.observe", "page.extract"};
+   std::optional<std::string> observation_error;
+-  if (semantic_monitor) {
++  if (semantic_monitor || background_text_read) {
+     if (!observation_result.has_value() ||
+         !observation_result.value()->annotated_page_content_result.has_value()) {
+-      observation_error = "monitor semantic content is unavailable";
++      observation_error = semantic_monitor
++                              ? "monitor semantic content is unavailable"
++                              : "background page text is unavailable";
+     }
+   } else {
+     observation_error =
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 9238cee6ef49fbe528e578b59b8c3d806de8943b..7daa4591086331d435b778f3465ceac49659a39d 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.463";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (463)";
++inline constexpr char kProductVersion[] = "12.0.0.464";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (464)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -16,6 +16,7 @@ interface AegisStatus {
   torrentDisclosureAcknowledged?: boolean;
   torrentTaskId?: string;
   torrentSupported?: boolean;
+  magnetPreview?: string;
 }
 
 interface MetalinkPreview {
@@ -266,6 +267,14 @@ export class AegisDownloadPanelElement extends CrLitElement {
     this.errorDetails_ = String(error).replace(/^Error:\s*/, '');
     // 解析器返回固定诊断。普通提示按界面语言展示，技术详情保留原文。
     const reasons = new Map<string, [string, string, string]>([
+      ['invalid info-hash', [
+        '磁力链接中的文件哈希无效，请检查链接是否完整。',
+        '磁力連結中的檔案雜湊無效，請檢查連結是否完整。',
+        'The magnet link has an invalid info hash. Check that the link is complete.']],
+      ['torrent service disconnected', [
+        '无法连接种子服务。请重试，若仍失败，请检查安装目录是否允许沙箱读取和执行程序。',
+        '無法連線至種子服務。請重試，若仍失敗，請檢查安裝目錄是否允許沙箱讀取和執行程式。',
+        'Cannot connect to the torrent service. Retry, then check that the sandbox can read and run files in the installation folder.']],
       ['不是 RFC 5854 Metalink 文档', [
         '请选择符合 RFC 5854 的 Metalink 文件。',
         '請選擇符合 RFC 5854 的 Metalink 檔案。',
@@ -315,6 +324,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
       return;
     }
     this.expanded_ = !this.expanded_;
+    if (!this.expanded_) {
+      this.resetPreview_();
+    }
   }
 
   private descriptor_(): HTMLInputElement|null {
@@ -359,7 +371,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
     this.resetPreview_();
   }
 
+  private previewRevision_ = 0;
+
   private resetPreview_() {
+    ++this.previewRevision_;
     this.requestId_ = '';
     this.previewKind_ = '';
     this.previewText_ = '';
@@ -382,6 +397,7 @@ export class AegisDownloadPanelElement extends CrLitElement {
             ?.value.trim() ||
         '';
     this.resetPreview_();
+    const revision = this.previewRevision_;
     this.working_ = true;
     try {
       if (magnet) {
@@ -424,6 +440,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
     } catch (error) {
       this.previewText_ = this.formatPreviewError_(error);
     } finally {
+      // 解析期间输入发生变化，旧的名称、文件及下载凭据必须一起丢弃。
+      if (revision !== this.previewRevision_) {
+        this.resetPreview_();
+      }
       this.working_ = false;
     }
   }
@@ -590,6 +610,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
     }
   }
 
+  private isMagnetPage_(): boolean {
+    return this.inDownloads_() && location.hash === '#magnet';
+  }
+
   private async restoreTask_() {
     try {
       const status: AegisStatus = await this.request_('getStatus');
@@ -602,6 +626,16 @@ export class AegisDownloadPanelElement extends CrLitElement {
         return;
       }
       this.handleSource_();
+      // 仅消费浏览器为本次导航交付的内容，沿用手动预览的解析及确认流程。
+      if (this.torrentSupported_ && this.isMagnetPage_() && status.magnetPreview) {
+        await this.updateComplete;
+        const input = this.shadowRoot.querySelector<HTMLTextAreaElement>('#magnet');
+        if (this.isConnected && input && !input.value && !this.working_ &&
+            this.isMagnetPage_() && !this.descriptor_()?.files?.length) {
+          input.value = status.magnetPreview;
+          await this.onInspectClick_();
+        }
+      }
       this.disclosureAcknowledged_ =
           status.torrentDisclosureAcknowledged === true;
       if (this.torrentSupported_ && status.torrentTaskId) {

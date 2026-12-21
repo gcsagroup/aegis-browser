@@ -4,11 +4,11 @@
 #define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_TOOLBAR_BUTTON_H_
 
 #include "base/memory/raw_ptr.h"
-#include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/aegis/aegis_service.h"  // nogncheck
 #include "chrome/browser/ui/views/toolbar/aegis_shield_icon.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/view_tracker.h"
 
@@ -20,7 +20,8 @@ class WebContents;
 
 // 原生工具栏入口，按当前标签的防护摘要更新图标，不向网页注入 UI。
 class AegisToolbarButton : public ToolbarButton,
-                           public aegis::AegisServiceObserver {
+                           public aegis::AegisServiceObserver,
+                           public content::WebContentsObserver {
   METADATA_HEADER(AegisToolbarButton, ToolbarButton)
 
  public:
@@ -38,14 +39,13 @@ class AegisToolbarButton : public ToolbarButton,
   void OnAegisStateChanged() override;
 
  private:
+  void DidChangeVisibleSecurityState() override;
   void OnPressed();
   void Refresh();
   void ClearIntroHighlight();
   void SetShield(aegis::ShieldStatus status, int count);
 
   const raw_ptr<BrowserWindowInterface> browser_;
-  // 页面可先于窗口及工具栏销毁；缓存引用必须随页面生命周期自动失效。
-  base::WeakPtr<content::WebContents> web_contents_;
   raw_ptr<aegis::AegisService> observed_service_ = nullptr;
   views::ViewTracker bubble_tracker_;
   base::OneShotTimer intro_timer_;

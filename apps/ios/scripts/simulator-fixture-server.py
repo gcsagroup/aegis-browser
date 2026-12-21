@@ -14,6 +14,7 @@ from pathlib import Path
 from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
+RANGE_PAYLOAD = bytes(range(251)) * 16712 + b"end"
 PAYLOAD = b"Aegis Browser simulator download verification\n" * 1024
 ARTICLE = """<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>模拟器验收文章</title><style>body{font:20px -apple-system;margin:24px;line-height:1.6}a{display:block;margin:20px 0}</style>
@@ -67,9 +68,124 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    range_cases = {}
+
+    def do_HEAD(self):
+        target = urlsplit(self.path)
+        if target.path != "/parallel.bin":
+            return self.send_error(405)
+        query = parse_qs(target.query)
+        length = len(RANGE_PAYLOAD)
+        if "oversized" in query:
+            # 只报告超过任务上限的大小，不实际生成大文件。
+            marker = query.get("case", [""])[0]
+            if not re.fullmatch("[A-F0-9-]{36}", marker):
+                return self.send_error(400)
+            length = 100_000_001
+            with self.request_lock:
+                stats = self.range_cases.setdefault(marker, {"active": 0, "peak": 0, "full": 0, "parts": 0})
+                stats["oversizedHead"] = stats.get("oversizedHead", 0) + 1
+        self.send_response(200)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", '"v1"')
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+
+    def parallel_download(self, query):
+        marker = query.get("case", [""])[0]
+        if not re.fullmatch("[A-F0-9-]{36}", marker):
+            return self.send_error(400)
+        if "page" in query:
+            return self.respond(200, f'<meta name="viewport" content="width=device-width">'
+                                f'<a download href="/parallel.bin?case={marker}">下载分段测试文件</a>',
+                                "text/html; charset=utf-8")
+        with self.request_lock:
+            stats = self.range_cases.setdefault(marker, {"active": 0, "peak": 0, "full": 0, "parts": 0})
+            if "stats" in query:
+                return self.respond(200, dict(stats))
+            if "oversized" in query:
+                stats["oversizedGet"] = stats.get("oversizedGet", 0) + 1
+                return self.send_error(413)
+        if not self.headers.get("Range"):
+            with self.request_lock:
+                stats["full"] += 1
+            if "short" in query:
+                # 故意对整包请求返回最后 64 字节，不能将这段数据当作完整文件。
+                length = len(RANGE_PAYLOAD)
+                return self.respond(206, RANGE_PAYLOAD[-64:], "application/octet-stream",
+                                    {"Content-Range": f"bytes {length - 64}-{length - 1}/{length}"})
+            return self.respond(200, RANGE_PAYLOAD, "application/octet-stream")
+        match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"])
+        if not match or self.headers.get("If-Match") != '"v1"':
+            return self.send_error(412)
+        start, end = map(int, match.groups())
+        if not 0 <= start <= end < len(RANGE_PAYLOAD):
+            return self.send_error(416)
+        with self.request_lock:
+            stats["active"] += 1
+            stats["parts"] += 1
+            stats["peak"] = max(stats["peak"], stats["active"])
+        try:
+            # 刻意让首段最后返回，防止把按完成顺序拼接的错误当成通过。
+            time.sleep(0.35 if start == 0 else 0.16)
+            if "ignored" in query:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(RANGE_PAYLOAD)))
+                self.end_headers()
+                try:
+                    for pos in range(0, len(RANGE_PAYLOAD), 16384):
+                        block = RANGE_PAYLOAD[pos:pos + 16384]
+                        self.wfile.write(block)
+                        with self.request_lock:
+                            stats["ignoredBytes"] = stats.get("ignoredBytes", 0) + len(block)
+                        time.sleep(0.004)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            self.respond(206, RANGE_PAYLOAD[start:end+1], "application/octet-stream",
+                         {"ETag": '"v2"' if "changed" in query and start == 0 else '"v1"',
+                          "Content-Range": f"bytes {start}-{end}/{len(RANGE_PAYLOAD)}"})
+        finally:
+            with self.request_lock:
+                stats["active"] -= 1
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         query = parse_qs(urlsplit(self.path).query)
+        if path == "/blank-form":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<style>button {display:block;margin:20px;font-size:18px}</style>
+<form action="/blank-result" target="_blank">
+<input type="hidden" name="sample" value="only">
+<button id="ok">确认提交</button>
+<button type="button" onclick="document.forms[0].requestSubmit()">脚本提交</button>
+<button onclick="this.formAction='/other'">改写地址</button>
+<button formmethod="post">提交正文</button>
+<button onclick="window.open('/other');return false">脚本开窗</button>
+</form><script>document.querySelector('#ok').click()</script>""", "text/html; charset=utf-8")
+        if path == "/blank-result" and query == {"sample": ["only"]}:
+            return self.respond(200, "<h1>原表单已送达</h1>", "text/html; charset=utf-8")
+        if path == "/stop-form":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<form action="/stop-submit" method="post"><input name="draft" aria-label="草稿内容">
+<button type="submit">提交慢请求</button></form>""", "text/html; charset=utf-8")
+        if path == "/site-data-check":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<button onclick="draft.value='keep'; localStorage.setItem('qa-site','yes'); statusLine.textContent='已有草稿'">填写草稿</button>
+<input id="draft" autocomplete="off" aria-label="本机草稿">
+<p id="statusLine"></p>
+<button onclick="statusLine.textContent=draft.value==='keep'?'草稿已保留':'草稿丢失'">检查草稿</button>
+<p><a href="/site-data-check?verify=1">验证存储</a></p>
+<script>if (location.search) statusLine.textContent = localStorage.getItem('qa-site') ? '网站数据仍存在' : '网站数据已清除';</script>
+""", "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/magnet-click":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<a href="magnet:?xt=urn:btih:1234567890abcdef1234567890abcdef12345678&amp;dn=preview-only">点按预览</a>
+<p id="result"></p>
+<script>setTimeout(() => {
+  document.querySelector('a').click();
+  document.querySelector('#result').textContent = '已执行脚本点击';
+}, 300);</script>""", "text/html; charset=utf-8")
         if path == "/web-application/setup":
             return self.respond(200, '<!doctype html><link rel="manifest" href="/web-application/app.webmanifest">'
                                 '<meta name="viewport" content="width=device-width"><h1>网页应用示例</h1>',
@@ -179,6 +295,11 @@ document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeForma
             article = ARTICLE
             if re.fullmatch(r"AEGISPRIVATE_[A-F0-9-]+", marker):
                 article = ARTICLE.replace("</main>", "<p>" + marker + "</p></main>")
+            if query.get("variant") == ["inline"]:
+                article = article.replace("</h1>", '</h1><p class="notranslate"><span>请保留本段原文</span></p>'
+                                          '<p translate="NO">明确禁译段落</p>')
+            elif query.get("variant") == ["overflow"]:
+                article = article.replace("</main>", "<p>" + "文" * 24001 + "</p></main>")
             return self.respond(200, article, "text/html; charset=utf-8")
         if path == "/long-article":
             return self.respond(200, ARTICLE.replace("</main>", "<p>合成长页面滚动验收。</p>" * 150 + "</main>"), "text/html; charset=utf-8")
@@ -190,6 +311,8 @@ document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeForma
             return self.respond(200, "<main>USD 19.99 · In stock</main>", "text/html; charset=utf-8")
         if path == "/sensitive":
             return self.respond(200, "<main>测试登录页</main><input type=password value='private'>", "text/html; charset=utf-8")
+        if path == "/parallel.bin":
+            return self.parallel_download(query)
         if path == "/download.bin":
             self.count_request(query.get("case", [""])[0], "download")
             return self.respond(200, PAYLOAD, "application/octet-stream", {"Content-Disposition": f'attachment; filename="aegis-test-{time.time_ns()}.bin"', "Accept-Ranges": "bytes"})
@@ -260,6 +383,9 @@ document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeForma
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/stop-submit":
+            time.sleep(12)
+            return self.respond(200, "提交完成", "text/html; charset=utf-8")
         if path not in ("/v1/chat/completions", "/v1/messages", "/v1/models/aegis-simulator-fixture:streamGenerateContent"):
             return self.respond(404, {"error": "未知接口"})
         if path == "/v1/models/aegis-simulator-fixture:streamGenerateContent":
@@ -290,6 +416,23 @@ document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeForma
                           "// @grant none\n// ==/UserScript==\n"
                           "document.querySelector('h1').textContent='AI_SCRIPT_APPLIED';")
                 result = json.dumps({"source": source, "summary": "AI_SCRIPT_DRAFT"})
+                return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
+            if model == "aegis-simulator-fixture" and "AEGIS_PAGE_TRANSLATION" in content:
+                segments = json.loads(content.split("\n\n", 1)[1])
+                if (any(word in content for word in ("private form text", "请保留本段原文", "明确禁译段落"))
+                        or segments[0] != "城市绿地观察"):
+                    return self.respond(400, {"error": "网页翻译包含输入框内容或缺少标题"})
+                translations = {
+                    "城市绿地观察": "Urban green space survey",
+                    "合成长页面滚动验收。": "Long article test.",
+                    "打开第二篇来源": "Open second source",
+                    "下载验收文件": "Download test file",
+                    "登录表单测试": "Test sign-in form",
+                }
+                translated = [translations.get(text,
+                              "Qinglin Park covers 12 hectares." if "12 公顷" in text else
+                              "Plans include 40 trees." if "40 棵" in text else text) for text in segments]
+                result = json.dumps({"translations": translated})
                 return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
             if model == "aegis-simulator-fixture" and "AEGIS_READING_TRANSLATION" in content and "城市绿地观察" in content:
                 result = json.dumps({"translation": "Urban green space survey. Qinglin Park covers 12 hectares, opens daily from 06:00 to 21:00, and has 3 kilometres of trails. Plans include 40 trees and two drinking fountains. No budget is provided."})

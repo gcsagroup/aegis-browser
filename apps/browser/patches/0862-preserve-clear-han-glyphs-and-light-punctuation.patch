@@ -1,0 +1,137 @@
+From 9e2b496cc468412fa25789fbba3ca84c4501d530 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 23:08:42 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BC=98=E5=85=88=E4=BF=9D=E7=95=99=E6=B8=85?=
+ =?UTF-8?q?=E6=A5=9A=E7=9A=84=E6=B7=B7=E6=8E=92=E5=AD=97=E5=BD=A2=E5=92=8C?=
+ =?UTF-8?q?=E6=B5=85=E8=89=B2=E6=A0=87=E7=82=B9=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20515?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/offline_ocr.js | 48 +++++++++++++++----
+ .../ui/webui/help/aegis_github_update.h       |  6 +--
+ 2 files changed, 42 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 724c3d6335f568bd0cab53a56ed297b6d9ddc7b0..7131d14f276ee5008a043bed193638bc493ab559 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -82,6 +82,21 @@ function spans(pixels, width, count, digits = 0) {
+   return runs.concat(suffix);
+ }
+ 
++// 二值化可能抹掉浅色标点。仅允许原图空隙内有少量颜色噪声。
++function blankGap(ctx, width, height, start, end) {
++  const {data} = ctx.getImageData(0, 0, width, height);
++  const first = 4 * (start + 1);
++  for (let y = 0; y < height; ++y) {
++    for (let x = start + 1; x < end - 1; ++x) {
++      const at = 4 * (y * width + x);
++      for (let k = 0; k < 4; ++k) {
++        if (Math.abs(data[at + k] - data[first + k]) > 4) return false;
++      }
++    }
++  }
++  return true;
++}
++
+ async function compareScripts(image, data, simplified, traditional) {
+   const rows = data.tsv.split('\n').filter(row => row.startsWith('4\t'));
+   const lines = data.text.trim().split(/\n+/);
+@@ -90,21 +105,24 @@ async function compareScripts(image, data, simplified, traditional) {
+   const bitmap = await createImageBitmap(image);
+   const canvas = document.createElement('canvas');
+   const ctx = canvas.getContext('2d', {willReadFrequently: true});
++  const fonts = ['"Microsoft YaHei", "Heiti SC", sans-serif',
++                 'SimSun, "Songti SC", serif', 'SimHei, "PingFang SC", sans-serif'];
+   const models = new Map();
+-  function glyph(c) {
+-    if (!models.has(c)) {
++  function glyph(c, font) {
++    const key = font + c;
++    if (!models.has(key)) {
+       canvas.width = canvas.height = 64;
+       ctx.fillStyle = 'white';
+       ctx.fillRect(0, 0, 64, 64);
+       ctx.fillStyle = 'black';
+-      ctx.font = '48px "Microsoft YaHei", "Heiti SC", sans-serif';
++      ctx.font = '48px ' + font;
+       ctx.fillText(c, 6, 48);
+       const pixels = ink(ctx, 64, 64);
+       if (!pixels) return;
+       const [span] = spans(pixels, 64, 1);
+-      if (span) models.set(c, shape(pixels, 64, ...span));
++      if (span) models.set(key, shape(pixels, 64, ...span));
+     }
+-    return models.get(c);
++    return models.get(key);
+   }
+   let row = 0;
+   try {
+@@ -118,8 +136,7 @@ async function compareScripts(image, data, simplified, traditional) {
+       const end = chars(line.replace(/[^\p{Script=Han}]+$/u, '')).length;
+       if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 ||
+           x + w > bitmap.width || y + h > bitmap.height ||
+-          base.length > 160 ||
+-          h < 16 || h > 200 || w > 8192 || w <= 0 || !/\p{Script=Han}/u.test(line)) return line;
++          base.length > 160 || h < 16 || h > 200 || w > 8192 || w <= 0 || !/\p{Script=Han}/u.test(line)) return line;
+       canvas.width = w;
+       canvas.height = h;
+       ctx.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
+@@ -133,7 +150,8 @@ async function compareScripts(image, data, simplified, traditional) {
+           base.every((c, i) => i === gap || /\p{Script=Han}/u.test(c))) {
+         const words = spans(pixels, w, base.length - 1);
+         if (words.length && words[gap][0] - words[gap - 1][1] > h * .8 &&
+-            words.every(([start, end]) => end - start > h * .6 && end - start < h * 1.3)) {
++            words.every(([start, end]) => end - start > h * .6 && end - start < h * 1.3) &&
++            blankGap(ctx, w, h, words[gap - 1][1], words[gap][0])) {
+           // 其中一个字库可能已正确略去空白。为它补一个空位后再逐字比较。
+           for (const variant of [a, b]) {
+             if (variant.length === words.length && variant.every(c => /\p{Script=Han}/u.test(c)))
+@@ -150,7 +168,17 @@ async function compareScripts(image, data, simplified, traditional) {
+             (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return 0;
+         const input = shape(pixels, w, left, right);
+         const score = model => model?.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
+-        const s = score(glyph(a[i])), t = score(glyph(b[i]));
++        // 同一对候选用相同字体比对，避免字库风格差异盖过实际笔画。
++        let s, t, best = Infinity;
++        for (const family of fonts) {
++          const first = score(glyph(a[i], family)), second = score(glyph(b[i], family));
++          const distance = Math.min(first, second);
++          if (distance < best) {
++            best = distance;
++            s = first;
++            t = second;
++          }
++        }
+         return (t - s) / (t + s) || 0;
+       });
+       let i = -1;
+@@ -158,6 +186,8 @@ async function compareScripts(image, data, simplified, traditional) {
+         ++i;
+         if (i === gap && boxes[i][1] === 0) return '';
+         if (!votes[i]) return c;
++        // 本字与某一候选明显更接近时，不能让左右相同的字形覆盖它。
++        if (Math.abs(votes[i]) >= .2) return votes[i] > 0 ? a[i] : b[i];
+         // 相邻异体字可辅助分辨细小笔画。遇到空隙或无分歧的字即停止，
+         // 两侧字形一致时提高参考权重，不把整行套用为同一种字形。
+         const nearby = k => votes[k] &&
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index cff340f6f4d92faf851f3e7e95923a24e8620eae..2b95f3cd58bb5535797f072f335f23a7430448f8 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.514";
+-inline constexpr unsigned kMacInstallSerial = 514;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (514)";
++inline constexpr char kProductVersion[] = "12.0.0.515";
++inline constexpr unsigned kMacInstallSerial = 515;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (515)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

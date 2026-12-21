@@ -243,6 +243,7 @@ struct ReadingEditor: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State var record: ReadingRecord
+    var translationFirst = false
     private enum Field { case quote, note }
     @FocusState private var editing: Field?
     @State private var expectedDate: Date?
@@ -276,6 +277,10 @@ struct ReadingEditor: View {
                     if let url = record.sourceURL { Text(url.absoluteString).font(.caption).textSelection(.enabled) }
                     if let page = record.pdfPage { Text("PDF 第 \(page) 页") }
                     if record.truncated { Text("正文超过 24,000 个字符，仅保留显示的部分。") }
+                    if translationFirst {
+                        translationControls
+                        if let message { Text(message.text).accessibilityIdentifier("reading-status") }
+                    }
                     if sizeClass == .regular, !record.translation.isEmpty {
                         HStack(alignment: .top, spacing: 20) { original; translated }
                     } else if !record.translation.isEmpty {
@@ -290,14 +295,7 @@ struct ReadingEditor: View {
                     TextField("你的批注", text: $record.note, axis: .vertical)
                         .lineLimit(3...8).textFieldStyle(.roundedBorder).focused($editing, equals: .note).accessibilityIdentifier("reading-note")
                     Toggle("归档此资料", isOn: $record.archived)
-                    if record.pdfPage == nil {
-                        Picker("翻译语言", selection: $language) {
-                            Text("English").tag("English"); Text("简体中文").tag("简体中文"); Text("繁體中文").tag("繁體中文")
-                        }
-                        Button(busy ? "正在翻译…" : "预览并翻译") { prepareTranslation() }
-                            .disabled(busy).accessibilityIdentifier("reading-translate")
-                    } else { Text("PDF 文字只在本机读取和保存，不发送给模型。") }
-                    if busy { Button("取消翻译") { cancel() } }
+                    if !translationFirst { translationControls }
                     Button("保存资料与批注") {
                         if browser.profile.isPrivate { confirmsSave = true } else { save() }
                     }.disabled(busy).buttonStyle(.borderedProminent).accessibilityIdentifier("reading-save")
@@ -315,7 +313,7 @@ struct ReadingEditor: View {
                             .font(.footnote).foregroundStyle(.secondary)
                             .accessibilityIdentifier("reading-translation-notice")
                     }
-                    if let message { Text(message.text).accessibilityIdentifier("reading-status") }
+                    if !translationFirst, let message { Text(message.text).accessibilityIdentifier("reading-status") }
                 }.padding(20)
             }.accessibilityIdentifier("reading-editor-scroll").scrollDismissesKeyboard(.interactively)
                 .localizedNavigationTitle("阅读资料")
@@ -361,6 +359,7 @@ struct ReadingEditor: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(preview.configuration.endpoint).textSelection(.enabled).accessibilityIdentifier("reading-translation-destination")
                         Text(preview.configuration.model).accessibilityIdentifier("reading-translation-model")
+                        LabeledContent("翻译语言") { Text(verbatim: preview.language) }
                         Text("将发送以下脱敏正文，批注和浏览历史不发送。")
                         Text(preview.text).textSelection(.enabled).accessibilityIdentifier("reading-translation-payload")
                     }.padding()
@@ -374,6 +373,17 @@ struct ReadingEditor: View {
                     .toolbar { Button("取消") { translationPreview = nil } }
             }
         }
+    }
+
+    @ViewBuilder private var translationControls: some View {
+        if record.pdfPage == nil {
+            Picker("翻译语言", selection: $language) {
+                Text("English").tag("English"); Text("简体中文").tag("简体中文"); Text("繁體中文").tag("繁體中文")
+            }.disabled(busy).accessibilityIdentifier("reading-translation-language")
+            Button(busy ? "正在翻译…" : "预览并翻译") { prepareTranslation() }
+                .disabled(busy).accessibilityIdentifier("reading-translate")
+        } else { Text("PDF 文字只在本机读取和保存，不发送给模型。") }
+        if busy { Button("取消翻译") { cancel() } }
     }
 
     private var original: some View {

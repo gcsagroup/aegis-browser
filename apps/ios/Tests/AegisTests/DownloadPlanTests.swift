@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import BrowserKit
 
 @MainActor final class DownloadPlanTests: XCTestCase {
@@ -20,6 +21,184 @@ import XCTest
         XCTAssertThrowsError(try DownloadPlan.metalink(Data("<!DOCTYPE x [<!ENTITY x SYSTEM 'file:///etc/passwd'>]>".utf8) + xml(body)))
         XCTAssertThrowsError(try DownloadPlan.metalink(Data(repeating: 32, count: 1_048_577)))
     }
+    func testParallelRangesReassembleAndFallBackOnInvalidResponse() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false)
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        XCTAssertNotEqual(prefs.parallelRanges, true)
+        prefs.parallelRanges = true
+        try manager.setTransferPreferences(prefs)
+        let expected = "98b48b174dd06be469e22e56c8e22d219955198ca094e1f6281fe046ee1c5c76"
+        for variant in ["", "&changed=1", "&ignored=1"] {
+            let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())" + variant
+            let id = try manager.start(url, expectedSHA256: expected)
+            try await waitUntil { manager.items.first?.state == .completed && manager.isReady }
+            let item = try XCTUnwrap(manager.items.first)
+            XCTAssertEqual(item.id, id)
+            XCTAssertEqual(item.received, 4_194_715)
+            XCTAssertEqual(try DownloadManager.hashFile(manager.fileURL(item)), expected)
+            let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+            let stats = try JSONDecoder().decode([String: Int].self, from: data)
+            print("分段下载 变体=\(variant) 统计=\(stats) SHA-256=\(item.sha256 ?? "")")
+            XCTAssertGreaterThan(try XCTUnwrap(stats["peak"]), 1)
+            XCTAssertEqual(stats["parts"], 4)
+            XCTAssertEqual(stats["full"], variant.isEmpty ? 0 : 1)
+            if variant == "&ignored=1" {
+                XCTAssertLessThan(stats["ignoredBytes"] ?? 0, 4_194_715, "发现整包响应应在接收正文前取消各分片")
+            }
+        }
+    }
+
+    func testParallelOversizedMirrorSkipsBodyAndAdvancesOrFails() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false)
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        prefs.parallelRanges = true
+        prefs.maximumBytes = 100_000_000
+        try manager.setTransferPreferences(prefs)
+        let expected = "98b48b174dd06be469e22e56c8e22d219955198ca094e1f6281fe046ee1c5c76"
+        for (hasMirror, size) in [(false, nil as Int64?), (true, nil), (true, 4_194_715)] {
+            let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())"
+            let primary = URL(string: url + "&oversized=1")!
+            let urls = hasMirror ? [primary, URL(string: url)!] : [primary]
+            let id = try manager.start(DownloadPlan(urls: urls, size: size, sha256: expected))
+            try await waitUntil { manager.isReady && !manager.hasActiveDownloads }
+            let item = try XCTUnwrap(manager.items.first)
+            XCTAssertEqual(item.id, id)
+            let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+            let stats = try JSONDecoder().decode([String: Int].self, from: data)
+            print("超限镜像 备用=\(hasMirror) 指定大小=\(size != nil) 状态=\(item.state) 统计=\(stats)")
+            XCTAssertEqual(stats["oversizedHead"], 1)
+            XCTAssertEqual(stats["oversizedGet"] ?? 0, 0)
+            XCTAssertEqual(stats["full"], 0)
+            if hasMirror {
+                XCTAssertEqual(item.mirrorIndex, 1)
+                XCTAssertEqual(item.state, .completed)
+                XCTAssertEqual(item.sha256, expected)
+                XCTAssertEqual(stats["parts"], 4)
+            } else {
+                XCTAssertEqual(item.state, .failed)
+                XCTAssertEqual(item.message, DownloadError.tooLarge.localizedDescription)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: manager.fileURL(item).path))
+                XCTAssertEqual(stats["parts"], 0)
+            }
+        }
+    }
+
+    func testParallelRangesStopBeforeGetWhenSpaceIsInsufficient() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false, availableBytes: { _ in 33_000_000 })
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        prefs.parallelRanges = true
+        try manager.setTransferPreferences(prefs)
+        let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())"
+        _ = try manager.start(url)
+        try await waitUntil { manager.items.first?.state != .running && manager.isReady }
+        XCTAssertEqual(manager.items.first?.state, .paused)
+        XCTAssertEqual(manager.items.first?.message, DownloadError.insufficientSpace.localizedDescription)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+        let stats = try JSONDecoder().decode([String: Int].self, from: data)
+        XCTAssertEqual(stats["parts"], 0)
+        XCTAssertEqual(stats["full"], 0)
+    }
+
+    func testSingleFallbackRejectsPartialFileWithoutExpectedDigest() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false)
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        prefs.parallelRanges = true
+        try manager.setTransferPreferences(prefs)
+        let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())&changed=1&short=1"
+        _ = try manager.start(url)
+        try await waitUntil { manager.items.first?.state != .running && manager.isReady }
+        let item = try XCTUnwrap(manager.items.first)
+        XCTAssertEqual(item.state, .failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.fileURL(item).path))
+        let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+        let stats = try JSONDecoder().decode([String: Int].self, from: data)
+        XCTAssertEqual(stats["parts"], 4)
+        XCTAssertEqual(stats["full"], 1)
+    }
+
+    func testResumedFinalRangeAcceptsOnlyTheAssembledFile() async throws {
+        XCTAssertNil(DownloadManager.finalRangeLength("bytes 0-2/6"))
+        XCTAssertNil(DownloadManager.finalRangeLength("bytes 5-5/*"))
+        let total = try XCTUnwrap(DownloadManager.finalRangeLength("bytes 3-5/6"))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pending = folder.appendingPathComponent("Pending")
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let item = BrowserDownload(id: UUID(), url: URL(string: "http://127.0.0.1:1/file")!, filename: "file", state: .running)
+        try JSONEncoder().encode([item]).write(to: folder.appendingPathComponent("downloads.json"))
+        try Data("abcdef".utf8).write(to: pending.appendingPathComponent("resumed.bin"))
+        let receipt = PendingDownloadReceipt(taskDescription: item.id.uuidString, status: 206, rangeTotal: total,
+                                             finalURL: item.url, payloadStaged: true)
+        try JSONEncoder().encode(receipt).write(to: pending.appendingPathComponent("resumed.json"))
+        let manager = DownloadManager(directory: folder, background: false, storage: DownloadManifestStorage(),
+                                      enumerateTasks: { _ in [] }, automaticallyRecover: false)
+        await manager.retryStorage()
+        let saved = try XCTUnwrap(manager.items.first)
+        XCTAssertEqual(saved.state, .completed)
+        XCTAssertEqual(try Data(contentsOf: manager.fileURL(saved)), Data("abcdef".utf8))
+    }
+
+    func testParallelRangesRespectQueuePauseAndCancel() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false, maximumConcurrentDownloads: 1)
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        prefs.parallelRanges = true
+        try manager.setTransferPreferences(prefs)
+        let first = try manager.start("http://127.0.0.1:8768/parallel.bin?case=\(UUID())")
+        let second = try manager.start("http://127.0.0.1:8768/parallel.bin?case=\(UUID())")
+        XCTAssertEqual(manager.items.first?.state, .queued)
+        try await waitUntil { (manager.items.last?.expected ?? 0) > 0 }
+        manager.pause(first)
+        try await waitUntil { manager.items.first?.state == .running && manager.items.last?.state == .paused }
+        manager.cancel(second)
+        try await waitUntil { manager.items.first?.state == .cancelled && manager.isReady }
+        try manager.resume(first)
+        try await waitUntil { manager.items.last?.state == .completed }
+        XCTAssertEqual(manager.items.first?.state, .cancelled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.fileURL(manager.items[0]).path))
+    }
+
+    func testParallelRangesYieldToSingleTransferInBackground() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manager = DownloadManager(directory: folder, background: false)
+        try await waitUntil { manager.isReady }
+        var prefs = manager.transferPreferences
+        prefs.parallelRanges = true
+        try manager.setTransferPreferences(prefs)
+        let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())"
+        let id = try manager.start(url)
+        try await waitUntil { manager.items.first?.expected == 4_194_715 }
+        let generation = manager.items.first?.transferID
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await waitUntil { manager.items.first?.state == .completed }
+        // 留出足够时间，让原本最后才返回的首段越过单线任务的完成时间。
+        try await Task.sleep(for: .milliseconds(600))
+        let item = try XCTUnwrap(manager.items.first)
+        XCTAssertEqual(item.id, id)
+        XCTAssertEqual(item.transferID, generation)
+        XCTAssertEqual(item.state, .completed)
+        XCTAssertEqual(item.sha256, "98b48b174dd06be469e22e56c8e22d219955198ca094e1f6281fe046ee1c5c76")
+        let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+        let stats = try JSONDecoder().decode([String: Int].self, from: data)
+        XCTAssertEqual(stats["full"], 1)
+        XCTAssertEqual(stats["active"], 0)
+    }
+
     func testMirrorFallbackAndPersistentRetry() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

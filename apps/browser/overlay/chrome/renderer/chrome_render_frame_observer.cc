@@ -678,6 +678,50 @@ void ChromeRenderFrameObserver::GetMediaFeedURL(
   std::move(callback).Run(MediaFeeds::GetMediaFeedURL(render_frame()));
 }
 
+namespace {
+
+// 只读取主文档正文，不把脚本源码、隐藏内容、编辑区和表单值带入摘要。
+// 限制遍历工作量，并在转换文本节点前截断，避免复制超长字符串。
+std::string AegisPageText(const WebElement& body) {
+  constexpr size_t kMaxLength = 2048;
+  constexpr size_t kMaxNodes = 4096;
+  std::u16string text;
+  WebNode node = body;
+  for (size_t i = 0; i < kMaxNodes && node && text.size() < kMaxLength; ++i) {
+    if (node.IsElementNode()) {
+      WebElement element = node.To<WebElement>();
+      const std::string tag = base::ToLowerASCII(element.TagName().Utf8());
+      if (tag == "script" || tag == "style" || tag == "noscript" ||
+          tag == "template" || tag == "iframe" || tag == "object" ||
+          element.IsFormControlElement() || element.HasAttribute("hidden") ||
+          element.IsContentEditable() || element.IsInUserAgentShadowRoot() ||
+          element.GetComputedValue("display").Utf8() == "none" ||
+          element.GetComputedValue("visibility").Utf8() != "visible" ||
+          element.GetComputedValue("opacity").Utf8() == "0") {
+        node = node.NextSkippingChildrenInFlatTree(body);
+        continue;
+      }
+    } else if (node.IsTextNode() && !node.IsInUserAgentShadowRoot()) {
+      const std::u16string part = base::CollapseWhitespace(
+          node.NodeValue().Substring(0, kMaxLength - text.size()).Utf16(),
+          false);
+      if (!part.empty()) {
+        if (!text.empty()) {
+          text.push_back(u' ');
+        }
+        text.append(part, 0, kMaxLength - text.size());
+      }
+    }
+    node = node.NextInFlatTree(body);
+  }
+  if (!text.empty() && text.back() >= 0xd800 && text.back() <= 0xdbff) {
+    text.pop_back();
+  }
+  return base::UTF16ToUTF8(text);
+}
+
+}  // namespace
+
 void ChromeRenderFrameObserver::CollectAegisPageSignals(
     bool include_text,
     CollectAegisPageSignalsCallback callback) {
@@ -730,7 +774,7 @@ void ChromeRenderFrameObserver::CollectAegisPageSignals(
     if (include_text || password_fields > 0) {
       blink::WebElement body = doc.Body();
       if (!body.IsNull()) {
-        text_sample = body.TextContentAbridged(2048).Utf8();
+        text_sample = AegisPageText(body);
       }
     }
   }

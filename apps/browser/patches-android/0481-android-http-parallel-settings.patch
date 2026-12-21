@@ -1,0 +1,315 @@
+From 26a61ebecc7c58dcbfd979158035cb1885154342 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 18:57:08 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=B8=8B=E8=BD=BD=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E6=8E=A5=E5=85=A5=E5=8E=9F=E7=94=9F=20HTTP=20?=
+ =?UTF-8?q?=E5=B9=B6=E8=A1=8C=E7=AD=96=E7=95=A5=E5=8F=8A=E7=BD=91=E7=BB=9C?=
+ =?UTF-8?q?=E5=92=8C=E7=94=B5=E6=B1=A0=E9=99=8D=E9=80=9F=E9=80=89=E9=A1=B9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../download/DownloadSettingsTest.java        | 45 +++++++++
+ .../android/download_dialog_bridge.cc         | 42 ++++++++
+ .../download/DownloadDialogBridge.java        | 12 +++
+ .../download/settings/DownloadSettings.java   | 98 ++++++++++++++++++-
+ 4 files changed, 192 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/download/DownloadSettingsTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/download/DownloadSettingsTest.java
+index 53ecd53ad575c5b228f0e4a4b5b9809fc495e1f3..2fc1f2c16c6c65ad457e219cbdf0ba734bc2527b 100644
+--- a/chrome/android/javatests/src/org/chromium/chrome/browser/download/DownloadSettingsTest.java
++++ b/chrome/android/javatests/src/org/chromium/chrome/browser/download/DownloadSettingsTest.java
+@@ -10,6 +10,7 @@ import android.view.ViewGroup;
+ import android.view.ViewTreeObserver.OnDrawListener;
+ 
+ import androidx.appcompat.content.res.AppCompatResources;
++import androidx.preference.ListPreference;
+ import androidx.preference.Preference;
+ import androidx.test.filters.MediumTest;
+ 
+@@ -112,6 +113,50 @@ public class DownloadSettingsTest {
+         return UserPrefs.get(ProfileManager.getLastUsedRegularProfile());
+     }
+ 
++    @Test
++    @MediumTest
++    public void testParallelDownloadPolicy() throws Exception {
++        mSettingsActivityTestRule.startSettingsActivity();
++        ListPreference mode = (ListPreference) assertPreference("aegis_parallel_mode");
++        ChromeSwitchPreference metered =
++                (ChromeSwitchPreference) assertPreference("aegis_reduce_on_metered");
++        ChromeSwitchPreference battery =
++                (ChromeSwitchPreference) assertPreference("aegis_reduce_on_battery");
++        ThreadUtils.runOnUiThreadBlocking(
++                () -> {
++                    var bridge = DownloadDialogBridgeJni.get();
++                    int original = bridge.getParallelMode();
++                    boolean onMetered = bridge.getReduceOnMetered();
++                    boolean onBattery = bridge.getReduceOnBattery();
++                    try {
++                        Assert.assertEquals(Integer.toString(original), mode.getValue());
++                        Assert.assertTrue(mode.callChangeListener("1"));
++                        Assert.assertEquals(1, bridge.getParallelMode());
++                        Assert.assertFalse(metered.isEnabled());
++                        Assert.assertFalse(battery.isEnabled());
++                        Assert.assertFalse(mode.callChangeListener("2"));
++                        Assert.assertEquals(1, bridge.getParallelMode());
++                        for (String value : new String[] {"0", "3", "6"}) {
++                            Assert.assertTrue(mode.callChangeListener(value));
++                            Assert.assertEquals(Integer.parseInt(value), bridge.getParallelMode());
++                        }
++                        Assert.assertTrue(metered.isEnabled());
++                        Assert.assertTrue(battery.isEnabled());
++                        metered.performClick();
++                        Assert.assertEquals(!onMetered, bridge.getReduceOnMetered());
++                        Assert.assertEquals(onBattery, bridge.getReduceOnBattery());
++                        battery.performClick();
++                        Assert.assertEquals(!onBattery, bridge.getReduceOnBattery());
++                        Assert.assertEquals(6, bridge.getParallelMode());
++                    } finally {
++                        bridge.setParallelMode(original);
++                        bridge.setReduceOnMetered(onMetered);
++                        bridge.setReduceOnBattery(onBattery);
++                    }
++                });
++        mSettingsActivityTestRule.getActivity().finish();
++    }
++
+     @Test
+     @MediumTest
+     public void testWithoutDownloadLater() throws Exception {
+diff --git a/chrome/browser/download/android/download_dialog_bridge.cc b/chrome/browser/download/android/download_dialog_bridge.cc
+index da943736e9f07df88c6b203a4b50a6f8a599ea73..bc266c965bdab65bae3fd1fc2252b8b5ee609ff0 100644
+--- a/chrome/browser/download/android/download_dialog_bridge.cc
++++ b/chrome/browser/download/android/download_dialog_bridge.cc
+@@ -8,6 +8,8 @@
+ #include "base/android/jni_string.h"
+ #include "base/metrics/field_trial_params.h"
+ #include "base/metrics/histogram_macros.h"
++#include "chrome/browser/aegis/aegis_download_prefs.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/download/android/download_controller.h"
+ #include "chrome/browser/download/android/jni_headers/DownloadDialogBridge_jni.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -127,4 +129,44 @@ static void JNI_DownloadDialogBridge_SetDownloadAndSaveFileDefaultDirectory(
+   pref_service->SetFilePath(prefs::kSaveFileDefaultDirectory, path);
+ }
+ 
++// 与桌面共用浏览器级下载偏好。每次只更新当前选项，保留其它窗口的修改。
++static int32_t JNI_DownloadDialogBridge_GetParallelMode(JNIEnv* env) {
++  return aegis::ReadDownloadSettings(*g_browser_process->local_state())
++      .parallel_mode;
++}
++
++static bool JNI_DownloadDialogBridge_SetParallelMode(JNIEnv* env, int32_t mode) {
++  if (!aegis::IsValidDownloadParallelMode(mode)) {
++    return false;
++  }
++  PrefService* prefs = g_browser_process->local_state();
++  prefs->SetInteger(aegis::kDownloadParallelMode, mode);
++  aegis::ApplyDownloadSettings(*prefs);
++  return true;
++}
++
++static bool JNI_DownloadDialogBridge_GetReduceOnMetered(JNIEnv* env) {
++  return g_browser_process->local_state()->GetBoolean(
++      aegis::kDownloadReduceOnMetered);
++}
++
++static void JNI_DownloadDialogBridge_SetReduceOnMetered(JNIEnv* env,
++                                                        bool reduce) {
++  PrefService* prefs = g_browser_process->local_state();
++  prefs->SetBoolean(aegis::kDownloadReduceOnMetered, reduce);
++  aegis::ApplyDownloadSettings(*prefs);
++}
++
++static bool JNI_DownloadDialogBridge_GetReduceOnBattery(JNIEnv* env) {
++  return g_browser_process->local_state()->GetBoolean(
++      aegis::kDownloadReduceOnBattery);
++}
++
++static void JNI_DownloadDialogBridge_SetReduceOnBattery(JNIEnv* env,
++                                                        bool reduce) {
++  PrefService* prefs = g_browser_process->local_state();
++  prefs->SetBoolean(aegis::kDownloadReduceOnBattery, reduce);
++  aegis::ApplyDownloadSettings(*prefs);
++}
++
+ DEFINE_JNI(DownloadDialogBridge)
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadDialogBridge.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadDialogBridge.java
+index a23aab300afd89ad3c606f8190294ea5409099fa..e88e35aff395e5142716a2dd23f2b2ed8c9125fb 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadDialogBridge.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadDialogBridge.java
+@@ -251,6 +251,18 @@ public class DownloadDialogBridge implements DownloadLocationDialogController {
+ 
+     @NativeMethods
+     public interface Natives {
++        int getParallelMode();
++
++        boolean setParallelMode(int mode);
++
++        boolean getReduceOnMetered();
++
++        void setReduceOnMetered(boolean reduce);
++
++        boolean getReduceOnBattery();
++
++        void setReduceOnBattery(boolean reduce);
++
+         void onComplete(
+                 long nativeDownloadDialogBridge,
+                 @JniType("std::string") @Nullable String returnedPath,
+diff --git a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+index 3b23aa07bad17fdd0c66a840a22f09682953fb53..6cb36f724ac53be096481c2e9ebffb9283c5d729 100644
+--- a/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
++++ b/chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/settings/DownloadSettings.java
+@@ -17,6 +17,7 @@ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.download.DownloadDialogBridge;
++import org.chromium.chrome.browser.download.DownloadDialogBridgeJni;
+ import org.chromium.chrome.browser.download.DownloadDirectoryProvider;
+ import org.chromium.chrome.browser.download.DownloadPromptStatus;
+ import org.chromium.chrome.browser.download.MimeUtils;
+@@ -28,6 +29,7 @@ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.settings.ChromeBaseSettingsFragment;
+ import org.chromium.chrome.browser.settings.ChromeManagedPreferenceDelegate;
+ import org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider;
++import org.chromium.components.browser_ui.settings.ChromeBaseListPreference;
+ import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
+ import org.chromium.components.browser_ui.settings.ManagedPreferenceDelegate;
+ import org.chromium.components.browser_ui.settings.SettingsUtils;
+@@ -42,6 +44,10 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+     public static final String PREF_LOCATION_PROMPT_ENABLED = "location_prompt_enabled";
+     public static final String PREF_AUTO_OPEN_PDF_ENABLED = "auto_open_pdf_enabled";
+ 
++    private static final String PARALLEL_MODE = "aegis_parallel_mode";
++    private static final String REDUCE_METERED = "aegis_reduce_on_metered";
++    private static final String REDUCE_BATTERY = "aegis_reduce_on_battery";
++
+     private DownloadLocationPreference mLocationChangePref;
+     private ChromeSwitchPreference mLocationPromptEnabledPref;
+     private ManagedPreferenceDelegate mLocationPromptEnabledPrefDelegate;
+@@ -56,13 +62,11 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+ 
+         if (!getProfile().isOffTheRecord() && !getProfile().isChild()) {
+             Context context = requireContext();
+-            var locale = context.getResources().getConfiguration().getLocales().get(0);
+-            boolean traditional = "Hant".equals(locale.getScript())
+-                    || "TW".equals(locale.getCountry()) || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry());
++            int lang = language(context);
++            addParallelDownloadPreferences(context, lang);
+             Preference torrent = new Preference(context);
+             torrent.setKey("aegis_torrent_downloads");
+-            torrent.setTitle(!"zh".equals(locale.getLanguage()) ? "BT & magnet downloads"
+-                    : traditional ? "BT 與磁力下載" : "BT 与磁力下载");
++            torrent.setTitle(new String[] {"BT 与磁力下载", "BT & magnet downloads", "BT 與磁力下載"}[lang]);
+             // 此设置模块不依赖 Chrome 浏览器上层，显式指定包内的非导出页面。
+             torrent.setIntent(new Intent().setClassName(context,
+                     "org.chromium.chrome.browser.download.AegisTorrentActivity"));
+@@ -105,6 +109,71 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+         }
+     }
+ 
++    private static int language(Context context) {
++        var locale = context.getResources().getConfiguration().getLocales().get(0);
++        if (!"zh".equals(locale.getLanguage())) return 1;
++        return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
++                || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry()) ? 2 : 0;
++    }
++
++    private static String parallelTitle(int lang) {
++        return new String[] {"HTTP(S) 并行下载", "Parallel HTTP(S) downloads", "HTTP(S) 並行下載"}[lang];
++    }
++
++    private void addParallelDownloadPreferences(Context context, int lang) {
++        ChromeBaseListPreference mode = new ChromeBaseListPreference(context);
++        mode.setKey(PARALLEL_MODE);
++        mode.setPersistent(false);
++        mode.setTitle(parallelTitle(lang));
++        mode.setDialogTitle(mode.getTitle());
++        mode.setEntryValues(new String[] {"0", "1", "3", "6"});
++        mode.setEntries(new String[][] {
++            {"智能（默认）", "单连接", "最多 3 个连接", "最多 6 个连接"},
++            {"Automatic (default)", "One connection", "Up to 3 connections", "Up to 6 connections"},
++            {"智慧（預設）", "單連線", "最多 3 個連線", "最多 6 個連線"}
++        }[lang]);
++        mode.setSummaryProvider(preference -> mode.getEntry() + " · " + new String[] {
++            "仅对支持分段的大文件生效，其他下载使用单连接",
++            "Large files with range support only. Other downloads use one connection.",
++            "僅對支援分段的大檔案生效，其他下載使用單連線"
++        }[lang]);
++        mode.setOnPreferenceChangeListener((pref, value) -> {
++            boolean accepted = DownloadDialogBridgeJni.get().setParallelMode(
++                    Integer.parseInt((String) value));
++            if (accepted) updateResourceControls((String) value);
++            return accepted;
++        });
++        getPreferenceScreen().addPreference(mode);
++
++        ChromeSwitchPreference metered = new ChromeSwitchPreference(context);
++        metered.setKey(REDUCE_METERED);
++        metered.setPersistent(false);
++        metered.setTitle(new String[] {"计量网络使用单连接",
++                "Use one connection on metered networks", "計量網路使用單連線"}[lang]);
++        metered.setOnPreferenceChangeListener((pref, value) -> {
++            DownloadDialogBridgeJni.get().setReduceOnMetered((boolean) value);
++            return true;
++        });
++        getPreferenceScreen().addPreference(metered);
++
++        ChromeSwitchPreference battery = new ChromeSwitchPreference(context);
++        battery.setKey(REDUCE_BATTERY);
++        battery.setPersistent(false);
++        battery.setTitle(new String[] {"使用电池时最多 2 个连接",
++                "Limit to 2 connections on battery", "使用電池時最多 2 個連線"}[lang]);
++        battery.setOnPreferenceChangeListener((pref, value) -> {
++            DownloadDialogBridgeJni.get().setReduceOnBattery((boolean) value);
++            return true;
++        });
++        getPreferenceScreen().addPreference(battery);
++    }
++
++    private void updateResourceControls(String mode) {
++        boolean enabled = !"1".equals(mode);
++        findPreference(REDUCE_METERED).setEnabled(enabled);
++        findPreference(REDUCE_BATTERY).setEnabled(enabled);
++    }
++
+     private static boolean shouldHideLocationPromptPref(Profile profile) {
+         if (isSystemFileDialogEnabled()) {
+             return false;
+@@ -149,6 +218,17 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+ 
+     private void updateDownloadSettings() {
+         mLocationChangePref.updateSummary();
++        ChromeBaseListPreference mode = findPreference(PARALLEL_MODE);
++        if (mode != null) {
++            DownloadDialogBridge.Natives bridge = DownloadDialogBridgeJni.get();
++            String value = Integer.toString(bridge.getParallelMode());
++            mode.setValue(value);
++            ChromeSwitchPreference metered = findPreference(REDUCE_METERED);
++            ChromeSwitchPreference battery = findPreference(REDUCE_BATTERY);
++            metered.setChecked(bridge.getReduceOnMetered());
++            battery.setChecked(bridge.getReduceOnBattery());
++            updateResourceControls(value);
++        }
+ 
+         boolean isLocationDialogManaged =
+                 DownloadDialogBridge.isLocationDialogManaged(getProfile());
+@@ -219,6 +299,14 @@ public class DownloadSettings extends ChromeBaseSettingsFragment
+                 @Override
+                 public void updateDynamicPreferences(
+                         Context context, SettingsIndexData indexData, Profile profile) {
++                    if (!profile.isOffTheRecord() && !profile.isChild()) {
++                        String id = getUniqueId(PARALLEL_MODE);
++                        indexData.addEntry(id, new SettingsIndexData.Entry.Builder(
++                                id, PARALLEL_MODE, parallelTitle(language(context)),
++                                DownloadSettings.class.getName())
++                                .setKeywords("并行,多线程,並行,多執行緒,HTTP,parallel,threads")
++                                .build());
++                    }
+                     if (shouldHideLocationPromptPref(profile)) {
+                         indexData.removeEntry(getUniqueId(PREF_LOCATION_PROMPT_ENABLED));
+                     }

@@ -1,0 +1,1017 @@
+From 384ee1ed7c7f6ac1cef6721a2cd8de521b84d074 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:25:46 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20476=20=E6=9E=84=E5=BB=BA=E5=BF=AB?=
+ =?UTF-8?q?=E7=85=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chrome/browser/DevToolsServer.java        |  16 ++
+ .../init/ProcessInitializationHandler.java    |   4 +
+ .../browser/settings/AegisSettings.java       |  64 +++++++
+ .../settings/AegisSettingsCatalog.java        | 181 ++++++++++++++----
+ chrome/browser/android/devtools_server.cc     |  38 +++-
+ .../browser/resources/aegis_agent/agent.css   |  31 +++
+ .../resources/aegis_agent/mobile_settings.ts  |  18 +-
+ .../aegis_agent/reading_workspace.ts          |  29 ++-
+ .../aegis_agent/aegis_agent_page_handler.cc   |   5 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc | 168 ++++++++++++++--
+ .../ui/webui/aegis_agent/reading_workspace.h  |   9 +-
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ 12 files changed, 491 insertions(+), 76 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/DevToolsServer.java b/chrome/android/java/src/org/chromium/chrome/browser/DevToolsServer.java
+index efa2166..3193240 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/DevToolsServer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/DevToolsServer.java
+@@ -87,6 +87,18 @@ public class DevToolsServer {
+                 .setRemoteDebuggingEnabled(mNativeDevToolsServer, enabled, allowDebugPermission);
+     }
+ 
++    public static boolean isPausedForIncognito() {
++        return DevToolsServerJni.get().isPausedForIncognito();
++    }
++
++    public boolean resumeAfterUserConfirmation() {
++        return mNativeDevToolsServer != 0
++                && mRemoteDebuggingEnabled
++                && mPrefService.getBoolean(Pref.DEV_TOOLS_REMOTE_DEBUGGING_ALLOWED)
++                && DevToolsServerJni.get().resumeAfterIncognito(
++                        mNativeDevToolsServer, mSecurity == Security.ALLOW_DEBUG_PERMISSION);
++    }
++
+     @CalledByNative
+     private static boolean checkDebugPermission(int pid, int uid) {
+         String debugPermissionName =
+@@ -98,6 +110,10 @@ public class DevToolsServer {
+ 
+     @NativeMethods
+     interface Natives {
++        boolean isPausedForIncognito();
++
++        boolean resumeAfterIncognito(long devToolsServer, boolean allowDebugPermission);
++
+         long initRemoteDebugging(@JniType("std::string") String socketNamePrefix);
+ 
+         void destroyRemoteDebugging(long devToolsServer);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+index 14922d5..9baa256 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+@@ -185,6 +185,10 @@ public class ProcessInitializationHandler {
+ 
+     private @MonotonicNonNull DevToolsServer mDevToolsServer;
+ 
++    public boolean resumeDebuggingAfterUserConfirmation() {
++        return mDevToolsServer != null && mDevToolsServer.resumeAfterUserConfirmation();
++    }
++
+     private final ProfileKeyedMap<Boolean> mStartupProfileTasksCompleted =
+             new ProfileKeyedMap<>(
+                     ProfileSelection.REDIRECTED_TO_ORIGINAL,
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 2fb5f70..5f8c28e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -10,6 +10,7 @@ import android.view.MenuItem;
+ import android.view.View;
+ import android.view.ViewGroup;
+ 
++import androidx.appcompat.app.AlertDialog;
+ import androidx.fragment.app.Fragment;
+ 
+ import org.jni_zero.JNINamespace;
+@@ -22,7 +23,9 @@ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+ import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.components.browser_ui.settings.SettingsFragment;
+@@ -152,6 +155,67 @@ public final class AegisSettings extends Fragment
+         return mThinWebView.getView();
+     }
+ 
++    // 翻译只借用阅读的本机引擎和模型授权，不压入设置栈或切换来源标签。
++    static void translatePage(ChromeTabbedActivity browser, Tab tab, WebContents source,
++            boolean model) {
++        String target = "chrome-untrusted://aegis-agent/?view=reading&translate="
++                + (model ? "model" : "local");
++        WebContents contents = WebContentsFactory.createWebContents(tab.getProfile(), false, false);
++        ContentView content = ContentView.createContentView(browser, contents);
++        contents.setDelegates(VersionInfo.getProductVersion(),
++                ViewAndroidDelegate.createBasicDelegate(content), content, null,
++                WebContents.createDefaultInternalsHolder());
++        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
++        constraints.supportsOpacity = true;
++        constraints.backgroundColor = SemanticColorUtils.getSettingsBackgroundColor(browser);
++        ThinWebView view = ThinWebViewFactory.create(
++                browser, constraints, browser.getIntentRequestTracker(), false);
++        view.attachWebContents(contents, content,
++                new ThinWebViewAttachParams.Builder().setSupportTheming(true).build());
++        AegisSettingsJni.get().attach(contents, source);
++        AlertDialog dialog = new AlertDialog.Builder(browser)
++                .setView(view.getView())
++                .setNegativeButton(android.R.string.cancel, null).create();
++        WebContentsObserver result = new WebContentsObserver(contents) {
++            @Override
++            public void titleWasSet(String title) {
++                if ("AegisPageTranslated".equals(title)
++                        && target.equals(contents.getLastCommittedUrl().getSpec())) {
++                    content.post(dialog::dismiss);
++                }
++            }
++        };
++        WebContentsObserver guard = new WebContentsObserver(source) {
++            @Override
++            public void didStartNavigationInPrimaryMainFrame(NavigationHandle handle) {
++                dialog.dismiss();
++            }
++
++            @Override
++            public void onVisibilityChanged(@Visibility int visibility) {
++                if (visibility == Visibility.HIDDEN) dialog.dismiss();
++            }
++
++            @Override
++            public void webContentsDestroyed() {
++                dialog.dismiss();
++            }
++        };
++        dialog.setOnDismissListener(ignored -> {
++            guard.observe(null);
++            result.observe(null);
++            view.destroy();
++            if (!contents.isDestroyed()) contents.destroy();
++        });
++        dialog.show();
++        android.util.DisplayMetrics size = browser.getResources().getDisplayMetrics();
++        assumeNonNull(dialog.getWindow()).setLayout(
++                Math.min(size.widthPixels, Math.round(540 * size.density)),
++                Math.min(Math.round(size.heightPixels * .84f), Math.round(570 * size.density)));
++        contents.updateWebContentsVisibility(Visibility.VISIBLE);
++        contents.getNavigationController().loadUrl(new LoadUrlParams(target));
++    }
++
+     @NativeMethods
+     interface Natives {
+         void attach(@JniType("content::WebContents*") WebContents settings,
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 27a4b7d..b6afaf5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -12,7 +12,12 @@ import androidx.appcompat.app.AlertDialog;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceScreen;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.DevToolsServer;
++import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
++import org.chromium.chrome.browser.init.ProcessInitializationHandler;
++import org.chromium.content_public.browser.RenderFrameHost;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+@@ -27,7 +32,7 @@ import org.chromium.ui.base.WindowAndroid;
+ import java.lang.ref.WeakReference;
+ import java.util.Locale;
+ 
+-/** 首页和原生搜索共用目录。这里只重排已有设置，不读写偏好或复制用户配置。 */
++/** 首页与原生搜索使用相同的入口。 */
+ public final class AegisSettingsCatalog {
+     private static final String CATEGORY = "aegis_category_";
+     private static final String TARGET = "aegis_target_";
+@@ -79,11 +84,16 @@ public final class AegisSettingsCatalog {
+             {"downloads", "下载中心与镜像", "Downloads and mirrors", "下載中心與鏡像", "下载,下載,Metalink,镜像,鏡像,校验,校驗"},
+         }, {
+             {"reading", "阅读工作区与资料库", "Reading workspace and library", "閱讀工作區與資料庫", "阅读,閱讀,文档,文件,批注,註解"},
++            {"page-translation", "网页翻译方式", "Page translation method", "網頁翻譯方式",
++                    "默认翻译,翻譯方式,translation,Google"},
+             {"translation", "本机翻译", "Local translation", "本機翻譯", "翻译,翻譯,language pack"},
+             {"markdown", "Markdown 与本机文件", "Markdown and local files", "Markdown 與本機檔案",
+                     "Markdown,阅读,閱讀,文件,檔案,Office,CSV,PDF,预览,預覽"},
+             {"ocr", "图片识字", "Image text recognition", "圖片辨識文字", "OCR,图片识字,圖片識字,圖片辨識,识别,辨識"},
+-        }, {},
++        }, {
++            {"debug-resume", "恢复本机调试", "Resume device debugging", "恢復本機偵錯",
++                    "无痕,無痕,调试,偵錯,devtools"},
++        },
+     };
+ 
+     private final PreferenceScreen mScreen;
+@@ -110,43 +120,117 @@ public final class AegisSettingsCatalog {
+         sSource = new WeakReference<>(tab == null || tab.isIncognito() ? null : tab);
+     }
+ 
+-    /** 每次由用户选择。切换标签或网页跳转后，旧选择不能操作新页面。 */
++    private static final String TRANSLATION_METHOD = "aegis.page_translation_method";
++
++    private static String[] methods(int lang) {
++        return new String[][] {
++            {"每次询问", "阅读 · 本机翻译（中英互译）", "阅读 · 模型翻译（确认后发送）", "Google 翻译（在线）"},
++            {"Ask every time", "Reading · On-device (English ↔ Chinese)",
++                    "Reading · Model (confirm before sending)", "Google Translate (online)"},
++            {"每次詢問", "閱讀 · 本機翻譯（中英互譯）", "閱讀 · 模型翻譯（確認後傳送）", "Google 翻譯（線上）"}
++        }[lang];
++    }
++
++    private static int method() {
++        int value = ContextUtils.getAppSharedPreferences().getInt(TRANSLATION_METHOD, 0);
++        return value >= 0 && value <= 3 ? value : 0;
++    }
++
++    private static void chooseDefault(Context context, @Nullable Preference pref) {
++        int lang = language(context);
++        String[] names = methods(lang);
++        new AlertDialog.Builder(context)
++                .setTitle(new String[]{"网页翻译方式", "Page translation method", "網頁翻譯方式"}[lang])
++                .setSingleChoiceItems(names, method(), (dialog, choice) -> {
++                    ContextUtils.getAppSharedPreferences().edit()
++                            .putInt(TRANSLATION_METHOD, choice).apply();
++                    if (pref != null) pref.setSummary(names[choice]);
++                    dialog.dismiss();
++                })
++                .setNegativeButton(android.R.string.cancel, null).show();
++    }
++
++    /** 在当前标签操作，导航、切换标签或关闭窗口后不使用旧选择。 */
+     public static void choosePageTranslation(
+             ChromeTabbedActivity browser, Tab tab, Runnable google) {
+-        int lang = language(browser);
+-        String title = new String[]{"翻译网页", "Translate page", "翻譯網頁"}[lang];
+-        String local = new String[]{"阅读 · 本机翻译（中英互译）",
+-                "Reading · On-device translation (English ↔ Chinese)",
+-                "閱讀 · 本機翻譯（中英互譯）"}[lang];
+-        String online = new String[]{"Google 翻译（在线）", "Google Translate (online)",
+-                "Google 翻譯（線上）"}[lang];
+-        boolean available = TranslateUtils.canTranslateCurrentTab(tab);
+-        String unavailable = new String[]{"此页暂时无法使用 Google 翻译",
+-                "Google Translate is unavailable for this page",
+-                "此頁暫時無法使用 Google 翻譯"}[lang];
++        WebContents contents = tab.getWebContents();
++        if (contents == null || contents.isDestroyed() || tab.isOffTheRecord()) return;
++        RenderFrameHost frame = contents.getMainFrame();
+         String url = tab.getUrl().getSpec();
+-        new AlertDialog.Builder(browser)
+-                .setTitle(available ? title : unavailable)
+-                .setItems(available ? new String[]{local, online} : new String[]{local},
+-                        (dialog, choice) -> {
+-                            if (browser.isFinishing() || browser.isDestroyed()
+-                                    || tab.isDestroyed() || tab.isOffTheRecord()
+-                                    || browser.getActivityTab() != tab
+-                                    || !url.equals(tab.getUrl().getSpec())) return;
+-                            if (choice == 1 && TranslateUtils.canTranslateCurrentTab(tab)) {
+-                                google.run();
+-                            } else if (choice == 0) {
+-                                rememberSource(tab);
+-                                Bundle args = new Bundle();
+-                                args.putString(AegisSettings.EXTRA_INITIAL_URL,
+-                                        "chrome-untrusted://aegis-agent/?view=reading&translate=local");
+-                                args.putString(DETAIL_TITLE, title);
+-                                SettingsNavigationFactory.createSettingsNavigation(browser)
+-                                        .startSettings(browser, AegisSettings.class, args);
+-                            }
+-                        })
+-                .setNegativeButton(android.R.string.cancel, null)
+-                .show();
++        int lang = language(browser);
++        java.util.function.BooleanSupplier current = () ->
++                !browser.isFinishing() && !browser.isDestroyed() && !tab.isDestroyed()
++                && !tab.isOffTheRecord() && browser.getActivityTab() == tab
++                && tab.getWebContents() == contents && !contents.isDestroyed()
++                && frame == contents.getMainFrame() && url.equals(tab.getUrl().getSpec());
++        int world = ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL;
++        frame.executeJavaScriptInIsolatedWorld(
++                "globalThis.aegisPageTranslation?.active === true", world, result -> {
++            if (!current.getAsBoolean()) return;
++            String title = new String[]{"翻译网页", "Translate page", "翻譯網頁"}[lang];
++            if ("true".equals(result)) {
++                new AlertDialog.Builder(browser).setTitle(title)
++                        .setItems(new String[] {new String[]{"显示原文", "Show original", "顯示原文"}[lang]},
++                                (dialog, choice) -> {
++                                    if (current.getAsBoolean()) {
++                                        frame.executeJavaScriptInIsolatedWorld(
++                                                "globalThis.aegisPageTranslation?.restore()", world, null);
++                                    }
++                                })
++                        .setNegativeButton(android.R.string.cancel, null).show();
++                return;
++            }
++            java.util.function.IntConsumer open = choice -> {
++                if (!current.getAsBoolean()) return;
++                if (choice == 3) {
++                    new AlertDialog.Builder(browser).setTitle(methods(lang)[3])
++                            .setMessage(new String[]{"翻译此页会将网页内容发送给 Google。继续吗？",
++                                    "Send this page’s content to Google for translation?",
++                                    "翻譯此頁會將網頁內容傳送給 Google。要繼續嗎？"}[lang])
++                            .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                                if (current.getAsBoolean() && TranslateUtils.canTranslateCurrentTab(tab)) {
++                                    google.run();
++                                }
++                            }).setNegativeButton(android.R.string.cancel, null).show();
++                } else {
++                    AegisSettings.translatePage(browser, tab, contents, choice == 2);
++                }
++            };
++            boolean available = TranslateUtils.canTranslateCurrentTab(tab);
++            int preferred = method();
++            if (preferred != 0 && (preferred != 3 || available)) {
++                open.accept(preferred);
++                return;
++            }
++            String[] names = methods(lang);
++            new AlertDialog.Builder(browser).setTitle(title)
++                    .setItems(java.util.Arrays.copyOfRange(names, 1, available ? 4 : 3),
++                            (dialog, choice) -> open.accept(choice + 1))
++                    .setNegativeButton(android.R.string.cancel, null).show();
++        });
++    }
++
++    private static void resumeDebugging(Context context) {
++        int lang = language(context);
++        Activity owner = ContextUtils.activityFromContext(context);
++        if (owner == null || summarySource(owner) == null) return;
++        new AlertDialog.Builder(context)
++                .setTitle(new String[]{"恢复本机调试", "Resume device debugging", "恢復本機偵錯"}[lang])
++                .setMessage(new String[]{
++                    "请先关闭所有无痕标签。恢复后，已获设备调试权限的客户端可以查看和操作普通网页。",
++                    "Close all Incognito tabs first. Authorized debugging clients can then inspect and control regular pages.",
++                    "請先關閉所有無痕分頁。恢復後，已獲裝置偵錯權限的用戶端可查看及操作一般網頁。"}[lang])
++                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                    boolean resumed = summarySource(owner) != null &&
++                            ProcessInitializationHandler.getInstance().resumeDebuggingAfterUserConfirmation();
++                    String[] feedback = resumed
++                            ? new String[]{"已请求恢复本机调试", "Device debugging requested", "已要求恢復本機偵錯"}
++                            : new String[]{"无痕会话未结束或策略不允许，请稍后重试",
++                                    "Incognito is still closing or policy prevents debugging. Try again later.",
++                                    "無痕工作階段尚未結束或政策不允許，請稍後再試"};
++                    Toast.makeText(context, feedback[lang], Toast.LENGTH_LONG).show();
++                })
++                .setNegativeButton(android.R.string.cancel, null).show();
+     }
+ 
+     private static int language(Context context) {
+@@ -193,7 +277,15 @@ public final class AegisSettingsCatalog {
+                 link.setKey(TARGET + item[0]);
+                 link.setOrder(order++);
+                 link.setTitle(item[lang + 1]);
+-                link.setOnPreferenceClickListener(pref -> open(context, item[0]));
++                if ("page-translation".equals(item[0])) {
++                    link.setSummary(methods(lang)[method()]);
++                    link.setOnPreferenceClickListener(pref -> {
++                        chooseDefault(context, pref);
++                        return true;
++                    });
++                } else {
++                    link.setOnPreferenceClickListener(pref -> open(context, item[0]));
++                }
+                 screen.addPreference(link);
+             }
+         }
+@@ -227,7 +319,11 @@ public final class AegisSettingsCatalog {
+             if (!key.startsWith(TARGET)) {
+                 entry.setOrder(group * 100 + 32 + SECTIONS[group][3].indexOf(key) / 2);
+             }
+-            entry.setVisible((CATEGORY + group).equals(mExpanded));
++            boolean visible = (CATEGORY + group).equals(mExpanded);
++            if (visible && key.equals(TARGET + "debug-resume")) {
++                visible = sSource.get() != null && DevToolsServer.isPausedForIncognito();
++            }
++            entry.setVisible(visible);
+         }
+     }
+ 
+@@ -237,6 +333,7 @@ public final class AegisSettingsCatalog {
+         index.removeEntry(provider.getUniqueId("aegis_settings"));
+         for (int i = 0; i < SECTIONS.length; i++) {
+             for (String[] item : ITEMS[i]) {
++                if ("debug-resume".equals(item[0])) continue;
+                 String key = TARGET + item[0];
+                 String id = provider.getUniqueId(key);
+                 index.addEntry(id, new SettingsIndexData.Entry.Builder(id, key,
+@@ -256,6 +353,14 @@ public final class AegisSettingsCatalog {
+         for (String[][] list : ITEMS) {
+             for (String[] item : list) {
+                 if (!item[0].equals(route)) continue;
++                if ("page-translation".equals(route)) {
++                    chooseDefault(context, null);
++                    return true;
++                }
++                if ("debug-resume".equals(route)) {
++                    if (DevToolsServer.isPausedForIncognito()) resumeDebugging(context);
++                    return true;
++                }
+                 if ("fingerprint-site".equals(route)) {
+                     Tab tab = sSource.get();
+                     if (tab == null || tab.isDestroyed() || tab.isIncognito()
+diff --git a/chrome/browser/android/devtools_server.cc b/chrome/browser/android/devtools_server.cc
+index f3f90b5..dc29370 100644
+--- a/chrome/browser/android/devtools_server.cc
++++ b/chrome/browser/android/devtools_server.cc
+@@ -19,6 +19,8 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/android/tab_android.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
+ #include "chrome/common/aegis/cdp_target_filter.h"
+@@ -183,10 +185,7 @@ static void JNI_DevToolsServer_SetRemoteDebuggingEnabled(
+   DevToolsServer* devtools_server = reinterpret_cast<DevToolsServer*>(server);
+   if (enabled) {
+     if (aegis::IsRemoteCdpBlockedForIncognito()) {
+-      // Android's only caller is deferred startup, not a user gesture. Never
+-      // let that task clear the sticky Incognito latch, including when an OTR
+-      // Profile opened and closed before deferred startup ran. Restarting the
+-      // browser creates a fresh process if debugging is needed again.
++      // 启动和策略变更均不得清除无痕保护。恢复只能由用户在普通窗口确认。
+       devtools_server->Stop();
+       return;
+     }
+@@ -196,4 +195,35 @@ static void JNI_DevToolsServer_SetRemoteDebuggingEnabled(
+   }
+ }
+ 
++static bool JNI_DevToolsServer_ResumeAfterIncognito(
++    JNIEnv* env, int64_t server, bool allow_debug_permission) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (!server || !aegis::IsRemoteCdpBlockedForIncognito() ||
++      !g_browser_process || !g_browser_process->profile_manager() ||
++      TabModelList::IsOffTheRecordSessionActive()) {
++    return false;
++  }
++  // 关闭最后一页后，撤销期限和渲染进程回收可能仍未结束。
++  bool regular = false;
++  for (Profile* profile : g_browser_process->profile_manager()->GetLoadedProfiles()) {
++    if (!profile || profile->IsOffTheRecord() || profile->HasPrimaryOTRProfile()) {
++      return false;
++    }
++    regular |= profile->IsRegularProfile();
++  }
++  if (!regular) {
++    return false;
++  }
++  auto* devtools = reinterpret_cast<DevToolsServer*>(server);
++  // 无痕创建时由进程统一关闭监听，先同步本对象的状态。沿用原本的授权检查。
++  devtools->Stop();
++  aegis::SetRemoteCdpBlockedForIncognito(false);
++  devtools->Start(allow_debug_permission);
++  return true;
++}
++
++static bool JNI_DevToolsServer_IsPausedForIncognito(JNIEnv* env) {
++  return aegis::IsRemoteCdpBlockedForIncognito();
++}
++
+ DEFINE_JNI(DevToolsServer)
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index ad73d57..285516b 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -950,6 +950,37 @@ body[data-page-translation] #reading-view > :not(#reading-tabs, #reading-capture
+ body[data-page-translation] #reading-ai-settings > h3,
+ body[data-page-translation] #reading-ai-settings > h3 ~ * { display: none; }
+ 
++body[data-page-translation] #reading-capture[hidden] { display: none; }
++
++body[data-page-translation] #reading-tabs {
++  overflow-wrap: anywhere;
++  font-size: .88rem;
++}
++
++body[data-page-translation] #reading-tabs span {
++  display: block;
++  max-height: 3em;
++  overflow: auto;
++}
++
++body[data-page-translation] .reading-original pre {
++  max-height: 9em;
++  overflow: auto;
++}
++
++body[data-page-translation] .reading-editor label:has(input[type='checkbox']) {
++  display: flex;
++  align-items: start;
++  overflow-wrap: anywhere;
++  white-space: pre-line;
++}
++
++body[data-page-translation] .reading-editor input[type='checkbox'] {
++  flex: none;
++  width: 20px;
++  height: 20px;
++}
++
+ body[data-mobile-settings='workspace'] .hero,
+ body[data-mobile-settings='workspace'] .mobile-settings-back { display: flex !important; }
+ 
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index 0cf81a2..6b235fb 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -33,17 +33,19 @@ export function initializeMobileAgentSettings(
+     document.title = workspaceTitle;
+     subtitle.textContent = text(
+         '整理网页、阅读资料和批注。', 'Organize pages, reading material and notes.', '整理網頁、閱讀資料和批註。');
+-    if (params.get('translate') === 'local') {
+-      document.body.dataset['pageTranslation'] = 'local';
+-      title.textContent = text('阅读 · 本机翻译', 'Reading · On-device translation', '閱讀 · 本機翻譯');
++    const service = params.get('translate');
++    if (service === 'local' || service === 'model') {
++      document.body.dataset['pageTranslation'] = service;
++      title.textContent = service === 'local' ?
++          text('本机翻译', 'On-device translation', '本機翻譯') :
++          text('模型翻译', 'Model translation', '模型翻譯');
+       document.title = title.textContent;
+       subtitle.textContent = text(
+-          '确认来源后读取正文（最多 32 KiB）。翻译在本机完成，不会改动原网页。',
+-          'Check the source before reading up to 32 KiB. Translation stays on this device and leaves the page unchanged.',
+-          '確認來源後讀取正文（最多 32 KiB）。翻譯在本機完成，不會改動原網頁。');
+-      document.getElementById('reading-status')!.dataset['instruction'] = subtitle.textContent;
++          '在原网页翻译最多 128 段、32 KiB。再次点翻译可显示原文。',
++          'Translate up to 128 passages (32 KiB) in place. Tap Translate again to restore.',
++          '在原網頁翻譯最多 128 段、32 KiB。再次點翻譯可顯示原文。');
+       document.getElementById('reading-capture')!.textContent =
+-          text('读取这页正文', 'Read page text', '讀取這頁正文');
++          text('重新读取网页', 'Read page again', '重新讀取網頁');
+     }
+     showReading();
+     void refresh();
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 7f72651..9401b71 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -13,7 +13,7 @@ interface ReadingRecord {
+ interface ReadingState {
+   records?: ReadingRecord[]; revision?: string;
+   tabs?: Array<{id: number, title: string, url: string}>;
+-  draft?: ReadingRecord; canTranslate?: boolean;
++  draft?: ReadingRecord; canTranslate?: boolean; pageApplied?: boolean;
+   destination?: string; model?: string;
+   minimEnabled?: boolean; phishlangEnabled?: boolean;
+   researchParagraphs?: string[];
+@@ -43,7 +43,7 @@ export class ReadingWorkspace {
+   private model = '';
+   private canTranslate = false;
+   private get pageTranslation() {
+-    return document.body.dataset['pageTranslation'] === 'local';
++    return document.body.dataset['pageTranslation'];
+   }
+   private local = new LocalAiClient();
+   private localBusy = false;
+@@ -87,7 +87,10 @@ export class ReadingWorkspace {
+   }
+   async refresh() {
+     // 编辑中的草稿保留；原生会重新核对选中标签。
+-    await this.run({op: 'list'});
++    const loaded = await this.run({op: 'list'});
++    if (loaded && this.pageTranslation && this.selected.size === 1) {
++      await this.run({op: 'capture', tab: [...this.selected][0], page: 1});
++    }
+   }
+   private updateButtons() {
+     const count = this.selected.size, busy = this.busy || this.localBusy;
+@@ -146,6 +149,7 @@ export class ReadingWorkspace {
+       const reply = await this.proxy.handler.readingCommand(
+           JSON.stringify({...request, revision: this.revision}));
+       if (reply.error) {
++        if (this.pageTranslation) element('capture').hidden = false;
+         const messages: Record<string, string> = {
+           library_changed: 'Changed', tabs_changed: 'TextUnavailable',
+           page_text_unavailable: 'TextUnavailable',
+@@ -158,6 +162,10 @@ export class ReadingWorkspace {
+         return false;
+       }
+       const state = JSON.parse(reply.result) as ReadingState;
++      if (this.pageTranslation && state.pageApplied) {
++        document.title = 'AegisPageTranslated';
++        return true;
++      }
+       if (['save', 'update', 'translate_local'].includes(String(request['op']))) {
+         this.edits.delete(String(request['id']));
+       }
+@@ -208,6 +216,7 @@ export class ReadingWorkspace {
+           state.draft.quote = quote?.value || '';
+           state.draft.group = (document.getElementById('reading-draft-group') as HTMLTextAreaElement|null)?.value || '';
+         }
++        if (this.pageTranslation) element('capture').hidden = true;
+         element('draft').replaceChildren(this.editor(state.draft, true));
+         if (state.draft.kind === 'pdf' && !state.draft.url) {
+           element('draft').scrollIntoView({block: 'start'});
+@@ -299,14 +308,18 @@ export class ReadingWorkspace {
+     const quote = field('Quote', record.quote, 2048);
+     const note = field('Note', record.note, 4096);
+     const group = field('Group', record.group || element<HTMLInputElement>('group').value, 128);
+-    if (record.url && record.text && record.paragraphs.length) {
++    if (record.url && record.text && record.paragraphs.length && this.pageTranslation !== 'model') {
+       const controls = node('div'); controls.className = 'reading-local-controls';
+-      controls.append(node('strong', label('LocalTranslate')), node('p', label('LocalHelp')));
++      if (!this.pageTranslation) {
++        controls.append(node('strong', label('LocalTranslate')), node('p', label('LocalHelp')));
++      }
+       const direction = node('select');
+       for (const [value, title] of [['en-zh', 'English → 简体中文'], ['zh-en', '简体中文 → English']]) {
+         const option = node('option', title); option.value = value!; direction.append(option);
+       }
+       direction.value = element<HTMLSelectElement>('direction').value;
++      if (this.pageTranslation && (record.text.match(/\p{Script=Han}/gu)?.length || 0) >
++          (record.text.match(/[a-z]+/gi)?.length || 0)) direction.value = 'zh-en';
+       const directionLabel = node('label', label('Direction')); directionLabel.append(direction); controls.append(directionLabel);
+       const status = node('p'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+       const translate = node('button', label('LocalTranslate')); translate.type = 'button'; translate.dataset['localTranslate'] = '';
+@@ -386,7 +399,7 @@ export class ReadingWorkspace {
+       result.type = 'button'; result.addEventListener('click', action);
+       section.append(result); return result;
+     };
+-    button('QuoteSelection', () => {
++    if (!this.pageTranslation) button('QuoteSelection', () => {
+       const selection = window.getSelection();
+       const text = selection?.toString() || '';
+       if (selection?.anchorNode && original.contains(selection.anchorNode) &&
+@@ -398,11 +411,12 @@ export class ReadingWorkspace {
+     const save = (archived = record.archived) => this.run({
+       op: draft ? 'save' : 'update', id: record.id,
+       quote: quote.value, note: note.value, group: group.value, archived});
+-    button('Save', () => void save());
++    if (!this.pageTranslation) button('Save', () => void save());
+     if (!draft) {
+       button(record.archived ? 'Unarchive' : 'Archive', () => void save(!record.archived));
+       if (record.url && !record.archived) button('Open', () => void this.run({op: 'open', id: record.id}));
+     } else if (record.url) {
++      if (this.pageTranslation) original.remove();
+       const targetLabel = node('label', label('Language'));
+       const target = node('select');
+       for (const [value, title] of [['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English']]) {
+@@ -423,6 +437,7 @@ export class ReadingWorkspace {
+         translate.disabled = !checked.checked || !this.canTranslate;
+       });
+       if (!this.canTranslate) section.append(node('p', label('TranslationUnavailable')));
++      if (this.pageTranslation) section.append(original);
+     }
+     return section;
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index ea07b14..fe6bf0c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -620,9 +620,10 @@ void AegisAgentPageHandler::ReadingCommand(
+     auto* contents = ui_ ? ui_->web_ui()->GetWebContents() : nullptr;
+     if (contents && profile_ && contents->GetBrowserContext() == profile_.get() &&
+         !profile_->IsOffTheRecord()) {
+-      if (contents->GetLastCommittedURL().query() == "view=reading&translate=local") {
++      const std::string_view query = contents->GetLastCommittedURL().query();
++      if (query == "view=reading&translate=local" || query == "view=reading&translate=model") {
+         auto* source = aegis::AndroidSettingsSourceTab(contents);
+-        reading_workspace_->BindLocalTranslation(
++        reading_workspace_->BindPageTranslation(query == "view=reading&translate=model",
+             source ? source->GetPrimaryMainFrame()->GetWeakDocumentPtr()
+                    : content::WeakDocumentPtr());
+       } else if (auto page = aegis::TakeAndroidPdfPage(*contents)) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 5cbac17..4408d41 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/aegis/agent/agent_observation.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -43,6 +44,67 @@ namespace {
+ constexpr size_t kMaxStore = 2 * 1024 * 1024;
+ constexpr size_t kMaxText = 32768;
+ 
++// 网页中的节点及原始空白只保存在当前文档的隔离环境里。模型与本机都只能返回文本。
++constexpr char kPageText[] = R"js((id => {
++  if (!document.body || document.designMode === 'on' || globalThis.aegisPageTranslation?.active) {
++    return [];
++  }
++  const ignored = 'script,style,noscript,template,code,pre,svg,math,iframe,canvas,object,' +
++      'form,input,textarea,select,option,button,output,[contenteditable],[hidden],[inert],' +
++      '[role="textbox"],[role="searchbox"],[role="combobox"],[translate="no"],.notranslate,' +
++      '[aria-hidden="true"]';
++  const canRead = node => {
++    const el = node.parentElement;
++    return node.isConnected && node.ownerDocument === document && el &&
++        document.designMode !== 'on' && !el.isContentEditable && !el.closest(ignored) &&
++        el.checkVisibility({visibilityProperty: true, opacityProperty: true});
++  };
++  const href = location.href;
++  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
++  const rows = [];
++  const bytes = new TextEncoder();
++  let budget = 32768;
++  for (let count = 0; count < 8000 && rows.length < 128; ++count) {
++    const node = walker.nextNode();
++    if (!node) break;
++    if (node.length > 32768 || !/\p{L}/u.test(node.data) || !canRead(node)) continue;
++    const text = node.data.trim().replace(/\s+/g, ' ');
++    const cost = bytes.encode(text).length + 1;
++    if (cost > budget) break;
++    budget -= cost;
++    rows.push({node, parent: node.parentNode, original: node.data, text});
++  }
++  if (!rows.length) return [];
++  let active = false;
++  globalThis.aegisPageTranslation = {
++    get active() { return active; },
++    apply(key, values) {
++      if (key !== id || active || href !== location.href ||
++          !Array.isArray(values) || values.length !== rows.length ||
++          !values.every(t => typeof t === 'string' && t.trim()) ||
++          !rows.every(r => canRead(r.node) && r.node.parentNode === r.parent &&
++              r.node.data === r.original)) return false;
++      for (const [i, r] of rows.entries()) {
++        r.translated = r.original.slice(0, r.original.length - r.original.trimStart().length) +
++            values[i] + r.original.slice(r.original.trimEnd().length);
++        r.node.data = r.translated;
++      }
++      active = true;
++      return true;
++    },
++    restore() {
++      if (!active) return;
++      for (const r of rows) {
++        if (r.node.ownerDocument === document && r.node.parentNode === r.parent &&
++            r.node.data === r.translated && document.designMode !== 'on' &&
++            !r.parent.isContentEditable && !r.parent.closest(ignored)) r.node.data = r.original;
++      }
++      delete globalThis.aegisPageTranslation;
++    }
++  };
++  return rows.map(r => r.text);
++}))js";
++
+ std::string Field(const base::DictValue& value, std::string_view key) {
+   const auto* text = value.FindString(key);
+   return text ? *text : std::string();
+@@ -86,9 +148,13 @@ AegisReadingWorkspace::AegisReadingWorkspace(
+ AegisReadingWorkspace::~AegisReadingWorkspace() = default;
+ 
+ // 仅绑定打开原生页面菜单时的普通网页。页面消失时不能改读相邻标签。
+-void AegisReadingWorkspace::BindLocalTranslation(content::WeakDocumentPtr document) {
+-  local_translation_only_ = true;
++void AegisReadingWorkspace::BindPageTranslation(bool model, content::WeakDocumentPtr document) {
++  page_model_ = model;
++  page_translation_ = true;
+   source_document_ = document;
++  if (auto* frame = document.AsRenderFrameHostIfValid()) {
++    source_url_ = frame->GetLastCommittedURL();
++  }
+ }
+ 
+ void AegisReadingWorkspace::ImportLocalPdf(
+@@ -162,8 +228,8 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+     return;
+   }
+   const std::string op = Field(*parsed, "op");
+-  if (local_translation_only_ && op != "list" && op != "capture" &&
+-      op != "translate_local") {
++  if (page_translation_ && op != "list" && op != "capture" &&
++      op != (page_model_ ? "translate" : "translate_local")) {
+     std::move(callback).Run("{}", "invalid_request");
+     return;
+   }
+@@ -218,7 +284,7 @@ void AegisReadingWorkspace::Load(
+ }
+ 
+ base::DictValue AegisReadingWorkspace::State() const {
+-  if (local_translation_only_) return base::DictValue();
++  if (page_translation_) return base::DictValue();
+   return base::DictValue().Set("records", records_.Clone())
+       .Set("revision", Revision(loaded_ciphertext_))
+       .Set("minimEnabled", profile_->GetPrefs()->GetBoolean(
+@@ -289,7 +355,7 @@ void AegisReadingWorkspace::Dispatch(
+   }
+   if (op == "translate_local" || op == "research_input") {
+     const auto id = Field(request, "id");
+-    if (local_translation_only_ && request.FindBool("draft") != true) {
++    if (page_translation_ && request.FindBool("draft") != true) {
+       Reply(std::move(callback), {}, "invalid_request"); return;
+     }
+     base::DictValue* record = request.FindBool("draft") == true &&
+@@ -348,6 +414,10 @@ void AegisReadingWorkspace::Dispatch(
+       Reply(std::move(callback), {}, "library_full_or_invalid"); return;
+     }
+     *record = std::move(updated);
++    if (page_translation_) {
++      ApplyToPage(std::move(callback));
++      return;
++    }
+     if (draft) {
+       auto state = State(); state.Set("draft", draft_.Clone());
+       Reply(std::move(callback), std::move(state));
+@@ -362,7 +432,7 @@ void AegisReadingWorkspace::Dispatch(
+     for (auto* tab : tabs->GetAllTabs()) {
+       if (values.size() >= 100 || tab->GetProfile() != profile_ ||
+           !AllowedUrl(tab->GetURL())) continue;
+-      if (local_translation_only_ &&
++      if (page_translation_ &&
+           (!tab->GetContents() ||
+            source_document_.AsRenderFrameHostIfValid() !=
+                tab->GetContents()->GetPrimaryMainFrame())) continue;
+@@ -547,8 +617,8 @@ void AegisReadingWorkspace::Capture(int tab_id, int page, Callback callback) {
+   source->LoadIfNeeded();
+   auto* contents = source->GetContents();
+   if (!contents || !contents->GetPrimaryMainFrame() ||
+-      (local_translation_only_ && source_document_.AsRenderFrameHostIfValid() !=
+-                                      contents->GetPrimaryMainFrame())) {
++      (page_translation_ && (!SourceCurrent() ||
++        source_document_.AsRenderFrameHostIfValid() != contents->GetPrimaryMainFrame()))) {
+     Reply(std::move(callback), {}, "page_text_unavailable"); return;
+   }
+   // 原生设置会隐藏来源标签；仅在主动提取期间恢复渲染调度，防止后台冻结。
+@@ -604,6 +674,32 @@ void AegisReadingWorkspace::Capture(int tab_id, int page, Callback callback) {
+         frame->ForEachRenderFrameHost([&frames](content::RenderFrameHost*) { ++frames; });
+         // 子框架的敏感表单信号未单独收集时，正文仅供本机阅读。
+         if (frames > 1) forms = std::max(1, forms);
++        if (self->page_translation_) {
++          const std::string id = Field(self->draft_, "id");
++          frame->ExecuteJavaScriptInIsolatedWorld(
++              base::UTF8ToUTF16(kPageText + std::string("('") + id + "')"),
++              base::BindOnce(
++                  [](base::WeakPtr<AegisReadingWorkspace> current, Callback done,
++                     int passwords, int forms, std::string title, base::Value result) {
++                    if (!current) return;
++                    auto* nodes = result.GetIfList();
++                    std::string joined;
++                    if (nodes && nodes->size() <= 128) {
++                      for (const auto& value : *nodes) {
++                        if (!value.is_string() || value.GetString().empty() ||
++                            value.GetString().size() + joined.size() + 1 > kMaxText) {
++                          joined.clear();
++                          break;
++                        }
++                        if (!joined.empty()) joined += "\n";
++                        joined += value.GetString();
++                      }
++                    }
++                    current->Captured(std::move(done), passwords, forms, {}, title, joined, nodes);
++                  }, self->capture_factory_.GetWeakPtr(), std::move(done),
++                  passwords, forms, title), ISOLATED_WORLD_ID_CHROME_INTERNAL);
++          return;
++        }
+         content_extraction::GetInnerText(*frame, std::nullopt, base::BindOnce(
+             [](base::WeakPtr<AegisReadingWorkspace> current, Callback done,
+                int passwords, int forms, std::string title,
+@@ -617,13 +713,44 @@ void AegisReadingWorkspace::Capture(int tab_id, int page, Callback callback) {
+ 
+ bool AegisReadingWorkspace::SourceCurrent() const {
+   auto* frame = source_document_.AsRenderFrameHostIfValid();
+-  return frame && frame->GetLastCommittedURL() == source_url_;
++  if (!frame || frame->GetLastCommittedURL() != source_url_) return false;
++  if (!page_translation_) return true;
++  auto* tabs = browser_ ? TabListInterface::From(browser_.get()) : nullptr;
++  auto* source = tabs ? tabs->GetActiveTab() : nullptr;
++  return source && source->GetProfile() == profile_ && !profile_->IsOffTheRecord() &&
++         source->GetContents() && frame->IsInPrimaryMainFrame() &&
++         source->GetContents()->GetPrimaryMainFrame() == frame;
++}
++
++void AegisReadingWorkspace::ApplyToPage(Callback callback) {
++  auto* values = draft_.FindList("translation");
++  auto json = values ? base::WriteJson(*values) : std::nullopt;
++  if (!SourceCurrent() || !json || values->empty()) {
++    Reply(std::move(callback), {}, "tabs_changed");
++    return;
++  }
++  // 标识来自 NewEntry 的 UUID。数组经 JSON 编码，所有译文仅写入 Text.data。
++  const std::string command = "globalThis.aegisPageTranslation?.apply('" +
++      Field(draft_, "id") + "'," + *json + ")";
++  source_document_.AsRenderFrameHostIfValid()->ExecuteJavaScriptInIsolatedWorld(
++      base::UTF8ToUTF16(command),
++      base::BindOnce([](base::WeakPtr<AegisReadingWorkspace> self,
++                        Callback done, base::Value result) {
++        if (!self) return;
++        if (!self->SourceCurrent() || !result.is_bool() || !result.GetBool()) {
++          self->Reply(std::move(done), {}, "tabs_changed");
++          return;
++        }
++        self->Reply(std::move(done), base::DictValue().Set("pageApplied", true));
++      }, weak_factory_.GetWeakPtr(), std::move(callback)),
++      ISOLATED_WORLD_ID_CHROME_INTERNAL);
+ }
+ 
+ void AegisReadingWorkspace::Captured(
+     Callback callback, int passwords, int forms,
+     const std::vector<std::string>& actions,
+-    const std::string& title, const std::string& text) {
++    const std::string& title, const std::string& text,
++    const base::ListValue* page_nodes) {
+   if (!SourceCurrent() || text.empty() ||
+       !base::IsStringUTF8(text) || text.size() > 1024 * 1024 ||
+       passwords < 0 || forms < 0) {
+@@ -635,6 +762,7 @@ void AegisReadingWorkspace::Captured(
+   std::string safe(base::TruncateUTF8ToByteSize(
+       aegis::SanitizeModelContextText(base::TruncateUTF8ToByteSize(text, kMaxText)),
+       kMaxText));
++  if (page_nodes && !page_model_) safe = text;
+   draft_.Set("text", safe);
+   base::ListValue paragraphs;
+   for (auto line : base::SplitString(safe, "\n", base::TRIM_WHITESPACE,
+@@ -646,6 +774,14 @@ void AegisReadingWorkspace::Captured(
+       paragraphs.Append(std::move(line));
+     }
+   }
++  if (page_nodes) {
++    // 不能把脱敏前的内容发给模型。失去一一对应关系时仅允许重试本机翻译。
++    if (page_model_ && safe != text) {
++      Reply(std::move(callback), {}, "translation_unavailable");
++      return;
++    }
++    paragraphs = page_nodes->Clone();
++  }
+   if (paragraphs.empty()) paragraphs.Append(safe);
+   draft_.Set("paragraphs", std::move(paragraphs));
+   aegis::PageSnapshot original;
+@@ -659,12 +795,16 @@ void AegisReadingWorkspace::Captured(
+       aegis::IsModelSummaryAllowed(original, &reason);
+   auto state = State();
+   state.Set("draft", draft_.Clone());
+-  if (local_translation_only_) {
++  if (page_translation_ && !page_model_) {
+     Reply(std::move(callback), std::move(state));
+     return;
+   }
+   state.Set("canTranslate", model_allowed_);
+   if (auto* core = aegis::AegisServiceFactory::GetForProfile(profile_)) {
++    if (page_model_) {
++      state.Set("canTranslate", model_allowed_ && core->IsPrivacyAiEnabled() &&
++          !core->ConfiguredModelBaseUrl().empty() && !core->ConfiguredModelName().empty());
++    }
+     state.Set("destination", core->ConfiguredModelBaseUrl());
+     state.Set("model", core->ConfiguredModelName());
+   }
+@@ -717,6 +857,10 @@ void AegisReadingWorkspace::Translate(const base::DictValue& request,
+             }
+             self->draft_.Set("translation", std::move(*values));
+             self->draft_.Set("language", target);
++            if (self->page_translation_) {
++              self->ApplyToPage(std::move(done));
++              return;
++            }
+             auto state = self->State(); state.Set("draft", self->draft_.Clone());
+             self->Reply(std::move(done), std::move(state));
+           }, weak_factory_.GetWeakPtr(), std::move(callback), target,
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index 199c3dd..437e4df 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -31,7 +31,7 @@ class AegisReadingWorkspace {
+   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
+   ~AegisReadingWorkspace();
+   void Run(const std::string& request, Callback callback);
+-  void BindLocalTranslation(content::WeakDocumentPtr document);
++  void BindPageTranslation(bool model, content::WeakDocumentPtr document);
+   void ImportLocalPdf(const std::string& name, int page, const std::string& text);
+   static bool ValidateRecords(const base::ListValue& records);
+ 
+@@ -45,7 +45,9 @@ class AegisReadingWorkspace {
+   void Capture(int tab_id, int page, Callback callback);
+   void Captured(Callback callback, int passwords, int forms,
+                 const std::vector<std::string>& actions,
+-                const std::string& title, const std::string& text);
++                const std::string& title, const std::string& text,
++                const base::ListValue* page_nodes = nullptr);
++  void ApplyToPage(Callback callback);
+   bool SourceCurrent() const;
+   void Translate(const base::DictValue& request, Callback callback);
+   void Reply(Callback callback, base::DictValue value, std::string error = {});
+@@ -58,7 +60,8 @@ class AegisReadingWorkspace {
+   base::ListValue records_;
+   std::map<int, GURL> listed_tabs_;
+   base::DictValue draft_;
+-  bool local_translation_only_ = false;
++  bool page_translation_ = false;
++  bool page_model_ = false;
+   content::WeakDocumentPtr source_document_;
+   GURL source_url_;
+   base::TimeTicks captured_at_;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 2f56225..43259d1 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.475";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (475)";
++inline constexpr char kProductVersion[] = "12.0.0.476";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (476)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

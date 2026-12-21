@@ -1,0 +1,433 @@
+From f5d9ec9aca3ed117a70ba58dae1c7dfb4785d35d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 01:12:47 +0800
+Subject: [PATCH] =?UTF-8?q?feat(android):=20=E7=BD=91=E9=A1=B5=E7=BF=BB?=
+ =?UTF-8?q?=E8=AF=91=E5=8F=AF=E9=80=89=E9=98=85=E8=AF=BB=E6=9C=AC=E6=9C=BA?=
+ =?UTF-8?q?=E7=BF=BB=E8=AF=91=E5=B9=B6=E6=B8=85=E7=90=86=E6=B1=89=E5=AD=97?=
+ =?UTF-8?q?=E9=97=B4=E7=9A=84=E8=AF=86=E5=88=AB=E7=A9=BA=E6=A0=BC=EF=BC=8C?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20471?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chrome/browser/ChromeTabbedActivity.java  |  6 +++
+ .../settings/AegisSettingsCatalog.java        | 38 +++++++++++++++++++
+ .../TabbedAppMenuPropertiesDelegate.java      |  9 +++++
+ chrome/browser/resources/aegis/capture.js     |  3 +-
+ .../browser/resources/aegis_agent/agent.css   |  5 +++
+ .../resources/aegis_agent/mobile_settings.ts  | 11 ++++++
+ .../aegis_agent/reading_workspace.ts          | 30 ++++++++++++++-
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  6 +++
+ .../browser/ui/webui/aegis/aegis_ui_handler.h |  4 ++
+ .../aegis_agent/aegis_agent_page_handler.cc   |  9 ++++-
+ .../ui/webui/aegis_agent/reading_workspace.cc | 27 ++++++++++++-
+ .../ui/webui/aegis_agent/reading_workspace.h  |  2 +
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 13 files changed, 147 insertions(+), 7 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index ccbbcd3..066220e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4610,6 +4610,12 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             TabCreatorUtil.launchNtp(getTabCreator(/* incognito= */ false));
+ 
+             mLocaleManager.showSearchEnginePromoIfNeeded(this, null);
++        } else if (id == R.id.translate_id && currentTab != null
++                && !currentTab.isOffTheRecord() && UrlUtilities.isHttpOrHttps(currentTab.getUrl())) {
++            AegisSettingsCatalog.choosePageTranslation(
++                    this, currentTab,
++                    () -> super.onMenuOrKeyboardAction(id, fromMenu, menuItemData, triggeringMotion));
++            return true;
+         } else if (id == R.id.aegis_pdf_notes_menu_id) {
+             if (currentTab != null) AegisFilePreview.annotate(this, currentTab);
+             return true;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 9a7f2fc..19a0b89 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -8,6 +8,7 @@ import android.net.Uri;
+ import android.os.Bundle;
+ import android.widget.Toast;
+ 
++import androidx.appcompat.app.AlertDialog;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceScreen;
+ 
+@@ -16,6 +17,7 @@ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.translate.TranslateUtils;
+ import org.chromium.components.browser_ui.settings.ExpandablePreferenceGroup;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.site_settings.SingleWebsiteSettings;
+@@ -108,6 +110,42 @@ public final class AegisSettingsCatalog {
+         sSource = new WeakReference<>(tab == null || tab.isIncognito() ? null : tab);
+     }
+ 
++    /** 每次由用户选择。切换标签或网页跳转后，旧选择不能操作新页面。 */
++    public static void choosePageTranslation(
++            ChromeTabbedActivity browser, Tab tab, Runnable google) {
++        int lang = language(browser);
++        String title = new String[]{"翻译网页", "Translate page", "翻譯網頁"}[lang];
++        String local = new String[]{"阅读 · 本机翻译（中英互译）",
++                "Reading · On-device translation (English ↔ Chinese)",
++                "閱讀 · 本機翻譯（中英互譯）"}[lang];
++        String online = new String[]{"Google 翻译（在线）", "Google Translate (online)",
++                "Google 翻譯（線上）"}[lang];
++        boolean available = TranslateUtils.canTranslateCurrentTab(tab);
++        String url = tab.getUrl().getSpec();
++        new AlertDialog.Builder(browser)
++                .setTitle(title)
++                .setItems(available ? new String[]{local, online} : new String[]{local},
++                        (dialog, choice) -> {
++                            if (browser.isFinishing() || browser.isDestroyed()
++                                    || tab.isDestroyed() || tab.isOffTheRecord()
++                                    || browser.getActivityTab() != tab
++                                    || !url.equals(tab.getUrl().getSpec())) return;
++                            if (choice == 1 && TranslateUtils.canTranslateCurrentTab(tab)) {
++                                google.run();
++                            } else if (choice == 0) {
++                                rememberSource(tab);
++                                Bundle args = new Bundle();
++                                args.putString(AegisSettings.EXTRA_INITIAL_URL,
++                                        "chrome-untrusted://aegis-agent/?view=reading&translate=local");
++                                args.putString(DETAIL_TITLE, title);
++                                SettingsNavigationFactory.createSettingsNavigation(browser)
++                                        .startSettings(browser, AegisSettings.class, args);
++                            }
++                        })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
+     private static int language(Context context) {
+         Locale l = context.getResources().getConfiguration().getLocales().get(0);
+         if (!"zh".equals(l.getLanguage())) return 1;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index e953b0f..27373df 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -1430,6 +1430,15 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         isMenuIconAtStart()));
+     }
+ 
++    @Override
++    @Contract("null -> false")
++    public boolean shouldShowTranslateMenuItem(@Nullable Tab currentTab) {
++        // 本机阅读不依赖 Google 的翻译资格、网络状态或语言检测。
++        return super.shouldShowTranslateMenuItem(currentTab)
++                || (currentTab != null && !currentTab.isOffTheRecord()
++                        && UrlUtilities.isHttpOrHttps(currentTab.getUrl()));
++    }
++
+     private ListItem buildAegisAccessOptionsItem() {
+         return new ListItem(
+                 AppMenuHandler.AppMenuItemType.STANDARD,
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 010b830..cc47f44 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -127,7 +127,8 @@ function capturePNG(ocr = false) {
+ }
+ 
+ function setText(text) {
+-  $('text').value = text;
++  // 本地和服务端识别都会在汉字间误加空格。保留换行、制表符和混排边界。
++  $('text').value = text.replace(/(\p{Script=Han})\p{Zs}+(?=\p{Script=Han})/gu, '$1');
+   $('copy-text').hidden = !text;
+ }
+ 
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 7423055..ad73d57 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -945,6 +945,11 @@ body[data-mobile-settings='experiments'] main > #reading-research-settings,
+ body[data-mobile-settings='workspace'] main > #reading-view,
+ body[data-mobile-settings='workspace'] main > #reading-ai-settings[open] { display: block !important; }
+ 
++body[data-page-translation] #reading-view > :not(#reading-tabs, #reading-capture,
++    #reading-status, #reading-draft),
++body[data-page-translation] #reading-ai-settings > h3,
++body[data-page-translation] #reading-ai-settings > h3 ~ * { display: none; }
++
+ body[data-mobile-settings='workspace'] .hero,
+ body[data-mobile-settings='workspace'] .mobile-settings-back { display: flex !important; }
+ 
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index 522ac98..ffe3d37 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -33,6 +33,17 @@ export function initializeMobileAgentSettings(
+     document.title = workspaceTitle;
+     subtitle.textContent = text(
+         '整理网页、阅读资料和批注。', 'Organize pages, reading material and notes.', '整理網頁、閱讀資料和批註。');
++    if (params.get('translate') === 'local') {
++      document.body.dataset['pageTranslation'] = 'local';
++      title.textContent = text('阅读 · 本机翻译', 'Reading · On-device translation', '閱讀 · 本機翻譯');
++      document.title = title.textContent;
++      subtitle.textContent = text(
++          '确认来源后读取正文（最多 32 KiB）。翻译在本机完成，不会改动原网页。',
++          'Check the source before reading up to 32 KiB. Translation stays on this device and leaves the page unchanged.',
++          '確認來源後讀取正文（最多 32 KiB）。翻譯在本機完成，不會改動原網頁。');
++      document.getElementById('reading-capture')!.textContent =
++          text('读取这页正文', 'Read page text', '讀取這頁正文');
++    }
+     showReading();
+     void refresh();
+     return;
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index a0173b0..6adefcf 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -42,6 +42,9 @@ export class ReadingWorkspace {
+   private destination = '';
+   private model = '';
+   private canTranslate = false;
++  private get pageTranslation() {
++    return document.body.dataset['pageTranslation'] === 'local';
++  }
+   private local = new LocalAiClient();
+   private localBusy = false;
+   private minimEnabled = false;
+@@ -136,6 +139,7 @@ export class ReadingWorkspace {
+   private async run(request: Record<string, unknown>): Promise<boolean> {
+     if (this.busy || this.localBusy) return false;
+     this.busy = true;
++    if (this.pageTranslation && request['op'] === 'capture') element('draft').replaceChildren();
+     this.updateButtons();
+     element('status').textContent = label('Busy');
+     try {
+@@ -171,7 +175,15 @@ export class ReadingWorkspace {
+       if (state.tabs) {
+         this.selected.clear();
+         element('tabs').replaceChildren();
+-        for (const tab of state.tabs) {
++        if (this.pageTranslation) {
++          if (state.tabs.length !== 1) {
++            element('status').textContent = label('TextUnavailable');
++            return false;
++          }
++          const source = state.tabs[0]!;
++          this.selected.add(source.id);
++          element('tabs').append(node('strong', source.title), node('span', source.url));
++        } else for (const tab of state.tabs) {
+           const row = node('label');
+           const check = node('input');
+           check.type = 'checkbox';
+@@ -257,6 +269,10 @@ export class ReadingWorkspace {
+       });
+       section.append(pairs);
+     }
++    if (this.pageTranslation && (!record.text || !record.paragraphs.length)) {
++      section.append(node('p', label('TextUnavailable')));
++      return section;
++    }
+     const field = (name: string, value: string, limit: number) => {
+       const wrapper = node('label', label(name));
+       const input = node('textarea');
+@@ -269,7 +285,8 @@ export class ReadingWorkspace {
+       input.maxLength = limit;
+       input.rows = name === 'Note' ? 3 : 2;
+       if (draft) input.id = 'reading-draft-' + name.toLowerCase();
+-      wrapper.append(input); section.append(wrapper);
++      wrapper.append(input);
++      if (!this.pageTranslation) section.append(wrapper);
+       return input;
+     };
+     const quote = field('Quote', record.quote, 2048);
+@@ -311,6 +328,15 @@ export class ReadingWorkspace {
+         finally { this.localBusy = false; cancel.disabled = true; this.updateButtons(); }
+       });
+       controls.append(translate, settings, cancel, status);
++      if (this.pageTranslation) {
++        if (record.translation.length) {
++          original.remove();
++          section.append(controls);
++        } else {
++          original.before(controls);
++        }
++        return section;
++      }
+       if (!draft) controls.append(node('p', label('TranslationSaved')));
+       const goalLabel = node('label', label('ResearchGoal'));
+       const goal = node('select');
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 34dbeb9..458d07a 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -197,6 +197,12 @@ class AndroidSettingsSource final : public base::SupportsUserData::Data {
+ namespace aegis {
+ 
+ #if BUILDFLAG(IS_ANDROID)
++content::WebContents* AndroidSettingsSourceTab(content::WebContents* settings) {
++  auto* source = static_cast<AndroidSettingsSource*>(
++      settings->GetUserData(&kSettingsSourceKey));
++  return source ? source->SummarySource() : nullptr;
++}
++
+ static void JNI_AegisSettings_Attach(JNIEnv*,
+                                       content::WebContents* settings,
+                                       content::WebContents* source) {
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+index c5d03f1..25fd7a5 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+@@ -29,6 +29,10 @@ class WebContents;
+ 
+ namespace aegis {
+ 
++#if BUILDFLAG(IS_ANDROID)
++content::WebContents* AndroidSettingsSourceTab(content::WebContents* settings);
++#endif
++
+ // 只在设置页所在窗口内选择最近的 HTTP(S) 标签，避免跨窗口、Profile 或
+ // 无痕会话读取页面。三端共用同一选择规则。
+ content::WebContents* FindSummarySourceTabInList(
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index ff2a602..ea07b14 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -37,6 +37,8 @@
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
+ #if BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
++#include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
++#include "content/public/browser/render_frame_host.h"
+ #endif
+ #include "chrome/common/aegis/features.h"
+ #include "chrome/common/aegis/pref_names.h"
+@@ -618,7 +620,12 @@ void AegisAgentPageHandler::ReadingCommand(
+     auto* contents = ui_ ? ui_->web_ui()->GetWebContents() : nullptr;
+     if (contents && profile_ && contents->GetBrowserContext() == profile_.get() &&
+         !profile_->IsOffTheRecord()) {
+-      if (auto page = aegis::TakeAndroidPdfPage(*contents)) {
++      if (contents->GetLastCommittedURL().query() == "view=reading&translate=local") {
++        auto* source = aegis::AndroidSettingsSourceTab(contents);
++        reading_workspace_->BindLocalTranslation(
++            source ? source->GetPrimaryMainFrame()->GetWeakDocumentPtr()
++                   : content::WeakDocumentPtr());
++      } else if (auto page = aegis::TakeAndroidPdfPage(*contents)) {
+         reading_workspace_->ImportLocalPdf(page->name, page->page, page->text);
+       }
+     }
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 203b299..5cbac17 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -85,6 +85,12 @@ AegisReadingWorkspace::AegisReadingWorkspace(
+                        : base::WeakPtr<BrowserWindowInterface>()) {}
+ AegisReadingWorkspace::~AegisReadingWorkspace() = default;
+ 
++// 仅绑定打开原生页面菜单时的普通网页。页面消失时不能改读相邻标签。
++void AegisReadingWorkspace::BindLocalTranslation(content::WeakDocumentPtr document) {
++  local_translation_only_ = true;
++  source_document_ = document;
++}
++
+ void AegisReadingWorkspace::ImportLocalPdf(
+     const std::string& name, int page, const std::string& text) {
+   if (!profile_ || profile_->IsOffTheRecord() || page < 1 || page > 10000 ||
+@@ -156,6 +162,11 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+     return;
+   }
+   const std::string op = Field(*parsed, "op");
++  if (local_translation_only_ && op != "list" && op != "capture" &&
++      op != "translate_local") {
++    std::move(callback).Run("{}", "invalid_request");
++    return;
++  }
+   if (op != "list" && op != "capture" && op != "translate" &&
+       op != "save" && op != "update" && op != "stash" &&
+       op != "open" && op != "split" && op != "restore" &&
+@@ -207,6 +218,7 @@ void AegisReadingWorkspace::Load(
+ }
+ 
+ base::DictValue AegisReadingWorkspace::State() const {
++  if (local_translation_only_) return base::DictValue();
+   return base::DictValue().Set("records", records_.Clone())
+       .Set("revision", Revision(loaded_ciphertext_))
+       .Set("minimEnabled", profile_->GetPrefs()->GetBoolean(
+@@ -277,6 +289,9 @@ void AegisReadingWorkspace::Dispatch(
+   }
+   if (op == "translate_local" || op == "research_input") {
+     const auto id = Field(request, "id");
++    if (local_translation_only_ && request.FindBool("draft") != true) {
++      Reply(std::move(callback), {}, "invalid_request"); return;
++    }
+     base::DictValue* record = request.FindBool("draft") == true &&
+         !draft_.empty() && Field(draft_, "id") == id
+         ? &draft_ : nullptr;
+@@ -347,6 +362,10 @@ void AegisReadingWorkspace::Dispatch(
+     for (auto* tab : tabs->GetAllTabs()) {
+       if (values.size() >= 100 || tab->GetProfile() != profile_ ||
+           !AllowedUrl(tab->GetURL())) continue;
++      if (local_translation_only_ &&
++          (!tab->GetContents() ||
++           source_document_.AsRenderFrameHostIfValid() !=
++               tab->GetContents()->GetPrimaryMainFrame())) continue;
+       const int id = tab->GetHandle().raw_value();
+       listed_tabs_.emplace(id, tab->GetURL());
+       values.Append(base::DictValue().Set("id", id)
+@@ -527,7 +546,9 @@ void AegisReadingWorkspace::Capture(int tab_id, int page, Callback callback) {
+   // Android 恢复的后台标签可能尚未加载；仅在用户主动读取时唤醒它。
+   source->LoadIfNeeded();
+   auto* contents = source->GetContents();
+-  if (!contents || !contents->GetPrimaryMainFrame()) {
++  if (!contents || !contents->GetPrimaryMainFrame() ||
++      (local_translation_only_ && source_document_.AsRenderFrameHostIfValid() !=
++                                      contents->GetPrimaryMainFrame())) {
+     Reply(std::move(callback), {}, "page_text_unavailable"); return;
+   }
+   // 原生设置会隐藏来源标签；仅在主动提取期间恢复渲染调度，防止后台冻结。
+@@ -638,6 +659,10 @@ void AegisReadingWorkspace::Captured(
+       aegis::IsModelSummaryAllowed(original, &reason);
+   auto state = State();
+   state.Set("draft", draft_.Clone());
++  if (local_translation_only_) {
++    Reply(std::move(callback), std::move(state));
++    return;
++  }
+   state.Set("canTranslate", model_allowed_);
+   if (auto* core = aegis::AegisServiceFactory::GetForProfile(profile_)) {
+     state.Set("destination", core->ConfiguredModelBaseUrl());
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index b2e483b..199c3dd 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -31,6 +31,7 @@ class AegisReadingWorkspace {
+   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
+   ~AegisReadingWorkspace();
+   void Run(const std::string& request, Callback callback);
++  void BindLocalTranslation(content::WeakDocumentPtr document);
+   void ImportLocalPdf(const std::string& name, int page, const std::string& text);
+   static bool ValidateRecords(const base::ListValue& records);
+ 
+@@ -57,6 +58,7 @@ class AegisReadingWorkspace {
+   base::ListValue records_;
+   std::map<int, GURL> listed_tabs_;
+   base::DictValue draft_;
++  bool local_translation_only_ = false;
+   content::WeakDocumentPtr source_document_;
+   GURL source_url_;
+   base::TimeTicks captured_at_;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index d89ce93..3de59b6 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.470";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (470)";
++inline constexpr char kProductVersion[] = "12.0.0.471";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (471)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

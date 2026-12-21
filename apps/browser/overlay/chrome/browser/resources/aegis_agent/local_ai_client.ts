@@ -35,7 +35,7 @@ export class LocalAiClient {
       this.downloadJob = request['op'] === 'download' ? crypto.randomUUID() : '';
       const timer = window.setTimeout(() => {
         if (this.worker === worker) this.cancel('runtime_timeout');
-      }, request['op'] === 'download' ? 1800000 : 180000);
+      }, request['op'] === 'download' ? 90 * 60 * 1000 : 180000);
       this.timer = timer;
       const finish = () => {
         window.clearTimeout(timer);

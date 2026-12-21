@@ -25,6 +25,9 @@ struct ImageOcrConfiguration: Codable, Equatable {
 
 @MainActor
 final class BrowserSettings: ObservableObject {
+    @Published var pageTranslationMethod: PageTranslationMethod {
+        didSet { defaults.set(pageTranslationMethod.rawValue, forKey: "browser.pageTranslationMethod") }
+    }
     @Published var model: ModelConfiguration {
         didSet { if let data = try? JSONEncoder().encode(model) { defaults.set(data, forKey: "model.configuration.v1") } }
     }
@@ -40,6 +43,8 @@ final class BrowserSettings: ObservableObject {
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        pageTranslationMethod = defaults.string(forKey: "browser.pageTranslationMethod")
+            .flatMap(PageTranslationMethod.init(rawValue:)) ?? .ask
         browserPreferences = BrowserPreferences(defaults: defaults)
         model = defaults.data(forKey: "model.configuration.v1").flatMap { try? JSONDecoder().decode(ModelConfiguration.self, from: $0) } ?? ModelConfiguration()
         appearance = defaults.string(forKey: "browser.appearance") ?? "system"
@@ -64,22 +69,33 @@ struct BrowserSettingsView: View {
     @State private var pending: SettingsDestination?
     @State private var showsDownloads = false
     @State private var showsLibrary = false
+    @State private var expanded: SettingsDestination?
     @State private var lastCategory: SettingsDestination?
     @State private var scrollAnchor: SettingsDestination?
     @State private var restoreSearchFocus = false
     @FocusState private var searching: Bool
 
     private var routes: [SettingsDestination] {
-        SettingsDestination.matches(query).filter {
-            switch $0 {
-            case .account: browser.profile == .standard && LinkBookmarkSyncView.configuredPortal != nil
-            case .addTorrent, .torrentPreferences: TorrentDownloads.canStart(browser)
-            case .location: browser.activeTab != nil
-            case .region, .acceleration:
-                if let tab = browser.activeTab { hostStores.offersWebsiteAcceleration(for: tab) }
-                else { false }
-            default: true
-            }
+        let results = SettingsDestination.matches(query).filter(available)
+        guard query.isEmpty, let expanded, let index = results.firstIndex(of: expanded) else { return results }
+        var tree = results
+        tree.insert(contentsOf: children(of: expanded), at: index + 1)
+        return tree
+    }
+
+    private func children(of category: SettingsDestination) -> [SettingsDestination] {
+        SettingsDestination.allCases.filter { $0 != category && $0.category == category && available($0) }
+    }
+
+    private func available(_ route: SettingsDestination) -> Bool {
+        switch route {
+        case .account: browser.profile == .standard && LinkBookmarkSyncView.configuredPortal != nil
+        case .addTorrent, .torrentPreferences: TorrentDownloads.canStart(browser)
+        case .location: browser.activeTab != nil
+        case .region, .acceleration:
+            if let tab = browser.activeTab { hostStores.offersWebsiteAcceleration(for: tab) }
+            else { false }
+        default: true
         }
     }
 
@@ -161,28 +177,10 @@ struct BrowserSettingsView: View {
             ScrollViewReader { scroll in
                 List {
                     ForEach(routes) { route in
-                        Button { select(route) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: route.icon).frame(width: 24).foregroundStyle(.tint)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(route.title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-                                    if !query.isEmpty && route != route.category {
-                                        Text(route.category.title).font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                                if !wide && !size.isAccessibilitySize && query.isEmpty, let value = detail(route) {
-                                    Text(verbatim: value).font(.subheadline).foregroundStyle(.secondary)
-                                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 124, alignment: .trailing)
-                                }
-                                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary).accessibilityHidden(true)
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityIdentifier(route.id)
-                        .listRowBackground(wide && path.first == route ? Color.browserAccent.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground))
-                        .id(route)
+                        directoryRow(route, wide: wide)
+                            .buttonStyle(.plain)
+                            .listRowBackground(wide && path.first == route ? Color.browserAccent.opacity(0.14) : Color(uiColor: .secondarySystemGroupedBackground))
+                            .id(route)
                     }
                 }
                 .contentMargins(.top, 8, for: .scrollContent)
@@ -203,6 +201,53 @@ struct BrowserSettingsView: View {
         .toolbar { ToolbarItem(placement: .confirmationAction) {
             Button("完成") { select(nil) }.accessibilityIdentifier("settings-done")
         } }
+    }
+
+    private func directoryRow(_ route: SettingsDestination, wide: Bool) -> some View {
+        let child = route != route.category
+        let canExpand = query.isEmpty && !child && !children(of: route).isEmpty
+        return HStack(spacing: 0) {
+            Button { select(route) } label: {
+                HStack(spacing: 12) {
+                    if !child {
+                        // 只限制装饰图标，避免大字号下越过图标列挤到标题。
+                        Image(systemName: route.icon)
+                            .resizable().scaledToFit()
+                            .frame(width: 24, height: 22).foregroundStyle(.tint)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(route.title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                        if !query.isEmpty && child {
+                            Text(route.category.title).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if !wide && !size.isAccessibilitySize && query.isEmpty, let value = detail(route) {
+                        Text(verbatim: value).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle).frame(maxWidth: 124, alignment: .trailing)
+                    }
+                    if !canExpand {
+                        Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                }
+                // 父项图标和间距共 36 点，子项再缩进 20 点，整行仍可点按。
+                .padding(.leading, child ? 56 : 0)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(query.isEmpty && child ? "tree-" + route.id : route.id)
+            if canExpand {
+                Button { expanded = expanded == route ? nil : route } label: {
+                    Image(systemName: expanded == route ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("expand-" + route.id)
+                .accessibilityLabel(route.title)
+                .accessibilityValue(expanded == route ? interfaceText("已展开") : interfaceText("已收起"))
+            }
+        }
     }
 
     private func detail(_ target: SettingsDestination) -> String? {
@@ -247,6 +292,12 @@ struct BrowserSettingsView: View {
             Form {
                 Button(interfaceText("阅读资料库"), systemImage: "books.vertical") { showsLibrary = true }
                     .accessibilityIdentifier("settings-reading-library")
+                Picker(interfaceText("默认网页翻译方式"), selection: $settings.pageTranslationMethod) {
+                    ForEach(PageTranslationMethod.allCases, id: \.self) { method in
+                        Text(verbatim: method.title).tag(method)
+                    }
+                }
+                .accessibilityIdentifier("page-translation-default")
                 routeLink(.readingAppearance)
                 routeLink(.markdown)
                 routeLink(.ocr)

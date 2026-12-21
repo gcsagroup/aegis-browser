@@ -111,7 +111,9 @@ IN_PROC_BROWSER_TEST_F(AegisAgentInteractiveUiTest,
             const automationButton =
                 document.querySelector('#automation-view-button');
             const brand = document.querySelector('.mark');
-            if (quick.length !== 6 || !automationButton ||
+            if (quick.length !== 2 || !automationButton ||
+                document.querySelectorAll('#more-presets #other-actions button')
+                    .length < 6 ||
                 !(brand instanceof HTMLImageElement) ||
                 brand.getAttribute('src') !== 'product_logo.svg' ||
                 brand.getAttribute('alt') !== '' ||

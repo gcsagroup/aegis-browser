@@ -53,6 +53,7 @@ struct WebpageCaptureView: View {
     @State private var zoom = 1.0
     @State private var editingCrop = false
     @State private var crop: CGRect?
+    @State private var pendingCrop: CGRect?
     @State private var editingMask = false
     @State private var masks: [CGRect] = []
     @State private var pendingMask: CGRect?
@@ -75,7 +76,7 @@ struct WebpageCaptureView: View {
         result = ""
         message = nil
         copied = false
-        showsRecognition = false
+        // 裁剪或遮盖只使旧结果失效，保留重试入口，上传仍需重新预览确认。
     }
 
     private var title: String {
@@ -147,7 +148,7 @@ struct WebpageCaptureView: View {
                         .position(x: width * pendingMask.midX, y: height * pendingMask.midY)
                         .allowsHitTesting(false)
                 }
-                if let crop {
+                if let crop = pendingCrop ?? crop {
                     Rectangle().strokeBorder(.white, lineWidth: 2)
                         .overlay { Rectangle().strokeBorder(.blue, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
                         .frame(width: width * crop.width, height: height * crop.height)
@@ -165,11 +166,13 @@ struct WebpageCaptureView: View {
                                 if (right - left) * width >= 4, (bottom - top) * height >= 4 {
                                     let area = CGRect(x: left, y: top, width: right - left, height: bottom - top)
                                     if editingMask { pendingMask = area }
-                                    else { crop = area }
+                                    else { pendingCrop = area }
                                 }
                             }
                             .onEnded { _ in
                                 if editingMask, let pendingMask { masks.append(pendingMask) }
+                                if editingCrop, let pendingCrop { crop = pendingCrop }
+                                pendingCrop = nil
                                 pendingMask = nil
                             })
                 }
@@ -221,7 +224,10 @@ struct WebpageCaptureView: View {
 
     @ViewBuilder private var imageActions: some View {
         if !editingMask {
-            Button(editingCrop ? AegisLocalization.additional("完成裁剪") : AegisLocalization.additional("裁剪")) { editingCrop.toggle() }
+            Button(editingCrop ? AegisLocalization.additional("完成裁剪") : AegisLocalization.additional("裁剪")) {
+                pendingCrop = nil
+                editingCrop.toggle()
+            }
                 .disabled(recognizes).accessibilityIdentifier("webpage-crop")
             if crop != nil { Button(AegisLocalization.additional("恢复整张")) { crop = nil }.disabled(recognizes) }
         }
@@ -398,7 +404,13 @@ struct OCRService: Equatable, Sendable {
         let languages = ["zh-Hans", "zh-Hant", "en-US"].filter(supported.contains)
         if !languages.isEmpty { request.recognitionLanguages = languages }
         try VNImageRequestHandler(data: data).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return normalizedText(lines.joined(separator: "\n"))
+    }
+
+    // 仅合并汉字之间的空格，保留英文单词、数字、制表符和原有换行。
+    nonisolated static func normalizedText(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<=\p{Han})\p{Zs}+(?=\p{Han})"#, with: "", options: .regularExpression)
     }
 
     func recognize(_ png: Data) async throws -> String {
@@ -425,7 +437,7 @@ struct OCRService: Equatable, Sendable {
             data.append(byte)
         }
         struct Result: Decodable { let text: String }
-        return try JSONDecoder().decode(Result.self, from: data).text
+        return Self.normalizedText(try JSONDecoder().decode(Result.self, from: data).text)
     }
 
     private final class RejectRedirects: NSObject, URLSessionTaskDelegate, Sendable {

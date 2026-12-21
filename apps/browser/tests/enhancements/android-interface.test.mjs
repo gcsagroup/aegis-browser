@@ -262,3 +262,75 @@ test('Android 横屏盾牌共用底栏留白，宽短窗口合并页签并保留
     assert.ok(measured >= 4 * 48 * 3);
   }
 });
+
+test('Android 工具栏翻译沿用网页菜单的默认方式、原文恢复和发送确认', () => {
+  const toolbar = readFileSync(new URL(
+      '../../patches-android/0503-android-toolbar-page-translation.patch', import.meta.url), 'utf8');
+  const catalog = files.get(catalogPath);
+  const changes = toolbar.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++'))
+      .map(line => line.slice(1).trim()).join(' ');
+  assert.ok(changes.includes('translateTab(tab);'));
+  assert.ok(changes.includes('!tab.isOffTheRecord()) { AegisSettingsCatalog.choosePageTranslation( browser, tab, () -> super.translateTab(tab))'));
+  assert.match(catalog, /int preferred = method\(\);[\s\S]*open\.accept\(preferred\)/);
+  assert.match(catalog, /aegisPageTranslation\?\.restore\(\)/);
+  assert.match(catalog, /setPositiveButton[\s\S]*current\.getAsBoolean\(\) && TranslateUtils\.canTranslateCurrentTab\(tab\)[\s\S]*google\.run\(\)/);
+});
+
+test('Android 监控暂停时完成、恢复后再删除，以当前监控状态更新摘要', t => {
+  const dom = new JSDOM('<html lang="zh-CN"></html>', {runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const path = 'chrome/browser/resources/aegis_agent/agent.ts';
+  const src = patchedResources('patches-android', [path],
+      '0060-feat-aegis-add-browser-agent-side-panel-and-entry-po.patch').get(path);
+  const functions = src.slice(src.indexOf('function scheduledTaskStatus('), src.indexOf('function statusTone(')) +
+    src.slice(src.indexOf('function renderResult('), src.indexOf('function renderDownloadEvidence('));
+  evaluate(dom.window, `
+    const nodes = new Map();
+    function element(id) {
+      if (!nodes.has(id)) nodes.set(id, document.createElement('div'));
+      return nodes.get(id);
+    }
+    const loadTimeData = {getString: key => key};
+    const busy = false, mobileCopy = zh => zh;
+    ${functions}
+    window.summary = next => {
+      renderResult(next);
+      return element('result-summary').textContent;
+    };
+  `);
+  const task = {
+    taskId: 'local', mode: 'automate', state: 'completed', resultOutcome: 'completed',
+    resultSummary: '发生变动时将发送提醒', resultSources: [], unfinishedItems: [],
+    plan: {steps: [{toolName: 'monitor.create'}]}, monitors: [],
+  };
+  const summary = dom.window.summary;
+  const current = {taskId: 'local', paused: true};
+  assert.equal(summary({...task, monitors: [current]}), 'automationPausedHelp');
+  assert.equal(summary({...task, monitors: [{...current, paused: false}]}), 'automationScheduledHelp');
+  assert.match(summary(task), /当前没有运行中的监控/);
+  assert.match(summary({...task, monitors: [{taskId: 'other'}]}), /当前没有运行中的监控/);
+  assert.match(summary({...task, plan: null, resultOutcome: 'monitoring'}), /当前没有运行中的监控/);
+  for (const update of [{plan: null}, {plan: {steps: [{toolName: 'page.observe'}]}},
+    {mode: 'act'}, {resultOutcome: 'partial'}, {unfinishedItems: ['尚未核对']}]) {
+    assert.equal(summary({...task, ...update}), task.resultSummary);
+  }
+});
+
+test('Android 首个原生启动任务允许处理焦点，正常完成与超时共用恢复路径', () => {
+  const root = new URL('../../patches-android/', import.meta.url);
+  const queue = readFileSync(new URL('series', root), 'utf8').trim().split('\n');
+  const changes = queue.filter(name => name.endsWith('-startup-focus.patch'))
+      .map(name => readFileSync(new URL(name, root), 'utf8')).join('\n');
+  const hunks = changes.split('\n@@');
+  const start = hunks.find(hunk => hunk.includes('int ChromeBrowserMainPartsAndroid::PreCreateThreads()'));
+  assert.ok(start);
+  assert.ok(start.includes('result_code == content::RESULT_CODE_NORMAL_EXIT &&'));
+  assert.ok(start.includes('!AfterStartupTaskUtils::IsBrowserStartupComplete()'));
+  const yieldCall = 'base::android::YieldToLooperChecker::GetInstance().SetStartupRunning';
+  assert.ok(start.includes(yieldCall + '(true);'));
+  const finish = hunks.find(hunk =>
+    hunk.includes('void SetBrowserStartupIsComplete(StartupIsCompleteReason reason)'));
+  assert.ok(finish);
+  const reset = finish.indexOf(yieldCall + '(false);');
+  assert.ok(reset >= 0 && reset < finish.indexOf('GetStartupCompleteFlag().Set();'));
+});

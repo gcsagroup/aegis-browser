@@ -517,6 +517,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         return view
     }
     public var isResident: Bool { loadedWebView != nil }
+    @Published public internal(set) var hasPageTranslation = false
     @Published public private(set) var webViewGeneration: UInt64 = 0
     private var pendingAttachedLoad: URLRequest?
     /// Set when a store swap destroys the visible web view. The replacement loads only after it is in a window.
@@ -638,6 +639,57 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         document.addEventListener('input', () => { globalThis.__aegisHasEdits = true; }, true);
         document.addEventListener('change', () => { globalThis.__aegisHasEdits = true; }, true);
         """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+        // WebKit 也将脚本调用 a.click() 归为 linkActivated。只在主文档的隔离环境中
+        // 记录真实点按时的链接，页面脚本不能替换地址或重复使用这次操作。
+        configuration.userContentController.addUserScript(WKUserScript(source: """
+        (() => {
+          let pending;
+          window.addEventListener('click', event => {
+            pending = null;
+            if (!event.isTrusted) return;
+            const link = event.composedPath().find(n => n instanceof HTMLAnchorElement || n instanceof HTMLAreaElement);
+            if (link?.protocol !== 'magnet:') return;
+            const click = pending = { href: link.href, event, time: performance.now() };
+            setTimeout(() => { if (pending === click) pending = null; }, 1500);
+          }, true);
+          globalThis.__aegisTakeMagnet = href => {
+            const click = pending;
+            pending = null;
+            return !!click && !click.event.defaultPrevented && click.href === href && performance.now() - click.time <= 1500;
+          };
+          // 表单的 submit 事件也可能由脚本触发。将它与真实点按时的提交按钮和目标绑定。
+          let submission;
+          window.addEventListener('click', event => {
+            submission = null;
+            if (!event.isTrusted) return;
+            const button = event.composedPath().find(n => (n instanceof HTMLButtonElement ||
+              n instanceof HTMLInputElement) && n.type === 'submit');
+            const form = button?.form;
+            if (!form) return;
+            const value = key => button.getAttribute('form' + key) ?? form.getAttribute(key);
+            if (value('target')?.toLowerCase() !== '_blank' || (value('method') || 'get').toLowerCase() !== 'get') return;
+            const action = new URL(value('action') || location.href, document.baseURI);
+            if (action.origin !== location.origin) return;
+            action.search = '';
+            const click = submission = { event, button, form, action, time: performance.now() };
+            setTimeout(() => { if (submission === click) submission = null; }, 1500);
+          }, true);
+          window.addEventListener('submit', event => {
+            if (event.isTrusted && event.target === submission?.form && event.submitter === submission.button)
+              submission.submit = event;
+          }, true);
+          globalThis.__aegisTakeForm = href => {
+            const click = submission;
+            submission = null;
+            if (!click?.submit || click.event.defaultPrevented || click.submit.defaultPrevented ||
+                performance.now() - click.time > 1500) return false;
+            // GET 的查询参数由浏览器按表单字段生成，协议、主机、端口、路径和片段必须保持一致。
+            const target = new URL(href);
+            target.search = '';
+            return target.href === click.action.href;
+          };
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         userScripts = UserScriptController(store: enhancementStore, controller: configuration.userContentController)
         userScripts?.tab = self
     }
@@ -1557,6 +1609,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     private func detachWebView(keepTerminalDelegate: Bool = false) {
+        hasPageTranslation = false
         consultedLocationOrigins.removeAll()
         cancelJavaScriptDialog()
         provisionalDeadline?.cancel()
@@ -1820,6 +1873,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         invalidateDeferredDocumentLoad()
         loadTask?.cancel()
         loadedWebView?.stopLoading()
+        // 主动停止已注销导航，取消回调不会再恢复页面正在显示的地址。
+        if isLoading, liveCommittedRequest != nil { refreshState(afterCancellation: true) }
         isLoading = false
         loadingErrorAllowsProxyRetry = false
         lastMainFrameFailure = nil
@@ -1869,12 +1924,20 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             return
         }
         if requestURL.scheme?.lowercased() == "magnet" {
-            // 不向外部 App、搜索引擎或后台标签转交。只有主框架中的主动点按可请求离线预览。
-            if isActive, permitsTorrentDownload, navigationAction.navigationType == .linkActivated,
-               navigationAction.sourceFrame.isMainFrame, navigationAction.targetFrame?.isMainFrame != false {
-                onDownload?(requestURL)
-            }
+            // 先取消协议导航，不交给外部 App。异步核对结束时还要保持同一前台文档和下载权限。
             finish(.cancel)
+            guard isActive, permitsTorrentDownload, navigationAction.navigationType == .linkActivated,
+                  navigationAction.sourceFrame.isMainFrame, navigationAction.targetFrame?.isMainFrame != false,
+                  requestURL.absoluteString.utf8.count <= 16 * 1024 else { return }
+            let epoch = navigationEpoch
+            Task { @MainActor [weak self, weak webView] in
+                guard let webView, let confirmed = try? await webView.callAsyncJavaScript(
+                    "return globalThis.__aegisTakeMagnet?.(href) === true;",
+                    arguments: ["href": requestURL.absoluteString], in: nil, contentWorld: .defaultClient
+                ) as? Bool, confirmed, let self, self.loadedWebView === webView,
+                self.navigationEpoch == epoch, self.isActive, self.permitsTorrentDownload else { return }
+                self.onDownload?(requestURL)
+            }
             return
         }
         if navigationAction.navigationType != .backForward, openExternalApp(requestURL) {
@@ -2252,6 +2315,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard webView === loadedWebView, isCurrent(navigation) else { return }
+        hasPageTranslation = false
         deliveredDocumentLoads.removeAll()
         documentLanguageOrigin = nil
         languageRedirects = 0
@@ -2441,6 +2505,11 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         } else { decisionHandler(.allow) }
     }
 
+    public func webView(_ webView: WKWebView, contextMenuWillPresentForElement elementInfo: WKContextMenuElementInfo) {
+        guard webView === loadedWebView, !isDisposed, isActive else { return }
+        (webView as? BrowserContentWebView)?.addImageRecognitionToMenu()
+    }
+
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard webView === loadedWebView, !isDisposed, isActive,
@@ -2448,8 +2517,13 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         guard !TrackingProtection.shared.blocksPopup(url, from: webView.url) else { return nil }
         if openExternalApp(url) { return nil }
         guard allowsNavigationFromLocationProtectedView(webView, to: url) else { return nil }
-        guard navigationAction.navigationType == .linkActivated || preferences.values.allowPopups else { return nil }
         var request = navigationAction.request
+        let needsFormGesture = navigationAction.navigationType == .formSubmitted && !preferences.values.allowPopups
+        guard navigationAction.navigationType == .linkActivated || preferences.values.allowPopups || needsFormGesture else { return nil }
+        if needsFormGesture {
+            guard navigationAction.sourceFrame.isMainFrame, request.httpMethod == "GET", Self.safeProxyURL(url),
+                  !BrowserMainFrameFailure.requestHasUnsafeReplaySurface(request) else { return nil }
+        }
         let decision = navigationDecision(url, method: request.httpMethod ?? "GET")
         guard decision.kind != .blocked else { lastPolicyIntervention = decision; return nil }
         if decision.kind == .sanitized {
@@ -2459,6 +2533,23 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                   let cleaned = URL(string: decision.effectiveURL) else { return nil }
             request.url = cleaned
         }
+        if needsFormGesture {
+            // 只让原生标签接管安全的 GET。先拒绝 WebKit 的新窗口，核对期间页面变化则丢弃。
+            let epoch = navigationEpoch
+            Task { @MainActor [weak self, weak webView, request] in
+                guard let webView, let confirmed = try? await webView.callAsyncJavaScript(
+                    "return globalThis.__aegisTakeForm?.(href) === true;",
+                    arguments: ["href": url.absoluteString], in: nil, contentWorld: .defaultClient
+                ) as? Bool, confirmed, let self, self.loadedWebView === webView, !self.isDisposed,
+                self.navigationEpoch == epoch, self.isActive else { return }
+                _ = self.openNewWindow(configuration, request: request)
+            }
+            return nil
+        }
+        return openNewWindow(configuration, request: request)
+    }
+
+    private func openNewWindow(_ configuration: WKWebViewConfiguration, request: URLRequest) -> WKWebView? {
         switch onNewWindow?(configuration, request, activeHardenedSecurity) ?? .declined {
         case .opened(let child): return child
         case .declined:
@@ -2745,6 +2836,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === loadedWebView else { return }
+        hasPageTranslation = false
         navigationEpoch &+= 1
         let now = Date()
         recentTerminations = recentTerminations.filter { now.timeIntervalSince($0) < 60 } + [now]

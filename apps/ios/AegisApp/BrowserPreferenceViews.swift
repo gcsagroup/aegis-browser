@@ -336,7 +336,7 @@ struct WebsiteDataSettingsView: View {
         let _ = localizationLocale
         List {
             Section {
-                Text("管理普通浏览的 Cookie、缓存和网站存储。清除前会关闭所有普通浏览窗口中的标签，避免页面立即重新写入；收藏、工作区和阅读资料不受影响。")
+                Text(verbatim: interfaceText("清除所选网站的 Cookie、缓存和网站存储，保留打开的标签页、收藏、工作区和阅读资料。页面可能再次写入数据。"))
                     .font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("website-data-description")
                 if browser.profile.isPrivate { Text("请切换到普通浏览后管理持久网站数据。") }

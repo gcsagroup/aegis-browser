@@ -74,6 +74,24 @@ def enum_entries(lines, pattern):
 
 
 class ContextMenuUmaCompatibilityTests(unittest.TestCase):
+    def test_desktop_image_recognition_has_matching_menu_ids(self):
+        # 菜单分派在取图前会校验通用编号，缺项会直接终止进程。
+        sources = patched_sources(BROWSER / "patches")
+        command = "IDC_CONTENT_CONTEXT_RECOGNIZE_IMAGE"
+        cpp = enum_entries(sources[CPP], re.compile(rf"\{{{command},\s*(\d+)\}},"))
+        self.assertEqual(cpp, {GENERAL: [177], SPECIFIC: [38]})
+        for enum, label in ((GENERAL, command), (SPECIFIC, "Recognize image text")):
+            xml = enum_entries(sources[XML], re.compile(rf'<int value="(\d+)" label="{label}"/>'))
+            self.assertEqual(xml[enum], cpp[enum])
+
+    def test_reading_translation_has_separate_menu_ids(self):
+        sources = patched_sources(BROWSER / "patches")
+        cpp = enum_entries(sources[CPP], re.compile(r"\{aegis::kTranslateInReading,\s*(\d+)\},"))
+        self.assertEqual(cpp, {GENERAL: [178], SPECIFIC: [39]})
+        for enum, label in ((GENERAL, "AegisTranslateInReading"), (SPECIFIC, "Translate page in Reading")):
+            xml = enum_entries(sources[XML], re.compile(rf'<int value="(\d+)" label="{label}"/>'))
+            self.assertEqual(xml[enum], cpp[enum])
+
     def test_metadata_preserves_each_enum_and_matches_cpp(self):
         cpp_row = re.compile(rf"\{{{COMMAND},\s*(\d+)\}},")
         for platform in ("patches", "patches-android"):

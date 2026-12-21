@@ -1,0 +1,111 @@
+import Foundation
+import WebKit
+
+/// 原文与节点的对应关系仅保存在当前文档的独立脚本环境里。
+public struct PageTranslation: Sendable {
+    public let segments: [String]
+    fileprivate let id: String
+    fileprivate let tab: UUID
+    fileprivate let url: URL
+    fileprivate let epoch: UInt64
+    fileprivate let generation: UInt64
+
+    @MainActor fileprivate static let world = WKContentWorld.world(name: "AegisPageTranslation")
+    fileprivate static let capture = #"""
+    if (location.href !== expectedURL || !document.body || globalThis.restorePage) return {changed:true};
+    const sensitive = () => document.querySelector(
+        'input[type=password],input[autocomplete~="cc-number" i],input[autocomplete~="one-time-code" i]');
+    if (sensitive()) return {sensitive:true};
+    const readable = element => {
+        if (!element || element.isContentEditable ||
+            element.closest('script,style,template,noscript,iframe,object,canvas,svg,math,form,input,textarea,select,option,button,code,pre,' +
+                '[contenteditable],[role=textbox],[role=searchbox],[role=combobox],[translate=no i],.notranslate,[hidden],[inert],[aria-hidden=true]')) return false;
+        for (let e = element; e; e = e.parentElement) {
+            const style = getComputedStyle(e);
+            if (style.display === 'none' || style.visibility !== 'visible' ||
+                style.opacity === '0' || style.contentVisibility === 'hidden') return false;
+        }
+        return true;
+    };
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const segments = [], rows = [];
+    let length = 0, node;
+    while ((node = walker.nextNode())) {
+        const original = node.data;
+        const text = original.trim().replace(/\s+/g, ' ');
+        if (!text || !readable(node.parentElement)) continue;
+        length += text.length + (segments.length ? 1 : 0);
+        if (length > 24000 || rows.length >= 1200) return {tooLarge:true};
+        segments.push(text);
+        rows.push({node, parent:node.parentElement, original});
+    }
+    if (!rows.length) return {segments:[]};
+    const intact = row => row.node.isConnected && row.node.ownerDocument === document &&
+        row.node.parentElement === row.parent && readable(row.parent);
+    const restore = () => {
+        for (const row of rows) {
+            if (intact(row) && row.node.data === row.translated) row.node.data = row.original;
+        }
+        delete globalThis.restorePage;
+        removeEventListener('pagehide', restore);
+    };
+    globalThis.pageDraft = {id, run(translations) {
+        if (location.href !== expectedURL || sensitive() ||
+            rows.some(row => !intact(row) || row.node.data !== row.original)) return false;
+        if (!translations) return true;
+        if (translations.length !== rows.length) return false;
+        rows.forEach((row, index) => {
+            const source = row.original;
+            row.translated = source.slice(0, source.length - source.trimStart().length) +
+                translations[index] + source.slice(source.trimEnd().length);
+            row.node.data = row.translated;
+        });
+        delete globalThis.pageDraft;
+        globalThis.restorePage = restore;
+        addEventListener('pagehide', restore, {once:true});
+        return true;
+    }};
+    return {segments};
+    """#
+}
+
+extension BrowserTab {
+    public func pageTranslation(privateReadConfirmed: Bool = false) async throws -> PageTranslation {
+        guard (!profile.isPrivate || privateReadConfirmed), let url, ["http", "https"].contains(url.scheme ?? ""),
+              isResident, !isDisposed, !isLoading, protectionIncident == nil, loadingError == nil,
+              !hasPageTranslation, webView.url == url else { throw PageSnapshotError.unavailable }
+        let epoch = navigationEpoch, generation = webViewGeneration, id = UUID().uuidString
+        let value = try await webView.callAsyncJavaScript(PageTranslation.capture,
+            arguments: ["expectedURL": url.absoluteString, "id": id], in: nil, contentWorld: PageTranslation.world)
+        try Task.checkCancellation()
+        guard navigationEpoch == epoch, webViewGeneration == generation, self.url == url, !isLoading,
+              let result = value as? [String: Any], result["changed"] == nil else { throw PageSnapshotError.changed }
+        guard result["sensitive"] == nil else { throw PageSnapshotError.sensitive }
+        guard result["tooLarge"] == nil else { throw PageSnapshotError.tooLarge }
+        guard let segments = result["segments"] as? [String], !segments.isEmpty else { throw PageSnapshotError.unavailable }
+        return PageTranslation(segments: segments, id: id, tab: instanceID, url: url, epoch: epoch, generation: generation)
+    }
+
+    /// 发送前和写回前都重新核对。仅修改原文本节点，模型输出永远不作为 HTML 或脚本执行。
+    public func checkPageTranslation(_ page: PageTranslation, applying translations: [String]? = nil) async throws {
+        try Task.checkCancellation()
+        guard !isDisposed, isResident, instanceID == page.tab, webViewGeneration == page.generation,
+              !isLoading, navigationEpoch == page.epoch, url == page.url, webView.url == page.url,
+              protectionIncident == nil, loadingError == nil else { throw PageSnapshotError.changed }
+        let result = try await webView.callAsyncJavaScript(
+            "const draft = globalThis.pageDraft; return draft?.id === id && draft.run(translations);",
+            arguments: ["id": page.id, "translations": translations as Any? ?? NSNull()],
+            in: nil, contentWorld: PageTranslation.world)
+        guard result as? Bool == true, webViewGeneration == page.generation, navigationEpoch == page.epoch,
+              !isDisposed, url == page.url else { throw PageSnapshotError.changed }
+        if translations != nil { hasPageTranslation = true }
+    }
+
+    public func restorePageTranslation() async throws {
+        guard hasPageTranslation, !isDisposed, isResident, !isLoading else { throw PageSnapshotError.changed }
+        let generation = webViewGeneration, epoch = navigationEpoch
+        _ = try await webView.callAsyncJavaScript("globalThis.restorePage?.(); return true;", arguments: [:],
+                                                  in: nil, contentWorld: PageTranslation.world)
+        if generation == webViewGeneration, navigationEpoch == epoch { hasPageTranslation = false }
+    }
+}

@@ -599,6 +599,9 @@ final class AccessNavigationRecoveryTests: XCTestCase {
 
     func testExpiredOldNavigationCannotStopOrFailItsReplacement() async throws {
         let tab = makeTab()
+        // 先完成首次内容规则准备，避免把冷启动耗时计入等待旧导航的时间。
+        tab.stop()
+        try await tab.prepareContentRulesForTests()
         tab.load(URLRequest(url: URL(string: "https://192.0.2.1/old")!))
         await waitUntil { tab.currentNavigationForTests != nil }
         let old = try XCTUnwrap(tab.currentNavigationForTests)

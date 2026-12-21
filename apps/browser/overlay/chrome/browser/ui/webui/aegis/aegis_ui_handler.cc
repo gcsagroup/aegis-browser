@@ -85,7 +85,6 @@ constexpr base::TimeDelta kMetalinkRequestTtl = base::Minutes(1);
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 constexpr base::TimeDelta kTorrentRequestTtl = base::Minutes(1);
 constexpr size_t kMaxTorrentBytes = 4 * 1024 * 1024;
-constexpr size_t kMaxMagnetBytes = 16 * 1024;
 constexpr size_t kMaxTorrentFiles = 2048;
 
 #endif
@@ -836,7 +835,16 @@ void AegisUIHandler::OnAegisStateChanged() {
 void AegisUIHandler::HandleGetStatus(const base::ListValue& args) {
   AllowJavascript();
   const base::Value& callback_id = args[0];
-  ResolveJavascriptCallback(callback_id, BuildStatus());
+  auto status = BuildStatus();
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  if (status.FindBool("torrentSupported").value_or(false)) {
+    auto magnet = aegis::TakeMagnetPreview(*web_ui()->GetWebContents());
+    if (!magnet.empty()) {
+      status.Set("magnetPreview", std::move(magnet));
+    }
+  }
+#endif
+  ResolveJavascriptCallback(callback_id, status);
 }
 
 #if BUILDFLAG(IS_MAC)
@@ -2068,7 +2076,7 @@ void AegisUIHandler::HandleParseMagnet(const base::ListValue& args) {
   pending_torrent_.reset();
   const std::string& magnet_uri = args[1].GetString();
   base::DictValue failure;
-  if (magnet_uri.empty() || magnet_uri.size() > kMaxMagnetBytes) {
+  if (magnet_uri.empty() || magnet_uri.size() > aegis::kMaxMagnetPreviewBytes) {
     failure.Set("ok", false);
     failure.Set("error", "magnet link is invalid or too large");
     ResolveJavascriptCallback(args[0], failure);

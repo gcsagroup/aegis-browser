@@ -49,7 +49,9 @@ for (const [current, expected] of [['zh-CN', '简体'], ['zh-TW', '繁體'], ['z
   locale = current; assert.equal(exports.packText('简体', 'English', '繁體'), expected);
 }
 locale = 'zh-CN';
-const root = document.getElementById('packs'), manager = new exports.LanguagePacks(root);
+let readyRoutes = new Set();
+const root = document.getElementById('packs');
+const manager = new exports.LanguagePacks(root, routes => { readyRoutes = routes; });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const button = (text, area = root) => [...area.querySelectorAll('button')].find(node => node.textContent === text);
 const row = id => root.querySelector(`[data-pack="${id}"]`);
@@ -74,6 +76,9 @@ assert.match(row('en-fr').textContent, /已取消/);
 button('重试下载', row('en-fr')).click(); await flush();
 operation.resolve({ready: true}); await flush();
 assert.match(row('en-fr').textContent, /可用/);
+assert.ok(readyRoutes.has('en-fr'));
+assert.ok(!readyRoutes.has('fr-en'));
+assert.ok(!readyRoutes.has('zh-fr'), '只安装第二段还不能中转');
 assert.equal(button('移除', row('en-fr')).disabled, false);
 button('移除', row('en-fr')).click(); await flush();
 assert.equal(operation.request.op, 'remove'); operation.reject(Error('storage_unavailable')); await flush();
@@ -89,5 +94,16 @@ assert.equal(root.querySelectorAll('input:checked').length, 2);
 const select = document.getElementById('direction'); await manager.fillDirections(select, '한국어 문장입니다.');
 assert.equal(select.value, 'ko-zh');
 assert.equal(select.options.length, 24);
+const freshDirection = async (source, selected = '') => {
+  const menu = document.createElement('select');
+  document.body.append(menu);
+  await manager.fillDirections(menu, source, selected);
+  return menu.value;
+};
+assert.equal(await freshDirection('云杉步道观察记录'), 'zh-en', '常用目标和原文都是中文时先建议中译英');
+assert.equal(await freshDirection('日本語の文章です。'), 'ja-en', '日译中不可用时保留原文语种');
+assert.equal(await freshDirection('云杉步道观察记录', 'zh-fr'), 'zh-fr', '优先保留手动选择的方向');
+assert.equal(await freshDirection('River Walk'), 'en-zh');
+
 assert.notEqual(clients[0], clients[1], '安装与读取状态使用独立任务实例');
 console.log('语言目录和真实 DOM 回归通过：24 个方向、读取失败重试、双向队列、取消、更新回退、移除失败与方向定位。');

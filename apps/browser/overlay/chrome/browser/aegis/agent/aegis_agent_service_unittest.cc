@@ -3502,6 +3502,7 @@ TEST_F(AegisAgentServiceTest, ManualTakeoverRejectsUnsolicitedFinalPolicyReceipt
 
 class MonitorSnapshotPage : public aegis_agent::mojom::Page {
  public:
+  void OnPageTranslation(bool) override {}
   void OnSnapshotChanged(aegis_agent::mojom::TaskSnapshotPtr snapshot) override {
     snapshots.push_back(std::move(snapshot));
   }

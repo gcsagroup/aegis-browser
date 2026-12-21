@@ -19,6 +19,60 @@ final class AegisUITests: XCTestCase {
         attachScreenshot("德语 BT 直连确认", app)
     }
 
+    func testStoppingProvisionalFormKeepsDraftAndVisibleAddress() {
+        let app = launchApp()
+        let original = "http://127.0.0.1:8768/stop-form"
+        navigate(app, to: original)
+        let field = app.webViews.textFields["草稿内容"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("KeepDraft")
+        app.webViews.buttons["提交慢请求"].firstMatch.tap()
+        let stop = app.buttons["停止加载"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        XCTAssertTrue(app.buttons["刷新"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "KeepDraft")
+        let address = app.textFields["address-field"]
+        address.tap()
+        XCTAssertEqual(address.value as? String, original)
+        attachScreenshot("停止提交后仍显示原表单与地址", app)
+    }
+
+    func testBlankGetFormRequiresRealSubmitButton() {
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:8768/blank-form")
+        let submit = app.webViews.buttons["确认提交"].firstMatch
+        XCTAssertTrue(submit.waitForExistence(timeout: 8))
+        let result = app.webViews.staticTexts["原表单已送达"].firstMatch
+        XCTAssertFalse(result.waitForExistence(timeout: 1))
+        for label in ["脚本提交", "改写地址", "提交正文", "脚本开窗"] {
+            app.webViews.buttons[label].firstMatch.tap()
+            XCTAssertFalse(submit.waitForNonExistence(timeout: 1), label)
+        }
+        attachScreenshot("默认阻止脚本和未核对的表单开窗", app)
+        submit.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        attachScreenshot("真实提交在新标签保留表单参数", app)
+    }
+
+    func testTorrentPreviewRequiresRealPageLinkTap() {
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:8768/magnet-click")
+        XCTAssertTrue(app.webViews.staticTexts["已执行脚本点击"].firstMatch.waitForExistence(timeout: 8))
+        let preview = app.staticTexts["torrent-preview"]
+        XCTAssertFalse(preview.waitForExistence(timeout: 2))
+        let link = app.webViews.links["点按预览"].firstMatch
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.label, "preview-only")
+        XCTAssertFalse(app.buttons["torrent-pause-resume"].exists)
+        attachScreenshot("脚本点击被拦截后手动打开磁力预览", app)
+        app.buttons["torrent-dismiss-preview"].tap()
+        XCTAssertTrue(app.buttons["torrent-import"].waitForExistence(timeout: 5))
+    }
+
     func testTorrentMagnetRequiresConfirmation() {
         let app = launchApp()
         navigate(app, to: "magnet:?xt=urn:btih:8616a0d248d19638723956359d3b7a0edaaeb966&dn=aegis-test.txt")
@@ -161,10 +215,12 @@ final class AegisUITests: XCTestCase {
         safari.open(try webAppFixtureURL())
         XCTAssertTrue(safari.webViews.staticTexts["PWA_INSTALL_LANDING"].waitForExistence(timeout: 15))
         let share = safari.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Share", "分享", "共享"])).firstMatch
-        if !share.isHittable {
+        if !share.exists || !share.isHittable {
             let more = safari.buttons["MoreMenuButton"]
             XCTAssertTrue(more.waitForExistence(timeout: 5))
             more.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            // 首次启动时，第一次点按可能只关闭 Safari 的菜单提示。
+            if !share.waitForExistence(timeout: 3), more.isHittable { more.tap() }
         }
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         share.tap()
@@ -208,10 +264,16 @@ final class AegisUITests: XCTestCase {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         let icon = home.icons["Aegis PWA QA"].firstMatch
-        for _ in 0..<6 where !icon.isHittable { home.swipeLeft() }
-        XCTAssertTrue(icon.isHittable)
+        // SpringBoard 翻页时会提前列出屏幕外的图标，此时查询可点击性可能报无效落点。
+        for _ in 0..<6 {
+            if icon.waitForExistence(timeout: 2), !icon.frame.isEmpty, home.frame.contains(icon.frame) { break }
+            home.swipeLeft()
+        }
+        guard icon.exists, !icon.frame.isEmpty, home.frame.contains(icon.frame) else {
+            return XCTFail("主屏幕未找到刚添加的网页应用图标")
+        }
         attachScreenshot("主屏幕上的测试网页应用", home)
-        icon.tap()
+        icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let webApp = XCUIApplication(bundleIdentifier: "com.apple.webapp")
         XCTAssertTrue(webApp.staticTexts["PWA_START_READBACK"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(webApp.staticTexts["PWA_STANDALONE"].firstMatch.exists)
@@ -266,6 +328,8 @@ final class AegisUITests: XCTestCase {
         let text = app.descendants(matching: .any)["webpage-ocr-result"]
         XCTAssertTrue(text.waitForExistence(timeout: 12))
         XCTAssertTrue(text.label.contains("E1024"))
+        XCTAssertNil(text.label.range(of: #"\p{Han}\p{Zs}+\p{Han}"#, options: .regularExpression))
+        attachScreenshot("本机图片识字", app)
         app.buttons["复制全部文字"].tap()
         XCTAssertTrue(app.staticTexts["已复制"].exists)
         if environment["AEGIS_OCR_TEST_URL"] != nil {
@@ -283,6 +347,9 @@ final class AegisUITests: XCTestCase {
             left.press(forDuration: 0.05, thenDragTo: right)
             XCTAssertTrue(app.buttons["恢复整张"].exists)
             app.buttons["webpage-crop"].tap()
+            XCTAssertTrue(text.waitForNonExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["webpage-ocr-remote"].isHittable)
+            attachScreenshot("裁剪后清除旧结果并保留服务入口", app)
             app.buttons["webpage-ocr-remote"].tap()
             app.buttons["webpage-ocr-send"].tap()
             let done = app.staticTexts["webpage-capture-status"]
@@ -290,6 +357,8 @@ final class AegisUITests: XCTestCase {
             XCTAssertEqual(done.label, "已用服务器识别")
             XCTAssertTrue(text.label.contains("5729"))
             XCTAssertFalse(text.label.contains("E1024"))
+            XCTAssertNil(text.label.range(of: #"\p{Han}\p{Zs}+\p{Han}"#, options: .regularExpression))
+            attachScreenshot("只识别裁剪后的首行", app)
         }
     }
 
@@ -998,6 +1067,78 @@ final class AegisUITests: XCTestCase {
         attachScreenshot("备用镜像实际下载完成", app)
     }
 
+    func testParallelDownloadFromSettingsThroughFileVerification() async throws {
+        try await verifyParallelDownload(fromPage: false)
+    }
+
+    func testParallelDownloadFromWebLink() async throws {
+        try await verifyParallelDownload(fromPage: true)
+    }
+
+    private func verifyParallelDownload(fromPage: Bool) async throws {
+        let app = launchApp()
+        let url = "http://127.0.0.1:8768/parallel.bin?case=\(UUID())"
+        let address = app.textFields["download-url"]
+        if fromPage {
+            navigate(app, to: url + "&page=1")
+            let link = app.webViews.links["下载分段测试文件"].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 8))
+            link.tap()
+            XCTAssertTrue(address.waitForExistence(timeout: 8))
+            XCTAssertEqual(address.value as? String, url)
+            attachScreenshot("网页下载链接自动带入地址", app)
+        } else {
+            tapBrowserButton("downloads-button", in: app)
+        }
+        let storage = app.buttons["下载设置与存储"]
+        XCTAssertTrue(scrollUntilVisible(storage, in: app))
+        storage.tap()
+        let parallel = app.switches["download-parallel-ranges"]
+        XCTAssertTrue(scrollPortableControl(parallel, in: app, shortScroll: true))
+        if parallel.value as? String != "1" { tapPortableSwitch(parallel) }
+        XCTAssertEqual(parallel.value as? String, "1")
+        let container = app.collectionViews.firstMatch
+        for _ in 0..<5 where !address.isHittable {
+            if container.exists { container.swipeDown() } else { app.swipeDown() }
+        }
+        if !fromPage {
+            address.tap()
+            address.clearAndType(url)
+        }
+        let hash = app.textFields["download-hash"]
+        hash.tap()
+        hash.clearAndType("98b48b174dd06be469e22e56c8e22d219955198ca094e1f6281fe046ee1c5c76")
+        app.buttons["start-download"].tap()
+        XCTAssertTrue(scrollUntilVisible(app.staticTexts["与预期 SHA-256 一致。"].firstMatch, in: app))
+        attachScreenshot("单文件分段接收后哈希校验一致", app)
+        let (data, _) = try await URLSession.shared.data(from: URL(string: url + "&stats=1")!)
+        let stats = try JSONDecoder().decode([String: Int].self, from: data)
+        print("界面新建下载并完成校验 统计=\(stats)")
+        XCTAssertGreaterThan(try XCTUnwrap(stats["peak"]), 1)
+        XCTAssertEqual(stats["parts"], 4)
+        XCTAssertEqual(stats["full"], 0)
+    }
+
+    func testDownloadIntegrityOpensWithoutSelectingRecord() {
+        let app = launchApp()
+        tapBrowserButton("downloads-button", in: app)
+        let address = app.textFields["download-url"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap()
+        address.clearAndType("http://127.0.0.1:8768/test.txt")
+        app.buttons["start-download"].tap()
+        let disclosure = app.buttons["download-integrity"].firstMatch
+        XCTAssertTrue(scrollUntilVisible(disclosure, in: app))
+        disclosure.tap()
+        let hash = app.staticTexts["2a725e626fb550a571dfd4de6ee5456219d217c4c475e8bb5ccfb51846a44675"]
+        XCTAssertTrue(hash.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["manage-selected-downloads"].exists)
+        attachScreenshot("下载摘要展开且未选中记录", app)
+        disclosure.tap()
+        XCTAssertTrue(hash.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["manage-selected-downloads"].exists)
+    }
+
     func testRealDownloadCompletesWithHash() {
         let app = launchApp()
         app.buttons["browser-more"].tap()
@@ -1411,7 +1552,8 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(url.waitForExistence(timeout: 5)); url.tap(); url.typeText("http://127.0.0.1:8768/test.txt")
         app.buttons["start-download"].tap()
         let preview = app.buttons["preview-download-file"].firstMatch
-        XCTAssertTrue(scrollUntilVisible(preview, in: app))
+        // 底部搜索栏可能遮住文件预览按钮，系统此时仍会报告可以点击。
+        XCTAssertTrue(scrollPortableControl(preview, in: app))
         preview.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
         // 使用截图识别核对实际展示的合成文件内容。
@@ -1690,20 +1832,20 @@ final class AegisUITests: XCTestCase {
     private func browserButtonPredicate(_ identifier: String) -> NSPredicate {
         let labels = ["reading-library-button": ["阅读库"], "open-browser-settings": ["设置"],
                       "agent-button": ["AI 助手"], "data-button": ["资料"], "downloads-button": ["下载"],
-                      "profile-menu": ["普通", "私密"], "page-actions": ["页面操作"],
-                      "toggle-bookmark": ["添加收藏", "移除收藏"]]
+                      "profile-menu": ["普通", "私密"], "page-actions": ["页面操作"], "translate-page": ["翻译网页"],
+                      "restore-page-translation": ["还原原文"], "toggle-bookmark": ["添加收藏", "移除收藏"]]
         guard let labels = labels[identifier] else { return NSPredicate(format: "identifier == %@", identifier) }
         return NSPredicate(format: "identifier == %@ OR label IN %@", identifier, labels)
     }
 
-    private func tapBrowserButton(_ identifier: String, in app: XCUIApplication) {
+    private func tapBrowserButton(_ identifier: String, in app: XCUIApplication, timeout: TimeInterval = 5) {
         let button = browserButton(identifier, in: app)
         if !button.exists || !button.isHittable {
-            tapVisibleBrowserControl(NSPredicate(format: "identifier == %@", "browser-more"), in: app, timeout: 8)
+            tapVisibleBrowserControl(NSPredicate(format: "identifier == %@", "browser-more"), in: app, timeout: max(8, timeout))
         }
         let parentAction = app.buttons["新建标签页"]
         let leavesParentMenu = parentAction.exists && parentAction.isHittable
-        tapVisibleBrowserControl(browserButtonPredicate(identifier), in: app)
+        tapVisibleBrowserControl(browserButtonPredicate(identifier), in: app, timeout: timeout)
         if leavesParentMenu {
             let exited = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 !parentAction.exists || !parentAction.isHittable
@@ -1711,8 +1853,11 @@ final class AegisUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [exited], timeout: 5), .completed)
         }
     }
+}
 
-    private func tapVisibleBrowserControl(_ predicate: NSPredicate, in app: XCUIApplication,
+extension XCTestCase {
+    @MainActor
+    func tapVisibleBrowserControl(_ predicate: NSPredicate, in app: XCUIApplication,
                                           timeout: TimeInterval = 5, ready: @escaping () -> Bool = { true }) {
         // 每轮只读取一份原生快照，避免逐个查询祖先节点耗尽等待时限。
         // 菜单可暴露重复的虚拟节点；仍须确认同一个、完整可见且稳定的点击区域。
@@ -1772,7 +1917,9 @@ final class AegisUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: settledFrame.midX - appFrame.minX, dy: settledFrame.midY - appFrame.minY)).tap()
     }
+}
 
+extension AegisUITests {
     private func enterPrivateBrowsing(in app: XCUIApplication) {
         tapBrowserButton("profile-menu", in: app)
         let mainMenuAction = app.buttons["新建标签页"]
@@ -1819,8 +1966,9 @@ final class AegisUITests: XCTestCase {
         let engine = app.buttons["search-engine-picker"]
         XCTAssertTrue(engine.waitForExistence(timeout: 5))
         XCTAssertTrue(engine.label.contains("Bing"))
-        XCTAssertTrue(scrollPortableControl(desktop, in: app, shortScroll: true))
-        XCTAssertEqual(desktop.value as? String, "1")
+        let restoredDesktop = app.switches["desktop-default-toggle"]
+        XCTAssertTrue(scrollPortableControl(restoredDesktop, in: app, shortScroll: UIDevice.current.userInterfaceIdiom == .pad))
+        XCTAssertEqual(restoredDesktop.value as? String, "1")
         closeSettings(app)
         tapBrowserButton("downloads-button", in: app)
         let storage = app.buttons["下载设置与存储"]
@@ -1874,6 +2022,182 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(app.buttons["search-engine-picker"].label.contains("DuckDuckGo"))
         attachScreenshot("预置搜索引擎恢复", app)
         saveSettings()
+    }
+
+    private func choosePageTranslation(_ method: String, in app: XCUIApplication) {
+        tapBrowserButton("open-browser-settings", in: app)
+        let reading = app.buttons["aegis-reading-settings"]
+        XCTAssertTrue(scrollUntilVisible(reading, in: app)); reading.tap()
+        let picker = app.buttons["page-translation-default"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 6))
+        picker.tap()
+        app.buttons[method].firstMatch.tap()
+        attachScreenshot("选定" + method + "为默认方式", app)
+        closeSettings(app)
+    }
+
+    func testPageTranslationInPlaceRestoresAndRemembersDefault() async throws {
+        let app = launchApp()
+        configurePortableModel(app)
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        let url = "http://127.0.0.1:8768/article?case=" + marker + "&variant=inline"
+        navigate(app, to: url)
+        let original = app.webViews.staticTexts["城市绿地观察"]
+        XCTAssertTrue(original.waitForExistence(timeout: 12))
+        tapBrowserButton("translate-page", in: app)
+        app.buttons["原网页翻译"].firstMatch.tap()
+        let confirm = app.buttons["page-confirm-translation"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        let preview = app.staticTexts["page-translation-payload"]
+        XCTAssertTrue(preview.label.contains(marker))
+        XCTAssertFalse(preview.label.contains("private form text"))
+        XCTAssertFalse(preview.label.contains("请保留本段原文"))
+        XCTAssertFalse(preview.label.contains("明确禁译段落"))
+        attachScreenshot("原网页翻译发送范围", app)
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 8))
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+
+        choosePageTranslation("原网页翻译", in: app)
+        app.terminate()
+        app.launchArguments += ["--ui-testing-preferences-keep"]
+        app.launch()
+        navigate(app, to: url)
+        XCTAssertTrue(original.waitForExistence(timeout: 12))
+        tapBrowserButton("translate-page", in: app)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        confirm.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Urban green space survey"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.webViews.staticTexts["Qinglin Park covers 12 hectares."].exists)
+        XCTAssertTrue(app.webViews.links["Open second source"].exists)
+        XCTAssertTrue(app.webViews.staticTexts["请保留本段原文"].exists)
+        XCTAssertTrue(app.webViews.staticTexts["明确禁译段落"].exists)
+        XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "private form text")
+        XCTAssertFalse(original.exists)
+        try await assertFixtureRequests(marker, model: 1, download: 0)
+        attachScreenshot("同一原网页上的译文和链接", app)
+        tapBrowserButton("restore-page-translation", in: app)
+        XCTAssertTrue(original.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "private form text")
+        attachScreenshot("原网页还原后", app)
+        app.webViews.links["打开第二篇来源"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["绿地改造补充说明"].waitForExistence(timeout: 8))
+        try await assertFixtureRequests(marker, model: 1, download: 0)
+    }
+
+    func testPageTranslationDefaultSwitchesBetweenReaderAssistantAndAsk() async throws {
+        let app = launchApp()
+        configurePortableModel(app)
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        let url = "http://127.0.0.1:8768/article?case=" + marker
+        navigate(app, to: url)
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
+        choosePageTranslation("阅读翻译", in: app)
+        tapBrowserButton("translate-page", in: app)
+        XCTAssertTrue(app.buttons["reading-translate"].waitForExistence(timeout: 8))
+        app.buttons["reading-editor-done"].tap()
+        choosePageTranslation("AI 助手", in: app)
+        tapBrowserButton("translate-page", in: app)
+        let goal = app.descendants(matching: .any)["assistant-goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        XCTAssertTrue((goal.value as? String)?.contains("完整翻译为简体中文") == true)
+        app.navigationBars.buttons["完成"].firstMatch.tap()
+        choosePageTranslation("每次询问", in: app)
+        tapBrowserButton("translate-page", in: app)
+        XCTAssertTrue(app.buttons["原网页翻译"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["阅读翻译"].firstMatch.exists)
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        attachScreenshot("切换后恢复每次询问", app)
+    }
+
+    func testPageTranslationLongPageAndOversizeProtection() async throws {
+        let app = launchApp()
+        configurePortableModel(app)
+        navigate(app, to: "http://127.0.0.1:8768/long-article")
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
+        // 长页的完整辅助功能快照耗时较长，留出核对两次菜单位置的时间。
+        tapBrowserButton("translate-page", in: app, timeout: 15)
+        app.buttons["原网页翻译"].firstMatch.tap()
+        let confirm = app.buttons["page-confirm-translation"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertTrue(confirm.isHittable)
+        confirm.tap()
+        XCTAssertTrue(app.webViews.staticTexts["Urban green space survey"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.webViews.staticTexts["Long article test."].firstMatch.exists)
+        attachScreenshot("长网页原位翻译", app)
+        tapBrowserButton("restore-page-translation", in: app, timeout: 15)
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 8))
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        navigate(app, to: "http://127.0.0.1:8768/article?case=" + marker + "&variant=overflow")
+        XCTAssertTrue(app.webViews.staticTexts[marker].waitForExistence(timeout: 12))
+        tapBrowserButton("translate-page", in: app, timeout: 15)
+        app.buttons["原网页翻译"].firstMatch.tap()
+        XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "内容过多")).firstMatch.exists)
+        XCTAssertFalse(confirm.exists)
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        attachScreenshot("超出上限不发送", app)
+    }
+
+    func testPageTranslationUsesReaderOrAssistantAfterUserChoice() async throws {
+        let app = launchApp()
+        configurePortableModel(app)
+        let marker = "AEGISPRIVATE_" + UUID().uuidString
+        navigate(app, to: "http://127.0.0.1:8768/article?case=" + marker)
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
+        tapBrowserButton("translate-page", in: app)
+        attachScreenshot("网页翻译方式", app)
+        app.buttons["阅读翻译"].firstMatch.tap()
+        let action = app.buttons["reading-translate"]
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        XCTAssertTrue(action.isHittable)
+        XCTAssertFalse(app.buttons["reading-confirm-translation"].exists)
+        action.tap()
+        let confirm = app.buttons["reading-confirm-translation"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["reading-translation-payload"].label.contains(marker))
+        XCTAssertFalse(app.staticTexts["reading-translation-payload"].label.contains("private form text"))
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        try await assertFixtureRequests(marker, model: 0, download: 0)
+        action.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let translation = app.staticTexts["reading-translation"]
+        XCTAssertTrue(translation.waitForExistence(timeout: 12))
+        XCTAssertTrue(translation.label.contains("12 hectares"))
+        try await assertFixtureRequests(marker, model: 1, download: 0)
+        attachScreenshot("网页阅读翻译", app)
+        app.buttons["reading-editor-done"].tap()
+        tapBrowserButton("translate-page", in: app)
+        app.buttons["AI 助手"].firstMatch.tap()
+        let goal = app.descendants(matching: .any)["assistant-goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        XCTAssertTrue((goal.value as? String)?.contains("完整翻译为简体中文") == true)
+        try await assertFixtureRequests(marker, model: 1, download: 0)
+        attachScreenshot("网页助手翻译草稿", app)
+    }
+
+    func testReadingTranslationRejectsSensitivePage() {
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:8768/sensitive")
+        XCTAssertTrue(app.webViews.secureTextFields.firstMatch.waitForExistence(timeout: 10))
+        tapBrowserButton("translate-page", in: app)
+        app.buttons["阅读翻译"].firstMatch.tap()
+        XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "登录或支付表单")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["reading-translate"].exists)
+        attachScreenshot("敏感页面禁止翻译", app)
+        app.alerts.buttons["完成"].tap()
+        tapBrowserButton("translate-page", in: app)
+        app.buttons["原网页翻译"].firstMatch.tap()
+        XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "登录或支付表单")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["page-confirm-translation"].exists)
+        attachScreenshot("敏感页面禁止原位翻译", app)
     }
 
     func testPortableReadingTranslationSaveRestartAndArchive() {

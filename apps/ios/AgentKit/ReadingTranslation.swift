@@ -20,3 +20,16 @@ public enum ReadingTranslation {
         return value.translation
     }
 }
+
+extension ReadingTranslation {
+    /// 仅在每一个原文节点都能按顺序取得非空译文时才写回网页。
+    public static func decodeSegments(_ output: String, count: Int) throws -> [String] {
+        guard count > 0, output.utf8.count <= 200_000, let data = output.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              Set(object.keys) == ["translations"], let segments = object["translations"] as? [String],
+              segments.count == count, segments.reduce(0, { $0 + $1.count }) <= 48_000,
+              segments.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+        else { throw ModelClientError.invalidResponse }
+        return segments
+    }
+}

@@ -741,8 +741,9 @@ TEST_F(AegisServiceModelSettingsTest,
                             saved.GetCallback());
   ASSERT_TRUE(saved.Get<0>()) << saved.Get<1>();
 
-  const PageSnapshot public_snapshot =
+  PageSnapshot public_snapshot =
       PublicSnapshot("https://news.example.test/article");
+  public_snapshot.text_sample = "文章 Aegis 🚲";
   base::test::TestFuture<SummarizeResult> remote_future;
   service->SummarizePreparedPage(
       public_snapshot, PreparedFor(public_snapshot), "en-US",
@@ -761,7 +762,9 @@ TEST_F(AegisServiceModelSettingsTest,
   EXPECT_TRUE(remote.model_ready);
   EXPECT_FALSE(remote.stayed_on_device);
   EXPECT_EQ("https://api.openai.com/v1", remote.destination);
-  EXPECT_GT(remote.chars_sent, 0);
+  // 预览和发送回执均只统计正文，中文各占一个 UTF-16 单元，表情占两个。
+  EXPECT_EQ(11, remote.chars_in);
+  EXPECT_EQ(11, remote.chars_sent);
   EXPECT_FALSE(test_url_loader_factory_.IsPending(endpoint.spec()));
 
   const PageSnapshot sensitive_snapshot =

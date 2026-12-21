@@ -1,0 +1,64 @@
+From bc43fbd93735af2927db47f0ab821833dbe3a06b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:53:00 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AD=97=E5=BA=93=E5=AF=B9=E7=A9=BA=E7=99=BD?=
+ =?UTF-8?q?=E5=88=A4=E6=96=AD=E4=B8=8D=E5=90=8C=E4=BB=8D=E6=A0=A1=E5=AF=B9?=
+ =?UTF-8?q?=E5=B7=A6=E5=8F=B3=E5=AD=97=E5=BD=A2=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20514?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/offline_ocr.js      | 9 +++++++--
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 272f61d7097b15488e4268b7d41ca648c89b8cce..724c3d6335f568bd0cab53a56ed297b6d9ddc7b0 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -118,7 +118,7 @@ async function compareScripts(image, data, simplified, traditional) {
+       const end = chars(line.replace(/[^\p{Script=Han}]+$/u, '')).length;
+       if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 ||
+           x + w > bitmap.width || y + h > bitmap.height ||
+-          a.length !== b.length || end !== a.length || base.length > 160 ||
++          base.length > 160 ||
+           h < 16 || h > 200 || w > 8192 || w <= 0 || !/\p{Script=Han}/u.test(line)) return line;
+       canvas.width = w;
+       canvas.height = h;
+@@ -134,11 +134,16 @@ async function compareScripts(image, data, simplified, traditional) {
+         const words = spans(pixels, w, base.length - 1);
+         if (words.length && words[gap][0] - words[gap - 1][1] > h * .8 &&
+             words.every(([start, end]) => end - start > h * .6 && end - start < h * 1.3)) {
++          // 其中一个字库可能已正确略去空白。为它补一个空位后再逐字比较。
++          for (const variant of [a, b]) {
++            if (variant.length === words.length && variant.every(c => /\p{Script=Han}/u.test(c)))
++              variant.splice(gap, 0, '');
++          }
+           boxes = words;
+           boxes.splice(gap, 0, [0, 0]);
+         }
+       }
+-      if (!boxes.length) return line;
++      if (!boxes.length || a.length !== b.length || end !== a.length) return line;
+       const votes = base.map((c, i) => {
+         const [left, right] = boxes[i];
+         if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index ce3205791a2a14fe20869dd2a2bd9968cfea4707..cff340f6f4d92faf851f3e7e95923a24e8620eae 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.513";
+-inline constexpr unsigned kMacInstallSerial = 513;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (513)";
++inline constexpr char kProductVersion[] = "12.0.0.514";
++inline constexpr unsigned kMacInstallSerial = 514;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (514)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -83,6 +83,16 @@ final class WebsiteEnhancementUITests: XCTestCase {
       XCTAssertGreaterThanOrEqual(general.frame.height, 44)
       XCTAssertFalse(app.buttons["system-app-settings"].exists)
       capture(large ? "全局设置-辅助字号" : "全局设置-目录")
+      let expand = app.buttons["expand-general-browser-settings"]
+      XCTAssertTrue(expand.isHittable)
+      expand.tap()
+      let language = app.buttons["tree-language-settings-link"]
+      XCTAssertTrue(language.waitForExistence(timeout: 5))
+      XCTAssertGreaterThanOrEqual(language.frame.minY, general.frame.maxY - 1)
+      XCTAssertGreaterThanOrEqual(language.frame.height, 44)
+      capture(large ? "全局设置-辅助字号展开" : "全局设置-目录展开")
+      expand.tap()
+      XCTAssertTrue(language.waitForNonExistence(timeout: 5))
       general.tap()
       XCTAssertTrue(app.descendants(matching: .any)["search-engine-picker"].waitForExistence(timeout: 5))
       reveal(app.buttons["system-app-settings"], in: app)
@@ -711,43 +721,38 @@ final class WebsiteEnhancementUITests: XCTestCase {
   }
 
   func testBoundAccountQuotaIsVisibleWithoutNodeConfiguration() throws {
-    let env = ProcessInfo.processInfo.environment
-    guard let origin = env["AEGIS_S1_FIXTURE_ORIGIN"], let token = env["AEGIS_S1_FIXTURE_C"] else {
-      throw XCTSkip("Start the controlled simulator account fixture")
+    // 当前流量页使用构建时绑定的订阅。验收包只指向回环 HTTPS 服务，用户无需配置节点。
+    guard ProcessInfo.processInfo.environment["AEGIS_UI_LOCAL_SUBSCRIPTION"] == "1" else {
+      throw XCTSkip("需使用绑定本机合成订阅的专用模拟器构建")
     }
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
     app.launchEnvironment["AEGIS_ACCESS_LOCAL_V2RAY_CONFIG"] = ""
-    app.launchEnvironment["AEGIS_ACCOUNT_SIM_ORIGIN"] = origin
-    app.launchEnvironment["AEGIS_ACCOUNT_SIM_ACTION"] = "bind"
-    app.launchEnvironment["AEGIS_ACCOUNT_SIM_ID"] = "C"
-    app.launchEnvironment["AEGIS_ACCOUNT_SIM_TOKEN"] = token
     app.launch()
-    defer {
-      app.terminate()
-      app.launchEnvironment.removeValue(forKey: "AEGIS_ACCOUNT_SIM_TOKEN")
-      app.launchEnvironment["AEGIS_ACCOUNT_SIM_ACTION"] = "clear"
-      app.launch()
-      app.terminate()
-    }
+    defer { app.terminate() }
     openFixturePageProtection(app)
     XCTAssertFalse(app.staticTexts["VLESS · TCP · REALITY · Vision"].exists)
     openLocationServiceFromWebsite(app)
+    XCTAssertTrue(app.staticTexts["连接由账号自动获取，无需手动配置。"].waitForExistence(timeout: 5))
     let style = ByteCountFormatStyle(allowedUnits: .bytes, spellsOutZero: false, locale: Locale(identifier: "zh_CN"))
     for (key, bytes) in [("quota", 10_000), ("remaining", 9_970), ("uploaded", 10), ("downloaded", 20), ("used", 30)] {
       let metric = app.descendants(matching: .any).matching(identifier: "access-usage-" + key).firstMatch
       XCTAssertTrue(metric.waitForExistence(timeout: 10), key)
       XCTAssertEqual(metric.value as? String, style.format(Int64(bytes)), key)
     }
-    capture("受控账户C额度显示")
+    capture("本机合成订阅的五项流量数据")
   }
 
   private func openLocationServiceFromWebsite(_ app: XCUIApplication) {
     XCTAssertFalse(app.buttons["access-usage-link"].exists)
     app.buttons["website-done"].tap()
     app.buttons["browser-more"].tap()
-    tapMenuItem(labels: ["设置"], in: app)
+    // 菜单顶行可能仅露出一部分，先滚到整行可见再点按。
+    tapVisibleBrowserControl(NSPredicate(format: "identifier == %@ OR label == %@", "open-browser-settings", "设置"), in: app)
+    XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5))
+    tapVisible(app.buttons["network-settings"], app)
     tapVisible(app.buttons["access-usage-link"], app)
+    XCTAssertTrue(app.navigationBars["流量管理"].waitForExistence(timeout: 5))
   }
 
   private func openFixturePageProtection(_ app: XCUIApplication) {

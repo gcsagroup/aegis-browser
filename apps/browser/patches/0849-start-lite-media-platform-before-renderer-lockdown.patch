@@ -1,0 +1,119 @@
+From 7779bf41f12857e169d0a68206374b7186552b93 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:21:24 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=A2=84=E7=83=AD=20Windows=20=E8=BD=BB?=
+ =?UTF-8?q?=E9=87=8F=E5=AA=92=E4=BD=93=E5=B9=B3=E5=8F=B0=EF=BC=8C=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=E6=B2=99=E7=AE=B1=E5=86=85=E7=9A=84=E8=A7=A3=E7=A0=81?=
+ =?UTF-8?q?=E8=83=BD=E5=8A=9B=E6=A3=80=E6=B5=8B=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20503?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/ui/webui/help/aegis_github_update.h  |  6 +++---
+ media/base/win/mf_initializer.cc                 | 16 ++--------------
+ media/base/win/mf_initializer.h                  |  3 ---
+ .../filters/win/media_foundation_h264_decoder.cc | 12 ++++++------
+ 4 files changed, 11 insertions(+), 26 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 3259cb00c0d2eff62fa54365b9a8f7f8820317e1..5b32e6f67c65e7d6820d395194efa2408dfdd154 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.502";
+-inline constexpr unsigned kMacInstallSerial = 502;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (502)";
++inline constexpr char kProductVersion[] = "12.0.0.503";
++inline constexpr unsigned kMacInstallSerial = 503;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (503)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/media/base/win/mf_initializer.cc b/media/base/win/mf_initializer.cc
+index 0177e6c323c771bd47531370563792c39976414e..dcb20425d644ab291a14ad22f3a98c166c55be58 100644
+--- a/media/base/win/mf_initializer.cc
++++ b/media/base/win/mf_initializer.cc
+@@ -101,19 +101,12 @@ class MediaFoundationSession {
+ 
+   bool has_media_foundation() const { return has_media_foundation_; }
+ 
+-  // 渲染进程在启用沙箱前解析已加载系统库的延迟导入。缓存结果，避免降权后
+-  // 再次尝试按路径加载。MFStartup 和所有媒体处理仍在使用时才执行。
+-  static bool PrepareImports() {
+-    static const bool kPrepared = ResolveMediaFoundationDelayloads();
+-    return kPrepared;
+-  }
+-
+  private:
+   friend struct base::StaticMemorySingletonTraits<MediaFoundationSession>;
+ 
+   MediaFoundationSession() {
+     HRESULT hr = E_FAIL;
+-    if (PrepareImports()) {
++    if (ResolveMediaFoundationDelayloads()) {
+       hr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+       has_media_foundation_ = hr == S_OK;
+     }
+@@ -123,7 +116,7 @@ class MediaFoundationSession {
+         << logging::SystemErrorCodeToString(hr);
+   }
+ 
+-  static bool ResolveMediaFoundationDelayloads() {
++  bool ResolveMediaFoundationDelayloads() {
+     // Mitigate the issues caused by loading DLLs on a background thread; see
+     // https://crbug.com/41464781. The DLLs should already be loaded on account
+     // of `LoadMediaFoundationLibraries()`, but it is possible that resolving
+@@ -158,11 +151,6 @@ bool InitializeMediaFoundation() {
+          MediaFoundationSession::GetInstance()->has_media_foundation();
+ }
+ 
+-bool PreloadMediaFoundationForDecoding() {
+-  return LoadMediaFoundationLibraries() &&
+-         MediaFoundationSession::PrepareImports();
+-}
+-
+ bool PreSandboxMediaFoundationInitialization() {
+   // Create the global D3D mutex prior to sandbox startup, thereby ensuring
+   // Intel hardware encoding MFTs will successfully reuse the existing mutex
+diff --git a/media/base/win/mf_initializer.h b/media/base/win/mf_initializer.h
+index 8e6861684513f1b0b6ed8413050da13297c08ea6..89f50730fe4154902cf277ba6a9a036835d313d4 100644
+--- a/media/base/win/mf_initializer.h
++++ b/media/base/win/mf_initializer.h
+@@ -19,9 +19,6 @@ namespace media {
+ // InitializeMediaFoundation() in other processes.
+ MEDIA_EXPORT bool PreSandboxMediaFoundationInitialization();
+ 
+-// 只加载系统媒体库，不创建 GPU 编码器使用的全局互斥量。
+-MEDIA_EXPORT bool PreloadMediaFoundationForDecoding();
+-
+ }  // namespace media
+ 
+ #endif  // MEDIA_BASE_WIN_MF_INITIALIZER_H_
+diff --git a/media/filters/win/media_foundation_h264_decoder.cc b/media/filters/win/media_foundation_h264_decoder.cc
+index 825cab8921206bc7d678302c8c8c4cb94bc46107..3c99ec713815e7d2d3875f6e669ad7e09610e2c6 100644
+--- a/media/filters/win/media_foundation_h264_decoder.cc
++++ b/media/filters/win/media_foundation_h264_decoder.cc
+@@ -238,12 +238,12 @@ class SystemH264Decoder final : public VideoDecoder {
+ }  // namespace
+ 
+ void PreloadSystemH264Decoder() {
+-  // 与系统媒体库一样，只在沙箱启用前加载固定的系统 DLL。解码发生在沙箱内。
+-  if (PreloadMediaFoundationForDecoding()) {
+-    if (auto dll = base::PinSystemLibrary(L"msmpeg2vdec.dll")) {
+-      g_get_class_object = reinterpret_cast<GetClassObject>(
+-          base::GetFunctionPointerFromNativeLibrary(dll, "DllGetClassObject"));
+-    }
++  // 预热固定的系统解码库和轻量媒体平台。此时没有网页或媒体输入，
++  // 不启动网络组件。创建变换、能力探测和所有码流处理均留在沙箱内。
++  auto dll = base::PinSystemLibrary(L"msmpeg2vdec.dll");
++  if (dll && InitializeMediaFoundation()) {
++    g_get_class_object = reinterpret_cast<GetClassObject>(
++        base::GetFunctionPointerFromNativeLibrary(dll, "DllGetClassObject"));
+   }
+ }
+ 

@@ -254,7 +254,8 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
             },
             weak_.GetWeakPtr(), std::move(callback), target, address,
             document),
-        /*disable_local_qwen_thinking=*/kind == "script");
+        kind == "script" ? aegis::ModelProviderClient::ChatPurpose::kScript
+                         : aegis::ModelProviderClient::ChatPurpose::kDefault);
     return;
   }
   if (op == "trial" || op == "menu" || op == "read-page" ||

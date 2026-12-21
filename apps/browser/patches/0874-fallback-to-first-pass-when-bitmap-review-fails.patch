@@ -1,0 +1,54 @@
+From 73b4cafe9659874a3778fac367ed13fafffe2cf2 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:42:15 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BD=8D=E5=9B=BE=E5=A4=8D=E6=A0=B8=E5=87=BA?=
+ =?UTF-8?q?=E9=94=99=E6=97=B6=E4=BF=9D=E7=95=99=E9=A6=96=E8=BD=AE=E6=96=87?=
+ =?UTF-8?q?=E5=AD=97=E5=B9=B6=E9=87=8A=E6=94=BE=E5=9B=BE=E5=83=8F=E8=B5=84?=
+ =?UTF-8?q?=E6=BA=90?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/offline_ocr.js | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 5f0d83caa952668e37c494fef1bee9ff976da403..9783ee248f83fe78dd5169f9a19d395d3293f0c5 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -149,7 +149,6 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
+   const variants = [simplified, traditional].map(s => s.trim().split(/\n+/));
+   if ([rows, ...variants].some(a => a.length !== lines.length)) return data.text;
+   const extra = reduced?.trim().split(/\n+/);
+-  const bitmap = await createImageBitmap(image);
+   const canvas = document.createElement('canvas');
+   const ctx = canvas.getContext('2d', {willReadFrequently: true});
+   const fonts = ['"Microsoft YaHei", "Heiti SC", sans-serif',
+@@ -210,6 +209,7 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
+     });
+   }
+   let row = 0;
++  const bitmap = await createImageBitmap(image);
+   try {
+     return data.text.trim().replace(/[^\n]+/g, line => {
+       const n = row++;
+@@ -306,6 +306,9 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
+         return next;
+       });
+     });
++  } catch {
++    // 某行无法取样时保留完整首轮结果，避免拼入部分复核文字。
++    return data.text;
+   } finally {
+     bitmap.close();
+   }
+@@ -335,6 +338,8 @@ async function checkMixed(worker, image, data) {
+       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+       const small = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+       if (small) results.push((await worker.recognize(small)).data.text);
++    } catch {
++      return data.text;
+     } finally {
+       bitmap.close();
+     }

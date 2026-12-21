@@ -1,0 +1,74 @@
+From 6d61239cf3e0030a89a9179652b14f7712ef6846 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 22:16:58 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20480=20=E6=9E=84=E5=BB=BA=E5=BF=AB?=
+ =?UTF-8?q?=E7=85=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/reading_workspace.ts | 1 +
+ chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc     | 4 ++++
+ chrome/browser/ui/webui/aegis_agent/reading_workspace.cc  | 5 +++++
+ chrome/browser/ui/webui/help/aegis_github_update.h        | 4 ++--
+ 4 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index bf55fb41a11560a6d9354d087adcd9d532bc19ac..ebbe6f675bbf585741d16ed6c8b3b6fe363eec83 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -155,6 +155,7 @@ export class ReadingWorkspace {
+           page_text_unavailable: 'TextUnavailable',
+           translation_unavailable: 'TranslationUnavailable',
+           translation_incomplete: 'TranslationUnavailable',
++          translation_unchanged: 'TranslationUnchanged',
+           library_full_or_invalid: 'Full', invalid_selection: 'Selection',
+           secure_storage_unavailable: 'Storage', stored_library_unreadable: 'Storage',
+         };
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index 5d3bff49a8038e9eb626111df6ba677629805fcb..cf692366eb8a363357157a4971dad80312de6dad 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -234,6 +234,10 @@ void AddStrings(content::WebUIDataSource *source) {
+   add("readingError", "Could not finish. Your edits remain here; refresh and retry.", "未能完成。编辑内容仍保留在这里，请刷新后重试。", "未能完成。編輯內容仍保留在此，請重新整理後重試。");
+   add("readingChanged", "Another window changed the library. Refresh before saving.", "其他窗口已修改资料库，请刷新后再保存。", "其他視窗已修改資料庫，請重新整理後再儲存。");
+   add("readingTextUnavailable", "Text unavailable, page changed, or extraction timed out. Refresh and select again.", "正文不可读、页面已变化或提取超时，请刷新并重新选择。", "正文無法讀取、頁面已變更或提取逾時，請重新整理並重新選取。");
++  add("readingTranslationUnchanged",
++      "The translation matches the original. Check the target language or try another method.",
++      "译文与原文相同，网页未改动。请检查目标语言或更换翻译方式。",
++      "譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。");
+   add("readingTranslationUnavailable", "Translation unavailable: check privacy AI, model settings, permission and source page. Use local translation for PDF.", "无法翻译：请检查隐私 AI、模型设置、发送授权和来源页面。PDF 可使用本机翻译。", "無法翻譯：請檢查隱私 AI、模型設定、傳送授權和來源頁面。PDF 可使用本機翻譯。");
+   add("readingFull", "Storage is full or fields are invalid. Check quote and text limits.", "资料库已满或内容格式不符，请检查引文和长度限制。", "資料庫已滿或內容格式不符，請檢查引文和長度限制。");
+   add("readingSelection", "Select 1–16 tabs to save, exactly 2 to split, or 1 to read.", "暂存需选择 1–16 个标签，分屏需 2 个，读取需 1 个。", "暫存需選取 1–16 個分頁，分割需 2 個，讀取需 1 個。");
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 410396cce6c4929d823a354c81096c6f73456ca7..9c682582e9bbcfee7d9554b64c60a0969d02c82d 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -729,6 +729,11 @@ void AegisReadingWorkspace::ApplyToPage(Callback callback) {
+     Reply(std::move(callback), {}, "tabs_changed");
+     return;
+   }
++  const auto* original = draft_.FindList("paragraphs");
++  if (original && *values == *original) {
++    Reply(std::move(callback), {}, "translation_unchanged");
++    return;
++  }
+   // 标识来自 NewEntry 的 UUID。数组经 JSON 编码，所有译文仅写入 Text.data。
+   const std::string command = "globalThis.aegisPageTranslation?.apply('" +
+       Field(draft_, "id") + "'," + *json + ")";
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 775516317c2a43a1a9ae84b86bde09d1ae5a956d..e37333e396ce47b4bc9afeb188035e95b016be5b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.479";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (479)";
++inline constexpr char kProductVersion[] = "12.0.0.480";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (480)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

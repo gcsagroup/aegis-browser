@@ -14,6 +14,7 @@
 #include "base/logging.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "content/public/browser/storage_partition.h"
 #include "net/base/load_flags.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -96,6 +97,9 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
         callback_(std::move(callback)) {}
   void Start(network::SharedURLLoaderFactory* factory) {
     downloads_->active[job_] = this;
+    // 慢速下载仍有数据时继续接收。整包上限由发起下载的客户端控制。
+    idle_timer_.Start(FROM_HERE, base::Minutes(10), this,
+                      &TranslationDownload::Cancel);
     loader_->DownloadAsStream(factory, this);
   }
   void Cancel() { Finish(false); }
@@ -104,6 +108,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   ~TranslationDownload() override = default;
   void OnDataReceived(std::string_view chunk, base::OnceClosure resume) override {
     if (chunk.size() > size_ - bytes_.size()) { Finish(false); return; }
+    if (!chunk.empty()) idle_timer_.Reset();
     bytes_.append(chunk);
     std::move(resume).Run();
   }
@@ -116,6 +121,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   void OnRetry(base::OnceClosure retry) override { bytes_.clear(); std::move(retry).Run(); }
   void Finish(bool success) {
     scoped_refptr<TranslationDownload> keep_alive(this);
+    idle_timer_.Stop();
     loader_.reset();
     downloads_->active.erase(job_);
     std::move(callback_).Run(success ? base::MakeRefCounted<base::RefCountedString>(std::move(bytes_)) : nullptr);
@@ -124,6 +130,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   std::shared_ptr<TranslationDownloads> downloads_;
   const std::string job_;
   const size_t size_;
+  base::OneShotTimer idle_timer_;
   std::string bytes_;
   content::WebUIDataSource::GotDataCallback callback_;
 };
@@ -173,7 +180,6 @@ void FetchTranslationAsset(scoped_refptr<network::SharedURLLoaderFactory> factor
         policy { cookies_allowed: NO setting: "Only an explicit download action starts a request."
           policy_exception_justification: "Optional user-triggered public asset download." }
       )"));
-  loader->SetTimeoutDuration(base::Minutes(10));
   base::MakeRefCounted<TranslationDownload>(std::move(loader), downloads, job, *size,
       std::move(callback))->Start(factory.get());
 }

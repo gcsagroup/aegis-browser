@@ -30,10 +30,15 @@ class AegisReadingWorkspace {
   using Callback = base::OnceCallback<void(std::string, std::string)>;
   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
   ~AegisReadingWorkspace();
+  void BindPage(content::WeakDocumentPtr document, const GURL& url);
   void Run(const std::string& request, Callback callback);
   static bool ValidateRecords(const base::ListValue& records);
 
  private:
+  void PageCommand(const base::DictValue& request, Callback callback);
+  void PageResult(Callback callback, base::Value value);
+  bool inline_page_ = false;
+  bool page_captured_ = false;
   void Load(base::DictValue request, Callback callback,
             scoped_refptr<os_crypt_async::Encryptor> encryptor);
   void Dispatch(base::DictValue request, Callback callback,

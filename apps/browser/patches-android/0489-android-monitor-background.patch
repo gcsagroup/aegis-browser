@@ -1,0 +1,81 @@
+From 108d15eb052f9f9c40b1b0552728adc76bb8d710 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:58:26 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E7=BC=BA=E5=B0=91=20Glic=20?=
+ =?UTF-8?q?=E6=B5=AE=E5=B1=82=E6=97=B6=E5=85=81=E8=AE=B8=E7=BB=91=E5=AE=9A?=
+ =?UTF-8?q?=E5=B7=B2=E6=8F=90=E4=BA=A4=E7=9A=84=E5=8F=AA=E8=AF=BB=E7=9B=91?=
+ =?UTF-8?q?=E6=8E=A7=E5=90=8E=E5=8F=B0=E7=A9=BA=E7=99=BD=E9=A1=B5=EF=BC=8C?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20467?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../actor/ui/actor_ui_state_manager.cc        | 23 ++++++++++++++++---
+ .../ui/webui/help/aegis_github_update.h       |  4 ++--
+ 2 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
+index cd805a428a70bae3f8ecaffbd798de7e61292827..08b238a10e6ed8e7705d2cb4d462eda628acbc29 100644
+--- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
++++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
+@@ -28,7 +28,10 @@
+ #include "components/actor/public/mojom/actor_types.mojom.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
+ #include "third_party/abseil-cpp/absl/functional/overload.h"
++#include "url/gurl.h"
++#include "url/url_constants.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/actor/actor_tab_strip_tracker_desktop.h"
+@@ -56,6 +59,19 @@ constexpr int kToastShownMax = 2;
+ using tabs::TabInterface;
+ using enum HandoffButtonState::ControlOwnership;
+ 
++// Android 仅为符合 Glic 条件的配置创建标签浮层。Aegis 定时检查在
++// 内部空白标签上绑定只读任务，缺少浮层不表示这个后台标签已关闭。
++bool IsBlankMonitorTab(const ActorTask* task, const TabInterface& tab) {
++  auto* contents = tab.GetContents();
++  return task && task->source_info().type == TaskSourceInfo::Client::kAegis &&
++         task->source_info().id &&
++         task->source_info().id->starts_with("monitor-page-") &&
++         !tab.IsActivated() && !tab.IsVisible() && contents &&
++         !contents->IsBeingDestroyed() &&
++         contents->GetLastCommittedURL() == GURL(url::kAboutBlankURL) &&
++         tab.GetURL() == GURL(url::kAboutBlankURL);
++}
++
+ // TODO(crbug.com/424495020): Hardcoded states; Move this out to it's own file
+ // to be shared with tab controller.
+ constexpr UiTabState kDefaultActorState = {
+@@ -353,9 +369,10 @@ void ActorUiStateManager::OnUiEvent(AsyncUiEvent event,
+               base::BindOnce(&OnUiChangeComplete, std::move(callback))));
+     } else if (const auto* starting = std::get_if<StartingToActOnTab>(&event);
+                starting && update.tab && IsAegisTask(starting->task_id) &&
+-               !base::FeatureList::IsEnabled(features::kGlicActor)) {
+-      // Aegis 有自己的任务界面。Glic 关闭时没有它的标签 UI 控制器，
+-      // 不代表已存在的 Aegis 标签消失；只确认开始绑定，不绕过操作检查。
++               (!base::FeatureList::IsEnabled(features::kGlicActor) ||
++                IsBlankMonitorTab(actor_service_->GetTask(starting->task_id),
++                                  *update.tab))) {
++      // 只确认开始绑定。来源、权限与操作仍由 Aegis 及执行服务逐项检查。
+       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+           FROM_HERE, base::BindOnce(std::move(callback), MakeOkResult()));
+     } else {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 80d81fd3f362bb2fff4df5918d244cc6648f0f86..c338e53c98e4655a5df27dea94f1b3a2ac97188f 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.466";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (466)";
++inline constexpr char kProductVersion[] = "12.0.0.467";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (467)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
