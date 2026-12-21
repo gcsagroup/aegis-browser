@@ -67,7 +67,7 @@
     "eslint-plugin-security-node": "1.1.4",
     "jsdom": "31.0.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.75.0",
+    "typescript-eslint": "8.76.0",
     "yaml": "2.9.1"
   }
 }
