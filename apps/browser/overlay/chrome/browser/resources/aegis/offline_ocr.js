@@ -149,7 +149,6 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
   const variants = [simplified, traditional].map(s => s.trim().split(/\n+/));
   if ([rows, ...variants].some(a => a.length !== lines.length)) return data.text;
   const extra = reduced?.trim().split(/\n+/);
-  const bitmap = await createImageBitmap(image);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   const fonts = ['"Microsoft YaHei", "Heiti SC", sans-serif',
@@ -210,6 +209,7 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
     });
   }
   let row = 0;
+  const bitmap = await createImageBitmap(image);
   try {
     return data.text.trim().replace(/[^\n]+/g, line => {
       const n = row++;
@@ -306,6 +306,9 @@ async function compareScripts(image, data, simplified, traditional, reduced) {
         return next;
       });
     });
+  } catch {
+    // 某行无法取样时保留完整首轮结果，避免拼入部分复核文字。
+    return data.text;
   } finally {
     bitmap.close();
   }
@@ -335,6 +338,8 @@ async function checkMixed(worker, image, data) {
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const small = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       if (small) results.push((await worker.recognize(small)).data.text);
+    } catch {
+      return data.text;
     } finally {
       bitmap.close();
     }

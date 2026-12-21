@@ -260,6 +260,25 @@ test('离线识别失败返回明确空结果并释放 worker', async () => {
   assert.equal(page.terminated(), 1);
 });
 
+test('混合识字在原图或缩图复核失败后保留首轮文字并释放位图', async () => {
+  for (const height of [20, 32]) {
+    const {context} = offline();
+    let draws = 0, closed = 0;
+    context.createImageBitmap = async () => ({width: 64, height, close() { closed++; }});
+    context.document = {createElement: () => ({
+      getContext: () => ({drawImage() { draws++; throw new Error('绘图失败'); }}),
+    })};
+    const worker = {
+      reinitialize: async () => {},
+      recognize: async () => ({data: {text: '复核'}}),
+    };
+    const data = {text: '原文', tsv: '4\t1\t1\t1\t1\t0\t0\t0\t64\t' + height};
+    assert.equal(await context.checkMixed(worker, new Blob(), data), '原文');
+    assert.equal(draws, 1);
+    assert.equal(closed, 1);
+  }
+});
+
 {
   const page = capture();
   vm.runInContext(`addEvents();
