@@ -346,7 +346,7 @@ export async function reviewScriptRiskGreyZone(
   assessment: ScriptRiskAssessment,
   options: ScriptRiskGreyZoneReviewOptions = {},
 ): Promise<ScriptRiskGreyZoneReview> {
-  let uncheckedModelLocation: unknown = null;
+  let uncheckedModelLocation: unknown;
   try {
     uncheckedModelLocation = isRecord(model) ? model.location : null;
   } catch {
@@ -364,7 +364,7 @@ export async function reviewScriptRiskGreyZone(
   }
   const minimumScore = finiteBoundedScore(options.minimumScore ?? 40, 40);
   const maximumScore = finiteBoundedScore(options.maximumScore ?? 84, 84);
-  let activeObservation = false;
+  let activeObservation: boolean;
   try {
     activeObservation =
       assessment.mode === "observe-only" && assessment.status === "active";
@@ -381,7 +381,7 @@ export async function reviewScriptRiskGreyZone(
     return skipped("outside-grey-zone");
   }
 
-  let ready = false;
+  let ready: boolean;
   try {
     ready = await model.ready();
   } catch {

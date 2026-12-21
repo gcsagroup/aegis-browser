@@ -698,7 +698,7 @@ exports.analyzeScriptAst = function () {
       child.once("error", rejectPromise);
       child.once("exit", resolvePromise);
     });
-    let exitCode: number | null = null;
+    let exitCode: number | null;
     try {
       await waitForFile(firstReady);
       await waitForFile(virtualFilenameProbe);
