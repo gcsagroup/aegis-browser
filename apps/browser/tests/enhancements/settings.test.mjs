@@ -34,7 +34,8 @@ function legacy({isMac = false, lang = 'zh-CN'} = {}) {
   };
   const tree = ts.createSourceFile('aegis.ts', read('aegis/aegis.ts').split('// 复用完整设置控件；')[0], ts.ScriptTarget.Latest, true);
   const source = tree.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(tree)).join('\n').split('// 复用完整设置控件；')[0];
-  w.eval(compile(source));
+  // 严格模式的 eval 会把声明留在内部，按脚本在当前页面上下文中执行。
+  vm.runInContext(compile(source), dom.getInternalVMContext());
   return {dom, w, calls, saved};
 }
 
@@ -492,7 +493,7 @@ test('设置模式显示完整助手配置，移除隐藏任务输入焦点，�
     w.ResizeObserver = class {observe() {}};
     w.postMessage = (...args) => messages.push(args);
     w.main = w.document.querySelector('main');
-    w.eval(compile(fn.getText(tree) + '\n' + height.getText(tree)));
+    vm.runInContext(compile(fn.getText(tree) + '\n' + height.getText(tree)), dom.getInternalVMContext());
     w.initializeSettingsPresentation();
     assert.equal(messages.length, 0, '等待首份模型配置后才允许父页面显示');
     w.observeSettingsHeight();

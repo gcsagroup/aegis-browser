@@ -22,7 +22,7 @@ const elements=new Map();const element=id=>{if(!elements.has(id))elements.set(id
 let fail=false;
 const tabs=Array.from({length:11},(_,i)=>({tabId:i+1,title:i===0?'<script>不要执行</script>':'来源'+i,url:'https://fixture.example/'+i}));
 const ctx=vm.createContext({queueMicrotask: globalThis.queueMicrotask,reportSettingsDraft:()=>{},element,document:{createElement:dom,querySelector:()=>dom()},loadTimeData:{getString:key=>key,getBoolean:()=>true},packText:zh=>zh,snapshot:{agentEnabled:true,modelConfigured:true},
- busy:false,researchTabs:[],selectedResearchTabs:new Set(),proxy:{handler:{listResearchTabs:async()=>{
+ activeView:'task',busy:false,researchTabs:[],selectedResearchTabs:new Set(),proxy:{handler:{listResearchTabs:async()=>{
  if(fail)throw new Error('fixture failure');return {tabs,error:''};}}}});
 vm.runInContext(compile,ctx);
 await ctx.refreshResearchTabs();
@@ -77,6 +77,7 @@ Object.assign(ctx, {settingsMode:false,creatingTask:false,selectedTaskId:null,ta
   scheduledTaskStatus:()=>false,maybeAutoRun:()=>{}});
 element('automation-goal').value='';ctx.render(ctx.snapshot);
 assert.equal(element('create-automation-button').disabled,true);
+assert.equal(ctx.activeView,'task');
 sourceRow.children[5].events.click();
 assert.equal(ctx.activeView,'automation');
 assert.equal(element('create-automation-button').disabled,false);

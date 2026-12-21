@@ -2398,7 +2398,7 @@ async function terminateOwnedProcess(
     }
     if (survivors.length === 0) {
       await delay(observationMs);
-      survivors = await tracker.alive();
+      await tracker.alive();
     }
     const childExit = await waitForChildExitState(child);
     survivors = await tracker.alive();
@@ -2796,7 +2796,7 @@ async function runProbeInBrowser(
 
   let browserProcess;
   let processTracker;
-  let processTermination = null;
+  let processTermination;
   let endpoint;
   let result = null;
   let runError = null;

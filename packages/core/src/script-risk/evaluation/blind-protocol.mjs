@@ -218,7 +218,7 @@ export function writeJsonExclusive(outputPath, value) {
       }
     }
     if (error && typeof error === "object" && error.code === "EEXIST") {
-      throw new Error(`refusing to overwrite existing output: ${absolute}`);
+      throw new Error(`refusing to overwrite existing output: ${absolute}`, { cause: error });
     }
     throw error;
   }

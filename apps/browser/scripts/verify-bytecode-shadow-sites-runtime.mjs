@@ -2379,7 +2379,7 @@ async function runSingleMode(
   let pageOutcome = 'not-completed';
   let telemetry = null;
   let telemetryBatchCount = 0;
-  let processSnapshots = [];
+  const processSnapshots = [];
   let documentResponses = [];
   let failureStage = 'global-crash-snapshot';
   let globalCrashBefore = null;
@@ -2789,7 +2789,7 @@ async function runSingleMode(
   };
   diagnosticAccumulator.clear();
   documentResponses = [];
-  processSnapshots = [];
+  processSnapshots.length = 0;
 
   if (!cleanup.verified) {
     failureStage = 'cleanup';
@@ -4921,7 +4921,6 @@ async function runLive(options, manifestEvidence) {
       const failureReport = buildFailureReport(context, code);
       assertPrivateReport(failureReport, forbiddenStrings);
       await writeJsonExclusive(reportPath, failureReport);
-      reportWritten = true;
     }
     process.stderr.write(
       JSON.stringify({

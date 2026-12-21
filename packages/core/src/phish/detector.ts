@@ -292,7 +292,7 @@ export function assessPhishing(
     )?.detail ?? null;
   const isIp = urlOnly.reasons.some((r) => r.code === "ip_hostname");
   const isPunycode = urlOnly.reasons.some((r) => r.code === "punycode_host");
-  let parsed: URL | null = null;
+  let parsed: URL | null;
   try {
     parsed = new URL(snapshot.url);
   } catch {

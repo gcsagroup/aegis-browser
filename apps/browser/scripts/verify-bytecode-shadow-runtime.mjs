@@ -1460,7 +1460,7 @@ async function terminateOwnedBrowser(child, profileDir, closePromise) {
     for (const survivor of survivors) {
       signalProcess(survivor.pid, 'SIGKILL');
     }
-    survivors = await waitForNoOwnedProcesses(rootPid, profileDir, 3_000);
+    await waitForNoOwnedProcesses(rootPid, profileDir, 3_000);
   }
   const closeResult = await waitForClose(closePromise, 2_000);
   assert(closeResult, '浏览器进程结束后未收到 close，stderr 证据可能不完整');

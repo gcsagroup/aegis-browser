@@ -31,6 +31,7 @@ const nodeGlobals = {
   fetch: 'readonly',
   navigator: 'readonly',
   performance: 'readonly',
+  queueMicrotask: 'readonly',
   setImmediate: 'readonly',
   setInterval: 'readonly',
   setTimeout: 'readonly',
@@ -82,6 +83,30 @@ export default tseslint.config(
   },
   {
     ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '.artifacts/**'],
+  },
+  {
+    files: [
+      'apps/browser/scripts/access-account-usage_test.mjs',
+      'apps/browser/scripts/access-options-ui_test.mjs',
+      'apps/browser/scripts/aegis-link-sync_test.mjs',
+      'scripts/dev/link_vault_profiles.mjs',
+    ],
+    plugins: {security},
+    rules: {'security/detect-non-literal-fs-filename': 'error'},
+  },
+  // 仅在安装相应浏览器对象的测试中声明这些全局变量。
+  {
+    files: ['apps/browser/scripts/aegis-link-sync_test.mjs'],
+    languageOptions: {globals: {localStorage: 'readonly'}},
+  },
+  {
+    files: ['apps/browser/scripts/downloads-settings-events_test.mjs'],
+    languageOptions: {globals: {
+      customElements: 'readonly',
+      document: 'readonly',
+      HTMLSelectElement: 'readonly',
+      window: 'readonly',
+    }},
   },
   {
     files: ['scripts/ci/**/*.mjs'],
