@@ -82,7 +82,7 @@ export async function checkPublicLocalAiClient({root, analyze}) {
         clearTimeout: id => { clearTimeout(id); timers.delete(id); }}});
     const Client = vm.runInContext(clientJS + '\nLocalAiClient;', browser);
     const client = new Client();
-    try {
+    return await (async () => {
       const status = async () => {
         const value = await client.run({op: 'status', direction: 'en-zh'}, () => assert.fail('unexpected progress'));
         assert.equal(value.ready, false, 'public status must stay unavailable');
@@ -100,12 +100,12 @@ export async function checkPublicLocalAiClient({root, analyze}) {
           [[true, false], [false, true], [true, true]]);
       assert.equal(workers.length, 5, 'every actual client task owns a new Worker');
       assert.ok(opened > 0, 'status must traverse actual Worker installed-store reads');
-    } finally {
+    })().finally(() => {
       client.cancel();
       assert.equal(timers.size, 0, 'production finish/cancel must clear every task timer');
       assert.ok(workers.every(value => value.terminated), 'production client must terminate every Worker');
       assert.equal(closed, opened, 'all owned storage connections must close');
-    }
+    });
   }
   await scenario();
   return async () => {
