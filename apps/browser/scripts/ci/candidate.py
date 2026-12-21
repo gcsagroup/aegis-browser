@@ -231,7 +231,7 @@ def build_targets(name, features):
     if name == 'windows':
         targets.append('mini_installer')
     if name in ('mac', 'windows'):
-        targets.append('aegis_torrent_unittests')
+        targets.extend(['aegis_torrent_unittests', 'aegis_browser_unittests'])
     for feature in features:
         if RELEASE_PLATFORM[name] in feature['platforms']:
             targets.extend(feature.get('nativeTargets', []))
@@ -281,6 +281,14 @@ def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, su
     if any(not any(fnmatch.fnmatchcase(n, pattern) for n in cases) for pattern in filters):
         raise ValueError(suite + '功能清单中的测试过滤器未命中')
     return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+
+
+def run_workspace_tests(feature, name, src, out, evidence, minimum):
+    # 工作区共用浏览器工具开关，参数化原生用例只在桌面端编译。
+    selection = {'nativeTargets': ['aegis_browser_unittests'],
+                 'testFilters': feature['testFiltersByPlatform'][RELEASE_PLATFORM[name]]}
+    return run_filtered_tests(selection, name, src, out, evidence, minimum,
+                              prefix='workspace-', suite='本地工作区')
 
 
 def run_gesture_tests(feature, name, src, out, evidence, minimum):
@@ -501,6 +509,8 @@ def build(name, evidence, *, mac_upstream=False):
                     link = next(f for f in baseline['features'] if f['id'] == 'aegis-link-desktop-sync')
                     result['linkTests'] = run_filtered_tests(
                         link, name, src, out, evidence, minimum, prefix='link-', suite='账号同步')
+                    workspace = next(f for f in baseline['features'] if f['id'] == 'kAegisAgentBrowserTools')
+                    result['workspaceTests'] = run_workspace_tests(workspace, name, src, out, evidence, minimum)
                     assistant = next(f for f in baseline['features'] if f['id'] == 'desktop-assistant-workpage')
                     result['assistantTests'] = run_filtered_tests(
                         assistant, name, src, out, evidence, minimum, prefix='assistant-', suite='助手工作页')
