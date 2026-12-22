@@ -27,7 +27,7 @@ Content-Transfer-Encoding: 8bit
  14 files changed, 201 insertions(+), 35 deletions(-)
 
 diff --git a/chrome/browser/aegis/reading_translation.h b/chrome/browser/aegis/reading_translation.h
-index fd5f8289c75..cb61307ab8d 100644
+index fd5f8289c754d7de4210e47a99362e48805e3782..cb61307ab8db832885bd61de6e81100ae4a966e3 100644
 --- a/chrome/browser/aegis/reading_translation.h
 +++ b/chrome/browser/aegis/reading_translation.h
 @@ -8,7 +8,11 @@
@@ -63,7 +63,7 @@ index fd5f8289c75..cb61307ab8d 100644
    }
  }
 diff --git a/chrome/browser/aegis/webpage_capture_browsertest.cc b/chrome/browser/aegis/webpage_capture_browsertest.cc
-index 7a834135219..413092d9a6b 100644
+index 7a8341352192a22242dc51ff4e97517139113c2b..413092d9a6be0c36b00e4581bdb56864978d8d34 100644
 --- a/chrome/browser/aegis/webpage_capture_browsertest.cc
 +++ b/chrome/browser/aegis/webpage_capture_browsertest.cc
 @@ -79,6 +79,12 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
@@ -80,7 +80,7 @@ index 7a834135219..413092d9a6b 100644
    }));
    EXPECT_EQ(source, contents());
 diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
-index a669521d1ee..cbac75f91fd 100644
+index a669521d1eeebb1e7bf21d320483883b24294e20..cbac75f91fd5e848b3ee572151b819da6f1be887 100644
 --- a/chrome/browser/resources/aegis_agent/agent.css
 +++ b/chrome/browser/resources/aegis_agent/agent.css
 @@ -999,6 +999,7 @@ body.reading-workspace-only main { max-width:100%;
@@ -92,7 +92,7 @@ index a669521d1ee..cbac75f91fd 100644
  
  body.reading-workspace-only main > #reading-ai-settings[open] { display:block !important; }
 diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
-index 5e6df2744f2..46cf28df3a9 100644
+index 5e6df2744f23853f51d33c0023710fe2a955eb1e..46cf28df3a9f505acad7bc31cfd5007113b47d66 100644
 --- a/chrome/browser/resources/aegis_agent/agent.ts
 +++ b/chrome/browser/resources/aegis_agent/agent.ts
 @@ -2533,38 +2533,49 @@ try {
@@ -168,7 +168,7 @@ index 5e6df2744f2..46cf28df3a9 100644
    showStartupError();
    observeSettingsHeight();
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index 0bcddfc1f7d..e9f00930751 100644
+index 0bcddfc1f7d598668b7da20854d1a8562b4b5507..e9f00930751ee70f7b5e9d77ac42092fe9a67b96 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 @@ -542,7 +542,7 @@
@@ -181,7 +181,7 @@ index 0bcddfc1f7d..e9f00930751 100644
      <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
    </div>
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
-index 9bc63fac078..f20925ba6bd 100644
+index 9bc63fac07854118e0d3cff081741f91cd5eaa8d..f20925ba6bd0c551ae4e4841da1ba91fd2d224b2 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 @@ -39,6 +39,7 @@ export class SettingsAegisPageElement extends PolymerElement {
@@ -201,7 +201,7 @@ index 9bc63fac078..f20925ba6bd 100644
    declare protected aiUrl_: string;
    declare protected agentUrl_: string;
 diff --git a/chrome/browser/ui/side_panel/side_panel_entry_id.h b/chrome/browser/ui/side_panel/side_panel_entry_id.h
-index 0a2a81ed4c7..20c300e66e9 100644
+index 0a2a81ed4c77021483b52f8965d5ca50cacb8ccb..20c300e66e99881e73c76798b43e6dad4c2f4356 100644
 --- a/chrome/browser/ui/side_panel/side_panel_entry_id.h
 +++ b/chrome/browser/ui/side_panel/side_panel_entry_id.h
 @@ -46,6 +46,7 @@
@@ -213,7 +213,7 @@ index 0a2a81ed4c7..20c300e66e9 100644
    V(kExtension, std::nullopt, "Extension")
  
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
-index 41a56ac02b6..2cc7d0bc38c 100644
+index 41a56ac02b67f6b7d3e7795a492d6a9c7f8a874d..2cc7d0bc38c11dd3f9708ac5ea28183ca744fecd 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 @@ -9,6 +9,7 @@
@@ -291,7 +291,7 @@ index 41a56ac02b6..2cc7d0bc38c 100644
    }
    base::RepeatingCallback<int()> default_content_width;
 diff --git a/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc b/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
-index 06b8311bd9e..c49d6c342d0 100644
+index 06b8311bd9e757dc852d3f32b299050d786b06cc..c49d6c342d0430a9c15e8d1d88ac1fe3bd763f50 100644
 --- a/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
 +++ b/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
 @@ -286,7 +286,9 @@ void SidePanelHeaderController::UpdatePinButton() {
@@ -305,7 +305,7 @@ index 06b8311bd9e..c49d6c342d0 100644
        !profile->IsGuestSession() &&
        action_item_->GetProperty(actions::kActionItemPinnableKey) ==
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
-index 020d42a4ec7..7ef405f36a7 100644
+index 020d42a4ec7ac31e68967cb00529e7d48d3c5755..7ef405f36a7c727185f6b94376af6a384a3cea92 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
 @@ -13,6 +13,7 @@
@@ -385,7 +385,7 @@ index 020d42a4ec7..7ef405f36a7 100644
  #endif
  }
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
-index d142b7c00a9..1904876f3fe 100644
+index d142b7c00a9d9e884ae9ab5e735e491241ad12b3..1904876f3fe27f23eef98b74511ec3825e76cd91 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 @@ -16,6 +16,7 @@
@@ -474,7 +474,7 @@ index d142b7c00a9..1904876f3fe 100644
        Profile::FromWebUI(web_ui()),
        webui::GetBrowserWindowInterface(web_ui()->GetWebContents()), this,
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
-index 12e8bfc145a..5605175b1b6 100644
+index 12e8bfc145acb9b2b55ad4453b8e08849c0efe05..5605175b1b68ae8efa4c2ace9dd34f1002b21299 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
 @@ -16,6 +16,10 @@
@@ -511,7 +511,7 @@ index 12e8bfc145a..5605175b1b6 100644
        mojo::PendingReceiver<aegis_agent::mojom::PageHandlerFactory> receiver);
  
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 46cc7bca5a9..73337aae82c 100644
+index 46cc7bca5a924319e5b7b44e0adbc1c2589ea3a1..73337aae82c1580bf3a3f389f217f1239363f18e 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -330,6 +330,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
@@ -526,7 +526,7 @@ index 46cc7bca5a9..73337aae82c 100644
                           chinese ? (traditional ? "網路與代理" : "网络与代理")
                                   : "Network and proxy");
 diff --git a/tools/metrics/histograms/metadata/browser/histograms.xml b/tools/metrics/histograms/metadata/browser/histograms.xml
-index f36d2ed825c..31a1c7082fb 100644
+index f36d2ed825cf56cdc01a89a1386da58618c1d0dd..31a1c7082fb7a25177d2053050690e9e5e2f6ddd 100644
 --- a/tools/metrics/histograms/metadata/browser/histograms.xml
 +++ b/tools/metrics/histograms/metadata/browser/histograms.xml
 @@ -53,6 +53,7 @@ chromium-metrics-reviews@google.com.

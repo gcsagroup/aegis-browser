@@ -19,7 +19,7 @@ Content-Transfer-Encoding: 8bit
  7 files changed, 63 insertions(+), 25 deletions(-)
 
 diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
-index 1b8d236987c..d78250847c4 100644
+index 1b8d236987c73779b42ec9f7098fc8960b6244b5..d78250847c43b05b884894dfa7e93dfe2dd3deb3 100644
 --- a/chrome/browser/aegis/aegis_prefs.cc
 +++ b/chrome/browser/aegis/aegis_prefs.cc
 @@ -82,8 +82,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
@@ -33,7 +33,7 @@ index 1b8d236987c..d78250847c4 100644
    registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
    registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
 diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
-index 99e8b055e1e..e09a8e3b2dc 100644
+index 99e8b055e1ef0111aebd3464a1ed1a2ebdc272d8..e09a8e3b2dcbe0b1f8dff14e80055daae0b45e42 100644
 --- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
 +++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
 @@ -6399,8 +6399,11 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocum
@@ -51,7 +51,7 @@ index 99e8b055e1e..e09a8e3b2dc 100644
    EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
    workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
 diff --git a/chrome/browser/aegis/webpage_capture_browsertest.cc b/chrome/browser/aegis/webpage_capture_browsertest.cc
-index 413092d9a6b..81262e13bae 100644
+index 413092d9a6be0c36b00e4581bdb56864978d8d34..81262e13baeb5040dc0c660d9b7e7fda0e3d1240 100644
 --- a/chrome/browser/aegis/webpage_capture_browsertest.cc
 +++ b/chrome/browser/aegis/webpage_capture_browsertest.cc
 @@ -4,6 +4,8 @@
@@ -125,7 +125,7 @@ index 413092d9a6b..81262e13bae 100644
                         AppMenuCommandOpensCapturedImage) {
    ASSERT_TRUE(CanCaptureWebpage(contents()));
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index a0e32e721db..941e81c2fe9 100644
+index a0e32e721db2e7ab6d71de5ea169e5b52334c312..941e81c2fe95d2f7155df57815674557cb3eceab 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -1429,7 +1429,12 @@ void RenderViewContextMenu::InitMenu() {
@@ -143,7 +143,7 @@ index a0e32e721db..941e81c2fe9 100644
            aegis::kTranslateInReading, base::UTF8ToUTF16(LocalizedAegisText(
                "Translate this page…", "翻译此页…", "翻譯此頁…")));
 diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
-index 11134dcc4e5..7bc3a1a993b 100644
+index 11134dcc4e5f9563a7dd3e3d55d39fb04178ba2b..7bc3a1a993b9fac0733602c75c4a59b725ed6ef2 100644
 --- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
 +++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
 @@ -135,12 +135,11 @@ export class ReadingWorkspace {
@@ -221,7 +221,7 @@ index 11134dcc4e5..7bc3a1a993b 100644
    private updateButtons() {
      const count = this.selected.size, busy = this.busy || this.localBusy;
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 1e67679748d..a42174885e5 100644
+index 1e67679748de363089fc61ffea3e06d79587dd91..a42174885e5c897859ee2635ad84d34a8c9a1601 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2528,12 +2528,6 @@ void AppMenuModel::Build() {
@@ -238,7 +238,7 @@ index 1e67679748d..a42174885e5 100644
  
    sub_menus_.push_back(
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
-index 1904876f3fe..e757a3e14fc 100644
+index 1904876f3fe27f23eef98b74511ec3825e76cd91..e757a3e14fc47e44eaa74abbfc16342ce88df2ed 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 @@ -283,7 +283,7 @@ void AddStrings(content::WebUIDataSource *source) {

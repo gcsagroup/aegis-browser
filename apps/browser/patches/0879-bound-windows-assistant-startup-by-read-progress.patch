@@ -15,7 +15,7 @@ Content-Transfer-Encoding: 8bit
  3 files changed, 63 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
-index b4afac20fd5..21270354c3f 100644
+index b4afac20fd57e75e1e191e60bec6b3c77b506e88..21270354c3f21782e287532323ad7f9abe9aaaba 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 @@ -298,7 +298,7 @@ void AssistantSidePanelView::Start() {
@@ -28,7 +28,7 @@ index b4afac20fd5..21270354c3f 100644
                       weak_factory_.GetWeakPtr(), generation_));
    Record(StartupStage::kBootstrapRequest);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index ad20d9c24fe..69553135ff7 100644
+index ad20d9c24fe91c327e39a1ecb3bbcfdbfc16fb0a..69553135ff73a10d0e3b9f0d48d93d2151083d8c 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -64,6 +64,37 @@ constexpr char kNativeChannelSwitch[] = "aegis-assistant-native-channel";
@@ -143,7 +143,7 @@ index ad20d9c24fe..69553135ff7 100644
          AssistantUiLocale(),
          "助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_"
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
-index 8badaa835e3..844f89cc676 100644
+index 8badaa835e3e9bd18edc3905ad3f6cdf6aed6ea8..844f89cc67633b4ff2e26aeebcdc91d3f1c567f3 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -53,6 +53,7 @@ enum class StartupStage {
