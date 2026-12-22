@@ -7,7 +7,7 @@ import SwiftUI
 final class BrowserPresentationCoordinator: ObservableObject {
     enum Route {
         case tabs, assistant, library, settings, reading, windows, webApplications
-        case pageTranslation(PageTranslationPreview), readingTranslation(ReadingRecord), assistantTranslation
+        case translationLimit(ReadingRecord), pageTranslation(PageTranslationPreview), readingTranslation(ReadingRecord), assistantTranslation
         case website(WebsiteDestination)
         case find(UUID, UUID)
         case downloads(URL?, BrowserAccessDownload?)
@@ -26,7 +26,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
         }
         var isExternal: Bool { if case .external = self { true } else { false } }
         var isPageCaptureOrShare: Bool {
-            switch self { case .pageShare, .webpageCapture, .captureError, .pageTranslation, .readingTranslation, .assistantTranslation: true; default: false }
+            switch self { case .pageShare, .webpageCapture, .captureError, .translationLimit, .pageTranslation, .readingTranslation, .assistantTranslation: true; default: false }
         }
         var isDocumentBound: Bool {
             switch self { case .assistant, .find: true; default: isPageCaptureOrShare }

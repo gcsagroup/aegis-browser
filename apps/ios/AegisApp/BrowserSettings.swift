@@ -43,8 +43,7 @@ final class BrowserSettings: ObservableObject {
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        pageTranslationMethod = defaults.string(forKey: "browser.pageTranslationMethod")
-            .flatMap(PageTranslationMethod.init(rawValue:)) ?? .ask
+        pageTranslationMethod = PageTranslationMethod(saved: defaults.string(forKey: "browser.pageTranslationMethod"))
         browserPreferences = BrowserPreferences(defaults: defaults)
         model = defaults.data(forKey: "model.configuration.v1").flatMap { try? JSONDecoder().decode(ModelConfiguration.self, from: $0) } ?? ModelConfiguration()
         appearance = defaults.string(forKey: "browser.appearance") ?? "system"

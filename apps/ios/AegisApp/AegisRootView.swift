@@ -193,7 +193,11 @@ struct AegisRootView: View {
             guard phase == .active else {
                 regionNotice = nil
                 browser.persistSession()
-                presentation.invalidate { $0.isDocumentBound }
+                presentation.invalidate { route in
+                    // 系统语言包确认可能暂时让窗口失去焦点，由翻译面板区分下载和外发。
+                    if phase == .inactive, case .pageTranslation = route { return false }
+                    return route.isDocumentBound
+                }
                 return
             }
             consumeSharedURLIfPresent()
@@ -265,7 +269,9 @@ struct AegisRootView: View {
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
         case .reading: ReadingLibraryView()
-        case let .pageTranslation(preview): PageTranslationView(preview: preview)
+        case let .pageTranslation(preview):
+            PageTranslationView(preview: preview, method: preview.method, open: presentation.request)
+        case let .translationLimit(record): PageTranslationLimitView(record: record)
         case let .readingTranslation(record): ReadingEditor(record: record, translationFirst: true)
         case .assistantTranslation: PageAssistantView(startWithTranslation: true).presentationDragIndicator(.visible)
         case let .filePreview(item): FilePreviewView(item: item)
@@ -526,45 +532,28 @@ private struct BrowserPane: View {
     @ViewBuilder private var translationAction: some View {
         if tab.hasPageTranslation {
             Button(interfaceText("还原原文"), systemImage: "arrow.uturn.backward") {
-                translatePage(.inline)
+                translatePage(restore: true)
             }.accessibilityIdentifier("restore-page-translation")
-        } else if settings.pageTranslationMethod == .ask {
-            Menu {
-                Button(PageTranslationMethod.inline.title, systemImage: "translate") { translatePage(.inline) }
-                    .accessibilityIdentifier("translate-in-place")
-                Button(PageTranslationMethod.reader.title, systemImage: "book") { translatePage(.reader) }
-                    .accessibilityIdentifier("translate-in-reader")
-                Button(PageTranslationMethod.assistant.title, systemImage: "sparkles") { translatePage(.assistant) }
-                    .disabled(!browser.agentIsAvailable)
-                    .accessibilityIdentifier("translate-in-assistant")
-            } label: { Label(interfaceText("翻译网页"), systemImage: "translate") }
-            .accessibilityIdentifier("translate-page")
         } else {
-            Button(interfaceText("翻译网页"), systemImage: "translate") { translatePage(settings.pageTranslationMethod) }
-                .disabled(settings.pageTranslationMethod == .assistant && !browser.agentIsAvailable)
+            Button(interfaceText("翻译网页"), systemImage: "translate") { translatePage(restore: false) }
                 .accessibilityIdentifier("translate-page")
         }
     }
 
-    private func translatePage(_ method: PageTranslationMethod) {
+    private func translatePage(restore: Bool) {
         guard captureTask == nil else { return }
         let profile = browser.profile
         captureTask = Task {
             defer { if !Task.isCancelled { captureTask = nil } }
             do {
+                if restore { try await tab.restorePageTranslation(); return }
                 let route: BrowserPresentationCoordinator.Route
-                switch method {
-                case .inline:
-                    if tab.hasPageTranslation { try await tab.restorePageTranslation(); return }
+                do {
                     let page = try await tab.pageTranslation(privateReadConfirmed: profile.isPrivate)
-                    route = .pageTranslation(try PageTranslationPreview(page: page, configuration: settings.model))
-                case .reader:
+                    route = .pageTranslation(PageTranslationPreview(page: page, settings: settings))
+                } catch PageSnapshotError.tooLarge {
                     let snapshot = try await tab.snapshot(privateReadConfirmed: profile.isPrivate)
-                    route = .readingTranslation(ReadingLibrary.fromSnapshot(snapshot))
-                case .assistant:
-                    guard browser.agentIsAvailable else { return }
-                    route = .assistantTranslation
-                case .ask: return
+                    route = .translationLimit(ReadingLibrary.fromSnapshot(snapshot))
                 }
                 guard !Task.isCancelled, scenePhase == .active, browser.profile == profile, browser.activeTab === tab else { return }
                 presentation.request(route)

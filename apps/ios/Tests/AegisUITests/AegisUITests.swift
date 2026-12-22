@@ -2045,7 +2045,7 @@ extension AegisUITests {
         let original = app.webViews.staticTexts["城市绿地观察"]
         XCTAssertTrue(original.waitForExistence(timeout: 12))
         tapBrowserButton("translate-page", in: app)
-        app.buttons["原网页翻译"].firstMatch.tap()
+        app.buttons["AI 翻译"].firstMatch.tap()
         let confirm = app.buttons["page-confirm-translation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
         let preview = app.staticTexts["page-translation-payload"]
@@ -2059,7 +2059,7 @@ extension AegisUITests {
         XCTAssertTrue(original.waitForExistence(timeout: 8))
         try await assertFixtureRequests(marker, model: 0, download: 0)
 
-        choosePageTranslation("原网页翻译", in: app)
+        choosePageTranslation("AI 翻译", in: app)
         app.terminate()
         app.launchArguments += ["--ui-testing-preferences-keep"]
         app.launch()
@@ -2087,39 +2087,56 @@ extension AegisUITests {
         try await assertFixtureRequests(marker, model: 1, download: 0)
     }
 
-    func testPageTranslationDefaultSwitchesBetweenReaderAssistantAndAsk() async throws {
+    func testPageTranslationLocalDefaultAndGoogleRequiresConsent() async throws {
         let app = launchApp()
-        configurePortableModel(app)
         let marker = "AEGISPRIVATE_" + UUID().uuidString
-        let url = "http://127.0.0.1:8768/article?case=" + marker
-        navigate(app, to: url)
+        navigate(app, to: "http://127.0.0.1:8768/article?case=" + marker)
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
-        choosePageTranslation("阅读翻译", in: app)
         tapBrowserButton("translate-page", in: app)
-        XCTAssertTrue(app.buttons["reading-translate"].waitForExistence(timeout: 8))
-        app.buttons["reading-editor-done"].tap()
-        choosePageTranslation("AI 助手", in: app)
+        let picker = app.segmentedControls["page-translation-method"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        XCTAssertEqual(picker.buttons.allElementsBoundByIndex.map(\.label), ["本机翻译", "AI 翻译", "Google 翻译"])
+        XCTAssertTrue(picker.buttons["本机翻译"].isSelected)
+        let confirm = app.buttons["page-confirm-translation"]
+        XCTAssertTrue(confirm.isEnabled)
+        attachScreenshot("默认本机翻译", app)
+        #if targetEnvironment(simulator)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["page-translation-error"].label.contains("模拟器"))
+        #endif
+        picker.buttons["AI 翻译"].tap()
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertFalse(app.staticTexts["page-translation-error"].exists)
+        picker.buttons["Google 翻译"].tap()
+        let key = app.secureTextFields["translation-google-key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        XCTAssertFalse(confirm.isEnabled)
+        attachScreenshot("Google 翻译缺少密钥", app)
+        key.tap()
+        key.typeText("fixture-key")
+        XCTAssertTrue(confirm.isEnabled)
+        picker.buttons["本机翻译"].tap()
+        picker.buttons["Google 翻译"].tap()
+        XCTAssertFalse(confirm.isEnabled)
+        app.buttons["取消"].tap()
         tapBrowserButton("translate-page", in: app)
-        let goal = app.descendants(matching: .any)["assistant-goal"].firstMatch
-        XCTAssertTrue(goal.waitForExistence(timeout: 8))
-        XCTAssertTrue((goal.value as? String)?.contains("完整翻译为简体中文") == true)
-        app.navigationBars.buttons["完成"].firstMatch.tap()
-        choosePageTranslation("每次询问", in: app)
+        XCTAssertTrue(picker.buttons["本机翻译"].isSelected)
+        app.buttons["取消"].tap()
+        choosePageTranslation("Google 翻译", in: app)
         tapBrowserButton("translate-page", in: app)
-        XCTAssertTrue(app.buttons["原网页翻译"].firstMatch.waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["阅读翻译"].firstMatch.exists)
+        XCTAssertTrue(picker.buttons["Google 翻译"].isSelected)
+        XCTAssertFalse(confirm.isEnabled)
         try await assertFixtureRequests(marker, model: 0, download: 0)
-        attachScreenshot("切换后恢复每次询问", app)
     }
 
-    func testPageTranslationLongPageAndOversizeProtection() async throws {
+    func testPageTranslationLongPageInPlace() {
         let app = launchApp()
         configurePortableModel(app)
         navigate(app, to: "http://127.0.0.1:8768/long-article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
         // 长页的完整辅助功能快照耗时较长，留出核对两次菜单位置的时间。
         tapBrowserButton("translate-page", in: app, timeout: 15)
-        app.buttons["原网页翻译"].firstMatch.tap()
+        app.buttons["AI 翻译"].firstMatch.tap()
         let confirm = app.buttons["page-confirm-translation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
         XCTAssertTrue(confirm.isHittable)
@@ -2129,16 +2146,25 @@ extension AegisUITests {
         attachScreenshot("长网页原位翻译", app)
         tapBrowserButton("restore-page-translation", in: app, timeout: 15)
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 8))
+    }
+
+    func testPageTranslationOversizeOpensReaderWithoutSending() async throws {
+        let app = launchApp()
+        let confirm = app.buttons["page-confirm-translation"]
         let marker = "AEGISPRIVATE_" + UUID().uuidString
         navigate(app, to: "http://127.0.0.1:8768/article?case=" + marker + "&variant=overflow")
         XCTAssertTrue(app.webViews.staticTexts[marker].waitForExistence(timeout: 12))
         tapBrowserButton("translate-page", in: app, timeout: 15)
-        app.buttons["原网页翻译"].firstMatch.tap()
-        XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "内容过多")).firstMatch.exists)
+        let reader = app.buttons["overflow-open-reader"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "内容过多")).firstMatch.exists)
         XCTAssertFalse(confirm.exists)
         try await assertFixtureRequests(marker, model: 0, download: 0)
         attachScreenshot("超出上限不发送", app)
+        reader.tap()
+        XCTAssertTrue(app.buttons["reading-translate"].waitForExistence(timeout: 8))
+        attachScreenshot("超长页面改用阅读翻译", app)
+        try await assertFixtureRequests(marker, model: 0, download: 0)
     }
 
     func testPageTranslationUsesReaderOrAssistantAfterUserChoice() async throws {
@@ -2148,8 +2174,9 @@ extension AegisUITests {
         navigate(app, to: "http://127.0.0.1:8768/article?case=" + marker)
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
         tapBrowserButton("translate-page", in: app)
+        app.buttons["AI 翻译"].firstMatch.tap()
         attachScreenshot("网页翻译方式", app)
-        app.buttons["阅读翻译"].firstMatch.tap()
+        app.buttons["translate-in-reader"].tap()
         let action = app.buttons["reading-translate"]
         XCTAssertTrue(action.waitForExistence(timeout: 8))
         XCTAssertTrue(action.isHittable)
@@ -2173,7 +2200,8 @@ extension AegisUITests {
         attachScreenshot("网页阅读翻译", app)
         app.buttons["reading-editor-done"].tap()
         tapBrowserButton("translate-page", in: app)
-        app.buttons["AI 助手"].firstMatch.tap()
+        app.buttons["AI 翻译"].firstMatch.tap()
+        app.buttons["translate-in-assistant"].tap()
         let goal = app.descendants(matching: .any)["assistant-goal"].firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 8))
         XCTAssertTrue((goal.value as? String)?.contains("完整翻译为简体中文") == true)
@@ -2186,16 +2214,9 @@ extension AegisUITests {
         navigate(app, to: "http://127.0.0.1:8768/sensitive")
         XCTAssertTrue(app.webViews.secureTextFields.firstMatch.waitForExistence(timeout: 10))
         tapBrowserButton("translate-page", in: app)
-        app.buttons["阅读翻译"].firstMatch.tap()
         XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "登录或支付表单")).firstMatch.exists)
         XCTAssertFalse(app.buttons["reading-translate"].exists)
-        attachScreenshot("敏感页面禁止翻译", app)
-        app.alerts.buttons["完成"].tap()
-        tapBrowserButton("translate-page", in: app)
-        app.buttons["原网页翻译"].firstMatch.tap()
-        XCTAssertTrue(app.alerts["无法打开内容"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "登录或支付表单")).firstMatch.exists)
         XCTAssertFalse(app.buttons["page-confirm-translation"].exists)
         attachScreenshot("敏感页面禁止原位翻译", app)
     }

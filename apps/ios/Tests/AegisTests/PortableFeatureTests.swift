@@ -1,10 +1,12 @@
 import XCTest
 import CryptoKit
+import NaturalLanguage
 import PDFKit
 import UIKit
 import WebKit
 @testable import BrowserKit
 @testable import AgentKit
+@testable import Aegis
 
 @MainActor
 final class PortableFeatureTests: XCTestCase {
@@ -525,6 +527,48 @@ final class PortableFeatureTests: XCTestCase {
         }
         XCTAssertThrowsError(try ReadingTranslation.preparedText(String(repeating: "a", count: 24_001)))
         XCTAssertThrowsError(try ReadingTranslation.preparedText("password=my-secret-password"))
+    }
+
+    func testOnDeviceTranslationPreservesNodeOrderAndTargetLanguage() {
+        let segments = ["The river flows through the city.", "城市公园位于美丽的河畔。", "2026", "The sky is blue today."]
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .english), [[1]])
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .simplifiedChinese), [[0, 3]])
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .traditionalChinese), [[0, 3], [1]])
+    }
+
+    func testPageTranslationDefaultMigration() {
+        XCTAssertEqual(PageTranslationMethod.allCases, [.local, .ai, .google])
+        for saved in [nil, "ask", "local", "unknown"] {
+            defaults.set(saved, forKey: "browser.pageTranslationMethod")
+            XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .local)
+        }
+        for saved in ["inline", "reader", "assistant", "ai"] {
+            defaults.set(saved, forKey: "browser.pageTranslationMethod")
+            XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .ai)
+        }
+        BrowserSettings(defaults: defaults).pageTranslationMethod = .google
+        XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .google)
+    }
+
+    func testGooglePageTranslationRequestAndCompleteResponse() throws {
+        let input = ["First", "Second"]
+        let request = try GooglePageTranslation.request(input, target: "zh-CN", key: "fixture-key")
+        XCTAssertEqual(request.url?.absoluteString, "https://translation.googleapis.com/language/translate/v2")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Goog-Api-Key"), "fixture-key")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["target", "q", "format"])
+        XCTAssertEqual(json["target"] as? String, "zh-CN")
+        XCTAssertEqual(json["format"] as? String, "text")
+        XCTAssertEqual(json["q"] as? [String], input)
+        for key in ["", "bad\nkey"] {
+            XCTAssertThrowsError(try GooglePageTranslation.request(input, target: "en", key: key))
+        }
+        XCTAssertThrowsError(try GooglePageTranslation.request(Array(repeating: "a", count: 129), target: "en", key: "test"))
+        let data = Data(#"{"data":{"translations":[{"translatedText":"甲"},{"translatedText":"乙"}]}}"#.utf8)
+        XCTAssertEqual(try GooglePageTranslation.decode(data, count: 2), ["甲", "乙"])
+        XCTAssertThrowsError(try GooglePageTranslation.decode(data, count: 3))
+        XCTAssertThrowsError(try GooglePageTranslation.decode(Data(#"{"error":{"code":403}}"#.utf8), count: 1))
     }
 
     func testPageTranslationRequiresCompleteOrderedText() throws {

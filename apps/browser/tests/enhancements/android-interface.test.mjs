@@ -300,7 +300,21 @@ test('Android 工具栏翻译沿用网页菜单的默认方式、原文恢复和
       .map(line => line.slice(1).trim()).join(' ');
   assert.ok(changes.includes('translateTab(tab);'));
   assert.ok(changes.includes('!tab.isOffTheRecord()) { AegisSettingsCatalog.choosePageTranslation( browser, tab, () -> super.translateTab(tab))'));
-  assert.match(catalog, /int preferred = method\(\);[\s\S]*open\.accept\(preferred\)/);
+  const methods = catalog.slice(catalog.indexOf('private static String[] methods('),
+      catalog.indexOf('private static int method()'));
+  assert.deepEqual(Array.from(methods.matchAll(/"([^"]+)"/g), m => m[1]), [
+    '本机翻译', 'AI 翻译', 'Google 翻译',
+    'Translate on this device', 'AI translation', 'Google Translate',
+    '本機翻譯', 'AI 翻譯', 'Google 翻譯',
+  ]);
+  assert.equal(catalog.split('.setSingleChoiceItems(names, method(),').length - 1, 2);
+  assert.match(catalog, /getInt\(TRANSLATION_METHOD, 1\)/);
+  assert.match(catalog, /value >= 1 && value <= 3 \? value - 1 : 0/);
+  assert.match(catalog, /putInt\(TRANSLATION_METHOD, choice \+ 1\)/);
+  const page = catalog.slice(catalog.indexOf('void choosePageTranslation('));
+  assert.doesNotMatch(page, /putInt\(TRANSLATION_METHOD,/);
+  assert.match(page, /choice != 2[\s\S]*translatePage\(browser, tab, contents, choice == 1\)/);
+  assert.match(page, /hasGoogleTranslationKey\(\)[\s\S]*当前版本未配置 Google 翻译的 API 密钥/);
   assert.match(catalog, /aegisPageTranslation\?\.restore\(\)/);
   assert.match(catalog, /setPositiveButton[\s\S]*current\.getAsBoolean\(\) && TranslateUtils\.canTranslateCurrentTab\(tab\)[\s\S]*google\.run\(\)/);
 });
