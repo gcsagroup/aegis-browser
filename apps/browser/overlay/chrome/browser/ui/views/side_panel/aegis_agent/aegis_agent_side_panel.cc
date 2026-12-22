@@ -54,7 +54,7 @@ bool IsAegisAgentSidePanelSupported(Profile* profile) {
     return aegis::assistant::IsAssistantProfileSupported(profile);
   }
   return aegis::IsAegisProfileSupported(profile) &&
-         base::FeatureList::IsEnabled(aegis::features::kAegisAgent);
+         aegis::features::IsAgentPanelEnabled();
 }
 
 void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,

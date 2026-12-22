@@ -1,6 +1,6 @@
 # 内网试用 EXE 安装包
 
-`aegis-pilot.iss` 使用 Inno Setup 6，将核验过的独立试用目录安装到当前用户目录。它与只包含浏览器的 Chromium `mini_installer` 是不同交付入口；助手需要的 Node、Host 和本地抓取服务必须一起进入核验清单。
+`aegis-pilot.iss` 使用 Inno Setup 6，将核验过的独立试用目录安装到当前用户目录。它与[Windows x64 正式包](../../../docs/windows-installer.zh-CN.md)使用的 Chromium `mini_installer` 是不同交付入口；助手需要的 Node、Host 和本地抓取服务必须一起进入核验清单。
 
 ## 输入与输出
 

@@ -535,6 +535,10 @@ def build(name, evidence, *, mac_upstream=False):
                     run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, artifact], src, evidence / 'package.log', src, minimum)
                 else:
                     built = out / ('mini_installer.exe' if name == 'windows' else 'apks/ChromePublic.apk')
+                    if name == 'windows':
+                        run([sys.executable, '-B', src / 'chrome/tools/build/win/aegis_assistant.py', out],
+                            src, evidence / 'assistant-package.log', src, minimum)
+                        result.update(packageKind='browser-with-assistant', assistantRuntimeIncluded=True)
                     shutil.copy2(built, artifact)
                 result.update(artifact=artifact.name, artifactSha256=sha256(artifact), status='runtime_pending')
                 write_json(state, result)

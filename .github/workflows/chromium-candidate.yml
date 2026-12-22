@@ -79,8 +79,18 @@ jobs:
         with:
           go-version-file: apps/browser/access-android-core/go.mod
           cache-dependency-path: apps/browser/access-android-core/go.sum
+      - name: Verify Windows assistant component
+        if: matrix.platform == 'windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B apps/browser/scripts/ci/assistant_package_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
       - name: 核对源码、构建、测试及验收
         # 专用机器预装 Python 3.12+；配置由机器环境 AEGIS_CI_CONFIG 指定。
+        env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
         run: python apps/browser/scripts/ci/candidate.py build --platform ${{ matrix.platform }} --evidence ci-evidence
       - name: 记录平台结果
         if: always()
@@ -170,9 +180,18 @@ jobs:
         timeout-minutes: 12
         shell: pwsh
         run: ./apps/browser/scripts/ci/install_windows_sdk.ps1 -Evidence ci-evidence/windows-sdk
+      - name: Verify Windows assistant component
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B apps/browser/scripts/ci/assistant_package_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
       - name: 固定源码、完整构建并运行原生测试
         timeout-minutes: 220
         shell: pwsh
+        env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
         run: python apps/browser/scripts/ci/windows_hosted.py --work "$env:AEGIS_HOSTED_WORK" --evidence ci-evidence/windows-hosted
       - name: 保存本次产物、源码身份及失败日志
         if: ${{ always() }}

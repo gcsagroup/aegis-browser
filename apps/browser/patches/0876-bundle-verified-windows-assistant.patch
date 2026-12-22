@@ -1,0 +1,395 @@
+From 40b390d62ef0209e760538ce6c3b5d63cfac9b61 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:27:15 +0800
+Subject: [PATCH] Bundle verified Windows assistant with versioned Chromium
+ assets
+
+---
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   5 +-
+ .../ui/webui/aegis_agent/assistant_runtime.cc |  28 +++--
+ .../webui/aegis_agent/assistant_tab_data.cc   |   6 +-
+ chrome/common/aegis/features.cc               |  20 +++
+ chrome/common/aegis/features.h                |   2 +
+ chrome/installer/mini_installer/BUILD.gn      |   2 +
+ chrome/tools/build/win/aegis_assistant.py     | 115 ++++++++++++++++++
+ chrome/tools/build/win/aegis_bootstrap.mjs    |  34 ++++++
+ .../build/win/create_installer_archive.py     |  21 +++-
+ 9 files changed, 215 insertions(+), 18 deletions(-)
+ create mode 100644 chrome/tools/build/win/aegis_assistant.py
+ create mode 100644 chrome/tools/build/win/aegis_bootstrap.mjs
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index da500ae..38db35f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -118,7 +118,10 @@ source_set("aegis_agent") {
+ source_set("tab_data") {
+   sources = [ "assistant_tab_data.cc", "assistant_tab_data.h" ]
+   public_deps = [ "//base", "//content/public/browser" ]
+-  deps = [ "//components/tabs:public" ]
++  deps = [
++    "//chrome/common/aegis",
++    "//components/tabs:public",
++  ]
+ }
+ 
+ source_set("impl") {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index 4eb66ce..ad20d9c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -217,7 +217,8 @@ bool IsAssistantMode() {
+ #if BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+-  return base::CommandLine::ForCurrentProcess()->HasSwitch(aegis::features::kAssistantRuntimeSwitch);
++  return !aegis::features::BundledAssistantRoot().empty() ||
++         base::CommandLine::ForCurrentProcess()->HasSwitch(aegis::features::kAssistantRuntimeSwitch);
+ #endif
+ }
+ 
+@@ -255,8 +256,9 @@ AssistantRuntime::AssistantRuntime(Profile* profile)
+       base::BindRepeating(&AssistantRuntime::OnActionContextChanged,
+                           weak_factory_.GetWeakPtr()));
+   const auto* command = base::CommandLine::ForCurrentProcess();
+-  native_channel_enabled_ = command->HasSwitch(kNativeChannelSwitch);
+-  native_channel_valid_ = !native_channel_enabled_ ||
++  native_channel_enabled_ = !aegis::features::BundledAssistantRoot().empty() ||
++                            command->HasSwitch(kNativeChannelSwitch);
++  native_channel_valid_ = !command->HasSwitch(kNativeChannelSwitch) ||
+       command->GetSwitchValueASCII(kNativeChannelSwitch) == "stdio-v2";
+ }
+ 
+@@ -530,13 +532,19 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+     return child;
+   }
+   const auto* command = base::CommandLine::ForCurrentProcess();
+-  const auto runtime = command->GetSwitchValuePath(aegis::features::kAssistantRuntimeSwitch);
+-  const auto node = command->GetSwitchValuePath(kNodeSwitch);
+-  const auto config = command->GetSwitchValuePath(kModelSwitch);
+-  const auto entry = runtime.AppendASCII("dist")
+-                         .AppendASCII("src")
+-                         .AppendASCII("server")
+-                         .AppendASCII("main.js");
++  const auto bundle = aegis::features::BundledAssistantRoot();
++  const auto runtime = bundle.empty()
++      ? command->GetSwitchValuePath(aegis::features::kAssistantRuntimeSwitch)
++      : bundle.AppendASCII("assistant");
++  const auto node = bundle.empty()
++      ? command->GetSwitchValuePath(kNodeSwitch)
++      : bundle.AppendASCII("tools").AppendASCII("node").AppendASCII("node.exe");
++  const auto config = bundle.empty() ? command->GetSwitchValuePath(kModelSwitch)
++                                     : base::FilePath();
++  const auto entry = bundle.empty()
++      ? runtime.AppendASCII("dist").AppendASCII("src")
++            .AppendASCII("server").AppendASCII("main.js")
++      : bundle.AppendASCII("bootstrap.mjs");
+   if (!runtime.IsAbsolute() || !node.IsAbsolute() ||
+       (!config.empty() && (!config.IsAbsolute() || !base::PathExists(config))) ||
+       !base::PathExists(entry) || !base::PathExists(node) ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+index 148c17d..8a4aea7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+@@ -10,6 +10,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/values.h"
++#include "chrome/common/aegis/features.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/navigation_handle.h"
+@@ -95,8 +96,9 @@ AssistantTabData::AssistantTabData(content::WebContents* contents)
+     : WebContentsUserData(*contents) {}
+ AssistantTabData::~AssistantTabData() = default;
+ bool AssistantTabData::Enabled() {
+-  return base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+-      "aegis-assistant-native-channel") == "stdio-v2";
++  return !aegis::features::BundledAssistantRoot().empty() ||
++         base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++             "aegis-assistant-native-channel") == "stdio-v2";
+ }
+ void AssistantTabData::ExpectAttributedOpening(
+     const base::UnguessableToken& action, ClaimOpening claim) {
+diff --git a/chrome/common/aegis/features.cc b/chrome/common/aegis/features.cc
+index ea3a25b..95ec983 100644
+--- a/chrome/common/aegis/features.cc
++++ b/chrome/common/aegis/features.cc
+@@ -3,7 +3,10 @@
+ 
+ #include "chrome/common/aegis/features.h"
+ 
++#include "base/base_paths.h"
+ #include "base/command_line.h"
++#include "base/path_service.h"
++#include "base/version.h"
+ #include "build/build_config.h"
+ 
+ namespace aegis::features {
+@@ -31,9 +34,26 @@ BASE_FEATURE(kAegisLegacyTaskPanel, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisLegacyTaskPanel, base::FEATURE_ENABLED_BY_DEFAULT);
+ #endif
+ 
++base::FilePath BundledAssistantRoot() {
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  // Installed chrome.dll only. Never search PATH or mix development runtimes.
++  base::FilePath assets;
++  base::FilePath application;
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(kAssistantRuntimeSwitch) &&
++      base::PathService::Get(base::DIR_ASSETS, &assets) &&
++      base::PathService::Get(base::DIR_EXE, &application) &&
++      assets.DirName() == application &&
++      base::Version(assets.BaseName().AsUTF8Unsafe()).IsValid()) {
++    return assets.AppendASCII("AegisAssistant");
++  }
++#endif
++  return {};
++}
++
+ bool IsAgentPanelEnabled() {
+   return base::FeatureList::IsEnabled(kAegisAgent) &&
+          (base::CommandLine::ForCurrentProcess()->HasSwitch(kAssistantRuntimeSwitch) ||
++          !BundledAssistantRoot().empty() ||
+           base::FeatureList::IsEnabled(kAegisLegacyTaskPanel));
+ }
+ 
+diff --git a/chrome/common/aegis/features.h b/chrome/common/aegis/features.h
+index 33d0fee..ff794ca 100644
+--- a/chrome/common/aegis/features.h
++++ b/chrome/common/aegis/features.h
+@@ -6,6 +6,7 @@
+ #define CHROME_COMMON_AEGIS_FEATURES_H_
+ 
+ #include "base/feature_list.h"
++#include "base/files/file_path.h"
+ 
+ namespace aegis::features {
+ 
+@@ -30,6 +31,7 @@ BASE_DECLARE_FEATURE(kAegisAgent);
+ // The task panel shares its WebUI with reading and settings. Gate only the panel.
+ BASE_DECLARE_FEATURE(kAegisLegacyTaskPanel);
+ inline constexpr char kAssistantRuntimeSwitch[] = "aegis-assistant-runtime";
++base::FilePath BundledAssistantRoot();
+ bool IsAgentPanelEnabled();
+ // Accepted capabilities ship with the surface. Experimental WebMCP and the
+ // transaction pilot remain independent kill switches and default off.
+diff --git a/chrome/installer/mini_installer/BUILD.gn b/chrome/installer/mini_installer/BUILD.gn
+index e4993bf..ac6fa9d 100644
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -256,6 +256,8 @@ action("mini_installer_archive") {
+     "$root_out_dir/locales/en-US.pak",
+     "$root_out_dir/setup.exe",
+     "//chrome/tools/build/win/makecab.py",
++    "//chrome/tools/build/win/aegis_assistant.py",
++    "//chrome/tools/build/win/aegis_bootstrap.mjs",
+     release_file,
+   ]
+ 
+diff --git a/chrome/tools/build/win/aegis_assistant.py b/chrome/tools/build/win/aegis_assistant.py
+new file mode 100644
+index 0000000..340412e
+--- /dev/null
++++ b/chrome/tools/build/win/aegis_assistant.py
+@@ -0,0 +1,115 @@
++"""Windows x64 assistant component for Aegis mini_installer."""
++import hashlib
++import mmap
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++import zipfile
++import zlib
++
++SHA256 = '257697cf7bd0e63bf25dd2cb9d5981f190f579b576d29ad05cc85e8c2236a02f'
++
++
++def check(stream):
++    digest = hashlib.sha256()
++    for block in iter(lambda: stream.read(1024 * 1024), b''):
++        digest.update(block)
++    if digest.hexdigest() != SHA256:
++        raise ValueError(f'Unexpected assistant component: {stream.name}')
++
++
++def component():
++    override = os.environ.get('AEGIS_BUILD_CACHE')
++    cache = Path(override or Path(os.environ['LOCALAPPDATA']) / 'AegisBuild')
++    archive = cache / 'assistant-401-x64.zip'
++    if not archive.exists() and not override and shutil.which('gh'):
++        cache.mkdir(parents=True, exist_ok=True)
++        with tempfile.TemporaryDirectory(dir=cache) as tmp:
++            result = subprocess.run(
++                ['gh', 'release', 'download', 'assistant-runtime-401-x64',
++                 '--repo', 'gcsagroup/aegis-browser', '--pattern', archive.name,
++                 '--dir', tmp], timeout=300, stdin=subprocess.DEVNULL)
++            if result.returncode == 0:
++                candidate = Path(tmp) / archive.name
++                with candidate.open('rb') as stream:
++                    check(stream)
++                candidate.replace(archive)
++    if not archive.is_file():
++        raise FileNotFoundError(f'Missing {archive}. Provision the pinned #401 '
++                                f'component per docs/windows-installer.zh-CN.md '
++                                f'(SHA-256 {SHA256}).')
++    return archive
++
++
++def stage(version_dir):
++    target = Path(version_dir) / 'AegisAssistant'
++    with component().open('rb') as stream:
++        check(stream)
++        target.mkdir()
++        with zipfile.ZipFile(stream) as package:
++            package.extractall(target)
++            files = {item.filename: item.CRC for item in package.infolist()}
++    bootstrap = target / 'bootstrap.mjs'
++    shutil.copyfile(Path(__file__).with_name('aegis_bootstrap.mjs'), bootstrap)
++    files[bootstrap.name] = zlib.crc32(bootstrap.read_bytes())
++    return files
++
++
++def verify(executable, archive, version, expected):
++    prefix = f'Chrome-bin/{version}/AegisAssistant/'
++    listing = subprocess.check_output(
++        [executable, 'l', '-slt', '-ba', '-sccUTF-8', archive]).decode('utf-8')
++    actual = {}
++    for entry in listing.replace('\r', '').split('\n\n'):
++        fields = dict(line.split(' = ', 1) for line in entry.splitlines()
++                      if ' = ' in line)
++        name = fields.get('Path', '').replace(chr(92), '/')
++        if not name.startswith(prefix) or fields.get('Attributes', '').startswith('D'):
++            continue
++        # 7za writes an empty CRC for empty files, as well as directories.
++        crc = fields.get('CRC') or ('0' if fields.get('Size') == '0' else '')
++        actual[name[len(prefix):]] = int(crc, 16)
++    if actual != expected:
++        raise ValueError('Assistant runtime mismatch in chrome.7z')
++    print(f'AegisAssistant #401 Windows x64 {SHA256} ({len(actual)} files)')
++
++
++def verify_installer(out):
++    from create_installer_archive import BuildVersion, GetLZMAExec
++    executable = GetLZMAExec(str(out))
++    packed = out / 'chrome.packed.7z'
++    with (out / 'mini_installer.exe').open('rb') as exe, packed.open('rb') as src:
++        with mmap.mmap(exe.fileno(), 0, access=mmap.ACCESS_READ) as image:
++            block = src.read(65536)
++            offset = image.find(block)
++            if not block or offset < 0:
++                raise ValueError('Missing embedded chrome.packed.7z')
++            while block:
++                if image[offset:offset + len(block)] != block:
++                    raise ValueError('Installer does not contain the current archive')
++                offset += len(block)
++                block = src.read(1024 * 1024)
++    with tempfile.TemporaryDirectory(dir=out) as tmp:
++        nested = Path(tmp) / 'chrome.7z'
++        with nested.open('wb') as dest:
++            subprocess.run([executable, 'x', '-so', packed, 'chrome.7z'],
++                           stdout=dest, check=True)
++        with component().open('rb') as stream:
++            check(stream)
++            with zipfile.ZipFile(stream) as package:
++                expected = {i.filename: i.CRC for i in package.infolist()}
++        bootstrap = Path(__file__).with_name('aegis_bootstrap.mjs')
++        expected['bootstrap.mjs'] = zlib.crc32(bootstrap.read_bytes())
++        verify(executable, nested, BuildVersion(), expected)
++
++
++if __name__ == '__main__':
++    import sys
++    if len(sys.argv) == 1:
++        with component().open('rb') as stream:
++            check(stream)
++        print(SHA256)
++    else:
++        verify_installer(Path(sys.argv[1]))
+diff --git a/chrome/tools/build/win/aegis_bootstrap.mjs b/chrome/tools/build/win/aegis_bootstrap.mjs
+new file mode 100644
+index 0000000..182d3d9
+--- /dev/null
++++ b/chrome/tools/build/win/aegis_bootstrap.mjs
+@@ -0,0 +1,34 @@
++import {mkdir, readFile, writeFile} from 'node:fs/promises';
++import {join, resolve} from 'node:path';
++
++const root = import.meta.dirname;
++const index = process.argv.indexOf('--data-root');
++if (index < 2 || !process.argv[index + 1]) throw new Error('Missing assistant data root');
++const runtime = join(process.argv[index + 1], 'runtime');
++const cache = join(runtime, 'firecrawl-npm-cache');
++await mkdir(cache, {recursive: true});
++const user = join(runtime, 'npm-user-empty.rc');
++const global = join(runtime, 'npm-global-empty.rc');
++await Promise.all([writeFile(user, ''), writeFile(global, '')]);
++const config = JSON.parse(await readFile(join(root, 'deployment.template.json'), 'utf8'));
++const service = config.firecrawlMcp;
++service.command = join(root, 'tools', 'firecrawl-local.exe');
++service.cwd = join(root, 'services', 'firecrawl');
++const windows = process.env.SystemRoot;
++Object.assign(service.env, {
++  FIRECRAWL_CHROME_PATH: resolve(root, '../../chrome.exe'),
++  FIRECRAWL_MCP_PACKAGE: 'firecrawl-mcp@3.41.0',
++  PATH: [join(root, 'tools', 'pinned'), join(root, 'tools', 'node'),
++         join(windows, 'System32'), windows].join(';'),
++  npm_config_cache: cache,
++  npm_config_offline: 'true',
++  npm_config_userconfig: user,
++  npm_config_globalconfig: global,
++  npm_config_audit: 'false',
++  npm_config_fund: 'false',
++  npm_config_update_notifier: 'false',
++});
++const deployment = join(runtime, 'bundled-services.json');
++await writeFile(deployment, JSON.stringify(config));
++process.argv.push('--model-config', deployment);
++await import('./assistant/dist/src/server/main.js');
+diff --git a/chrome/tools/build/win/create_installer_archive.py b/chrome/tools/build/win/create_installer_archive.py
+index d118254..cee1825 100644
+--- a/chrome/tools/build/win/create_installer_archive.py
++++ b/chrome/tools/build/win/create_installer_archive.py
+@@ -178,11 +178,6 @@ def CopyAllFilesToStagingDir(
+             config, 'FFMPEG', staging_dir, build_dir, verbose
+         )
+ 
+-    # If build_time specified, overwrite it to every object in the
+-    # staging folder, making the compressed package deterministic.
+-    if options.build_time:
+-        OverwriteStagingBuildTime(options.build_time)
+-
+ 
+ # The 'ConfigParser' makes all strings lowercase - which works fine on
+ # a cases-insensitive NTFS partition, but makes no sense when trying to build
+@@ -407,6 +402,19 @@ def CreateArchiveFiles(options, staging_dir, current_version, prev_version):
+             )
+             f.write('\n'.encode())
+ 
++    # Expand the pinned component after checking individually copied inputs.
++    if options.target_arch == 'x64':
++        from aegis_assistant import stage, verify
++        if options.skip_rebuild_archive == 'true':
++            raise ValueError('Cannot reuse an unchecked Aegis installer archive')
++        version = BuildVersion()
++        expected = stage(os.path.join(staging_dir, CHROME_DIR, version))
++
++    # If build_time specified, overwrite it to every object in the
++    # staging folder, making the compressed package deterministic.
++    if options.build_time:
++        OverwriteStagingBuildTime(options.build_time)
++
+     # It is important to use abspath to create the path to the directory because
+     # if you use a relative path without any .. sequences then 7za.exe uses the
+     # entire relative path as part of the file paths in the archive. If you have
+@@ -428,6 +436,9 @@ def CreateArchiveFiles(options, staging_dir, current_version, prev_version):
+         os.remove(archive_file)
+         RunSystemCommand(cmd, options.verbose)
+ 
++    if options.target_arch == 'x64':
++        verify(lzma_exec, archive_file, version, expected)
++
+     # If we are generating a patch, run bsdiff against previous build and
+     # compress the resulting patch file. If this is not a patch just compress
+     # the uncompressed archive file.

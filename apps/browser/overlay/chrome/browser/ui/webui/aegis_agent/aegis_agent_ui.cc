@@ -1252,6 +1252,7 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
               ->GetURLLoaderFactoryForBrowserProcess(),
           DownloadsForContext(web_ui->GetWebContents()->GetBrowserContext())));
   AddStrings(source);
+  source->AddBoolean("legacyTaskPanel", aegis::features::IsAgentPanelEnabled());
   source->AddBoolean("isAndroid", BUILDFLAG(IS_ANDROID));
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ScriptSrc,

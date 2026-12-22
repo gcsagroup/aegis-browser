@@ -1978,7 +1978,7 @@ void BrowserCommandController::InitCommandState() {
   command_updater_->UpdateCommandEnabled(IDC_SHOW_COMMENTS_SIDE_PANEL, true);
   command_updater_->UpdateCommandEnabled(
       IDC_SHOW_AEGIS_AGENT,
-      base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+      aegis::features::IsAgentPanelEnabled() &&
           IsAegisProfileSupported(profile()));
   command_updater_->UpdateCommandEnabled(IDC_FIND_AND_EDIT_MENU, true);
   command_updater_->UpdateCommandEnabled(IDC_SAVE_AND_SHARE_MENU, true);
@@ -2585,7 +2585,7 @@ void BrowserCommandController::UpdateCommandsForFullscreenMode() {
   command_updater_->UpdateCommandEnabled(
       IDC_SHOW_AEGIS_AGENT,
       show_main_ui &&
-          base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+          aegis::features::IsAgentPanelEnabled() &&
           IsAegisProfileSupported(profile()));
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
   command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);

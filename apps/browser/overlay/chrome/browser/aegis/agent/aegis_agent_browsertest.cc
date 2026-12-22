@@ -251,10 +251,25 @@ std::unique_ptr<TestRenderViewContextMenu> CreateAegisContextMenu(
   return menu;
 }
 
+#if BUILDFLAG(IS_WIN)
+class AegisBrowserOnlyEntryTest : public InProcessBrowserTest {};
+
+IN_PROC_BROWSER_TEST_F(AegisBrowserOnlyEntryTest, NoTaskPanelWithoutRuntime) {
+  EXPECT_FALSE(IsAegisAgentSidePanelSupported(browser()->GetProfile()));
+  EXPECT_FALSE(AgentEntry(browser()));
+  EXPECT_FALSE(ShowAegisAgentSidePanel(browser()));
+  EXPECT_FALSE(actions::ActionManager::Get().FindAction(
+      kActionSidePanelShowAegisAgent,
+      BrowserActions::From(browser())->root_action_item()));
+}
+#endif
+
+// Explicitly exercise the old task surface independently of product defaults.
 class AegisAgentDefaultEntryBrowserTest : public InProcessBrowserTest {
  public:
   AegisAgentDefaultEntryBrowserTest() {
-    features_.InitWithFeatures({}, {features::kAegisFilterListUpdater,
+    features_.InitWithFeatures({features::kAegisLegacyTaskPanel},
+                               {features::kAegisFilterListUpdater,
                                     features::kAegisPhishInterstitial});
   }
 
@@ -544,7 +559,8 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
 class AegisAgentColdStartMonitorBrowserTest : public InProcessBrowserTest {
  public:
   AegisAgentColdStartMonitorBrowserTest() {
-    features_.InitWithFeatures({}, {features::kAegisFilterListUpdater,
+    features_.InitWithFeatures({features::kAegisLegacyTaskPanel},
+                               {features::kAegisFilterListUpdater,
                                     features::kAegisPhishInterstitial});
     server_.RegisterRequestHandler(base::BindRepeating(
         &AegisAgentColdStartMonitorBrowserTest::HandleRequest,
@@ -799,7 +815,7 @@ class AegisAgentBrowserTest : public InProcessBrowserTest {
   AegisAgentBrowserTest() {
     EnablePixelOutput();
     features_.InitWithFeatures(
-        {features::kAegisAgentWebMcp},
+        {features::kAegisAgentWebMcp, features::kAegisLegacyTaskPanel},
         {features::kAegisAgentTransactionPilot,
          features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
   }

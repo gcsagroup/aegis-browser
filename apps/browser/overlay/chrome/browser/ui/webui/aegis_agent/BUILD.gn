@@ -118,7 +118,10 @@ source_set("aegis_agent") {
 source_set("tab_data") {
   sources = [ "assistant_tab_data.cc", "assistant_tab_data.h" ]
   public_deps = [ "//base", "//content/public/browser" ]
-  deps = [ "//components/tabs:public" ]
+  deps = [
+    "//chrome/common/aegis",
+    "//components/tabs:public",
+  ]
 }
 
 source_set("impl") {
