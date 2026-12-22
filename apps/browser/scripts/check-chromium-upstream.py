@@ -242,13 +242,42 @@ def fetch_sources(urls, report):
     return payloads
 
 
+def announcement_entries(payloads, report):
+    # Blogger 有时只返回部分条目，且没有 next 链接。偏移量从 1 起，按实际条数推进。
+    page = payloads["announcements"]["feed"]
+    total = int(page["openSearch$totalResults"]["$t"])
+    entries = []
+    seen = set()
+    while True:
+        start = len(entries) + 1
+        if (int(page["openSearch$startIndex"]["$t"]) != start or
+                int(page["openSearch$totalResults"]["$t"]) != total):
+            raise ValueError("45 天公告分页位置或总数发生变化")
+        rows = page["entry"]
+        if not rows or len(entries) + len(rows) > total:
+            raise ValueError("45 天公告分页为空或条数超出声明总数")
+        for row in rows:
+            identifier = row["id"]["$t"]
+            if not isinstance(identifier, str) or not identifier.strip() or identifier in seen:
+                raise ValueError("45 天公告出现空白或重复的条目 ID")
+            seen.add(identifier)
+        entries.extend(rows)
+        if len(entries) == total:
+            if any(x.get("rel") == "next" for x in page.get("link", [])):
+                raise ValueError("45 天公告末页与声明总数不一致")
+            return entries
+        # 只使用固定官方源，逐页原样留存证据，不跟随公告提供的分页地址。
+        offset = len(entries) + 1
+        key = f"announcements-{offset}"
+        url = report["sources"]["announcements"]["url"] + f"&start-index={offset}"
+        payloads[key] = fetch_json(url)
+        report["sources"][key] = {"url": url, "sha256": digest(payloads[key])}
+        page = payloads[key]["feed"]
+
+
 def parse_posts(payloads, report):
     try:
-        feed = payloads["announcements"]
-        # 固定回查窗口必须完整；截断时失败，不悄悄漏掉公告。
-        if any(x.get("rel") == "next" for x in feed["feed"].get("link", [])):
-            raise ValueError("45 天公告超出单页上限，需要分页复核")
-        return announcements(feed)
+        return announcements({"feed": {"entry": announcement_entries(payloads, report)}})
     except Exception as exc:
         report["errors"].append({"source": "announcementParsing", "message": str(exc)})
         return []
@@ -313,28 +342,23 @@ def reconcile_security_state(report, out, posts):
             "disclosure": disclosure, "reportedCves": reported_cves or None,
             "reportedExploited": reported_exploited or None,
         }
-    identity_complete = baseline is not None and not unknown_artifacts
-    if baseline:
-        # 版本落后只说明需核验，不能当作精确受影响判定或回补证明。
-        for post in posts:
-            latest = max(post["versions"], key=version_key) if post["versions"] else None
-            if post["cves"] and latest and version_key(baseline) < version_key(latest):
-                report["securityUpdates"].append(post)
-            if post["exploited"] and latest and version_key(baseline) < version_key(latest):
-                report["unresolvedExploited"].append({"cves": post["exploited"], "url": post["url"],
-                    "fixedVersions": post["versions"], "published": post["published"],
-                    "status": "基线早于修复公告，需核验源码回补与实际产物"})
-    # 本地身份读取失败或包版本未知时，不能因为缺少比较值清除已有漏洞。
-    known_urls = {x["url"] for x in report["unresolvedExploited"]}
-    for item in previous.get("unresolvedExploited", []):
-        if item["url"] in known_urls:
+    # 此处只读取源码和本机包元数据，无法确认三端旧客户端都已安装修复。
+    # 公告移出窗口、包消失或单个平台追平时，仍保留原公告中的已利用漏洞。
+    unresolved = {item["url"]: item for item in previous.get("unresolvedExploited", [])}
+    for post in posts:
+        if not post["versions"]:
             continue
-        if not identity_complete:
-            report["unresolvedExploited"].append(item)
-            continue
-        fixed = max(item["fixedVersions"], key=version_key)
-        if version_key(baseline) < version_key(fixed):
-            report["unresolvedExploited"].append(item)
+        latest = max(post["versions"], key=version_key)
+        if post["cves"] and baseline and version_key(baseline) < version_key(latest):
+            report["securityUpdates"].append(post)
+        if post["exploited"]:
+            prior = unresolved.get(post["url"], {})
+            unresolved[post["url"]] = {
+                "cves": sorted(set(prior.get("cves", [])).union(post["exploited"])),
+                "url": post["url"], "fixedVersions": post["versions"], "published": post["published"],
+                "status": "上游确认在野利用，需另行核对各平台旧客户端的安装与修复情况",
+            }
+    report["unresolvedExploited"].extend(unresolved.values())
 
 
 def persist_report(report, out, payloads, now):
