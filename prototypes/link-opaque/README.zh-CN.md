@@ -18,9 +18,19 @@ Chromium 覆盖层位于 `apps/browser/overlay/chrome/browser/ui/webui/aegis`。
 
 ## Windows 分支包连接正式 Aegis Link
 
-在待验收分支运行 `./Start-Aegis.ps1 -ProductionVaultPackage`。它只编译 Windows x64 浏览器和安装包，将来源固定为 `https://alink-web.aisky.loc.cc`，不取环境中的临时门户地址。产物位于 Chromium 源码树的 `out/AegisRelease/mini_installer.exe`。它与开发构建共用增量目录，切换模式前应另存产物并记录摘要。测试包不会自动安装、签名或合并分支。勿用开发入口的证书例外或旧资料测试正式站。
+Windows 正式包和登录验收沿用 GitHub Actions 仓库变量 `AEGIS_LINK_PRODUCTION_PORTAL`。CI 将 `${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}` 注入同名环境变量。本机可用已登录且有仓库变量读取权限的 GitHub CLI 在同一 PowerShell 会话中执行以下命令。
 
-正式门户须先更新 API 和网页。可对解包后的 `chrome.exe` 运行 `bridge/tests/windows_vault_smoke.ps1 -Chrome <路径> -ProductionPortal -Only signin`，只核对固定来源及邮箱表单，不提交账号。该检查不证明门户已支持密码同步。服务端对未升级账号明确下发 `account_only: true` 时只核验登录会话，不准备或开启密码库。启用迁移后再次从头像正常登录才会完成升级。已升级账号不接受旧密码路径，协议错误不会触发重试。
+```powershell
+# 每次构建前重新读取，避免复用上一次的门户。
+$env:AEGIS_LINK_PRODUCTION_PORTAL = $null
+$env:AEGIS_LINK_PRODUCTION_PORTAL = gh variable get AEGIS_LINK_PRODUCTION_PORTAL --repo gcsagroup/aegis-browser
+if ($LASTEXITCODE -ne 0 -or !$env:AEGIS_LINK_PRODUCTION_PORTAL) { throw '读取正式门户失败' }
+./Start-Aegis.ps1 -ProductionVaultPackage
+```
+
+只有 HTTPS 域名来源可以通过预检。GN 会在每次正式打包时重新读取该变量，生成浏览器内置的门户地址。开发包和本机密码库验收包仍使用各自的回环地址。产物位于 Chromium 源码树的 `out/AegisRelease/mini_installer.exe`。它与开发构建共用增量目录，切换模式前应另存产物并记录摘要。测试包不会自动安装、签名或合并分支。勿用开发入口的证书例外或旧资料测试正式站。
+
+正式门户须先更新 API 和网页。可对解包后的 `chrome.exe` 运行 `bridge/tests/windows_vault_smoke.ps1 -Chrome <路径> -ProductionPortal -Only signin`，只核对仓库变量指定的来源及邮箱表单，不提交账号。该检查不证明门户已支持密码同步。服务端对未升级账号明确下发 `account_only: true` 时只核验登录会话，不准备或开启密码库。启用迁移后再次从头像正常登录才会完成升级。已升级账号不接受旧密码路径，协议错误不会触发重试。
 
 ## Windows 开发库双资料联调
 

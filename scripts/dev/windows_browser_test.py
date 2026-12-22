@@ -213,15 +213,23 @@ class WindowsBrowserTests(unittest.TestCase):
         self.assertIn(b"https://localhost:15276", args.read_bytes())
         self.assertIn(root.as_posix().encode(), args.read_bytes())
         self.assertNotIn(b"PRODUCTION", args.read_bytes())
-        # 正式验收也不能接收任意环境变量地址，切回开发时不得残留正式来源或密码库。
-        with patch.dict(os.environ, AEGIS_LINK_PRODUCTION_PORTAL="https://untrusted.example"):
+        # 缺失或非法仓库变量不得回退到本机入口，也不能将带路径、凭据或 GN 插值的地址写入参数。
+        for value in (None, "", "http://link.example.com", "https://127.0.0.1", "https://user@link.example.com",
+                      "https://link.example.com/path", 'https://link.example.com"$root'):
+            variables = {} if value is None else {"AEGIS_LINK_PRODUCTION_PORTAL": value}
+            with self.subTest(value=value), patch.object(launcher.os, "environ", variables):
+                with self.assertRaisesRegex(ValueError, "AEGIS_LINK_PRODUCTION_PORTAL"):
+                    launcher.vault_args(self.project, gn.read_bytes(), production=True)
+        # 域名由 GN 从仓库变量读取。切换地址无需改源码，改回开发模式时也不能残留生产来源。
+        variables = dict(os.environ, AEGIS_LINK_PRODUCTION_PORTAL="https://link.example.com")
+        with patch.object(launcher.os, "environ", variables):
             launcher.synchronize(self.project, self.src, self.cache, self.state, False,
                                  vault_package=True, production=True)
         self.assertIn(b'aegis_link_environment = "production"', args.read_bytes())
-        self.assertIn(b'aegis_link_portal = "https://alink-web.aisky.loc.cc"', args.read_bytes())
+        self.assertIn(b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")', args.read_bytes())
         self.assertIn(root.as_posix().encode(), args.read_bytes())
         self.assertNotIn(b"localhost", args.read_bytes())
-        self.assertNotIn(b"getenv", args.read_bytes())
+        self.assertNotIn(b"link.example.com", args.read_bytes())
         with self.assertRaisesRegex(ValueError, "正式门户"):
             launcher.vault_args(self.project, development, production=True)
         with self.assertRaisesRegex(ValueError, "只允许"):
@@ -234,6 +242,10 @@ class WindowsBrowserTests(unittest.TestCase):
                 (out / name).touch()
             launcher.run(self.project, self.checkout, 2, False, vault_package=True)
             self.assertEqual(command.call_args.args[0][-2:], ["chrome", "mini_installer"])
+            # 仅仓库变量变化时 args.gn 内容不变，仍须在 Ninja 之前执行 GN，不能复用旧域名。
+            command.reset_mock()
+            launcher.run(self.project, self.checkout, 2, False, vault_package=True, production=True)
+            self.assertEqual([call.args[0][1] for call in command.call_args_list], ["gen", "-C"])
             start.assert_not_called()
         self.sync()
         self.assertEqual(args.read_bytes(), development)
