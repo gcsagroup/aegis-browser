@@ -1,0 +1,49 @@
+From b9b6926a6dbc75bfadd1e0d8487789bde16737c4 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 02:51:51 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E7=8B=AC=E7=AB=8B=E7=9B=AE=E5=BD=95?=
+ =?UTF-8?q?=E9=85=8D=E7=BD=AE=E4=B8=8D=E5=BC=B9=E5=87=BA=E5=AE=89=E8=A3=85?=
+ =?UTF-8?q?=E5=A4=B1=E8=B4=A5=E6=8F=90=E7=A4=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/installer/mini_installer/configuration.cc      | 3 +++
+ chrome/installer/mini_installer/configuration_test.cc | 8 +++++++-
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/installer/mini_installer/configuration.cc b/chrome/installer/mini_installer/configuration.cc
+index 1ec6cde1c9ad91a00473ea119ec7cb9b5045f6f6..c48e28dd950e2d906b59e48676af59f27602ec32 100644
+--- a/chrome/installer/mini_installer/configuration.cc
++++ b/chrome/installer/mini_installer/configuration.cc
+@@ -81,6 +81,9 @@ bool Configuration::ParseCommandLine(const wchar_t* command_line) {
+         ::lstrcmpi(arg, L"--unattended") == 0 ||
+         ::lstrcmpi(arg, L"--update") == 0 ||
+         ::lstrcmpi(arg, L"--uninstall") == 0 ||
++        // 独立目录配置只返回维护状态码（成功为 78），不显示安装结果。
++        ::lstrcmpi(arg, L"--configure-browser-in-directory") == 0 ||
++        StrStartsWith(arg, L"--configure-browser-in-directory=") ||
+         ::lstrcmpi(arg, L"/silent") == 0 || ::lstrcmpi(arg, L"/S") == 0) {
+       is_interactive_install_ = false;
+     }
+diff --git a/chrome/installer/mini_installer/configuration_test.cc b/chrome/installer/mini_installer/configuration_test.cc
+index 23bbb46af5c67f84c5d1e8379dab6cc6d21b7538..055878b28b8b3227954cc7d5db6170e71fe4158b 100644
+--- a/chrome/installer/mini_installer/configuration_test.cc
++++ b/chrome/installer/mini_installer/configuration_test.cc
+@@ -173,8 +173,14 @@ TEST_F(MiniInstallerConfigurationTest, AegisInteractiveInstall) {
+   EXPECT_TRUE(
+       TestConfiguration(L"\"C:\\silent folder\\setup.exe\" --verbose-logging")
+           .is_interactive_install());
++  EXPECT_TRUE(
++      TestConfiguration(L"setup.exe --configure-browser-in-directory-other=x")
++          .is_interactive_install());
+   for (const wchar_t* command :
+-       {L"setup.exe --silent", L"setup.exe --unattended", L"setup.exe --update",
++       {L"setup.exe --configure-browser-in-directory",
++        L"setup.exe --configure-browser-in-directory=\"C:\\QA Browser\"",
++        L"setup.exe --CONFIGURE-BROWSER-IN-DIRECTORY=C:\\QA",
++        L"setup.exe --silent", L"setup.exe --unattended", L"setup.exe --update",
+         L"setup.exe /S", L"setup.exe /silent", L"setup.exe --uninstall",
+         L"setup.exe --SILENT --system-level"}) {
+     EXPECT_FALSE(TestConfiguration(command).is_interactive_install());
