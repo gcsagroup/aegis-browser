@@ -872,3 +872,5 @@
 0872-wait-for-page-ocr-and-stabilize-local-qwen-translation.patch
 0873-guard-ocr-indices-and-recheck-download-navigation.patch
 0874-fallback-to-first-pass-when-bitmap-review-fails.patch
+0875-retire-legacy-windows-task-panel.patch
+0876-bundle-verified-windows-assistant.patch

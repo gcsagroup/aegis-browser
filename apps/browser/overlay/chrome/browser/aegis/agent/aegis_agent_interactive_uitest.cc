@@ -41,7 +41,7 @@ class AegisAgentInteractiveUiTest : public InteractiveBrowserTest {
  public:
   AegisAgentInteractiveUiTest() {
     features_.InitWithFeatures(
-        {features::kAegisAgentWebMcp},
+        {features::kAegisAgentWebMcp, features::kAegisLegacyTaskPanel},
         {features::kAegisAgentTransactionPilot,
          features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
   }

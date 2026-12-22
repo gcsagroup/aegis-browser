@@ -597,6 +597,9 @@ def build(work, evidence):
                        '--test-launcher-retry-limit=0', '--test-launcher-print-test-stdio=always',
                        '--test-launcher-summary-output=' + str(summary), *extra], source, env)
             result[target] = {'passed': check_test_summary(summary, expected_cases)}
+        runner.run('assistant-package', [sys.executable, '-B',
+                   source / 'chrome/tools/build/win/aegis_assistant.py', out], source, env)
+        result.update(packageKind='browser-with-assistant', assistantRuntimeIncluded=True)
         installer = evidence / 'mini_installer.exe'
         shutil.copy2(out / installer.name, installer)
         result.update(status='build_and_native_tests_passed', installerSha256=candidate.sha256(installer))
@@ -605,15 +608,10 @@ def build(work, evidence):
         result['errorNotes'] = getattr(error, '__notes__', [])
         raise
     finally:
-        if 'out' in locals() and (out / 'mini_installer.exe').is_file():
-            # 测试失败时也保留已完成的候选包，但绝不改变失败结论。
-            installer = evidence / 'mini_installer.exe'
-            if not installer.exists():
-                shutil.copy2(out / installer.name, installer)
-            result['installerSha256'] = candidate.sha256(installer)
         result['finishedAt'] = candidate.now()
         candidate.write_json(evidence / 'result.json', result)
-        summary = '\n'.join(['# Windows 托管试跑', '', '```json',
+        summary = '\n'.join(['# Windows 托管试跑', '',
+                             '```json',
                              json.dumps(result, ensure_ascii=False, indent=2), '```',
                              '原生测试与完整编译单独记录；交互界面验收、签名和发布未执行。', ''])
         (evidence / 'summary.md').write_text(summary, encoding='utf-8')

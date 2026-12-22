@@ -8,10 +8,10 @@ Source indicates code or contract coverage. Partial indicates a subset or a buil
 
 | Platform | Source | Partial | Not ported | System | N/A | Runtime records |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 72 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 69 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 10 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 12 | 59 |
+| macOS | 73 | 6 | 2 | 1 | 5 | 64 |
+| Windows | 70 | 10 | 1 | 3 | 3 | 5 |
+| Android | 51 | 20 | 3 | 2 | 11 | 41 |
+| iOS | 17 | 41 | 6 | 10 | 13 | 59 |
 
 Runtime records may cover older builds, simulators, isolated components, individual steps or failures. They overlap with implementation counts and do not measure a pass rate.
 
@@ -103,6 +103,7 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | 84 | [Android web passkeys and credential selection](#item-android-credential-manager) | System | System | Source | System |
 | 85 | [Offline file preview and safe opening](#item-offline-file-preview) | Source | Source | Source | Source |
 | 86 | [Desktop assistant work page and long session recovery](#item-desktop-assistant-workpage) | Source | Source | N/A | N/A |
+| 87 | [Legacy task panel](#item-kAegisLegacyTaskPanel) | Source | Source | N/A | N/A |
 
 ## Implementation and verification by platform
 
@@ -1051,5 +1052,16 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | Windows | **Source** · The desktop assistant supports page actions and session recovery. Input, permission expiry and duplicate action prevention still need verification in an installed release build. | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | No runtime record listed |
 | Android | **N/A** · This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions. | [aegis_actor_bridge.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc) | — |
 | iOS | **N/A** · This entry covers the desktop assistant’s dedicated work page. Mobile page actions are tracked under Agent page actions. | [BrowserOperations.swift](../apps/ios/AgentKit/BrowserOperations.swift) | — |
+
+<a id="item-kAegisLegacyTaskPanel"></a>
+
+### Legacy task panel
+
+| `kAegisLegacyTaskPanel` | Implementation and verification by platform | Source | Validation evidence |
+| --- | --- | --- | --- |
+| macOS | **Source** · The legacy task panel remains enabled by default. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | No runtime record listed |
+| Windows | **Source** · The legacy task panel is off by default. The x64 installer includes the assistant. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | No runtime record listed |
+| Android | **N/A** · This flag only controls the legacy desktop task panel. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
+| iOS | **N/A** · This flag only controls the legacy desktop task panel. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

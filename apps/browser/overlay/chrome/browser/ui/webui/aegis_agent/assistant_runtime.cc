@@ -28,6 +28,7 @@
 #include "chrome/browser/aegis/aegis_service_factory.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h"
+#include "chrome/common/aegis/features.h"
 #include "crypto/hash.h"
 
 #if BUILDFLAG(IS_WIN)
@@ -57,7 +58,6 @@ const char* RuntimeText(std::string_view locale,
              : simplified;
 }
 
-constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
 constexpr char kNodeSwitch[] = "aegis-assistant-node";
 constexpr char kModelSwitch[] = "aegis-assistant-model-config";
 constexpr char kNativeChannelSwitch[] = "aegis-assistant-native-channel";
@@ -217,7 +217,8 @@ bool IsAssistantMode() {
 #if BUILDFLAG(IS_ANDROID)
   return false;
 #else
-  return base::CommandLine::ForCurrentProcess()->HasSwitch(kRuntimeSwitch);
+  return !aegis::features::BundledAssistantRoot().empty() ||
+         base::CommandLine::ForCurrentProcess()->HasSwitch(aegis::features::kAssistantRuntimeSwitch);
 #endif
 }
 
@@ -255,8 +256,9 @@ AssistantRuntime::AssistantRuntime(Profile* profile)
       base::BindRepeating(&AssistantRuntime::OnActionContextChanged,
                           weak_factory_.GetWeakPtr()));
   const auto* command = base::CommandLine::ForCurrentProcess();
-  native_channel_enabled_ = command->HasSwitch(kNativeChannelSwitch);
-  native_channel_valid_ = !native_channel_enabled_ ||
+  native_channel_enabled_ = !aegis::features::BundledAssistantRoot().empty() ||
+                            command->HasSwitch(kNativeChannelSwitch);
+  native_channel_valid_ = !command->HasSwitch(kNativeChannelSwitch) ||
       command->GetSwitchValueASCII(kNativeChannelSwitch) == "stdio-v2";
 }
 
@@ -530,13 +532,19 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
     return child;
   }
   const auto* command = base::CommandLine::ForCurrentProcess();
-  const auto runtime = command->GetSwitchValuePath(kRuntimeSwitch);
-  const auto node = command->GetSwitchValuePath(kNodeSwitch);
-  const auto config = command->GetSwitchValuePath(kModelSwitch);
-  const auto entry = runtime.AppendASCII("dist")
-                         .AppendASCII("src")
-                         .AppendASCII("server")
-                         .AppendASCII("main.js");
+  const auto bundle = aegis::features::BundledAssistantRoot();
+  const auto runtime = bundle.empty()
+      ? command->GetSwitchValuePath(aegis::features::kAssistantRuntimeSwitch)
+      : bundle.AppendASCII("assistant");
+  const auto node = bundle.empty()
+      ? command->GetSwitchValuePath(kNodeSwitch)
+      : bundle.AppendASCII("tools").AppendASCII("node").AppendASCII("node.exe");
+  const auto config = bundle.empty() ? command->GetSwitchValuePath(kModelSwitch)
+                                     : base::FilePath();
+  const auto entry = bundle.empty()
+      ? runtime.AppendASCII("dist").AppendASCII("src")
+            .AppendASCII("server").AppendASCII("main.js")
+      : bundle.AppendASCII("bootstrap.mjs");
   if (!runtime.IsAbsolute() || !node.IsAbsolute() ||
       (!config.empty() && (!config.IsAbsolute() || !base::PathExists(config))) ||
       !base::PathExists(entry) || !base::PathExists(node) ||

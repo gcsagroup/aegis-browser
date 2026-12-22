@@ -10,6 +10,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/values.h"
+#include "chrome/common/aegis/features.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_handle.h"
@@ -95,8 +96,9 @@ AssistantTabData::AssistantTabData(content::WebContents* contents)
     : WebContentsUserData(*contents) {}
 AssistantTabData::~AssistantTabData() = default;
 bool AssistantTabData::Enabled() {
-  return base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
-      "aegis-assistant-native-channel") == "stdio-v2";
+  return !aegis::features::BundledAssistantRoot().empty() ||
+         base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+             "aegis-assistant-native-channel") == "stdio-v2";
 }
 void AssistantTabData::ExpectAttributedOpening(
     const base::UnguessableToken& action, ClaimOpening claim) {

@@ -2291,7 +2291,7 @@ void AppMenuModel::Build() {
   AddSeparator(ui::SPACING_SEPARATOR);
 #endif
 
-  if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+  if (aegis::features::IsAgentPanelEnabled() &&
       IsAegisProfileSupported(browser_->GetProfile())) {
     AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
                                      IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);

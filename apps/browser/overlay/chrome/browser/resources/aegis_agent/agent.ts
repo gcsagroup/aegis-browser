@@ -50,11 +50,14 @@ let activeView: 'task'|'automation'|'research'|'reading' = 'task';
 let researchTabs: ResearchTab[] = [];
 const selectedResearchTabs = new Set<number>();
 const launchParameters = new URLSearchParams(window.location.search);
+const legacyTaskPanel = loadTimeData.getBoolean('legacyTaskPanel');
 const settingsSection = launchParameters.get('settings') === 'experiments' ? 'experiments' :
     launchParameters.get('settings') === 'reading' ? 'reading' :
-    launchParameters.get('settings') === '1' ? 'ai' : '';
+    launchParameters.get('settings') === '1' ? 'ai' :
+    !legacyTaskPanel &&
+        launchParameters.get('view') !== 'reading' ? 'ai' : '';
 const settingsMode = settingsSection !== '';
-const launchRequest = settingsMode ? {goal: '', autoStart: false} : consumeLaunchRequest();
+const launchRequest = settingsMode || !legacyTaskPanel ? {goal: '', autoStart: false} : consumeLaunchRequest();
 const launchGoal = launchRequest.goal;
 const launchAutoStart = launchRequest.autoStart;
 

@@ -6,6 +6,7 @@
 #define CHROME_COMMON_AEGIS_FEATURES_H_
 
 #include "base/feature_list.h"
+#include "base/files/file_path.h"
 
 namespace aegis::features {
 
@@ -27,6 +28,11 @@ BASE_DECLARE_FEATURE(kAegisAiControl);
 // by default. The profile preference remains opt-in, so exposing the entry does
 // not start model calls, tools, or persisted monitors.
 BASE_DECLARE_FEATURE(kAegisAgent);
+// The task panel shares its WebUI with reading and settings. Gate only the panel.
+BASE_DECLARE_FEATURE(kAegisLegacyTaskPanel);
+inline constexpr char kAssistantRuntimeSwitch[] = "aegis-assistant-runtime";
+base::FilePath BundledAssistantRoot();
+bool IsAgentPanelEnabled();
 // Accepted capabilities ship with the surface. Experimental WebMCP and the
 // transaction pilot remain independent kill switches and default off.
 BASE_DECLARE_FEATURE(kAegisAgentPageActions);

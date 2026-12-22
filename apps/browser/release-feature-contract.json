@@ -151,6 +151,15 @@
       "additionalChecks": "Android 从网页助手打开任务记录，空输入进入历史，有草稿时原样进入编辑页。追加和撤销模板后核对空格、换行和特殊字符。不得自动提交，刷新或返回不得重放，隐私资料不得泄露草稿。"
     },
     {
+      "id": "kAegisLegacyTaskPanel",
+      "name": "Windows 浏览器单包停用旧任务面板",
+      "platforms": ["win-x64"],
+      "testFiltersByPlatform": {
+        "win-x64": ["AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime"]
+      },
+      "additionalChecks": "全新安装和旧版已固定入口升级均不得显示旧任务面板。保留阅读与设置页面。带助手安装包须从已安装快捷方式打开新版侧栏并完成对话，缺少助手组件或归档校验失败时不得交付。"
+    },
+    {
       "id": "kAegisAgentPageActions",
       "name": "Agent页面操作",
       "platforms": [

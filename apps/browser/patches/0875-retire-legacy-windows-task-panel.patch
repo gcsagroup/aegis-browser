@@ -1,0 +1,349 @@
+From 2300e393959570cdbc1c4580294187ed138beafb Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:08:57 +0800
+Subject: [PATCH] Retire the legacy Windows task panel in browser-only
+ installations
+
+---
+ .../aegis/agent/aegis_agent_browsertest.cc    | 22 ++++++++++++++++---
+ .../agent/aegis_agent_interactive_uitest.cc   |  2 +-
+ .../render_view_context_menu.cc               |  5 +++--
+ chrome/browser/resources/aegis_agent/agent.ts |  7 ++++--
+ chrome/browser/ui/browser_actions.cc          |  2 +-
+ .../browser/ui/browser_command_controller.cc  |  4 ++--
+ chrome/browser/ui/toolbar/app_menu_model.cc   |  2 +-
+ .../pinned_toolbar_actions_model.cc           |  2 +-
+ .../aegis_agent/aegis_agent_side_panel.cc     |  2 +-
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  8 +++----
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |  1 +
+ .../ui/webui/aegis_agent/assistant_runtime.cc |  6 ++---
+ chrome/common/aegis/features.cc               | 15 +++++++++++++
+ chrome/common/aegis/features.h                |  4 ++++
+ 14 files changed, 61 insertions(+), 21 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index db3211bb5f0306eccb42b089f6850fc8730c9ef3..99e8b055e1ef0111aebd3464a1ed1a2ebdc272d8 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -251,10 +251,25 @@ std::unique_ptr<TestRenderViewContextMenu> CreateAegisContextMenu(
+   return menu;
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++class AegisBrowserOnlyEntryTest : public InProcessBrowserTest {};
++
++IN_PROC_BROWSER_TEST_F(AegisBrowserOnlyEntryTest, NoTaskPanelWithoutRuntime) {
++  EXPECT_FALSE(IsAegisAgentSidePanelSupported(browser()->GetProfile()));
++  EXPECT_FALSE(AgentEntry(browser()));
++  EXPECT_FALSE(ShowAegisAgentSidePanel(browser()));
++  EXPECT_FALSE(actions::ActionManager::Get().FindAction(
++      kActionSidePanelShowAegisAgent,
++      BrowserActions::From(browser())->root_action_item()));
++}
++#endif
++
++// Explicitly exercise the old task surface independently of product defaults.
+ class AegisAgentDefaultEntryBrowserTest : public InProcessBrowserTest {
+  public:
+   AegisAgentDefaultEntryBrowserTest() {
+-    features_.InitWithFeatures({}, {features::kAegisFilterListUpdater,
++    features_.InitWithFeatures({features::kAegisLegacyTaskPanel},
++                               {features::kAegisFilterListUpdater,
+                                     features::kAegisPhishInterstitial});
+   }
+ 
+@@ -544,7 +559,8 @@ IN_PROC_BROWSER_TEST_F(AegisAgentDefaultEntryBrowserTest,
+ class AegisAgentColdStartMonitorBrowserTest : public InProcessBrowserTest {
+  public:
+   AegisAgentColdStartMonitorBrowserTest() {
+-    features_.InitWithFeatures({}, {features::kAegisFilterListUpdater,
++    features_.InitWithFeatures({features::kAegisLegacyTaskPanel},
++                               {features::kAegisFilterListUpdater,
+                                     features::kAegisPhishInterstitial});
+     server_.RegisterRequestHandler(base::BindRepeating(
+         &AegisAgentColdStartMonitorBrowserTest::HandleRequest,
+@@ -799,7 +815,7 @@ class AegisAgentBrowserTest : public InProcessBrowserTest {
+   AegisAgentBrowserTest() {
+     EnablePixelOutput();
+     features_.InitWithFeatures(
+-        {features::kAegisAgentWebMcp},
++        {features::kAegisAgentWebMcp, features::kAegisLegacyTaskPanel},
+         {features::kAegisAgentTransactionPilot,
+          features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
+   }
+diff --git a/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc b/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
+index 7811222d8e24ccf64e1fe3acf8ffd5b3aff07de1..f1cdd98ce71f82c02612b21e6830eb4e1785991e 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
+@@ -41,7 +41,7 @@ class AegisAgentInteractiveUiTest : public InteractiveBrowserTest {
+  public:
+   AegisAgentInteractiveUiTest() {
+     features_.InitWithFeatures(
+-        {features::kAegisAgentWebMcp},
++        {features::kAegisAgentWebMcp, features::kAegisLegacyTaskPanel},
+         {features::kAegisAgentTransactionPilot,
+          features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
+   }
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 6a9e45bd5c6a00c1409fe470c28e99caa12c17c5..a0e32e721db2e7ab6d71de5ea169e5b52334c312 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -3177,7 +3177,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
+   const GURL page_url = source_web_contents_->GetLastCommittedURL();
+   if (!aegis::IsAegisProfileSupported(profile) || !GetBrowser() ||
+       !page_url.SchemeIsHTTPOrHTTPS() ||
+-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
++      !aegis::features::IsAgentPanelEnabled() ||
+       !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
+     return;
+   }
+@@ -3191,6 +3191,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
+ }
+ 
+ void RenderViewContextMenu::ExecuteAegisAgentContext() {
++  if (!aegis::assistant::IsAssistantMode() && !aegis::features::IsAgentPanelEnabled()) return;
+   if (aegis::assistant::IsAssistantMode()) {
+     if (!CanQuoteSelectionToAssistant()) return;
+     auto window = GetBrowser()->GetWeakPtr();
+@@ -3879,7 +3880,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
+              source_web_contents_->GetLastCommittedURL()
+                  .SchemeIsHTTPOrHTTPS() &&
+-             base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++             aegis::features::IsAgentPanelEnabled() &&
+              GetProfile()->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled);
+ 
+     case IDC_BACK:
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 36704af1dbd043a4eada501b467f478ae7c0d4b5..5e6df2744f23853f51d33c0023710fe2a955eb1e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -50,11 +50,14 @@ let activeView: 'task'|'automation'|'research'|'reading' = 'task';
+ let researchTabs: ResearchTab[] = [];
+ const selectedResearchTabs = new Set<number>();
+ const launchParameters = new URLSearchParams(window.location.search);
++const legacyTaskPanel = loadTimeData.getBoolean('legacyTaskPanel');
+ const settingsSection = launchParameters.get('settings') === 'experiments' ? 'experiments' :
+     launchParameters.get('settings') === 'reading' ? 'reading' :
+-    launchParameters.get('settings') === '1' ? 'ai' : '';
++    launchParameters.get('settings') === '1' ? 'ai' :
++    !legacyTaskPanel &&
++        launchParameters.get('view') !== 'reading' ? 'ai' : '';
+ const settingsMode = settingsSection !== '';
+-const launchRequest = settingsMode ? {goal: '', autoStart: false} : consumeLaunchRequest();
++const launchRequest = settingsMode || !legacyTaskPanel ? {goal: '', autoStart: false} : consumeLaunchRequest();
+ const launchGoal = launchRequest.goal;
+ const launchAutoStart = launchRequest.autoStart;
+ 
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 31cf0baf6179c7ac43fab1154e7af47b6b2f0ab3..6bfe360337e812b03dd44f6f5f81a5a0715d4cf5 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -520,7 +520,7 @@ void BrowserActions::InitializeSidePanelActions() {
+   Profile* const profile = base::to_address(profile_);
+   BrowserWindowInterface* const bwi = base::to_address(bwi_);
+ 
+-  if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++  if (aegis::features::IsAgentPanelEnabled() &&
+       aegis::IsAegisProfileSupported(profile)) {
+     // 旧快捷键只打开侧栏；固定工具栏按钮继续保留开关语义。
+     root_action_item_->AddChild(
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index a0f88a688aa85f16e7b5d8dcf6acf9179fe09ae5..cb5a26cfcded19e61b0cd76f3a357e5eadb5fefd 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1978,7 +1978,7 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_SHOW_COMMENTS_SIDE_PANEL, true);
+   command_updater_->UpdateCommandEnabled(
+       IDC_SHOW_AEGIS_AGENT,
+-      base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++      aegis::features::IsAgentPanelEnabled() &&
+           IsAegisProfileSupported(profile()));
+   command_updater_->UpdateCommandEnabled(IDC_FIND_AND_EDIT_MENU, true);
+   command_updater_->UpdateCommandEnabled(IDC_SAVE_AND_SHARE_MENU, true);
+@@ -2585,7 +2585,7 @@ void BrowserCommandController::UpdateCommandsForFullscreenMode() {
+   command_updater_->UpdateCommandEnabled(
+       IDC_SHOW_AEGIS_AGENT,
+       show_main_ui &&
+-          base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++          aegis::features::IsAgentPanelEnabled() &&
+           IsAegisProfileSupported(profile()));
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 974b3cb921f0ec875186c00474770b11eb69087b..1e67679748de363089fc61ffea3e06d79587dd91 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2291,7 +2291,7 @@ void AppMenuModel::Build() {
+   AddSeparator(ui::SPACING_SEPARATOR);
+ #endif
+ 
+-  if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++  if (aegis::features::IsAgentPanelEnabled() &&
+       IsAegisProfileSupported(browser_->GetProfile())) {
+     AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
+                                      IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
+diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
+index 29526dd62c148d2b36386b05f233d45d6634dbe1..11f89d6e685dfdd6e60c48f49f5d1f1d2ec43cb7 100644
+--- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
++++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
+@@ -249,7 +249,7 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
+     pref_service_->SetBoolean(prefs::kPinnedCastMigrationComplete, true);
+   }
+ 
+-  if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
++  if (aegis::features::IsAgentPanelEnabled() &&
+       !pref_service_->GetBoolean(prefs::kAegisAgentAutoPinnedMigration)) {
+     UpdatePinnedState(kActionSidePanelShowAegisAgent, true);
+     pref_service_->SetBoolean(prefs::kAegisAgentAutoPinnedMigration, true);
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index 30afbdb1a34929da060f8385c591296e5ece59d5..41a56ac02b67f6b7d3e7795a492d6a9c7f8a874d 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -54,7 +54,7 @@ bool IsAegisAgentSidePanelSupported(Profile* profile) {
+     return aegis::assistant::IsAssistantProfileSupported(profile);
+   }
+   return aegis::IsAegisProfileSupported(profile) &&
+-         base::FeatureList::IsEnabled(aegis::features::kAegisAgent);
++         aegis::features::IsAgentPanelEnabled();
+ }
+ 
+ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 6416715a206b0dd5e39b6d814c62412abe5fbd72..d74a1cf607abd776c464213323228346acc5aa5c 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -752,7 +752,7 @@ base::DictValue AegisUIHandler::BuildStatus() {
+   status.Set("isAndroid", BUILDFLAG(IS_ANDROID));
+   const bool browser_agent_available =
+       supported_profile &&
+-      base::FeatureList::IsEnabled(aegis::features::kAegisAgent);
++      aegis::features::IsAgentPanelEnabled();
+   status.Set("browserAgentAvailable", browser_agent_available);
+   status.Set("browserAgentEnabled",
+              browser_agent_available &&
+@@ -1494,7 +1494,7 @@ void AegisUIHandler::HandleSetModuleEnabled(const base::ListValue& args) {
+     const bool agent_profile_supported =
+         aegis::IsAegisProfileSupported(profile);
+     if (!agent_profile_supported ||
+-        !base::FeatureList::IsEnabled(aegis::features::kAegisAgent)) {
++        !aegis::features::IsAgentPanelEnabled()) {
+       base::DictValue status = BuildStatus();
+       status.Set("ok", false);
+       status.Set("error", "Browser Agent feature is unavailable");
+@@ -1534,7 +1534,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
+       section == "workspace" ? "?view=reading" : "";
+   Profile* profile = Profile::FromWebUI(web_ui());
+   if (!aegis::IsAegisProfileSupported(profile) ||
+-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
++      !aegis::features::IsAgentPanelEnabled() ||
+       (!reading_settings &&
+        !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled))) {
+     status.Set("ok", false);
+@@ -1552,7 +1552,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
+   SidePanelUI* side_panel =
+       browser ? SidePanelUI::From(browser) : nullptr;
+   if (!aegis::IsAegisProfileSupported(profile) || !browser || !side_panel ||
+-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
++      !aegis::features::IsAgentPanelEnabled() ||
+       !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
+     status.Set("ok", false);
+     status.Set("error", "Enable Browser Agent before opening it");
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index 55fdce49e05f424754d46a517917ee858c3b595e..d142b7c00a9d9e884ae9ab5e735e491241ad12b3 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -1252,6 +1252,7 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
+               ->GetURLLoaderFactoryForBrowserProcess(),
+           DownloadsForContext(web_ui->GetWebContents()->GetBrowserContext())));
+   AddStrings(source);
++  source->AddBoolean("legacyTaskPanel", aegis::features::IsAgentPanelEnabled());
+   source->AddBoolean("isAndroid", BUILDFLAG(IS_ANDROID));
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::ScriptSrc,
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index 42061a775032d83cf01baa7c29351d4a4e432b0b..4eb66ce830a742fa80cace6e5d1d16db8e24fa6f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h"
++#include "chrome/common/aegis/features.h"
+ #include "crypto/hash.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+@@ -57,7 +58,6 @@ const char* RuntimeText(std::string_view locale,
+              : simplified;
+ }
+ 
+-constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
+ constexpr char kNodeSwitch[] = "aegis-assistant-node";
+ constexpr char kModelSwitch[] = "aegis-assistant-model-config";
+ constexpr char kNativeChannelSwitch[] = "aegis-assistant-native-channel";
+@@ -217,7 +217,7 @@ bool IsAssistantMode() {
+ #if BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+-  return base::CommandLine::ForCurrentProcess()->HasSwitch(kRuntimeSwitch);
++  return base::CommandLine::ForCurrentProcess()->HasSwitch(aegis::features::kAssistantRuntimeSwitch);
+ #endif
+ }
+ 
+@@ -530,7 +530,7 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+     return child;
+   }
+   const auto* command = base::CommandLine::ForCurrentProcess();
+-  const auto runtime = command->GetSwitchValuePath(kRuntimeSwitch);
++  const auto runtime = command->GetSwitchValuePath(aegis::features::kAssistantRuntimeSwitch);
+   const auto node = command->GetSwitchValuePath(kNodeSwitch);
+   const auto config = command->GetSwitchValuePath(kModelSwitch);
+   const auto entry = runtime.AppendASCII("dist")
+diff --git a/chrome/common/aegis/features.cc b/chrome/common/aegis/features.cc
+index 6bd0c902d587a17c2b46cc3d3c7628c3207951a6..ea3a25ba463e258cdd27bb120d3a5e9b4082d086 100644
+--- a/chrome/common/aegis/features.cc
++++ b/chrome/common/aegis/features.cc
+@@ -3,6 +3,9 @@
+ 
+ #include "chrome/common/aegis/features.h"
+ 
++#include "base/command_line.h"
++#include "build/build_config.h"
++
+ namespace aegis::features {
+ 
+ // Chromium 120+ uses the 2-arg BASE_FEATURE form (name derived from
+@@ -22,6 +25,18 @@ BASE_FEATURE(kAegisPolicyWorker, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisPrivacyAi, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisAiControl, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisAgent, base::FEATURE_ENABLED_BY_DEFAULT);
++#if BUILDFLAG(IS_WIN)
++BASE_FEATURE(kAegisLegacyTaskPanel, base::FEATURE_DISABLED_BY_DEFAULT);
++#else
++BASE_FEATURE(kAegisLegacyTaskPanel, base::FEATURE_ENABLED_BY_DEFAULT);
++#endif
++
++bool IsAgentPanelEnabled() {
++  return base::FeatureList::IsEnabled(kAegisAgent) &&
++         (base::CommandLine::ForCurrentProcess()->HasSwitch(kAssistantRuntimeSwitch) ||
++          base::FeatureList::IsEnabled(kAegisLegacyTaskPanel));
++}
++
+ BASE_FEATURE(kAegisAgentPageActions, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisAgentBrowserTools, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kAegisAgentWebMcp, base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/chrome/common/aegis/features.h b/chrome/common/aegis/features.h
+index 7c975cdb0f54fd562a3f16bc9b5ca4de0a022b66..33d0fee8116f8f29382a6612e9505752c7d78939 100644
+--- a/chrome/common/aegis/features.h
++++ b/chrome/common/aegis/features.h
+@@ -27,6 +27,10 @@ BASE_DECLARE_FEATURE(kAegisAiControl);
+ // by default. The profile preference remains opt-in, so exposing the entry does
+ // not start model calls, tools, or persisted monitors.
+ BASE_DECLARE_FEATURE(kAegisAgent);
++// The task panel shares its WebUI with reading and settings. Gate only the panel.
++BASE_DECLARE_FEATURE(kAegisLegacyTaskPanel);
++inline constexpr char kAssistantRuntimeSwitch[] = "aegis-assistant-runtime";
++bool IsAgentPanelEnabled();
+ // Accepted capabilities ship with the surface. Experimental WebMCP and the
+ // transaction pilot remain independent kill switches and default off.
+ BASE_DECLARE_FEATURE(kAegisAgentPageActions);

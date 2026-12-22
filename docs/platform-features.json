@@ -6428,6 +6428,72 @@
           "evidence": []
         }
       }
+    },
+    {
+      "id": "kAegisLegacyTaskPanel",
+      "name": {
+        "zh-CN": "旧版任务侧栏",
+        "en": "Legacy task panel",
+        "zh-TW": "舊版任務側欄"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "保留旧版任务侧栏的默认入口。",
+            "en": "The legacy task panel remains enabled by default.",
+            "zh-TW": "保留舊版任務側欄的預設入口。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/common/aegis/features.cc",
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "旧版任务侧栏默认关闭。x64 安装包使用随附的助手。",
+            "en": "The legacy task panel is off by default. The x64 installer includes the assistant.",
+            "zh-TW": "舊版任務側欄預設關閉。x64 安裝包使用隨附的助手。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/common/aegis/features.cc",
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "此开关只控制桌面浏览器的旧任务侧栏。",
+            "en": "This flag only controls the legacy desktop task panel.",
+            "zh-TW": "此開關只控制桌面瀏覽器的舊任務側欄。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/common/aegis/features.cc",
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "此开关只控制桌面浏览器的旧任务侧栏。",
+            "en": "This flag only controls the legacy desktop task panel.",
+            "zh-TW": "此開關只控制桌面瀏覽器的舊任務側欄。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/common/aegis/features.cc",
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
     }
   ]
 }

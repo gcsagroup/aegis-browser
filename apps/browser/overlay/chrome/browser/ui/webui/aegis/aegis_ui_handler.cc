@@ -752,7 +752,7 @@ base::DictValue AegisUIHandler::BuildStatus() {
   status.Set("isAndroid", BUILDFLAG(IS_ANDROID));
   const bool browser_agent_available =
       supported_profile &&
-      base::FeatureList::IsEnabled(aegis::features::kAegisAgent);
+      aegis::features::IsAgentPanelEnabled();
   status.Set("browserAgentAvailable", browser_agent_available);
   status.Set("browserAgentEnabled",
              browser_agent_available &&
@@ -1494,7 +1494,7 @@ void AegisUIHandler::HandleSetModuleEnabled(const base::ListValue& args) {
     const bool agent_profile_supported =
         aegis::IsAegisProfileSupported(profile);
     if (!agent_profile_supported ||
-        !base::FeatureList::IsEnabled(aegis::features::kAegisAgent)) {
+        !aegis::features::IsAgentPanelEnabled()) {
       base::DictValue status = BuildStatus();
       status.Set("ok", false);
       status.Set("error", "Browser Agent feature is unavailable");
@@ -1534,7 +1534,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
       section == "workspace" ? "?view=reading" : "";
   Profile* profile = Profile::FromWebUI(web_ui());
   if (!aegis::IsAegisProfileSupported(profile) ||
-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
+      !aegis::features::IsAgentPanelEnabled() ||
       (!reading_settings &&
        !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled))) {
     status.Set("ok", false);
@@ -1552,7 +1552,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
   SidePanelUI* side_panel =
       browser ? SidePanelUI::From(browser) : nullptr;
   if (!aegis::IsAegisProfileSupported(profile) || !browser || !side_panel ||
-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
+      !aegis::features::IsAgentPanelEnabled() ||
       !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
     status.Set("ok", false);
     status.Set("error", "Enable Browser Agent before opening it");

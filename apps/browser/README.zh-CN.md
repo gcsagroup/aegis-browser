@@ -2,6 +2,9 @@
 
 [English](./README.md) | [**简体中文**](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md)
 
+
+> **Windows x64 打包**　使用仓库发行参数构建 `mini_installer`，自动校验并包含 #401 助手。首次准备构建机和交付验收见[安装说明](../../docs/windows-installer.zh-CN.md)。
+
 # GCSA-aegis Browser
 
 [![C++ 单元测试](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml/badge.svg?branch=main)](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml)

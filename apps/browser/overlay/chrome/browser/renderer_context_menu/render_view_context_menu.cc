@@ -3177,7 +3177,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
   const GURL page_url = source_web_contents_->GetLastCommittedURL();
   if (!aegis::IsAegisProfileSupported(profile) || !GetBrowser() ||
       !page_url.SchemeIsHTTPOrHTTPS() ||
-      !base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
+      !aegis::features::IsAgentPanelEnabled() ||
       !profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
     return;
   }
@@ -3191,6 +3191,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
 }
 
 void RenderViewContextMenu::ExecuteAegisAgentContext() {
+  if (!aegis::assistant::IsAssistantMode() && !aegis::features::IsAgentPanelEnabled()) return;
   if (aegis::assistant::IsAssistantMode()) {
     if (!CanQuoteSelectionToAssistant()) return;
     auto window = GetBrowser()->GetWeakPtr();
@@ -3879,7 +3880,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
       return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
              source_web_contents_->GetLastCommittedURL()
                  .SchemeIsHTTPOrHTTPS() &&
-             base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+             aegis::features::IsAgentPanelEnabled() &&
              GetProfile()->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled);
 
     case IDC_BACK:
