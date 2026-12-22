@@ -1,0 +1,252 @@
+From 1803594532e8fe1fad977bdc4c59d5553c1bf828 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 01:47:58 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E7=BB=9F=E4=B8=80=E7=BF=BB?=
+ =?UTF-8?q?=E8=AF=91=E8=8F=9C=E5=8D=95=E5=B9=B6=E9=BB=98=E8=AE=A4=E9=80=89?=
+ =?UTF-8?q?=E7=94=A8=E6=9C=AC=E6=9C=BA=E7=BF=BB=E8=AF=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_prefs.cc           |  2 +-
+ .../aegis/agent/aegis_agent_browsertest.cc    |  7 ++--
+ .../aegis/webpage_capture_browsertest.cc      | 35 +++++++++++++++++++
+ .../render_view_context_menu.cc               |  7 +++-
+ .../aegis_agent/reading_workspace.ts          | 29 +++++++--------
+ chrome/browser/ui/toolbar/app_menu_model.cc   |  6 ----
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |  2 +-
+ 7 files changed, 63 insertions(+), 25 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index 1b8d236987c..d78250847c4 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -82,8 +82,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kAgentEnabled, false);
+   registry->RegisterIntegerPref(prefs::kAgentTaskRetentionDays, 30);
+   registry->RegisterDictionaryPref(prefs::kAgentWorkspaces);
++  registry->RegisterStringPref("aegis.page_translation_method", "local");
+   // 用户主动保存的阅读资料，仅持久化系统加密密文，不同步。
+-  registry->RegisterStringPref("aegis.page_translation_method", "ask");
+   registry->RegisterStringPref("aegis.reading_library", std::string());
+   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
+   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 99e8b055e1e..e09a8e3b2dc 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -6399,8 +6399,11 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocum
+     return base::JSONReader::ReadDict(done.Get<0>(), base::JSON_PARSE_RFC).value();
+   };
+   auto preference = base::DictValue().Set("op", "page_method");
+-  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "ask");
+-  run(preference.Clone().Set("method", "local"));
++  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
++  for (const char* method : {"ask", "model", "google", "local"}) {
++    run(preference.Clone().Set("method", method));
++    EXPECT_EQ(*run(preference.Clone()).FindString("method"), method);
++  }
+   run(preference.Clone().Set("method", "invalid"), "invalid_request");
+   EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
+   workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
+diff --git a/chrome/browser/aegis/webpage_capture_browsertest.cc b/chrome/browser/aegis/webpage_capture_browsertest.cc
+index 413092d9a6b..81262e13bae 100644
+--- a/chrome/browser/aegis/webpage_capture_browsertest.cc
++++ b/chrome/browser/aegis/webpage_capture_browsertest.cc
+@@ -4,6 +4,8 @@
+ 
+ #include <algorithm>
+ 
++#include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/run_loop.h"
+ #include "base/test/run_until.h"
+ #include "base/test/scoped_feature_list.h"
+@@ -12,6 +14,7 @@
+ #include "chrome/browser/aegis/reading_translation.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/renderer_context_menu/render_view_context_menu_browsertest_util.h"
++#include "chrome/browser/translate/chrome_translate_client.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -21,6 +24,7 @@
+ #include "chrome/test/base/in_process_browser_test.h"
+ #include "chrome/test/base/ui_test_utils.h"
+ #include "components/prefs/pref_service.h"
++#include "components/translate/core/browser/translate_manager.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/test/browser_test.h"
+ #include "content/public/test/browser_test_utils.h"
+@@ -75,6 +79,7 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+   AppMenuModel menu(nullptr, browser());
+   menu.Init();
+   ASSERT_TRUE(menu.GetIndexOfCommandId(kTranslateInReading).has_value());
++  EXPECT_FALSE(menu.GetIndexOfCommandId(IDC_SHOW_TRANSLATE).has_value());
+   ASSERT_TRUE(menu.IsCommandIdEnabled(kTranslateInReading));
+   const int count = browser()->GetTabStripModel()->count();
+   menu.ExecuteCommand(kTranslateInReading, 0);
+@@ -93,6 +98,36 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+   EXPECT_TRUE(menu.IsCommandIdEnabled(kTranslateInReading));
+ }
+ 
++IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
++                       PageContextMenuOffersOneTranslationEntry) {
++  // 让 Chromium 有条件插入整页翻译，避免缺少密钥掩盖重复入口。
++  translate::TranslateManager::SetIgnoreMissingKeyForTesting(true);
++  base::ScopedClosureRunner reset(base::BindOnce(
++      &translate::TranslateManager::SetIgnoreMissingKeyForTesting, false));
++  auto* manager =
++      ChromeTranslateClient::FromWebContents(contents())->GetTranslateManager();
++  manager->GetLanguageState()->LanguageDetermined("fr", true);
++  ASSERT_TRUE(manager->CanManuallyTranslate());
++  ASSERT_TRUE(content::WaitForRenderFrameReady(contents()->GetPrimaryMainFrame()));
++  ContextMenuWaiter menu;
++  content::SimulateMouseClickAt(contents(), 0,
++                                blink::WebMouseEvent::Button::kRight,
++                                gfx::Point(40, 40));
++  menu.WaitForMenuOpenAndClose();
++  const auto& commands = menu.GetCapturedCommandIds();
++  EXPECT_EQ(1, std::ranges::count(commands, kTranslateInReading));
++  EXPECT_EQ(0, std::ranges::count(commands, IDC_CONTENT_CONTEXT_TRANSLATE));
++}
++
++IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
++                       InternalPageHasNoPageTranslationCommand) {
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("chrome://settings")));
++  AppMenuModel menu(nullptr, browser());
++  menu.Init();
++  EXPECT_FALSE(menu.GetIndexOfCommandId(kTranslateInReading).has_value());
++  EXPECT_FALSE(menu.GetIndexOfCommandId(IDC_SHOW_TRANSLATE).has_value());
++}
++
+ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+                        AppMenuCommandOpensCapturedImage) {
+   ASSERT_TRUE(CanCaptureWebpage(contents()));
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index a0e32e721db..941e81c2fe9 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -1429,7 +1429,12 @@ void RenderViewContextMenu::InitMenu() {
+     AppendPageItems();
+     if (params_.selection_text.empty() && !params_.is_editable &&
+         IsCommandIdEnabled(aegis::kTranslateInReading)) {
+-      const auto index = menu_model_.GetIndexOfCommandId(IDC_CONTENT_CONTEXT_TRANSLATE);
++      // 仅替换整页翻译，选中文字的翻译仍由 Chromium 单独处理。
++      const auto index =
++          menu_model_.GetIndexOfCommandId(IDC_CONTENT_CONTEXT_TRANSLATE);
++      if (index) {
++        menu_model_.RemoveItemAt(*index);
++      }
+       menu_model_.InsertItemAt(index.value_or(menu_model_.GetItemCount()),
+           aegis::kTranslateInReading, base::UTF8ToUTF16(LocalizedAegisText(
+               "Translate this page…", "翻译此页…", "翻譯此頁…")));
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 11134dcc4e5..7bc3a1a993b 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -135,12 +135,11 @@ export class ReadingWorkspace {
+         packText('默认网页翻译方式', 'Default page translation', '預設網頁翻譯方式') :
+         packText('翻译方式', 'Translation method', '翻譯方式');
+     select.setAttribute('aria-label', title);
+-    const methods = {
+-      ask: settings ? packText('每次询问', 'Ask every time', '每次詢問') :
+-                      packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式'),
++    const methods: Record<string, string> = {
+       local: label('LocalTranslate'), model: label('Translate'),
+       google: packText('Google 翻译', 'Google Translate', 'Google 翻譯'),
+     };
++    if (settings) methods['ask'] = packText('每次询问', 'Ask every time', '每次詢問');
+     for (const [value, name] of Object.entries(methods)) {
+       const option = node('option', name);
+       option.value = value;
+@@ -248,7 +247,8 @@ export class ReadingWorkspace {
+       if (state.translated) { offerRestore(); return; }
+       if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
+       const picker = this.methodPicker(false);
+-      picker.value = state.method || 'ask';
++      // “每次询问”只在设置中出现。翻译卡不预选，等用户选择一种翻译方式。
++      picker.value = state.method || 'local';
+       const direction = node('select');
+       direction.setAttribute('aria-label', label('Direction'));
+       const target = node('select');
+@@ -272,17 +272,18 @@ export class ReadingWorkspace {
+         checked.checked = false;
+         direction.hidden = settings.hidden = method !== 'local';
+         target.hidden = preview.hidden = consent.hidden = method !== 'model' || !state.canTranslate;
+-        start.hidden = method === 'ask';
+-        start.disabled = method === 'model' || (method === 'local' && !direction.value);
++        start.hidden = !method;
++        start.disabled = !method || method === 'model' || (method === 'local' && !direction.value);
+         start.textContent = method === 'google' ? packText('打开 Google 翻译', 'Open Google Translate', '開啟 Google 翻譯') :
+             packText('在原网页翻译', 'Translate in place', '在原網頁翻譯');
+-        status.textContent = method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
++        status.textContent = !method ? packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式') :
++            method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
+       };
+       checked.onchange = () => { start.disabled = !checked.checked; };
+       picker.onchange = render;
+       start.onclick = async () => {
+         const method = picker.value;
+-        if (method === 'model' && (!checked.checked || !state.canTranslate)) return;
++        if (!method || (method === 'model' && (!checked.checked || !state.canTranslate))) return;
+         start.disabled = picker.disabled = direction.disabled = target.disabled = checked.disabled = true;
+         cancel.hidden = method !== 'local';
+         status.textContent = label('Busy');
+@@ -312,9 +313,9 @@ export class ReadingWorkspace {
+                        'The model returned no usable translation. The page is unchanged. Try again or choose another method.',
+                        '未取得可用的模型譯文，原網頁未更動。請重試或改選其他翻譯方式。') :
+               error instanceof Error && error.message === 'google_translation_unconfigured' ?
+-              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或模型服务。',
+-                       'Google Translate has no API key configured. Choose on-device translation or a model service.',
+-                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或模型服務。') :
++              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或 AI 翻译。',
++                       'Google Translate has no API key configured. Choose on-device translation or AI translation.',
++                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或 AI 翻譯。') :
+               method === 'google' ?
+               packText('Google 翻译在此页面暂不可用，请检查网络或改选其他方式。',
+                        'Google Translate is unavailable on this page. Check the connection or choose another method.',
+@@ -374,9 +375,9 @@ export class ReadingWorkspace {
+       return;
+     }
+     element('status').textContent = packText(
+-        '请核对所选网页，点击读取后可选择本机翻译或模型翻译。',
+-        'Check the selected page, then read it to choose on-device or model translation.',
+-        '請核對所選網頁，點選讀取後可選擇本機翻譯或模型翻譯。');
++        '请核对所选网页，点击读取后可选择本机翻译或 AI 翻译。',
++        'Check the selected page, then read it to choose on-device or AI translation.',
++        '請核對所選網頁，點選讀取後可選擇本機翻譯或 AI 翻譯。');
+   }
+   private updateButtons() {
+     const count = this.selected.size, busy = this.busy || this.localBusy;
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 1e67679748d..a42174885e5 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2528,12 +2528,6 @@ void AppMenuModel::Build() {
+             : locale.starts_with("zh") ? u"翻译此页…"
+                                        : u"Translate this page…");
+   }
+-  AddItemWithIcon(IDC_SHOW_TRANSLATE,
+-                  l10n_util::GetStringUTF16(IDS_SHOW_TRANSLATE) + u" (Google)",
+-                  ui::ImageModel::FromVectorIcon(
+-                      vector_icons::kGTranslateIcon, ui::kColorMenuIcon,
+-                      ui::SimpleMenuModel::kDefaultIconSize));
+-
+   CreateFindAndEditSubMenu();
+ 
+   sub_menus_.push_back(
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index 1904876f3fe..e757a3e14fc 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -283,7 +283,7 @@ void AddStrings(content::WebUIDataSource *source) {
+   add("readingQuote", "Highlighted quote (must occur in original)", "高亮引文（必须存在于原文）", "醒目引文（必須存在於原文）");
+   add("readingQuoteSelection", "Use selected original text", "使用选中的原文", "使用選取的原文");
+   add("readingSave", "Save locally", "保存到本机", "儲存至本機");
+-  add("readingTranslate", "Translate with model service", "使用模型服务翻译", "使用模型服務翻譯");
++  add("readingTranslate", "AI translation", "AI 翻译", "AI 翻譯");
+   add("readingLanguage", "Translation language", "译文语言", "譯文語言");
+   add("readingConsent", "I agree to send the displayed extracted text to this model:", "我同意将当前显示的提取正文发送给此模型：", "我同意將目前顯示的提取正文傳送給此模型：");
+   add("readingOriginal", "Extracted original", "已提取原文", "已提取原文");

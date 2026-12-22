@@ -135,12 +135,11 @@ export class ReadingWorkspace {
         packText('默认网页翻译方式', 'Default page translation', '預設網頁翻譯方式') :
         packText('翻译方式', 'Translation method', '翻譯方式');
     select.setAttribute('aria-label', title);
-    const methods = {
-      ask: settings ? packText('每次询问', 'Ask every time', '每次詢問') :
-                      packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式'),
+    const methods: Record<string, string> = {
       local: label('LocalTranslate'), model: label('Translate'),
       google: packText('Google 翻译', 'Google Translate', 'Google 翻譯'),
     };
+    if (settings) methods['ask'] = packText('每次询问', 'Ask every time', '每次詢問');
     for (const [value, name] of Object.entries(methods)) {
       const option = node('option', name);
       option.value = value;
@@ -248,7 +247,8 @@ export class ReadingWorkspace {
       if (state.translated) { offerRestore(); return; }
       if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
       const picker = this.methodPicker(false);
-      picker.value = state.method || 'ask';
+      // “每次询问”只在设置中出现。翻译卡不预选，等用户选择一种翻译方式。
+      picker.value = state.method || 'local';
       const direction = node('select');
       direction.setAttribute('aria-label', label('Direction'));
       const target = node('select');
@@ -272,17 +272,18 @@ export class ReadingWorkspace {
         checked.checked = false;
         direction.hidden = settings.hidden = method !== 'local';
         target.hidden = preview.hidden = consent.hidden = method !== 'model' || !state.canTranslate;
-        start.hidden = method === 'ask';
-        start.disabled = method === 'model' || (method === 'local' && !direction.value);
+        start.hidden = !method;
+        start.disabled = !method || method === 'model' || (method === 'local' && !direction.value);
         start.textContent = method === 'google' ? packText('打开 Google 翻译', 'Open Google Translate', '開啟 Google 翻譯') :
             packText('在原网页翻译', 'Translate in place', '在原網頁翻譯');
-        status.textContent = method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
+        status.textContent = !method ? packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式') :
+            method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
       };
       checked.onchange = () => { start.disabled = !checked.checked; };
       picker.onchange = render;
       start.onclick = async () => {
         const method = picker.value;
-        if (method === 'model' && (!checked.checked || !state.canTranslate)) return;
+        if (!method || (method === 'model' && (!checked.checked || !state.canTranslate))) return;
         start.disabled = picker.disabled = direction.disabled = target.disabled = checked.disabled = true;
         cancel.hidden = method !== 'local';
         status.textContent = label('Busy');
@@ -312,9 +313,9 @@ export class ReadingWorkspace {
                        'The model returned no usable translation. The page is unchanged. Try again or choose another method.',
                        '未取得可用的模型譯文，原網頁未更動。請重試或改選其他翻譯方式。') :
               error instanceof Error && error.message === 'google_translation_unconfigured' ?
-              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或模型服务。',
-                       'Google Translate has no API key configured. Choose on-device translation or a model service.',
-                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或模型服務。') :
+              packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或 AI 翻译。',
+                       'Google Translate has no API key configured. Choose on-device translation or AI translation.',
+                       '目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或 AI 翻譯。') :
               method === 'google' ?
               packText('Google 翻译在此页面暂不可用，请检查网络或改选其他方式。',
                        'Google Translate is unavailable on this page. Check the connection or choose another method.',
@@ -374,9 +375,9 @@ export class ReadingWorkspace {
       return;
     }
     element('status').textContent = packText(
-        '请核对所选网页，点击读取后可选择本机翻译或模型翻译。',
-        'Check the selected page, then read it to choose on-device or model translation.',
-        '請核對所選網頁，點選讀取後可選擇本機翻譯或模型翻譯。');
+        '请核对所选网页，点击读取后可选择本机翻译或 AI 翻译。',
+        'Check the selected page, then read it to choose on-device or AI translation.',
+        '請核對所選網頁，點選讀取後可選擇本機翻譯或 AI 翻譯。');
   }
   private updateButtons() {
     const count = this.selected.size, busy = this.busy || this.localBusy;

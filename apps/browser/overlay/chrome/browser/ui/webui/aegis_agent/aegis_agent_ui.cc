@@ -283,7 +283,7 @@ void AddStrings(content::WebUIDataSource *source) {
   add("readingQuote", "Highlighted quote (must occur in original)", "高亮引文（必须存在于原文）", "醒目引文（必須存在於原文）");
   add("readingQuoteSelection", "Use selected original text", "使用选中的原文", "使用選取的原文");
   add("readingSave", "Save locally", "保存到本机", "儲存至本機");
-  add("readingTranslate", "Translate with model service", "使用模型服务翻译", "使用模型服務翻譯");
+  add("readingTranslate", "AI translation", "AI 翻译", "AI 翻譯");
   add("readingLanguage", "Translation language", "译文语言", "譯文語言");
   add("readingConsent", "I agree to send the displayed extracted text to this model:", "我同意将当前显示的提取正文发送给此模型：", "我同意將目前顯示的提取正文傳送給此模型：");
   add("readingOriginal", "Extracted original", "已提取原文", "已提取原文");

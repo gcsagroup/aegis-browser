@@ -1,0 +1,164 @@
+From 0ee1d901597e7f90d8802f132e51c2763b06ff60 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 01:47:55 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E5=8A=A9=E6=89=8B=E6=A0=B9=E6=8D=AE?=
+ =?UTF-8?q?=E8=BF=9B=E7=A8=8B=E8=AF=BB=E5=8F=96=E8=BF=9B=E5=B1=95=E6=9C=89?=
+ =?UTF-8?q?=E9=99=90=E5=BB=B6=E9=95=BF=E5=90=AF=E5=8A=A8=E7=AD=89=E5=BE=85?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis_agent/assistant_side_panel_view.cc  |  2 +-
+ .../ui/webui/aegis_agent/assistant_runtime.cc | 62 ++++++++++++++++++-
+ .../ui/webui/aegis_agent/assistant_runtime.h  |  2 +
+ 3 files changed, 63 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index b4afac20fd5..21270354c3f 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -298,7 +298,7 @@ void AssistantSidePanelView::Start() {
+   }
+   runtime_ = runtime->GetWeakPtr();
+   surface_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
+-  startup_timer_.Start(FROM_HERE, base::Seconds(50),
++  startup_timer_.Start(FROM_HERE, AssistantRuntime::SurfaceBootstrapTimeout(),
+       base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
+                      weak_factory_.GetWeakPtr(), generation_));
+   Record(StartupStage::kBootstrapRequest);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index ad20d9c24fe..69553135ff7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -64,6 +64,37 @@ constexpr char kNativeChannelSwitch[] = "aegis-assistant-native-channel";
+ constexpr char kProfileRuntimeKey[] = "aegis-assistant-runtime-v1";
+ constexpr size_t kMaxDiagnosticBytes = 32 * 1024;
+ constexpr size_t kMaxDiagnosticEvents = 512;
++constexpr auto kStartupTimeout = base::Seconds(45);
++
++#if BUILDFLAG(IS_WIN)
++constexpr auto kProgressInterval = base::Seconds(15);
++constexpr auto kMaxStartupTimeout = base::Seconds(120);
++
++// 仅在启动期检查助手进程自身的读取进度。无进展、取样失败或到达
++// 总时限时均不续期。沿用原截止点，避免轮询延迟累积成额外等待。
++struct StartupReads {
++  base::TimeDelta extended;
++  std::optional<uint64_t> last_bytes;
++
++  bool ShouldSample(base::TimeDelta remaining) const {
++    if (!last_bytes) {
++      // 在首次截止前 15 秒记下基线，不能拿进程创建以来的总量当进度。
++      return remaining.is_positive() && remaining <= kProgressInterval;
++    }
++    return !remaining.is_positive() && remaining > -kProgressInterval &&
++           kStartupTimeout + extended < kMaxStartupTimeout;
++  }
++
++  bool Advance(uint64_t bytes) {
++    const bool progressed = last_bytes && bytes > *last_bytes;
++    last_bytes = bytes;
++    if (progressed) {
++      extended += kProgressInterval;
++    }
++    return progressed;
++  }
++};
++#endif
+ 
+ // AegisService exposes the owned DevTools endpoint as the validated
+ // host:port pair used by its settings UI. The assistant Host accepts a URL
+@@ -103,6 +134,7 @@ const char* StageName(StartupStage stage) {
+     case StartupStage::kChildOriginOther: return "child_origin_other";
+     case StartupStage::kHostStart: return "host_start";
+     case StartupStage::kProcessCreated: return "process_created";
++    case StartupStage::kStartupExtended: return "startup_extended";
+     case StartupStage::kReadyVerified: return "ready_verified";
+     case StartupStage::kHostFailed: return "host_failed";
+     case StartupStage::kBootstrapRequest: return "bootstrap_request";
+@@ -188,6 +220,7 @@ struct AssistantRuntime::Child {
+   // The browser owns the Host and its descendants, including an optional local
+   // vision runner. Never inherit this handle: its last close revokes the tree.
+   base::win::ScopedHandle job;
++  std::optional<StartupReads> startup_reads;
+ #endif
+   base::FilePath ready_path;
+   std::string error;
+@@ -227,6 +260,16 @@ bool IsAssistantProfileSupported(const Profile* profile) {
+          !profile->IsSystemProfile();
+ }
+ 
++base::TimeDelta AssistantRuntime::SurfaceBootstrapTimeout() {
++#if BUILDFLAG(IS_WIN)
++  if (!aegis::features::BundledAssistantRoot().empty()) {
++    // 服务就绪后还需等待原生通道注册侧栏（最多 10 秒）与回调调度。
++    return kMaxStartupTimeout + base::Seconds(15);
++  }
++#endif
++  return base::Seconds(50);
++}
++
+ AssistantRuntime* AssistantRuntime::Get(Profile* profile) {
+   if (!IsAssistantMode() || !IsAssistantProfileSupported(profile)) {
+     return nullptr;
+@@ -572,6 +615,9 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   options.current_directory = runtime;
+ #if BUILDFLAG(IS_WIN)
+   options.start_hidden = true;
++  if (!bundle.empty()) {
++    child->startup_reads.emplace();
++  }
+   child->job.Set(::CreateJobObjectW(nullptr, nullptr));
+   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+@@ -720,7 +766,7 @@ void AssistantRuntime::Start() {
+     wait_for_playwright_endpoint = service->IsAiControlEnabled() &&
+                                    playwright_endpoint.empty();
+   }
+-  deadline_ = base::TimeTicks::Now() + base::Seconds(45);
++  deadline_ = base::TimeTicks::Now() + kStartupTimeout;
+   timer_.Start(FROM_HERE, base::Milliseconds(200), this, &AssistantRuntime::Poll);
+   if (wait_for_playwright_endpoint) {
+     pending_ready_path_ = ready_path;
+@@ -757,7 +803,19 @@ void AssistantRuntime::Poll() {
+   if (state_ != State::kStarting) {
+     return;
+   }
+-  if (base::TimeTicks::Now() >= deadline_) {
++  const auto now = base::TimeTicks::Now();
++#if BUILDFLAG(IS_WIN)
++  if (child_ && child_->startup_reads &&
++      child_->startup_reads->ShouldSample(deadline_ - now)) {
++    IO_COUNTERS io = {};
++    if (::GetProcessIoCounters(child_->process.Handle(), &io) &&
++        child_->startup_reads->Advance(io.ReadTransferCount)) {
++      deadline_ += kProgressInterval;
++      RecordStartup(StartupStage::kStartupExtended);
++    }
++  }
++#endif
++  if (now >= deadline_) {
+     Fail(RuntimeText(
+         AssistantUiLocale(),
+         "助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_"
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+index 8badaa835e3..844f89cc676 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -53,6 +53,7 @@ enum class StartupStage {
+   kChildOriginOther,
+   kHostStart,
+   kProcessCreated,
++  kStartupExtended,
+   kReadyVerified,
+   kHostFailed,
+   kBootstrapRequest,
+@@ -87,6 +88,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+       base::OnceCallback<void(std::string url, std::string error)>;
+ 
+   static AssistantRuntime* Get(Profile* profile);
++  static base::TimeDelta SurfaceBootstrapTimeout();
+   explicit AssistantRuntime(Profile* profile);
+   ~AssistantRuntime() override;
+ 

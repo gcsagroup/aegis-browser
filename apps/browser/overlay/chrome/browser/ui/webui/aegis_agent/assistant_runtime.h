@@ -53,6 +53,7 @@ enum class StartupStage {
   kChildOriginOther,
   kHostStart,
   kProcessCreated,
+  kStartupExtended,
   kReadyVerified,
   kHostFailed,
   kBootstrapRequest,
@@ -87,6 +88,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
       base::OnceCallback<void(std::string url, std::string error)>;
 
   static AssistantRuntime* Get(Profile* profile);
+  static base::TimeDelta SurfaceBootstrapTimeout();
   explicit AssistantRuntime(Profile* profile);
   ~AssistantRuntime() override;
 

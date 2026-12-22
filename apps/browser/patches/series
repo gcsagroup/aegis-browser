@@ -876,3 +876,5 @@
 0876-bundle-verified-windows-assistant.patch
 0877-isolate-windows-reading-from-assistant.patch
 0878-handle-long-windows-assistant-staging-paths.patch
+0879-bound-windows-assistant-startup-by-read-progress.patch
+0880-unify-page-translation-entry-and-prefer-local.patch
