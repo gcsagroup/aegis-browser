@@ -132,6 +132,10 @@ jobs:
           python-version: '3.12'
       - name: 在免费 Windows 机器验证编排与失败边界
         run: python -m unittest discover -s apps/browser/scripts/ci -p '*_test.py'
+      - name: Verify Windows assistant component
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
       - name: 安装 Chromium 固定 Windows SDK
         timeout-minutes: 12
         shell: pwsh
@@ -183,10 +187,7 @@ jobs:
       - name: Verify Windows assistant component
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python -B apps/browser/scripts/ci/assistant_package_test.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
+        run: python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
       - name: 固定源码、完整构建并运行原生测试
         timeout-minutes: 220
         shell: pwsh

@@ -30,7 +30,7 @@ def component():
             result = subprocess.run(
                 ['gh', 'release', 'download', 'assistant-runtime-401-x64',
                  '--repo', 'gcsagroup/aegis-browser', '--pattern', archive.name,
-                 '--dir', tmp], timeout=300, stdin=subprocess.DEVNULL)
+                 '--dir', tmp], timeout=1800, stdin=subprocess.DEVNULL)
             if result.returncode == 0:
                 candidate = Path(tmp) / archive.name
                 with candidate.open('rb') as stream:

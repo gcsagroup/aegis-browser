@@ -1,4 +1,4 @@
-From 40b390d62ef0209e760538ce6c3b5d63cfac9b61 Mon Sep 17 00:00:00 2001
+From c2c318c7b4d394696682326591cf51deb38093f2 Mon Sep 17 00:00:00 2001
 From: Codex <codex@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 11:27:15 +0800
 Subject: [PATCH] Bundle verified Windows assistant with versioned Chromium
@@ -188,7 +188,7 @@ index e4993bf..ac6fa9d 100644
  
 diff --git a/chrome/tools/build/win/aegis_assistant.py b/chrome/tools/build/win/aegis_assistant.py
 new file mode 100644
-index 0000000..340412e
+index 0000000..a88197e
 --- /dev/null
 +++ b/chrome/tools/build/win/aegis_assistant.py
 @@ -0,0 +1,115 @@
@@ -224,7 +224,7 @@ index 0000000..340412e
 +            result = subprocess.run(
 +                ['gh', 'release', 'download', 'assistant-runtime-401-x64',
 +                 '--repo', 'gcsagroup/aegis-browser', '--pattern', archive.name,
-+                 '--dir', tmp], timeout=300, stdin=subprocess.DEVNULL)
++                 '--dir', tmp], timeout=1800, stdin=subprocess.DEVNULL)
 +            if result.returncode == 0:
 +                candidate = Path(tmp) / archive.name
 +                with candidate.open('rb') as stream:
