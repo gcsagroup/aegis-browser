@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 from pathlib import Path
 # 本地开发工具仅通过参数数组调用，浏览器启动另行校验绝对可执行路径。
 import subprocess  # nosec B404
@@ -20,25 +21,29 @@ GN_ARGS = "apps/browser/args/aegis-windows.gn"
 
 
 def vault_args(project, content, production=False):
-    """两种验收包都固定来源，不继承终端中的临时地址，不修改仓库的发行参数。"""
+    """正式包沿用发行预设读取仓库变量，本机包只使用固定的回环来源。"""
     root = (project / "prototypes/link-opaque").resolve(strict=True)
     # GN 字符串允许变量展开和转义，拒绝引号、换行和插值，避免路径变成构建代码。
     if not re.fullmatch(r"[A-Za-z]:/[A-Za-z0-9_./ -]+", root.as_posix()):
         raise ValueError("密码库构建需要本机 Windows 绝对路径")
     if not (root / "Cargo.lock").is_file() or not (root / "bridge/Cargo.toml").is_file():
         raise ValueError("缺少锁定的原生密码库工程")
-    # 正式站测试必须显式选择。仓库模板改变时直接报错，避免意外编入开发地址。
-    if production:
-        expected = b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")'
-        environment = b'aegis_link_environment = "production"'
-        origin = b"https://alink-web.aisky.loc.cc"
-    else:
-        expected = b'aegis_link_portal = ""'
-        environment = b'aegis_link_environment = "development"'
-        origin = b"https://localhost:15276"
+    expected = (b'aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")' if production
+                else b'aegis_link_portal = ""')
+    environment = (b'aegis_link_environment = "production"' if production
+                   else b'aegis_link_environment = "development"')
     if content.splitlines().count(expected) != 1 or content.splitlines().count(environment) != 1:
         raise ValueError("无法确认正式门户配置" if production else "无法确认开发门户配置")
-    content = content.replace(expected, b'aegis_link_portal = "' + origin + b'"')
+    if production:
+        # 预检和 GN 生成头文件共用同一套来源校验。保留 getenv，避免把变量内容拼成 GN 代码。
+        validator = PROJECT / "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_environment.py"
+        portal_origin = runpy.run_path(str(validator))["portal_origin"]
+        try:
+            portal_origin("production", os.environ.get("AEGIS_LINK_PRODUCTION_PORTAL", ""))
+        except ValueError as error:
+            raise ValueError("仓库变量 AEGIS_LINK_PRODUCTION_PORTAL 必须是有效的 HTTPS 域名来源") from error
+    else:
+        content = content.replace(expected, b'aegis_link_portal = "https://localhost:15276"')
     content += f'\naegis_link_vault_root = "{root.as_posix()}"\n'.encode()
     # 使用既有预览包缓存时，仍由 Chromium 的 prepare_link_installer.py 检查两个固定摘要。
     # 只选择本仓库的固定路径，残缺的离线缓存直接报错，不自动下载替代文件。
@@ -137,7 +142,7 @@ def run(project, checkout, jobs, check_only, preview=False, vault_package=False,
     try:
         args_changed = synchronize(project, src, cache, state, False, vault_package, production)
         if args_changed or vault_package or not (out / "build.ninja").is_file():
-            # 首次生成和参数变更也执行头文件依赖检查，使后续 Ninja 自动重生成沿用同一契约。
+            # 正式包即使 args.gn 未变也要重新生成，让仓库变量的变化进入原生门户头文件。
             run_process([str(gn), "gen", "out/AegisRelease", "--check"], cwd=src, output=None)
         targets = ["chrome", "mini_installer"] if vault_package else ["chrome"]
         run_process([str(ninja), "-C", "out/AegisRelease", "-j", str(jobs), *targets], cwd=src, output=None)

@@ -9,6 +9,18 @@ param(
     [ValidateSet('all','signin','local','private','regular')][string]$Only = 'all'
 )
 $ErrorActionPreference = 'Stop'
+# 与构建使用同一仓库变量。验收前拒绝缺失、带凭据或路径的地址，不能用实际打开的页面反推预期值。
+$portalAuthority = 'localhost:15276'
+if ($ProductionPortal) {
+    $portal = $env:AEGIS_LINK_PRODUCTION_PORTAL
+    [Uri]$uri = $null
+    if ($portal -cnotmatch '^https://[A-Za-z0-9.-]+(:[0-9]+)?$' -or
+        ![Uri]::TryCreate($portal, [UriKind]::Absolute, [ref]$uri) -or $uri.Port -eq 0 -or
+        $uri.HostNameType -ne [UriHostNameType]::Dns -or $uri.IsLoopback -or !$uri.Host.Contains('.')) {
+        throw '请从仓库变量 AEGIS_LINK_PRODUCTION_PORTAL 读取正式 HTTPS 来源'
+    }
+    $portalAuthority = $uri.Authority
+}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $chromeFile = Get-Item -LiteralPath $Chrome
@@ -137,8 +149,7 @@ function Test-PortalSignIn {
         Write-Output '服务不可用，停留在重试页'
         return
     }
-    $hostName = if ($ProductionPortal) { 'alink-web.aisky.loc.cc' } else { 'localhost:15276' }
-    $expected = "$hostName/login/browser#aegis-sync"
+    $expected = "$portalAuthority/login/browser#aegis-sync"
     if ($field.Current.Name -match 'email' -and $url -cin @($expected, "https://$expected")) {
         Write-Output '门户邮箱页'
         return
