@@ -8,10 +8,10 @@
 
 | 平台 | 源码接入 | 部分 | 未移植 | 系统 | 不适用 | 有运行记录 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 72 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 69 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 10 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 12 | 59 |
+| macOS | 73 | 6 | 2 | 1 | 5 | 64 |
+| Windows | 70 | 10 | 1 | 3 | 3 | 5 |
+| Android | 51 | 20 | 3 | 2 | 11 | 41 |
+| iOS | 17 | 41 | 6 | 10 | 13 | 59 |
 
 运行记录包括旧版、模拟器、独立组件和部分流程，可能包含失败结果。此列与实现状态重叠，不能相加或作为通过率。
 
@@ -103,6 +103,7 @@
 | 84 | [Android 网页通行密钥与凭据选择器](#item-android-credential-manager) | 系统 | 系统 | 源码接入 | 系统 |
 | 85 | [离线文件预览和安全打开](#item-offline-file-preview) | 源码接入 | 源码接入 | 源码接入 | 源码接入 |
 | 86 | [桌面助手工作页操作与长会话恢复](#item-desktop-assistant-workpage) | 源码接入 | 源码接入 | 不适用 | 不适用 |
+| 87 | [旧版任务侧栏](#item-kAegisLegacyTaskPanel) | 源码接入 | 源码接入 | 不适用 | 不适用 |
 
 ## 四端实现与验证
 
@@ -1051,5 +1052,16 @@
 | Windows | **源码接入** · 桌面助手支持工作页操作和会话恢复。仍需用正式安装包验证输入、权限失效和操作去重。 | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | 未登记运行记录 |
 | Android | **不适用** · 此项只覆盖桌面助手的独立工作页。移动端页面操作见 Agent 页面操作。 | [aegis_actor_bridge.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc) | — |
 | iOS | **不适用** · 此项只覆盖桌面助手的独立工作页。移动端页面操作见 Agent 页面操作。 | [BrowserOperations.swift](../apps/ios/AgentKit/BrowserOperations.swift) | — |
+
+<a id="item-kAegisLegacyTaskPanel"></a>
+
+### 旧版任务侧栏
+
+| `kAegisLegacyTaskPanel` | 四端实现与验证 | 源码 | 验收依据 |
+| --- | --- | --- | --- |
+| macOS | **源码接入** · 保留旧版任务侧栏的默认入口。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | 未登记运行记录 |
+| Windows | **源码接入** · 旧版任务侧栏默认关闭。x64 安装包使用随附的助手。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | 未登记运行记录 |
+| Android | **不适用** · 此开关只控制桌面浏览器的旧任务侧栏。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
+| iOS | **不适用** · 此开关只控制桌面浏览器的旧任务侧栏。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
 
 维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。

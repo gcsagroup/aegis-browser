@@ -8,10 +8,10 @@
 
 | 平台 | 原始碼接入 | 部分 | 未移植 | 系統 | 不適用 | 有執行紀錄 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 72 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 69 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 10 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 12 | 59 |
+| macOS | 73 | 6 | 2 | 1 | 5 | 64 |
+| Windows | 70 | 10 | 1 | 3 | 3 | 5 |
+| Android | 51 | 20 | 3 | 2 | 11 | 41 |
+| iOS | 17 | 41 | 6 | 10 | 13 | 59 |
 
 執行紀錄包括舊版、模擬器、獨立元件及部分流程，可能包含失敗結果。此欄與實作狀態重疊，不能相加或作為通過率。
 
@@ -103,6 +103,7 @@
 | 84 | [Android 網頁通行密鑰與憑據選擇器](#item-android-credential-manager) | 系統 | 系統 | 原始碼接入 | 系統 |
 | 85 | [離線檔案預覽與安全開啟](#item-offline-file-preview) | 原始碼接入 | 原始碼接入 | 原始碼接入 | 原始碼接入 |
 | 86 | [桌面助理工作頁操作與長對話復原](#item-desktop-assistant-workpage) | 原始碼接入 | 原始碼接入 | 不適用 | 不適用 |
+| 87 | [舊版任務側欄](#item-kAegisLegacyTaskPanel) | 原始碼接入 | 原始碼接入 | 不適用 | 不適用 |
 
 ## 四端實作與驗證
 
@@ -1051,5 +1052,16 @@
 | Windows | **原始碼接入** · 桌面助理支援工作頁操作和對話復原。仍需用正式安裝包驗證輸入、權限失效和操作去重。 | [workpage-input.ts](../apps/assistant/src/browser/workpage-input.ts) · [pending-continuation.ts](../apps/assistant/src/host/pending-continuation.ts) · [release-feature-contract.json](../apps/browser/release-feature-contract.json) | 未登記執行紀錄 |
 | Android | **不適用** · 此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。 | [aegis_actor_bridge.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_actor_bridge.cc) | — |
 | iOS | **不適用** · 此項只涵蓋桌面助理的獨立工作頁。行動端頁面操作見 Agent 頁面操作。 | [BrowserOperations.swift](../apps/ios/AgentKit/BrowserOperations.swift) | — |
+
+<a id="item-kAegisLegacyTaskPanel"></a>
+
+### 舊版任務側欄
+
+| `kAegisLegacyTaskPanel` | 四端實作與驗證 | 原始碼 | 驗收依據 |
+| --- | --- | --- | --- |
+| macOS | **原始碼接入** · 保留舊版任務側欄的預設入口。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | 未登記執行紀錄 |
+| Windows | **原始碼接入** · 舊版任務側欄預設關閉。x64 安裝包使用隨附的助手。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | 未登記執行紀錄 |
+| Android | **不適用** · 此開關只控制桌面瀏覽器的舊任務側欄。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
+| iOS | **不適用** · 此開關只控制桌面瀏覽器的舊任務側欄。 | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
 
 維護方式：修改 JSON 後執行 `node scripts/check-platform-features.mjs --write` 產生三語頁面，再執行 `node scripts/check-platform-features.mjs` 檢查。現有發行合同新增功能時，缺少任意一端的說明會使儲存庫檢查失敗。

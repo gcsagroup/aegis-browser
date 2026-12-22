@@ -19,7 +19,7 @@ Subject: [PATCH] Bundle verified Windows assistant with versioned Chromium
  create mode 100644 chrome/tools/build/win/aegis_bootstrap.mjs
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index da500ae..38db35f 100644
+index da500aec81f0d2c3d32e0252a75c63787b7be158..38db35f472f59029dc5fb3d92881a95d29f33c58 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -118,7 +118,10 @@ source_set("aegis_agent") {
@@ -35,7 +35,7 @@ index da500ae..38db35f 100644
  
  source_set("impl") {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index 4eb66ce..ad20d9c 100644
+index 4eb66ce830a742fa80cace6e5d1d16db8e24fa6f..ad20d9c24fe91c327e39a1ecb3bbcfdbfc16fb0a 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -217,7 +217,8 @@ bool IsAssistantMode() {
@@ -88,7 +88,7 @@ index 4eb66ce..ad20d9c 100644
        (!config.empty() && (!config.IsAbsolute() || !base::PathExists(config))) ||
        !base::PathExists(entry) || !base::PathExists(node) ||
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
-index 148c17d..8a4aea7 100644
+index 148c17dea9c4246155c8ecc8ca520b24925cbd56..8a4aea75928d73621910bb3ee2c6f368e6267090 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 @@ -10,6 +10,7 @@
@@ -112,7 +112,7 @@ index 148c17d..8a4aea7 100644
  void AssistantTabData::ExpectAttributedOpening(
      const base::UnguessableToken& action, ClaimOpening claim) {
 diff --git a/chrome/common/aegis/features.cc b/chrome/common/aegis/features.cc
-index ea3a25b..95ec983 100644
+index ea3a25ba463e258cdd27bb120d3a5e9b4082d086..95ec9836ec8442c6e47b9d03650f6c4f4acad62d 100644
 --- a/chrome/common/aegis/features.cc
 +++ b/chrome/common/aegis/features.cc
 @@ -3,7 +3,10 @@
@@ -154,7 +154,7 @@ index ea3a25b..95ec983 100644
  }
  
 diff --git a/chrome/common/aegis/features.h b/chrome/common/aegis/features.h
-index 33d0fee..ff794ca 100644
+index 33d0fee8116f8f29382a6612e9505752c7d78939..ff794cafefbd9073dbee1a1e4499d0334f682af0 100644
 --- a/chrome/common/aegis/features.h
 +++ b/chrome/common/aegis/features.h
 @@ -6,6 +6,7 @@
@@ -174,7 +174,7 @@ index 33d0fee..ff794ca 100644
  // Accepted capabilities ship with the surface. Experimental WebMCP and the
  // transaction pilot remain independent kill switches and default off.
 diff --git a/chrome/installer/mini_installer/BUILD.gn b/chrome/installer/mini_installer/BUILD.gn
-index e4993bf..ac6fa9d 100644
+index e4993bfa5fe6abb11ff6c0b32708b7f8c9c89c3a..ac6fa9dd701a0610148c15d869ad54814cc84247 100644
 --- a/chrome/installer/mini_installer/BUILD.gn
 +++ b/chrome/installer/mini_installer/BUILD.gn
 @@ -256,6 +256,8 @@ action("mini_installer_archive") {
@@ -188,7 +188,7 @@ index e4993bf..ac6fa9d 100644
  
 diff --git a/chrome/tools/build/win/aegis_assistant.py b/chrome/tools/build/win/aegis_assistant.py
 new file mode 100644
-index 0000000..a88197e
+index 0000000000000000000000000000000000000000..a88197e138e50784014d4cf3d2017adf02ba5819
 --- /dev/null
 +++ b/chrome/tools/build/win/aegis_assistant.py
 @@ -0,0 +1,115 @@
@@ -309,7 +309,7 @@ index 0000000..a88197e
 +        verify_installer(Path(sys.argv[1]))
 diff --git a/chrome/tools/build/win/aegis_bootstrap.mjs b/chrome/tools/build/win/aegis_bootstrap.mjs
 new file mode 100644
-index 0000000..182d3d9
+index 0000000000000000000000000000000000000000..182d3d95fae480c54a52e52c6980471eddc7d4a3
 --- /dev/null
 +++ b/chrome/tools/build/win/aegis_bootstrap.mjs
 @@ -0,0 +1,34 @@
@@ -348,7 +348,7 @@ index 0000000..182d3d9
 +process.argv.push('--model-config', deployment);
 +await import('./assistant/dist/src/server/main.js');
 diff --git a/chrome/tools/build/win/create_installer_archive.py b/chrome/tools/build/win/create_installer_archive.py
-index d118254..cee1825 100644
+index d11825421ef5018875aac86d11109cfd68178438..cee1825fc431c8a72f86041afd2d0f240a1b00ec 100644
 --- a/chrome/tools/build/win/create_installer_archive.py
 +++ b/chrome/tools/build/win/create_installer_archive.py
 @@ -178,11 +178,6 @@ def CopyAllFilesToStagingDir(

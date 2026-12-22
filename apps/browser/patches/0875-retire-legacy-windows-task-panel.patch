@@ -22,7 +22,7 @@ Subject: [PATCH] Retire the legacy Windows task panel in browser-only
  14 files changed, 61 insertions(+), 21 deletions(-)
 
 diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
-index db3211b..99e8b05 100644
+index db3211bb5f0306eccb42b089f6850fc8730c9ef3..99e8b055e1ef0111aebd3464a1ed1a2ebdc272d8 100644
 --- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
 +++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
 @@ -251,10 +251,25 @@ std::unique_ptr<TestRenderViewContextMenu> CreateAegisContextMenu(
@@ -72,7 +72,7 @@ index db3211b..99e8b05 100644
           features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
    }
 diff --git a/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc b/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
-index 7811222..f1cdd98 100644
+index 7811222d8e24ccf64e1fe3acf8ffd5b3aff07de1..f1cdd98ce71f82c02612b21e6830eb4e1785991e 100644
 --- a/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
 +++ b/chrome/browser/aegis/agent/aegis_agent_interactive_uitest.cc
 @@ -41,7 +41,7 @@ class AegisAgentInteractiveUiTest : public InteractiveBrowserTest {
@@ -85,7 +85,7 @@ index 7811222..f1cdd98 100644
           features::kAegisFilterListUpdater, features::kAegisPhishInterstitial});
    }
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 6a9e45b..a0e32e7 100644
+index 6a9e45bd5c6a00c1409fe470c28e99caa12c17c5..a0e32e721db2e7ab6d71de5ea169e5b52334c312 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -3177,7 +3177,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
@@ -115,7 +115,7 @@ index 6a9e45b..a0e32e7 100644
  
      case IDC_BACK:
 diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
-index 36704af..5e6df27 100644
+index 36704af1dbd043a4eada501b467f478ae7c0d4b5..5e6df2744f23853f51d33c0023710fe2a955eb1e 100644
 --- a/chrome/browser/resources/aegis_agent/agent.ts
 +++ b/chrome/browser/resources/aegis_agent/agent.ts
 @@ -50,11 +50,14 @@ let activeView: 'task'|'automation'|'research'|'reading' = 'task';
@@ -136,7 +136,7 @@ index 36704af..5e6df27 100644
  const launchAutoStart = launchRequest.autoStart;
  
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index 31cf0ba..6bfe360 100644
+index 31cf0baf6179c7ac43fab1154e7af47b6b2f0ab3..6bfe360337e812b03dd44f6f5f81a5a0715d4cf5 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -520,7 +520,7 @@ void BrowserActions::InitializeSidePanelActions() {
@@ -149,7 +149,7 @@ index 31cf0ba..6bfe360 100644
      // 旧快捷键只打开侧栏；固定工具栏按钮继续保留开关语义。
      root_action_item_->AddChild(
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index a0f88a6..cb5a26c 100644
+index a0f88a688aa85f16e7b5d8dcf6acf9179fe09ae5..cb5a26cfcded19e61b0cd76f3a357e5eadb5fefd 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -1978,7 +1978,7 @@ void BrowserCommandController::InitCommandState() {
@@ -171,7 +171,7 @@ index a0f88a6..cb5a26c 100644
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
    command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 974b3cb..1e67679 100644
+index 974b3cb921f0ec875186c00474770b11eb69087b..1e67679748de363089fc61ffea3e06d79587dd91 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2291,7 +2291,7 @@ void AppMenuModel::Build() {
@@ -184,7 +184,7 @@ index 974b3cb..1e67679 100644
      AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
                                       IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
 diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
-index 29526dd..11f89d6 100644
+index 29526dd62c148d2b36386b05f233d45d6634dbe1..11f89d6e685dfdd6e60c48f49f5d1f1d2ec43cb7 100644
 --- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
 +++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
 @@ -249,7 +249,7 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
@@ -197,7 +197,7 @@ index 29526dd..11f89d6 100644
      UpdatePinnedState(kActionSidePanelShowAegisAgent, true);
      pref_service_->SetBoolean(prefs::kAegisAgentAutoPinnedMigration, true);
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
-index 30afbdb..41a56ac 100644
+index 30afbdb1a34929da060f8385c591296e5ece59d5..41a56ac02b67f6b7d3e7795a492d6a9c7f8a874d 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 @@ -54,7 +54,7 @@ bool IsAegisAgentSidePanelSupported(Profile* profile) {
@@ -210,7 +210,7 @@ index 30afbdb..41a56ac 100644
  
  void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
 diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
-index 6416715..d74a1cf 100644
+index 6416715a206b0dd5e39b6d814c62412abe5fbd72..d74a1cf607abd776c464213323228346acc5aa5c 100644
 --- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
 +++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
 @@ -752,7 +752,7 @@ base::DictValue AegisUIHandler::BuildStatus() {
@@ -250,7 +250,7 @@ index 6416715..d74a1cf 100644
      status.Set("ok", false);
      status.Set("error", "Enable Browser Agent before opening it");
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
-index 55fdce4..d142b7c 100644
+index 55fdce49e05f424754d46a517917ee858c3b595e..d142b7c00a9d9e884ae9ab5e735e491241ad12b3 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 @@ -1252,6 +1252,7 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
@@ -262,7 +262,7 @@ index 55fdce4..d142b7c 100644
    source->OverrideContentSecurityPolicy(
        network::mojom::CSPDirectiveName::ScriptSrc,
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index 42061a7..4eb66ce 100644
+index 42061a775032d83cf01baa7c29351d4a4e432b0b..4eb66ce830a742fa80cace6e5d1d16db8e24fa6f 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -28,6 +28,7 @@
@@ -300,7 +300,7 @@ index 42061a7..4eb66ce 100644
    const auto config = command->GetSwitchValuePath(kModelSwitch);
    const auto entry = runtime.AppendASCII("dist")
 diff --git a/chrome/common/aegis/features.cc b/chrome/common/aegis/features.cc
-index 6bd0c90..ea3a25b 100644
+index 6bd0c902d587a17c2b46cc3d3c7628c3207951a6..ea3a25ba463e258cdd27bb120d3a5e9b4082d086 100644
 --- a/chrome/common/aegis/features.cc
 +++ b/chrome/common/aegis/features.cc
 @@ -3,6 +3,9 @@
@@ -333,7 +333,7 @@ index 6bd0c90..ea3a25b 100644
  BASE_FEATURE(kAegisAgentBrowserTools, base::FEATURE_ENABLED_BY_DEFAULT);
  BASE_FEATURE(kAegisAgentWebMcp, base::FEATURE_DISABLED_BY_DEFAULT);
 diff --git a/chrome/common/aegis/features.h b/chrome/common/aegis/features.h
-index 7c975cd..33d0fee 100644
+index 7c975cdb0f54fd562a3f16bc9b5ca4de0a022b66..33d0fee8116f8f29382a6612e9505752c7d78939 100644
 --- a/chrome/common/aegis/features.h
 +++ b/chrome/common/aegis/features.h
 @@ -27,6 +27,10 @@ BASE_DECLARE_FEATURE(kAegisAiControl);
