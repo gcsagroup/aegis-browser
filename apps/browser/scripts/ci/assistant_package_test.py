@@ -1,6 +1,7 @@
 """Regression checks for the Windows x64 assistant packaging boundary."""
 import hashlib
 import importlib.util
+import ntpath
 import os
 from pathlib import Path
 import tempfile
@@ -15,6 +16,22 @@ spec.loader.exec_module(package)
 
 
 class AssistantPackageTests(unittest.TestCase):
+    def test_windows_staging_paths_keep_drive_and_network_roots(self):
+        # 打包主机可能未启用系统长路径，不能截断依赖名或重复添加前缀。
+        folder = 'node_modules\\' * 20 + 'runtime.js'
+        with patch.object(package, 'os') as host:
+            host.name = 'nt'
+            host.path = ntpath
+            for root, prefix in [(r'C:\build', r'\\?\C:\build'),
+                                 (r'\\server\build', r'\\?\UNC\server\build')]:
+                source = ntpath.join(root, folder)
+                expected = ntpath.join(prefix, folder)
+                self.assertGreater(len(source), 260)
+                self.assertEqual(package.staging_path(source), expected)
+                self.assertEqual(package.staging_path(expected), expected)
+            host.name = 'posix'
+            self.assertEqual(package.staging_path('out/build'), 'out/build')
+
     def test_offline_missing_or_damaged_component_fails_before_extraction(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
                 os.environ, AEGIS_BUILD_CACHE=directory):

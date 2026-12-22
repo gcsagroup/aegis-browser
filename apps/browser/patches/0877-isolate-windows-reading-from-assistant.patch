@@ -1,0 +1,539 @@
+From 6a7d242018a3867c65ab7030dac4c72b27fa611c Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:37:14 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E7=BD=91=E9=A1=B5=E7=BF=BB=E8=AF=91?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=E7=8B=AC=E7=AB=8B=E9=98=85=E8=AF=BB=E4=BE=A7?=
+ =?UTF-8?q?=E6=A0=8F=EF=BC=8C=E4=BF=9D=E7=95=99=E6=96=B0=E5=8A=A9=E6=89=8B?=
+ =?UTF-8?q?=E7=9A=84=E4=BB=BB=E5=8A=A1=E9=9A=94=E7=A6=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/reading_translation.h    | 15 ++++-
+ .../aegis/webpage_capture_browsertest.cc      |  6 ++
+ .../browser/resources/aegis_agent/agent.css   |  1 +
+ chrome/browser/resources/aegis_agent/agent.ts | 55 +++++++++++--------
+ .../settings/aegis_page/aegis_page.html       |  2 +-
+ .../settings/aegis_page/aegis_page.ts         |  2 +
+ .../ui/side_panel/side_panel_entry_id.h       |  1 +
+ .../aegis_agent/aegis_agent_side_panel.cc     | 47 +++++++++++++---
+ .../side_panel_header_controller.cc           |  2 +
+ .../aegis_agent/aegis_agent_page_handler.cc   | 35 ++++++++++++
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    | 53 ++++++++++++++++--
+ .../ui/webui/aegis_agent/aegis_agent_ui.h     | 12 ++++
+ .../browser/ui/webui/settings/settings_ui.cc  |  4 ++
+ .../metadata/browser/histograms.xml           |  1 +
+ 14 files changed, 201 insertions(+), 35 deletions(-)
+
+diff --git a/chrome/browser/aegis/reading_translation.h b/chrome/browser/aegis/reading_translation.h
+index fd5f8289c75..cb61307ab8d 100644
+--- a/chrome/browser/aegis/reading_translation.h
++++ b/chrome/browser/aegis/reading_translation.h
+@@ -8,7 +8,11 @@
+ #include "base/no_destructor.h"
+ #include "base/supports_user_data.h"
+ #include "base/time/time.h"
++#include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/ui/side_panel/side_panel_registry.h"
++#endif
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -56,9 +60,18 @@ inline void TranslateInReading(content::WebContents* contents) {
+   if (!browser) return;
+   // 已译页面先提供还原。未翻译时再由侧栏选中默认方式。
+   if (auto* panel = SidePanelUI::From(browser)) {
++#if BUILDFLAG(IS_WIN)
++    constexpr auto entry = SidePanelEntryId::kAegisReading;
++    auto* registry = SidePanelRegistry::From(browser);
++    if (!registry || !registry->GetEntryForKey(SidePanelEntryKey(entry))) {
++      return;
++    }
++#else
++    constexpr auto entry = SidePanelEntryId::kAegisAgent;
++#endif
+     contents->SetUserData(&PageTranslationRequests(),
+                           std::make_unique<ReadingTranslationRequest>(contents));
+-    panel->Show(SidePanelEntryId::kAegisAgent);
++    panel->Show(entry);
+     PageTranslationRequests().Notify(browser);
+   }
+ }
+diff --git a/chrome/browser/aegis/webpage_capture_browsertest.cc b/chrome/browser/aegis/webpage_capture_browsertest.cc
+index 7a834135219..413092d9a6b 100644
+--- a/chrome/browser/aegis/webpage_capture_browsertest.cc
++++ b/chrome/browser/aegis/webpage_capture_browsertest.cc
+@@ -79,6 +79,12 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+   const int count = browser()->GetTabStripModel()->count();
+   menu.ExecuteCommand(kTranslateInReading, 0);
+   ASSERT_TRUE(base::test::RunUntil([&] {
++#if BUILDFLAG(IS_WIN)
++    auto* panel = SidePanelUI::From(tab->GetBrowserWindowInterface());
++    if (!panel || panel->GetCurrentEntryId() != SidePanelEntryId::kAegisReading) {
++      return false;
++    }
++#endif
+     return !source->GetUserData(&PageTranslationRequests());
+   }));
+   EXPECT_EQ(source, contents());
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index a669521d1ee..cbac75f91fd 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -999,6 +999,7 @@ body.reading-workspace-only main { max-width:100%;
+ 
+ body.reading-workspace-only main > * { display:none !important; }
+ 
++body.reading-workspace-only main > #page-translation,
+ body.reading-workspace-only main > #reading-view { display:block !important; }
+ 
+ body.reading-workspace-only main > #reading-ai-settings[open] { display:block !important; }
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 5e6df2744f2..46cf28df3a9 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -2533,38 +2533,49 @@ try {
+     if (poolDraftDirty || (modelFormInitialized && form !== lastRenderedModelForm) || element<HTMLInputElement>('model-api-key').value || typesafeEnabledDirty || element<HTMLInputElement>('typesafe-api-key').value) { event.preventDefault(); event.returnValue = ''; }
+   });
+   document.body.classList.remove('initializing');
+-  if (!settingsMode && launchParameters.get('view') === 'reading') {
++  const readingOnly = !settingsMode && launchParameters.get('view') === 'reading';
++  const readingPanel = readingOnly && window === window.top && !loadTimeData.getBoolean('isAndroid');
++  if (readingOnly) {
+     document.body.classList.add('reading-workspace-only');
+     activeView = 'reading'; renderView();
++    if (readingPanel) {
++      // 翻译只依赖当前文档的授权，不等待旧任务面板的快照或初始化。
++      main.inert = false;
++      element('startup-state').hidden = true;
++      proxy.handler.showUI();
++    } else {
++      const reportHeight = () => { parent.postMessage({type: 'aegis-workspace-height', height: main.getBoundingClientRect().height + 32}, 'chrome://aegis'); };
++      new ResizeObserver(reportHeight).observe(main); reportHeight();
++    }
+     void reading.refresh(Number(launchParameters.get('translate-tab')));
+-    const reportHeight = () => { parent.postMessage({type: 'aegis-workspace-height', height: main.getBoundingClientRect().height + 32}, 'chrome://aegis'); };
+-    new ResizeObserver(reportHeight).observe(main); reportHeight();
+   }
+   element('reading-view-button').addEventListener('click', () => {
+     activeView = 'reading';
+     renderView();
+     void reading.refresh();
+   });
+-  proxy.callbackRouter.onSnapshotChanged.addListener(render);
+-  proxy.handler.getSnapshot().then(({snapshot: initial}) => {
+-    main.inert = false; element('startup-state').hidden = true;
+-    render(initial);
+-    if (settingsSection === 'ai' && location.hash === '#api-key') {
+-      focusDefaultKey();
+-    }
+-    if (!settingsMode) {
+-      proxy.handler.showUI();
+-      // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
+-      if (window === window.top && activeView === 'task' &&
+-          document.hasFocus() && document.activeElement === document.body) {
+-        element('goal').focus({preventScroll: true});
++  if (!readingPanel) {
++    proxy.callbackRouter.onSnapshotChanged.addListener(render);
++    proxy.handler.getSnapshot().then(({snapshot: initial}) => {
++      main.inert = false; element('startup-state').hidden = true;
++      render(initial);
++      if (settingsSection === 'ai' && location.hash === '#api-key') {
++        focusDefaultKey();
+       }
+-    }
+-    // 只有已消费的一次性原生启动请求才创建新任务。
+-    if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
+-      element<HTMLButtonElement>('plan-button').click();
+-    }
+-  }).catch(showStartupError).finally(observeSettingsHeight);
++      if (!settingsMode) {
++        proxy.handler.showUI();
++        // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
++        if (window === window.top && activeView === 'task' &&
++            document.hasFocus() && document.activeElement === document.body) {
++          element('goal').focus({preventScroll: true});
++        }
++      }
++      // 只有已消费的一次性原生启动请求才创建新任务。
++      if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
++        element<HTMLButtonElement>('plan-button').click();
++      }
++    }).catch(showStartupError).finally(observeSettingsHeight);
++  }
+ } catch {
+   showStartupError();
+   observeSettingsHeight();
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 0bcddfc1f7d..e9f00930751 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -542,7 +542,7 @@
+     <form id="markdown-form" hidden><label>网站地址<input id="markdown-origin" type="url" required placeholder="https://example.com" /></label><p id="markdown-scope" class="hint"></p><p id="markdown-error" role="alert"></p><div class="row"><button type="button" id="markdown-cancel">取消</button><button type="submit" class="primary">添加并开启</button></div></form>
+     <div id="markdown-sites"></div><p id="markdown-status" role="status" aria-live="polite"></p>
+   </section>
+-  <template is="dom-if" if="[[agentAvailable_]]">
++  <template is="dom-if" if="[[readingAvailable_]]">
+     <div class="frame-box"><iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
+     <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+   </div>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 9bc63fac078..f20925ba6bd 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -39,6 +39,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+       searching_: {type: Boolean, value: false},
+       assistantRuntime_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAssistantRuntime')},
+       agentAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAgentAvailable')},
++      readingAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisReadingAvailable')},
+       privacyUrl_: {type: String, value: () => 'chrome://aegis/?settings=privacy' +
+           (location.hash === '#fingerprint' ? '#fingerprint' : '')},
+       aiUrl_: {type: String, value: () => 'chrome://aegis/?settings=ai' +
+@@ -71,6 +72,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   declare protected searching_: boolean;
+   declare protected assistantRuntime_: boolean;
+   declare protected agentAvailable_: boolean;
++  declare protected readingAvailable_: boolean;
+   declare protected privacyUrl_: string;
+   declare protected aiUrl_: string;
+   declare protected agentUrl_: string;
+diff --git a/chrome/browser/ui/side_panel/side_panel_entry_id.h b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+index 0a2a81ed4c7..20c300e66e9 100644
+--- a/chrome/browser/ui/side_panel/side_panel_entry_id.h
++++ b/chrome/browser/ui/side_panel/side_panel_entry_id.h
+@@ -46,6 +46,7 @@
+     "TabsFromOtherDevices")                                                   \
+   V(kSidePanelDev, std::nullopt, "SidePanelDev")                              \
+   V(kTestTabScopedEntry, std::nullopt, "TestTabScopedEntry")                  \
++  V(kAegisReading, kActionShowTranslate, "AegisReading")                      \
+   /* Extensions (nothing more should be added below here) */                  \
+   V(kExtension, std::nullopt, "Extension")
+ 
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index 41a56ac02b6..2cc7d0bc38c 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -9,6 +9,7 @@
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_profile_support.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -34,17 +35,32 @@ END_METADATA
+ namespace aegis::agent {
+ namespace {
+ 
++std::unique_ptr<views::View> CreateWorkspaceView(BrowserWindowInterface* browser,
++                                                 const GURL& url,
++                                                 SidePanelEntryScope& scope) {
++  auto view = std::make_unique<SidePanelWebUIViewT<AegisAgentUI>>(
++      scope, base::RepeatingClosure(), base::RepeatingClosure(),
++      std::make_unique<WebUIContentsWrapperT<AegisAgentUI>>(
++          url, browser->GetProfile(), IDS_PRODUCT_NAME, /*esc_closes_ui=*/false));
++#if BUILDFLAG(IS_WIN)
++  // 阅读页有独立的加载提示，先显示容器，避免隐藏窗口等待页面就绪。
++  if (url.query() == "view=reading") {
++    auto* wrapper = view->contents_wrapper();
++    AegisAgentUI::SetReadingHost(wrapper->web_contents(), wrapper->GetWeakPtr());
++    view->ShowUI();
++  }
++#endif
++  return view;
++}
++
+ std::unique_ptr<views::View> CreateAgentView(BrowserWindowInterface* browser,
+                                              SidePanelEntryScope& scope) {
+   if (aegis::assistant::IsAssistantMode()) {
+     return std::make_unique<aegis::assistant::AssistantSidePanelView>(
+         browser->GetWeakPtr());
+   }
+-  return std::make_unique<SidePanelWebUIViewT<AegisAgentUI>>(
+-      scope, base::RepeatingClosure(), base::RepeatingClosure(),
+-      std::make_unique<WebUIContentsWrapperT<AegisAgentUI>>(
+-          GURL(chrome::kChromeUIUntrustedAegisAgentURL), browser->GetProfile(),
+-          IDS_PRODUCT_NAME, /*esc_closes_ui=*/false));
++  return CreateWorkspaceView(browser, GURL(chrome::kChromeUIUntrustedAegisAgentURL),
++                             scope);
+ }
+ 
+ }  // namespace
+@@ -59,8 +75,25 @@ bool IsAegisAgentSidePanelSupported(Profile* profile) {
+ 
+ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+                                  SidePanelRegistry* registry) {
+-  if (!browser || !registry ||
+-      !IsAegisAgentSidePanelSupported(browser->GetProfile())) {
++  if (!browser || !registry) {
++    return;
++  }
++#if BUILDFLAG(IS_WIN)
++  // 翻译始终交给阅读工作区，不能依赖助手组件是否安装或占用其入口。
++  if (browser->GetProfile()->IsRegularProfile() &&
++      aegis::IsAegisProfileSupported(browser->GetProfile()) &&
++      base::FeatureList::IsEnabled(aegis::features::kAegisAgent)) {
++    auto reading = std::make_unique<SidePanelEntry>(
++        SidePanelEntry::Key(SidePanelEntry::Id::kAegisReading),
++        base::BindRepeating(&CreateWorkspaceView, base::Unretained(browser),
++                            GURL(chrome::kChromeUIUntrustedAegisAgentURL)
++                                .Resolve("?view=reading")),
++        base::NullCallback());
++    reading->set_should_show_ephemerally_in_toolbar(false);
++    registry->Register(std::move(reading));
++  }
++#endif
++  if (!IsAegisAgentSidePanelSupported(browser->GetProfile())) {
+     return;
+   }
+   base::RepeatingCallback<int()> default_content_width;
+diff --git a/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc b/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
+index 06b8311bd9e..c49d6c342d0 100644
+--- a/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel_header_controller.cc
+@@ -286,7 +286,9 @@ void SidePanelHeaderController::UpdatePinButton() {
+       side_panel_toolbar_pinning_controller_->GetPinnedStateFor(
+           side_panel_entry_->key());
+   pin_button_->SetToggled(current_pinned_state);
++  // 阅读侧栏沿用翻译标题，但不能固定到调用原生翻译的按钮。
+   pin_button_->SetVisible(
++      side_panel_entry_->key().id() != SidePanelEntryId::kAegisReading &&
+       !profile->IsPrimaryOTRProfileWithRegularParent() &&
+       !profile->IsGuestSession() &&
+       action_item_->GetProperty(actions::kActionItemPinnableKey) ==
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index 020d42a4ec7..7ef405f36a7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -13,6 +13,7 @@
+ #include "base/functional/bind.h"
+ #include "base/json/json_writer.h"
+ #include "base/json/json_reader.h"
++#include "base/logging.h"
+ #include "base/notreached.h"
+ #include "base/numerics/safe_math.h"
+ #include "base/strings/escape.h"
+@@ -39,6 +40,11 @@
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom-shared-message-ids.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "mojo/public/cpp/bindings/message.h"
++#endif
+ #include "chrome/common/aegis/features.h"
+ #include "chrome/common/aegis/pref_names.h"
+ #include "components/prefs/pref_service.h"
+@@ -56,6 +62,20 @@
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_WIN)
++// 阅读页面只需初始化、显示与阅读命令，不能通过共用接口启动旧任务。
++class ReadingMessageFilter final : public mojo::MessageFilter {
++ public:
++  bool WillDispatch(mojo::Message* message) override {
++    using Method = aegis_agent::mojom::messages::PageHandler;
++    const auto method = static_cast<Method>(message->name());
++    return method == Method::kShowUI || method == Method::kGetSnapshot ||
++           method == Method::kReadingCommand;
++  }
++  void DidDispatchOrReject(mojo::Message*, bool) override {}
++};
++#endif
++
+ bool ParseOptionalPrice(const std::string& text,
+                         std::optional<int64_t>* price) {
+   if (text.empty()) {
+@@ -585,6 +605,11 @@ AegisAgentPageHandler::AegisAgentPageHandler(
+       ui_(ui),
+       page_(std::move(page)),
+       receiver_(this, std::move(receiver)) {
++#if BUILDFLAG(IS_WIN)
++  if (aegis::assistant::IsAssistantMode()) {
++    receiver_.SetFilter(std::make_unique<ReadingMessageFilter>());
++  }
++#endif
+   if (profile_ && profile_->GetPrefs()) {
+     pref_change_registrar_.Init(profile_->GetPrefs());
+     pref_change_registrar_.Add(
+@@ -663,12 +688,22 @@ void AegisAgentPageHandler::StartPageTranslation(BrowserWindowInterface* window)
+ 
+ void AegisAgentPageHandler::ShowUI() {
+ #if !BUILDFLAG(IS_ANDROID)
++  VLOG(1) << "Aegis reading: host=" << bool(ui_ && ui_->embedder())
++          << " window=" << bool(browser_);
+   if (ui_ && ui_->embedder()) {
+     ui_->embedder()->ShowUI();
++#if BUILDFLAG(IS_WIN)
++    // 测试时可同时启用旧任务侧栏，只有阅读侧栏应消费当前文档的请求。
++    if (ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query() !=
++        "view=reading") {
++      return;
++    }
++#endif
+     translation_subscription_ = aegis::PageTranslationRequests().Add(
+         base::BindRepeating(&AegisAgentPageHandler::StartPageTranslation,
+                             weak_ptr_factory_.GetWeakPtr()));
+     StartPageTranslation(browser_);
++    VLOG(1) << "Aegis reading: bound=" << bool(page_translation_);
+   }
+ #endif
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index d142b7c00a9..1904876f3fe 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -16,6 +16,7 @@
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "content/public/browser/storage_partition.h"
++#include "content/public/browser/web_contents.h"
+ #include "net/base/load_flags.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "services/network/public/cpp/resource_request.h"
+@@ -1220,13 +1221,42 @@ AegisAgentUIConfig::AegisAgentUIConfig()
+ 
+ AegisAgentUIConfig::~AegisAgentUIConfig() = default;
+ 
++#if BUILDFLAG(IS_WIN)
++namespace {
++constexpr char kReadingHostKey[] = "aegis.reading.host";
++
++struct ReadingHost final : base::SupportsUserData::Data {
++  base::WeakPtr<TopChromeWebUIController::Embedder> host;
++};
++}  // namespace
++
++void AegisAgentUI::SetReadingHost(content::WebContents* contents,
++                                  base::WeakPtr<Embedder> host) {
++  auto data = std::make_unique<ReadingHost>();
++  data->host = std::move(host);
++  contents->SetUserData(kReadingHostKey, std::move(data));
++}
++
++bool AegisAgentUIConfig::ShouldHandleURL(const GURL& url) {
++  if (!aegis::assistant::IsAssistantMode()) return true;
++  // 新助手使用独立页面。共用的 WebUI 仅用于阅读与翻译设置。
++  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
++  return url == root.Resolve("?view=reading") ||
++         url == root.Resolve("?settings=reading");
++}
++#endif
++
+ bool AegisAgentUIConfig::IsWebUIEnabled(
+     content::BrowserContext *browser_context) {
+-  // The opt-in assistant has its own ordinary WebContents. Do not expose the
+-  // legacy Agent WebUI as an alternative execution path in this mode.
+-  if (aegis::assistant::IsAssistantMode()) return false;
+   Profile *profile =
+       browser_context ? Profile::FromBrowserContext(browser_context) : nullptr;
++  if (aegis::assistant::IsAssistantMode()) {
++#if BUILDFLAG(IS_WIN)
++    if (!aegis::assistant::IsAssistantProfileSupported(profile)) return false;
++#else
++    return false;
++#endif
++  }
+   if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
+       !aegis::IsAegisProfileSupported(profile)) {
+     return false;
+@@ -1252,7 +1282,8 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
+               ->GetURLLoaderFactoryForBrowserProcess(),
+           DownloadsForContext(web_ui->GetWebContents()->GetBrowserContext())));
+   AddStrings(source);
+-  source->AddBoolean("legacyTaskPanel", aegis::features::IsAgentPanelEnabled());
++  source->AddBoolean("legacyTaskPanel", !aegis::assistant::IsAssistantMode() &&
++                                            aegis::features::IsAgentPanelEnabled());
+   source->AddBoolean("isAndroid", BUILDFLAG(IS_ANDROID));
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::ScriptSrc,
+@@ -1293,6 +1324,20 @@ void AegisAgentUI::BindInterface(
+ void AegisAgentUI::CreatePageHandler(
+     mojo::PendingRemote<aegis_agent::mojom::Page> page,
+     mojo::PendingReceiver<aegis_agent::mojom::PageHandler> receiver) {
++#if BUILDFLAG(IS_WIN)
++  // 导航提交时 Chromium 可能已替换初始控制器。只给原生阅读侧栏的
++  // 当前顶层文档恢复宿主，普通标签页和设置中的嵌入页面没有这份引用。
++  auto* contents = web_ui()->GetWebContents();
++  if (!embedder() &&
++      web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
++      contents->GetLastCommittedURL() ==
++          GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=reading")) {
++    auto* data = static_cast<ReadingHost*>(contents->GetUserData(kReadingHostKey));
++    if (data && data->host) {
++      set_embedder(data->host);
++    }
++  }
++#endif
+   page_handler_ = std::make_unique<AegisAgentPageHandler>(
+       Profile::FromWebUI(web_ui()),
+       webui::GetBrowserWindowInterface(web_ui()->GetWebContents()), this,
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
+index 12e8bfc145a..5605175b1b6 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h
+@@ -16,6 +16,10 @@
+ #endif
+ #include "mojo/public/cpp/bindings/receiver.h"
+ 
++namespace content {
++class WebContents;
++}
++
+ class AegisAgentPageHandler;
+ 
+ class AegisAgentUI;
+@@ -34,6 +38,9 @@ class AegisAgentUIConfig : public AegisAgentUIConfigBase {
+   ~AegisAgentUIConfig() override;
+ 
+   bool IsWebUIEnabled(content::BrowserContext* browser_context) override;
++#if BUILDFLAG(IS_WIN)
++  bool ShouldHandleURL(const GURL& url) override;
++#endif
+ };
+ 
+ class AegisAgentUI : public AegisAgentUIControllerBase,
+@@ -42,6 +49,11 @@ class AegisAgentUI : public AegisAgentUIControllerBase,
+   explicit AegisAgentUI(content::WebUI* web_ui);
+   ~AegisAgentUI() override;
+ 
++#if BUILDFLAG(IS_WIN)
++  static void SetReadingHost(content::WebContents* contents,
++                             base::WeakPtr<Embedder> host);
++#endif
++
+   void BindInterface(
+       mojo::PendingReceiver<aegis_agent::mojom::PageHandlerFactory> receiver);
+ 
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 46cc7bca5a9..73337aae82c 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -330,6 +330,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+       "aegisAgentAvailable",
+       content::WebUIConfigMap::GetInstance().GetConfig(
+           profile, GURL("chrome-untrusted://aegis-agent/")) != nullptr);
++  html_source->AddBoolean(
++      "aegisReadingAvailable",
++      content::WebUIConfigMap::GetInstance().GetConfig(
++          profile, GURL("chrome-untrusted://aegis-agent/?settings=reading")) != nullptr);
+   html_source->AddString("aegisNetworkTitle",
+                          chinese ? (traditional ? "網路與代理" : "网络与代理")
+                                  : "Network and proxy");
+diff --git a/tools/metrics/histograms/metadata/browser/histograms.xml b/tools/metrics/histograms/metadata/browser/histograms.xml
+index f36d2ed825c..31a1c7082fb 100644
+--- a/tools/metrics/histograms/metadata/browser/histograms.xml
++++ b/tools/metrics/histograms/metadata/browser/histograms.xml
+@@ -53,6 +53,7 @@ chromium-metrics-reviews@google.com.
+ <!-- LINT.IfChange(SidePanelEntry) -->
+ 
+ <variants name="SidePanelEntry">
++  <variant name="AegisReading" summary="Aegis reading and translation"/>
+   <variant name="AboutThisSite" summary="about this site"/>
+   <variant name="Assistant" summary="assistant"/>
+   <variant name="Bookmarks" summary="bookmarks"/>

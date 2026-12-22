@@ -39,6 +39,7 @@ export class SettingsAegisPageElement extends PolymerElement {
       searching_: {type: Boolean, value: false},
       assistantRuntime_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAssistantRuntime')},
       agentAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAgentAvailable')},
+      readingAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisReadingAvailable')},
       privacyUrl_: {type: String, value: () => 'chrome://aegis/?settings=privacy' +
           (location.hash === '#fingerprint' ? '#fingerprint' : '')},
       aiUrl_: {type: String, value: () => 'chrome://aegis/?settings=ai' +
@@ -71,6 +72,7 @@ export class SettingsAegisPageElement extends PolymerElement {
   declare protected searching_: boolean;
   declare protected assistantRuntime_: boolean;
   declare protected agentAvailable_: boolean;
+  declare protected readingAvailable_: boolean;
   declare protected privacyUrl_: string;
   declare protected aiUrl_: string;
   declare protected agentUrl_: string;

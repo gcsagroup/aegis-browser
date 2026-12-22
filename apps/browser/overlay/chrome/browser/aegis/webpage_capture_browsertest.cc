@@ -79,6 +79,12 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
   const int count = browser()->GetTabStripModel()->count();
   menu.ExecuteCommand(kTranslateInReading, 0);
   ASSERT_TRUE(base::test::RunUntil([&] {
+#if BUILDFLAG(IS_WIN)
+    auto* panel = SidePanelUI::From(tab->GetBrowserWindowInterface());
+    if (!panel || panel->GetCurrentEntryId() != SidePanelEntryId::kAegisReading) {
+      return false;
+    }
+#endif
     return !source->GetUserData(&PageTranslationRequests());
   }));
   EXPECT_EQ(source, contents());

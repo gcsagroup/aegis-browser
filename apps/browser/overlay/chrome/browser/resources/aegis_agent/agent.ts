@@ -2533,38 +2533,49 @@ try {
     if (poolDraftDirty || (modelFormInitialized && form !== lastRenderedModelForm) || element<HTMLInputElement>('model-api-key').value || typesafeEnabledDirty || element<HTMLInputElement>('typesafe-api-key').value) { event.preventDefault(); event.returnValue = ''; }
   });
   document.body.classList.remove('initializing');
-  if (!settingsMode && launchParameters.get('view') === 'reading') {
+  const readingOnly = !settingsMode && launchParameters.get('view') === 'reading';
+  const readingPanel = readingOnly && window === window.top && !loadTimeData.getBoolean('isAndroid');
+  if (readingOnly) {
     document.body.classList.add('reading-workspace-only');
     activeView = 'reading'; renderView();
+    if (readingPanel) {
+      // 翻译只依赖当前文档的授权，不等待旧任务面板的快照或初始化。
+      main.inert = false;
+      element('startup-state').hidden = true;
+      proxy.handler.showUI();
+    } else {
+      const reportHeight = () => { parent.postMessage({type: 'aegis-workspace-height', height: main.getBoundingClientRect().height + 32}, 'chrome://aegis'); };
+      new ResizeObserver(reportHeight).observe(main); reportHeight();
+    }
     void reading.refresh(Number(launchParameters.get('translate-tab')));
-    const reportHeight = () => { parent.postMessage({type: 'aegis-workspace-height', height: main.getBoundingClientRect().height + 32}, 'chrome://aegis'); };
-    new ResizeObserver(reportHeight).observe(main); reportHeight();
   }
   element('reading-view-button').addEventListener('click', () => {
     activeView = 'reading';
     renderView();
     void reading.refresh();
   });
-  proxy.callbackRouter.onSnapshotChanged.addListener(render);
-  proxy.handler.getSnapshot().then(({snapshot: initial}) => {
-    main.inert = false; element('startup-state').hidden = true;
-    render(initial);
-    if (settingsSection === 'ai' && location.hash === '#api-key') {
-      focusDefaultKey();
-    }
-    if (!settingsMode) {
-      proxy.handler.showUI();
-      // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
-      if (window === window.top && activeView === 'task' &&
-          document.hasFocus() && document.activeElement === document.body) {
-        element('goal').focus({preventScroll: true});
+  if (!readingPanel) {
+    proxy.callbackRouter.onSnapshotChanged.addListener(render);
+    proxy.handler.getSnapshot().then(({snapshot: initial}) => {
+      main.inert = false; element('startup-state').hidden = true;
+      render(initial);
+      if (settingsSection === 'ai' && location.hash === '#api-key') {
+        focusDefaultKey();
       }
-    }
-    // 只有已消费的一次性原生启动请求才创建新任务。
-    if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
-      element<HTMLButtonElement>('plan-button').click();
-    }
-  }).catch(showStartupError).finally(observeSettingsHeight);
+      if (!settingsMode) {
+        proxy.handler.showUI();
+        // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
+        if (window === window.top && activeView === 'task' &&
+            document.hasFocus() && document.activeElement === document.body) {
+          element('goal').focus({preventScroll: true});
+        }
+      }
+      // 只有已消费的一次性原生启动请求才创建新任务。
+      if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
+        element<HTMLButtonElement>('plan-button').click();
+      }
+    }).catch(showStartupError).finally(observeSettingsHeight);
+  }
 } catch {
   showStartupError();
   observeSettingsHeight();

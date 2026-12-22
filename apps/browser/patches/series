@@ -874,3 +874,5 @@
 0874-fallback-to-first-pass-when-bitmap-review-fails.patch
 0875-retire-legacy-windows-task-panel.patch
 0876-bundle-verified-windows-assistant.patch
+0877-isolate-windows-reading-from-assistant.patch
+0878-handle-long-windows-assistant-staging-paths.patch

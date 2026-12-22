@@ -292,7 +292,12 @@ const chooseDefault = async method => {
 const panel = selector => document.querySelector('#page-translation ' + selector);
 const action = text => [...document.querySelectorAll('#page-translation button')].find(b => b.textContent === text);
 await chooseDefault('model');
+document.body.className = 'central-settings reading-workspace-only';
 await page.showPageTranslation(true);
+assert.equal(dom.window.getComputedStyle(document.getElementById('page-translation')).display,
+    'block', '独立阅读侧栏应显示原网页翻译卡');
+assert.equal(dom.window.getComputedStyle(document.getElementById('task-view')).display,
+    'none', '显示翻译卡不能恢复旧任务面板');
 assert.equal(panel('select').value, 'model');
 assert.equal(action('在原网页翻译').disabled, true);
 const approve = panel('input[type="checkbox"]');
