@@ -298,7 +298,7 @@ void AssistantSidePanelView::Start() {
   }
   runtime_ = runtime->GetWeakPtr();
   surface_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
-  startup_timer_.Start(FROM_HERE, base::Seconds(50),
+  startup_timer_.Start(FROM_HERE, AssistantRuntime::SurfaceBootstrapTimeout(),
       base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
                      weak_factory_.GetWeakPtr(), generation_));
   Record(StartupStage::kBootstrapRequest);

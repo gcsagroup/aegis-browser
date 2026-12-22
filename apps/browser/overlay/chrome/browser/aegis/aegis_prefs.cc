@@ -82,8 +82,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(prefs::kAgentEnabled, false);
   registry->RegisterIntegerPref(prefs::kAgentTaskRetentionDays, 30);
   registry->RegisterDictionaryPref(prefs::kAgentWorkspaces);
+  registry->RegisterStringPref("aegis.page_translation_method", "local");
   // 用户主动保存的阅读资料，仅持久化系统加密密文，不同步。
-  registry->RegisterStringPref("aegis.page_translation_method", "ask");
   registry->RegisterStringPref("aegis.reading_library", std::string());
   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);

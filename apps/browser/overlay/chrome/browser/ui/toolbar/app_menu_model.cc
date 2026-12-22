@@ -2528,12 +2528,6 @@ void AppMenuModel::Build() {
             : locale.starts_with("zh") ? u"翻译此页…"
                                        : u"Translate this page…");
   }
-  AddItemWithIcon(IDC_SHOW_TRANSLATE,
-                  l10n_util::GetStringUTF16(IDS_SHOW_TRANSLATE) + u" (Google)",
-                  ui::ImageModel::FromVectorIcon(
-                      vector_icons::kGTranslateIcon, ui::kColorMenuIcon,
-                      ui::SimpleMenuModel::kDefaultIconSize));
-
   CreateFindAndEditSubMenu();
 
   sub_menus_.push_back(

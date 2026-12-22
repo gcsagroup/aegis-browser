@@ -999,6 +999,7 @@ body.reading-workspace-only main { max-width:100%;
 
 body.reading-workspace-only main > * { display:none !important; }
 
+body.reading-workspace-only main > #page-translation,
 body.reading-workspace-only main > #reading-view { display:block !important; }
 
 body.reading-workspace-only main > #reading-ai-settings[open] { display:block !important; }

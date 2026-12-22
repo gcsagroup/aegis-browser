@@ -16,6 +16,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
 #include "net/base/load_flags.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -282,7 +283,7 @@ void AddStrings(content::WebUIDataSource *source) {
   add("readingQuote", "Highlighted quote (must occur in original)", "高亮引文（必须存在于原文）", "醒目引文（必須存在於原文）");
   add("readingQuoteSelection", "Use selected original text", "使用选中的原文", "使用選取的原文");
   add("readingSave", "Save locally", "保存到本机", "儲存至本機");
-  add("readingTranslate", "Translate with model service", "使用模型服务翻译", "使用模型服務翻譯");
+  add("readingTranslate", "AI translation", "AI 翻译", "AI 翻譯");
   add("readingLanguage", "Translation language", "译文语言", "譯文語言");
   add("readingConsent", "I agree to send the displayed extracted text to this model:", "我同意将当前显示的提取正文发送给此模型：", "我同意將目前顯示的提取正文傳送給此模型：");
   add("readingOriginal", "Extracted original", "已提取原文", "已提取原文");
@@ -1220,13 +1221,42 @@ AegisAgentUIConfig::AegisAgentUIConfig()
 
 AegisAgentUIConfig::~AegisAgentUIConfig() = default;
 
+#if BUILDFLAG(IS_WIN)
+namespace {
+constexpr char kReadingHostKey[] = "aegis.reading.host";
+
+struct ReadingHost final : base::SupportsUserData::Data {
+  base::WeakPtr<TopChromeWebUIController::Embedder> host;
+};
+}  // namespace
+
+void AegisAgentUI::SetReadingHost(content::WebContents* contents,
+                                  base::WeakPtr<Embedder> host) {
+  auto data = std::make_unique<ReadingHost>();
+  data->host = std::move(host);
+  contents->SetUserData(kReadingHostKey, std::move(data));
+}
+
+bool AegisAgentUIConfig::ShouldHandleURL(const GURL& url) {
+  if (!aegis::assistant::IsAssistantMode()) return true;
+  // 新助手使用独立页面。共用的 WebUI 仅用于阅读与翻译设置。
+  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
+  return url == root.Resolve("?view=reading") ||
+         url == root.Resolve("?settings=reading");
+}
+#endif
+
 bool AegisAgentUIConfig::IsWebUIEnabled(
     content::BrowserContext *browser_context) {
-  // The opt-in assistant has its own ordinary WebContents. Do not expose the
-  // legacy Agent WebUI as an alternative execution path in this mode.
-  if (aegis::assistant::IsAssistantMode()) return false;
   Profile *profile =
       browser_context ? Profile::FromBrowserContext(browser_context) : nullptr;
+  if (aegis::assistant::IsAssistantMode()) {
+#if BUILDFLAG(IS_WIN)
+    if (!aegis::assistant::IsAssistantProfileSupported(profile)) return false;
+#else
+    return false;
+#endif
+  }
   if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
       !aegis::IsAegisProfileSupported(profile)) {
     return false;
@@ -1252,7 +1282,8 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
               ->GetURLLoaderFactoryForBrowserProcess(),
           DownloadsForContext(web_ui->GetWebContents()->GetBrowserContext())));
   AddStrings(source);
-  source->AddBoolean("legacyTaskPanel", aegis::features::IsAgentPanelEnabled());
+  source->AddBoolean("legacyTaskPanel", !aegis::assistant::IsAssistantMode() &&
+                                            aegis::features::IsAgentPanelEnabled());
   source->AddBoolean("isAndroid", BUILDFLAG(IS_ANDROID));
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ScriptSrc,
@@ -1293,6 +1324,20 @@ void AegisAgentUI::BindInterface(
 void AegisAgentUI::CreatePageHandler(
     mojo::PendingRemote<aegis_agent::mojom::Page> page,
     mojo::PendingReceiver<aegis_agent::mojom::PageHandler> receiver) {
+#if BUILDFLAG(IS_WIN)
+  // 导航提交时 Chromium 可能已替换初始控制器。只给原生阅读侧栏的
+  // 当前顶层文档恢复宿主，普通标签页和设置中的嵌入页面没有这份引用。
+  auto* contents = web_ui()->GetWebContents();
+  if (!embedder() &&
+      web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
+      contents->GetLastCommittedURL() ==
+          GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=reading")) {
+    auto* data = static_cast<ReadingHost*>(contents->GetUserData(kReadingHostKey));
+    if (data && data->host) {
+      set_embedder(data->host);
+    }
+  }
+#endif
   page_handler_ = std::make_unique<AegisAgentPageHandler>(
       Profile::FromWebUI(web_ui()),
       webui::GetBrowserWindowInterface(web_ui()->GetWebContents()), this,

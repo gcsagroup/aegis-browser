@@ -4,6 +4,8 @@
 
 #include <algorithm>
 
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/run_loop.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
@@ -12,6 +14,7 @@
 #include "chrome/browser/aegis/reading_translation.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/renderer_context_menu/render_view_context_menu_browsertest_util.h"
+#include "chrome/browser/translate/chrome_translate_client.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -21,6 +24,7 @@
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/prefs/pref_service.h"
+#include "components/translate/core/browser/translate_manager.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
 #include "content/public/test/browser_test_utils.h"
@@ -75,16 +79,53 @@ IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
   AppMenuModel menu(nullptr, browser());
   menu.Init();
   ASSERT_TRUE(menu.GetIndexOfCommandId(kTranslateInReading).has_value());
+  EXPECT_FALSE(menu.GetIndexOfCommandId(IDC_SHOW_TRANSLATE).has_value());
   ASSERT_TRUE(menu.IsCommandIdEnabled(kTranslateInReading));
   const int count = browser()->GetTabStripModel()->count();
   menu.ExecuteCommand(kTranslateInReading, 0);
   ASSERT_TRUE(base::test::RunUntil([&] {
+#if BUILDFLAG(IS_WIN)
+    auto* panel = SidePanelUI::From(tab->GetBrowserWindowInterface());
+    if (!panel || panel->GetCurrentEntryId() != SidePanelEntryId::kAegisReading) {
+      return false;
+    }
+#endif
     return !source->GetUserData(&PageTranslationRequests());
   }));
   EXPECT_EQ(source, contents());
   EXPECT_EQ(original, source->GetLastCommittedURL());
   EXPECT_EQ(count, browser()->GetTabStripModel()->count());
   EXPECT_TRUE(menu.IsCommandIdEnabled(kTranslateInReading));
+}
+
+IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+                       PageContextMenuOffersOneTranslationEntry) {
+  // 让 Chromium 有条件插入整页翻译，避免缺少密钥掩盖重复入口。
+  translate::TranslateManager::SetIgnoreMissingKeyForTesting(true);
+  base::ScopedClosureRunner reset(base::BindOnce(
+      &translate::TranslateManager::SetIgnoreMissingKeyForTesting, false));
+  auto* manager =
+      ChromeTranslateClient::FromWebContents(contents())->GetTranslateManager();
+  manager->GetLanguageState()->LanguageDetermined("fr", true);
+  ASSERT_TRUE(manager->CanManuallyTranslate());
+  ASSERT_TRUE(content::WaitForRenderFrameReady(contents()->GetPrimaryMainFrame()));
+  ContextMenuWaiter menu;
+  content::SimulateMouseClickAt(contents(), 0,
+                                blink::WebMouseEvent::Button::kRight,
+                                gfx::Point(40, 40));
+  menu.WaitForMenuOpenAndClose();
+  const auto& commands = menu.GetCapturedCommandIds();
+  EXPECT_EQ(1, std::ranges::count(commands, kTranslateInReading));
+  EXPECT_EQ(0, std::ranges::count(commands, IDC_CONTENT_CONTEXT_TRANSLATE));
+}
+
+IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,
+                       InternalPageHasNoPageTranslationCommand) {
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), GURL("chrome://settings")));
+  AppMenuModel menu(nullptr, browser());
+  menu.Init();
+  EXPECT_FALSE(menu.GetIndexOfCommandId(kTranslateInReading).has_value());
+  EXPECT_FALSE(menu.GetIndexOfCommandId(IDC_SHOW_TRANSLATE).has_value());
 }
 
 IN_PROC_BROWSER_TEST_P(WebpageCaptureCommandBrowserTest,

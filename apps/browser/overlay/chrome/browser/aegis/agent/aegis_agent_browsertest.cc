@@ -6399,8 +6399,11 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocum
     return base::JSONReader::ReadDict(done.Get<0>(), base::JSON_PARSE_RFC).value();
   };
   auto preference = base::DictValue().Set("op", "page_method");
-  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "ask");
-  run(preference.Clone().Set("method", "local"));
+  EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
+  for (const char* method : {"ask", "model", "google", "local"}) {
+    run(preference.Clone().Set("method", method));
+    EXPECT_EQ(*run(preference.Clone()).FindString("method"), method);
+  }
   run(preference.Clone().Set("method", "invalid"), "invalid_request");
   EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
   workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);

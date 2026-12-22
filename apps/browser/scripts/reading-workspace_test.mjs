@@ -262,7 +262,7 @@ assert.equal(localCalls.length, localCallsBefore, '打开管理器不执行本�
 // 网页翻译保留原文档。用户选择默认模型服务也需要确认每次发送。
 dom.window.HTMLElement.prototype.scrollIntoView = () => {};
 const pageCalls = [];
-let preference = 'ask';
+let preference = 'local';
 let googleError = '';
 let modelError = '';
 let translated = false;
@@ -281,8 +281,9 @@ const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire 
 }}});
 await page.initializePageMethod();
 const pref = document.querySelector('select[aria-label="默认网页翻译方式"]');
-assert.equal(pref.value, 'ask');
-assert.deepEqual(Array.from(pref.options, option => option.value), ['ask', 'local', 'model', 'google']);
+assert.equal(pref.value, 'local');
+const methods = ['local', 'model', 'google'];
+assert.deepEqual(Array.from(pref.options, option => option.value), [...methods, 'ask']);
 const chooseDefault = async method => {
   pref.value = method;
   event(pref, 'change');
@@ -291,8 +292,38 @@ const chooseDefault = async method => {
 };
 const panel = selector => document.querySelector('#page-translation ' + selector);
 const action = text => [...document.querySelectorAll('#page-translation button')].find(b => b.textContent === text);
-await chooseDefault('model');
+// 新用户只预选本机，缺包时保留管理入口，不下载也不转交在线服务。
+const beforeDefault = localCalls.length;
 await page.showPageTranslation(true);
+assert.equal(panel('select').value, 'local');
+assert.deepEqual(Array.from(panel('select').options, option => option.value), methods);
+assert.equal(localCalls.length, beforeDefault);
+localReply = new Error('package_missing_or_corrupt');
+action('在原网页翻译').click();
+await flush();
+assert.equal(panel('[role="status"]').textContent, 'readingPackMissing');
+assert.equal(panel('a').href, 'chrome://settings/aegisReading');
+assert.equal(panel('a').hidden, false);
+assert.deepEqual(localCalls.slice(beforeDefault).map(request => request.op), ['translate']);
+assert.deepEqual(pageCalls.map(request => request.op), ['page_method', 'capture']);
+// “每次询问”保留用户的选择，单次切换方式不会覆盖默认值。
+await chooseDefault('ask');
+await page.showPageTranslation(true);
+assert.deepEqual(Array.from(panel('select').options, option => option.value), methods);
+assert.equal(panel('select').selectedIndex, -1);
+assert.equal(panel('[role="status"]').textContent, '请选择翻译方式');
+assert.equal(action('在原网页翻译').disabled, true);
+panel('select').value = 'local';
+event(panel('select'), 'change');
+assert.equal(action('在原网页翻译').disabled, false);
+assert.equal(preference, 'ask');
+await chooseDefault('model');
+document.body.className = 'central-settings reading-workspace-only';
+await page.showPageTranslation(true);
+assert.equal(dom.window.getComputedStyle(document.getElementById('page-translation')).display,
+    'block', '独立阅读侧栏应显示原网页翻译卡');
+assert.equal(dom.window.getComputedStyle(document.getElementById('task-view')).display,
+    'none', '显示翻译卡不能恢复旧任务面板');
 assert.equal(panel('select').value, 'model');
 assert.equal(action('在原网页翻译').disabled, true);
 const approve = panel('input[type="checkbox"]');

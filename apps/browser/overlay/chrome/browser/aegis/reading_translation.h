@@ -8,7 +8,11 @@
 #include "base/no_destructor.h"
 #include "base/supports_user_data.h"
 #include "base/time/time.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/ui/side_panel/side_panel_registry.h"
+#endif
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/render_frame_host.h"
@@ -56,9 +60,18 @@ inline void TranslateInReading(content::WebContents* contents) {
   if (!browser) return;
   // 已译页面先提供还原。未翻译时再由侧栏选中默认方式。
   if (auto* panel = SidePanelUI::From(browser)) {
+#if BUILDFLAG(IS_WIN)
+    constexpr auto entry = SidePanelEntryId::kAegisReading;
+    auto* registry = SidePanelRegistry::From(browser);
+    if (!registry || !registry->GetEntryForKey(SidePanelEntryKey(entry))) {
+      return;
+    }
+#else
+    constexpr auto entry = SidePanelEntryId::kAegisAgent;
+#endif
     contents->SetUserData(&PageTranslationRequests(),
                           std::make_unique<ReadingTranslationRequest>(contents));
-    panel->Show(SidePanelEntryId::kAegisAgent);
+    panel->Show(entry);
     PageTranslationRequests().Notify(browser);
   }
 }

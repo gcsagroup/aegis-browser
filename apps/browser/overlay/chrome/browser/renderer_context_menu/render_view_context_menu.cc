@@ -1429,7 +1429,12 @@ void RenderViewContextMenu::InitMenu() {
     AppendPageItems();
     if (params_.selection_text.empty() && !params_.is_editable &&
         IsCommandIdEnabled(aegis::kTranslateInReading)) {
-      const auto index = menu_model_.GetIndexOfCommandId(IDC_CONTENT_CONTEXT_TRANSLATE);
+      // 仅替换整页翻译，选中文字的翻译仍由 Chromium 单独处理。
+      const auto index =
+          menu_model_.GetIndexOfCommandId(IDC_CONTENT_CONTEXT_TRANSLATE);
+      if (index) {
+        menu_model_.RemoveItemAt(*index);
+      }
       menu_model_.InsertItemAt(index.value_or(menu_model_.GetItemCount()),
           aegis::kTranslateInReading, base::UTF8ToUTF16(LocalizedAegisText(
               "Translate this page…", "翻译此页…", "翻譯此頁…")));

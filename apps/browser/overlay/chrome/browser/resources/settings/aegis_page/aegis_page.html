@@ -542,7 +542,7 @@
     <form id="markdown-form" hidden><label>网站地址<input id="markdown-origin" type="url" required placeholder="https://example.com" /></label><p id="markdown-scope" class="hint"></p><p id="markdown-error" role="alert"></p><div class="row"><button type="button" id="markdown-cancel">取消</button><button type="submit" class="primary">添加并开启</button></div></form>
     <div id="markdown-sites"></div><p id="markdown-status" role="status" aria-live="polite"></p>
   </section>
-  <template is="dom-if" if="[[agentAvailable_]]">
+  <template is="dom-if" if="[[readingAvailable_]]">
     <div class="frame-box"><iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
     <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
   </div>

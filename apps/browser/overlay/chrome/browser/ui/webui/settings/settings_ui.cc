@@ -330,6 +330,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
       "aegisAgentAvailable",
       content::WebUIConfigMap::GetInstance().GetConfig(
           profile, GURL("chrome-untrusted://aegis-agent/")) != nullptr);
+  html_source->AddBoolean(
+      "aegisReadingAvailable",
+      content::WebUIConfigMap::GetInstance().GetConfig(
+          profile, GURL("chrome-untrusted://aegis-agent/?settings=reading")) != nullptr);
   html_source->AddString("aegisNetworkTitle",
                          chinese ? (traditional ? "網路與代理" : "网络与代理")
                                  : "Network and proxy");

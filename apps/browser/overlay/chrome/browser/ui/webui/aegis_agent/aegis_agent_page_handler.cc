@@ -13,6 +13,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/json/json_reader.h"
+#include "base/logging.h"
 #include "base/notreached.h"
 #include "base/numerics/safe_math.h"
 #include "base/strings/escape.h"
@@ -39,6 +40,11 @@
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom-shared-message-ids.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+#include "mojo/public/cpp/bindings/message.h"
+#endif
 #include "chrome/common/aegis/features.h"
 #include "chrome/common/aegis/pref_names.h"
 #include "components/prefs/pref_service.h"
@@ -55,6 +61,20 @@
 #include "url/origin.h"
 
 namespace {
+
+#if BUILDFLAG(IS_WIN)
+// 阅读页面只需初始化、显示与阅读命令，不能通过共用接口启动旧任务。
+class ReadingMessageFilter final : public mojo::MessageFilter {
+ public:
+  bool WillDispatch(mojo::Message* message) override {
+    using Method = aegis_agent::mojom::messages::PageHandler;
+    const auto method = static_cast<Method>(message->name());
+    return method == Method::kShowUI || method == Method::kGetSnapshot ||
+           method == Method::kReadingCommand;
+  }
+  void DidDispatchOrReject(mojo::Message*, bool) override {}
+};
+#endif
 
 bool ParseOptionalPrice(const std::string& text,
                         std::optional<int64_t>* price) {
@@ -585,6 +605,11 @@ AegisAgentPageHandler::AegisAgentPageHandler(
       ui_(ui),
       page_(std::move(page)),
       receiver_(this, std::move(receiver)) {
+#if BUILDFLAG(IS_WIN)
+  if (aegis::assistant::IsAssistantMode()) {
+    receiver_.SetFilter(std::make_unique<ReadingMessageFilter>());
+  }
+#endif
   if (profile_ && profile_->GetPrefs()) {
     pref_change_registrar_.Init(profile_->GetPrefs());
     pref_change_registrar_.Add(
@@ -663,12 +688,22 @@ void AegisAgentPageHandler::StartPageTranslation(BrowserWindowInterface* window)
 
 void AegisAgentPageHandler::ShowUI() {
 #if !BUILDFLAG(IS_ANDROID)
+  VLOG(1) << "Aegis reading: host=" << bool(ui_ && ui_->embedder())
+          << " window=" << bool(browser_);
   if (ui_ && ui_->embedder()) {
     ui_->embedder()->ShowUI();
+#if BUILDFLAG(IS_WIN)
+    // 测试时可同时启用旧任务侧栏，只有阅读侧栏应消费当前文档的请求。
+    if (ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query() !=
+        "view=reading") {
+      return;
+    }
+#endif
     translation_subscription_ = aegis::PageTranslationRequests().Add(
         base::BindRepeating(&AegisAgentPageHandler::StartPageTranslation,
                             weak_ptr_factory_.GetWeakPtr()));
     StartPageTranslation(browser_);
+    VLOG(1) << "Aegis reading: bound=" << bool(page_translation_);
   }
 #endif
 }

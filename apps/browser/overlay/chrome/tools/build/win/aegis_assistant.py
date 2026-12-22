@@ -43,8 +43,20 @@ def component():
     return archive
 
 
+def staging_path(path):
+    # 深层依赖可能超过 MAX_PATH。只扩展本地文件操作，不改 7z 的归档路径。
+    if os.name != 'nt':
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith(('\\\\?\\', '\\\\.\\')):
+        return absolute
+    if absolute.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + absolute[2:]
+    return '\\\\?\\' + absolute
+
+
 def stage(version_dir):
-    target = Path(version_dir) / 'AegisAssistant'
+    target = Path(staging_path(version_dir)) / 'AegisAssistant'
     with component().open('rb') as stream:
         check(stream)
         target.mkdir()
