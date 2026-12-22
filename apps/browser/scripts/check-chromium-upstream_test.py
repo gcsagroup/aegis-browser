@@ -176,9 +176,10 @@ class UpstreamTests(unittest.TestCase):
 
     def fixture_fetch(self, url):
         if "feeds/posts" in url:
-            return {"feed": {"entry": [entry("Stable Channel Update for Desktop",
-                "Chrome 153.0.8010.36/.37 Security Fixes. Google is aware that an exploit for CVE-2026-87491 exists in the wild."),
-                entry("Chrome for Android Update", "Chrome 153.0.8010.36 for Android.")]}}
+            return self.feed_page([
+                entry("Stable Channel Update for Desktop",
+                      "Chrome 153.0.8010.36/.37 Security Fixes. Google is aware that an exploit for CVE-2026-87491 exists in the wild."),
+                entry("Chrome for Android Update", "Chrome 153.0.8010.36 for Android.")])
         if "chromiumdash" in url:
             platform = parse_qs(urlparse(url).query)["platform"][0]
             version = "153.0.8010.36" if platform == "Android" else "153.0.8010.37"
@@ -187,6 +188,122 @@ class UpstreamTests(unittest.TestCase):
         if "versionhistory" in url:
             return {"versions": [{"version": v} for v in ("153.0.8010.36", "153.0.8010.37")]}
         return {"commit": "a" * 40}
+
+    @staticmethod
+    def feed_page(entries, start=1, total=None):
+        return {"feed": {
+            "openSearch$totalResults": {"$t": str(len(entries) if total is None else total)},
+            "openSearch$startIndex": {"$t": str(start)},
+            "entry": [dict(row, id={"$t": f"post-{i}"}) for i, row in enumerate(entries, start)],
+        }}
+
+    def test_short_first_page_without_next_keeps_exploited_advisory(self):
+        first = self.fixture_fetch(upstream.FEED)["feed"]["entry"]
+        first[0]["content"]["$t"] = "Chrome 153.0.8010.36/.37 Security Fixes."
+        older = entry("Stable Channel Update for Desktop",
+                      "Chrome 152.0.7900.8. An exploit for CVE-2026-12345 exists in the wild.")
+        older["link"][0]["href"] += "-older"
+        requests = []
+
+        def fetch(url):
+            if not url.startswith(upstream.FEED):
+                return self.fixture_fetch(url)
+            requests.append(url)
+            if len(requests) == 1:
+                return self.feed_page(first, total=3)
+            return self.feed_page([older], start=3, total=3)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                upstream, "local_identity", return_value={"pinnedVersion": "153.0.8010.37", "artifacts": []}), patch.object(
+                upstream, "fetch_json", side_effect=fetch):
+            out = Path(directory)
+            report = upstream.check(out, out)
+            self.assertEqual(report["status"], "checked")
+            self.assertEqual(len(requests), 2)
+            self.assertEqual(requests[1], requests[0] + "&start-index=3")
+            self.assertEqual(report["unresolvedExploited"][0]["cves"], ["CVE-2026-12345"])
+            self.assertTrue(report["notification"]["notify"])
+            self.assertEqual(report["notification"]["priority"], "urgent")
+            for url, count in zip(requests, [2, 1]):
+                record, = [x for x in report["sources"].values() if x["url"] == url]
+                raw = upstream.json.loads((out / "sources" / (record["sha256"] + ".json")).read_bytes())
+                self.assertEqual(upstream.digest(raw), record["sha256"])
+                self.assertEqual(len(raw["feed"]["entry"]), count)
+
+    def test_inconsistent_pages_keep_last_success(self):
+        entries = self.fixture_fetch(upstream.FEED)["feed"]["entry"]
+        repeated = self.feed_page(entries[:1], 3, 3)
+        repeated["feed"]["entry"][0]["id"] = entries[0]["id"]
+        unexpected_next = self.feed_page(entries[:1], 3, 3)
+        unexpected_next["feed"]["link"] = [{"rel": "next", "href": "https://example.invalid/"}]
+        for bad_page in [self.feed_page([], 3, 3), self.feed_page(entries[:1], 3, 4),
+                         unexpected_next, self.feed_page(entries, 3, 3),
+                         self.feed_page(entries[:1], 2, 3), repeated, OSError("后续页不可用")]:
+            with self.subTest(page=bad_page), tempfile.TemporaryDirectory() as directory, patch.object(
+                    upstream, "local_identity", return_value={"pinnedVersion": "151.0.7922.77", "artifacts": []}):
+                out = Path(directory)
+                with patch.object(upstream, "fetch_json", side_effect=self.fixture_fetch):
+                    first = upstream.check(out, out)
+                saved = (out / "last-success.json").read_bytes()
+
+                def fetch(url):
+                    if not url.startswith(upstream.FEED):
+                        return self.fixture_fetch(url)
+                    if "start-index=" not in url:
+                        return self.feed_page(entries, total=3)
+                    if isinstance(bad_page, Exception):
+                        raise bad_page
+                    return bad_page
+
+                with patch.object(upstream, "fetch_json", side_effect=fetch):
+                    report = upstream.check(out, out)
+                self.assertEqual(report["status"], "incomplete")
+                self.assertTrue(any(x["source"] == "announcementParsing" for x in report["errors"]))
+                self.assertEqual(report["unresolvedExploited"], first["unresolvedExploited"])
+                self.assertEqual((out / "last-success.json").read_bytes(), saved)
+
+    def test_missing_page_metadata_cannot_be_counted_as_complete(self):
+        page = self.fixture_fetch(upstream.FEED)
+        del page["feed"]["openSearch$totalResults"]
+        report = {"errors": []}
+        self.assertEqual(upstream.parse_posts({"announcements": page}, report), [])
+        self.assertEqual(report["errors"][0]["source"], "announcementParsing")
+
+    def test_updated_notice_preserves_previously_reported_exploit(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                upstream, "local_identity", return_value={"pinnedVersion": "153.0.8010.37", "artifacts": []}):
+            out = Path(directory)
+            with patch.object(upstream, "fetch_json", side_effect=self.fixture_fetch):
+                first = upstream.check(out, out)
+            self.assertEqual(first["unresolvedExploited"][0]["cves"], ["CVE-2026-87491"])
+
+            def revised(url):
+                page = self.fixture_fetch(url)
+                if url.startswith(upstream.FEED):
+                    content = page["feed"]["entry"][0]["content"]
+                    content["$t"] = content["$t"].replace("CVE-2026-87491", "CVE-2026-87492")
+                return page
+
+            with patch.object(upstream, "fetch_json", side_effect=revised):
+                second = upstream.check(out, out)
+                repeated = upstream.check(out, out)
+            self.assertEqual(second["unresolvedExploited"][0]["cves"], ["CVE-2026-87491", "CVE-2026-87492"])
+            self.assertTrue(second["notification"]["notify"])
+            self.assertFalse(repeated["notification"]["notify"])
+
+    def test_new_pin_or_one_mac_package_cannot_clear_previous_exploit(self):
+        current = "153.0.8010.37"
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                upstream, "fetch_json", side_effect=self.fixture_fetch):
+            out = Path(directory)
+            with patch.object(upstream, "local_identity", return_value={"pinnedVersion": "151.0.7922.77", "artifacts": []}):
+                first = upstream.check(out, out)
+            self.assertTrue(first["unresolvedExploited"])
+            for artifacts in [[], [{"chromiumVersion": current}]]:
+                report = {"local": {"pinnedVersion": current, "artifacts": artifacts}, "errors": [],
+                          "candidates": {}, "unresolvedExploited": [], "securityUpdates": []}
+                upstream.reconcile_security_state(report, out, [])
+                self.assertEqual(report["unresolvedExploited"], first["unresolvedExploited"])
 
     def test_live_flow_failure_keeps_last_success_and_open_cve(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(
