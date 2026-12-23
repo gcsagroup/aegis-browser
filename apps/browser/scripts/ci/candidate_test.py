@@ -169,6 +169,51 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '执行不完整'):
             ci.gesture_cases({'all_tests': [case], 'per_iteration_data': [{}]}, ['*'])
 
+    def test_translation_and_windows_entries_require_each_native_case(self):
+        features = ci.contract.load(ci.BROWSER)[0]['features']
+        by_id = {row['id']: row for row in features}
+        mobile = by_id['android-page-translation']
+        self.assertEqual(mobile['platforms'], ['android-arm64'])
+        self.assertIn('tests/enhancements/android-interface.test.mjs', mobile['regressionScripts'])
+        self.assertIn('scripts/reading-workspace_test.mjs', by_id['desktop-page-translation']['regressionScripts'])
+        self.assertNotIn('browser_tests', ci.build_targets('android', features))
+        browser = ['AegisAgentBrowserTest.ReadingPageTranslationStaysInDocument']
+        for test in ('ReadingTranslationOpensForSourceTab', 'PageContextMenuOffersOneTranslationEntry',
+                     'InternalPageHasNoPageTranslationCommand'):
+            browser.extend(f'ActionsAndLegacy/WebpageCaptureCommandBrowserTest.{test}/{i}' for i in (0, 1))
+        setup = ['AegisInstallUiTest.Show', 'AegisOverallProgressTest.Step', 'AegisInstallProgressTest.Step',
+                 'AegisLaunchPolicyTest.Start', 'MiniInstallerConfigurationTest.HasInvalidSwitch',
+                 'MiniInstallerTest.WorkDirTemp', 'SetupUnpackArchiveTest.Unpack',
+                 'MiniInstallerConfigurationTest.AegisInteractiveInstall']
+        cases = {'browser_tests': browser, 'setup_unittests': setup,
+                 'installer_util_unittests': ['LzmaUtilTest.OpenArchiveTest', 'WorkItemListTest.ExecutionSuccess']}
+
+        def emit(argv, cwd, log, source, minimum):
+            self.assertIn('--test-launcher-jobs=1', argv)
+            self.assertIn('--test-launcher-retry-limit=0', argv)
+            tests = cases[Path(argv[0]).stem]
+            path = next(arg.split('=', 1)[1] for arg in argv if str(arg).startswith('--test-launcher-summary-output='))
+            Path(path).write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
+                {test: [{'status': 'SUCCESS'}] for test in tests}]}), encoding='utf-8')
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run', side_effect=emit):
+            root = Path(tmp)
+            report = ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
+            self.assertEqual(set(report), {'desktop-page-translation'})
+            self.assertEqual(report['desktop-page-translation']['cases'], sorted(browser))
+            # 缺少一种菜单模式时，其余用例通过也不够。
+            missing = browser.pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
+            browser.extend([missing, 'AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime'])
+            report = ci.run_desktop_entry_tests(features, 'windows', root, root, root, 0)
+            self.assertEqual(report['kAegisLegacyTaskPanel']['cases'], browser[-1:])
+            self.assertIn(setup[-1], report['windows-installer-progress']['cases'])
+            # 另一个配置测试仍命中通配符，不能替代目录配置用例。
+            setup.pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                ci.run_desktop_entry_tests(features, 'windows', root, root, root, 0)
+
     def test_gesture_invocation_needs_fresh_output_and_both_pdf_modes(self):
         feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'MouseGestures')
         unit = ['AegisGestureRecognizerTest.Click', 'AegisGestureSettingsTest.Practice']
