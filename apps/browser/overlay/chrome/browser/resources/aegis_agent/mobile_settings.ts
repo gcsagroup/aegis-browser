@@ -28,8 +28,8 @@ export function initializeMobileAgentSettings(
     document.body.dataset['mobileSettings'] = 'workspace';
     const title = document.getElementById('title');
     const subtitle = document.getElementById('subtitle');
-    if (!title || !subtitle) throw Error('缺少阅读工作区标题区域');
-    const workspaceTitle = text('阅读工作区', 'Reading workspace', '閱讀工作區');
+    if (!title || !subtitle) throw Error('缺少阅读库标题区域');
+    const workspaceTitle = text('阅读库', 'Reading library', '閱讀庫');
     title.textContent = workspaceTitle;
     document.title = workspaceTitle;
     subtitle.textContent = text(

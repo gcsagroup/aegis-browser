@@ -517,7 +517,10 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         return view
     }
     public var isResident: Bool { loadedWebView != nil }
-    @Published public internal(set) var hasPageTranslation = false
+    public internal(set) var pageTranslationLanguage = ""
+    @Published public internal(set) var hasPageTranslation = false {
+        didSet { if !hasPageTranslation { pageTranslationLanguage = "" } }
+    }
     @Published public private(set) var webViewGeneration: UInt64 = 0
     private var pendingAttachedLoad: URLRequest?
     /// Set when a store swap destroys the visible web view. The replacement loads only after it is in a window.

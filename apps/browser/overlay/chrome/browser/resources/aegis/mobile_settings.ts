@@ -73,7 +73,7 @@ export function initializeMobileSettings(
       card.append(description);
       const actions: Array<[string, string]> = group.id === 'reading' ? [
         ['reading', text('本机翻译设置', 'Local translation settings', '本機翻譯設定')],
-        ['workspace', text('打开阅读工作区', 'Open reading workspace', '開啟閱讀工作區')],
+        ['workspace', text('打开阅读库', 'Open reading library', '開啟閱讀庫')],
       ] : group.id === 'experiments' ? [
         ['experiments', text('管理实验模型', 'Manage experimental models', '管理實驗模型')],
       ] : [];

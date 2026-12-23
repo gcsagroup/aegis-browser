@@ -1487,6 +1487,33 @@ body.asking .hero h1 {
   color: var(--muted);
 }
 
+#question-raw,
+#question-reference {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30dvh;
+  overflow: auto;
+  line-height: 1.6;
+  user-select: text;
+}
+
+#question-choices:not([hidden]) {
+  display: grid;
+  gap: 6px;
+  max-height: 35dvh;
+  overflow-y: auto;
+}
+
+#question-choices button {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#question-heading:focus {
+  outline-offset: 3px;
+}
+
 #question-excerpt {
   white-space: pre-wrap;
   margin-top: 10px;
@@ -1494,6 +1521,8 @@ body.asking .hero h1 {
   line-height: 1.6;
 }
 
+#question-history summary,
+#question-original summary,
 #question-citation {
   cursor: pointer;
   color: var(--primary);

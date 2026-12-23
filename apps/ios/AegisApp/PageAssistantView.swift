@@ -68,6 +68,7 @@ struct PageAssistantView: View {
     @State private var configuringModel = false
     @State private var template: String?
     @State private var expandedPreview = false
+    @State private var expandPreviousAnswer = false
     @State private var showJump = false
     @State private var detent: PresentationDetent = .fraction(0.72)
     @Environment(\.locale) private var localizationLocale
@@ -167,22 +168,31 @@ struct PageAssistantView: View {
         .onChange(of: browser.profile) { _, _ in model.revoke(clearSources: true); dismiss() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.revoke(clearSources: true) } }
         .onChange(of: model.status) { _, value in
-            if UIAccessibility.isVoiceOverRunning && value != "准备中" { UIAccessibility.post(notification: .announcement, argument: AegisLocalization.string(value)) }
+            if UIAccessibility.isVoiceOverRunning && value != "准备中" && (value != PageAssistantModel.draftStatus || model.consent == nil) { UIAccessibility.post(notification: .announcement, argument: AegisLocalization.string(value)) }
         }
     }
 
+
+    private var draftVisible: Bool {
+        !model.busy && model.consent == nil && model.output.isEmpty &&
+        (model.status == PageAssistantModel.draftStatus ||
+         (model.status == "准备中" && !model.goal.isEmpty && !goalFocused))
+    }
 
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if model.busy || model.error != nil || !model.output.isEmpty ||
+                    if draftVisible || model.busy || model.error != nil || !model.output.isEmpty ||
                         !model.snapshots.isEmpty || model.status != "准备中" {
                         if let error = model.error {
                             Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.red).accessibilityIdentifier("assistant-error")
+                        } else if draftVisible {
+                            Label(interfaceText("草稿 · 未发送"), systemImage: "square.and.pencil")
+                                .font(.subheadline).accessibilityIdentifier("assistant-status")
                         } else {
-                            Label(AegisLocalization.string(model.status), systemImage: model.busy ? "hourglass" : "checkmark.circle")
+                            Label(AegisLocalization.string(model.status), systemImage: model.busy ? "hourglass" : model.outputComplete ? "checkmark.circle" : "info.circle")
                                 .font(.subheadline).accessibilityIdentifier("assistant-status")
                         }
                     }
@@ -192,7 +202,7 @@ struct PageAssistantView: View {
                         if model.output.isEmpty && model.previousAnswer.isEmpty && model.snapshots.isEmpty && !goalFocused && !typeSize.isAccessibilitySize {
                             Text(interfaceText("想了解什么？")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         }
-                        if !goalFocused || (height != .compact && !typeSize.isAccessibilitySize) {
+                        if !goalFocused || (height != .compact && !typeSize.isAccessibilitySize && model.previousAnswer.isEmpty) {
                             context
                             if browser.profile.isPrivate {
                                 Text("私密分析只在本次界面保留，不自动保存任务、来源网址或回答。发送前会说明模型服务；主动保存或导出后，结果会保留在设备上。")
@@ -200,10 +210,18 @@ struct PageAssistantView: View {
                             }
                         }
                         if !model.previousAnswer.isEmpty {
+                            Button {
+                                expandPreviousAnswer.toggle()
+                            } label: {
+                                HStack {
+                                    Text(interfaceText("上次回答仅供对照，不会随新问题发送。"))
+                                    Spacer()
+                                    Image(systemName: expandPreviousAnswer ? "chevron.up" : "chevron.down")
+                                }.font(.footnote).frame(minHeight: 36)
+                            }.accessibilityIdentifier("assistant-expand-previous")
                             Text(verbatim: model.previousAnswer).textSelection(.enabled)
+                                .lineLimit(expandPreviousAnswer ? nil : 2)
                                 .accessibilityIdentifier("assistant-previous-answer")
-                            Text(interfaceText("上次回答仅供对照，不会随新问题发送。"))
-                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         if !configured && !model.snapshots.isEmpty { sourceDetails }
                     }
@@ -272,7 +290,13 @@ struct PageAssistantView: View {
         }
     }
 
-    private var question: some View {
+    @ViewBuilder private var question: some View {
+        if goalFocused || !model.previousAnswer.isEmpty {
+            Label(model.selected.isEmpty ? interfaceText("仅发送问题，不读取网页。") : interfaceText("本次问题＋所选网页"),
+                  systemImage: model.selected.isEmpty ? "text.bubble" : "globe")
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("assistant-send-scope")
+        }
         TextField(interfaceText("希望我做什么？"), text: $model.goal, prompt: Text(verbatim: ""), axis: .vertical)
             .lineLimit(height == .compact ? 1...3 : 2...4)
             .visibleHint(interfaceText("希望我做什么？"), whenEmpty: model.goal.isEmpty)
@@ -368,6 +392,7 @@ struct PageAssistantView: View {
     }
 
     private func beginQuestion(keepingSources: Bool) {
+        expandPreviousAnswer = false
         model.beginQuestion(keepingSources: keepingSources)
         goalFocused = true
     }
@@ -595,7 +620,17 @@ struct PageAssistantView: View {
                 .lineLimit(1).font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("assistant-sent-question")
             if !model.outputComplete { Text("尚未完成的回答").font(.headline) }
-            Text(model.output).textSelection(.enabled).accessibilityIdentifier("assistant-output")
+            if let warning = model.priceWarning {
+                Text(verbatim: warning.summary).font(.headline).textSelection(.enabled).accessibilityIdentifier("assistant-output")
+                Label(interfaceText("原文未证实"), systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.weight(.semibold)).accessibilityIdentifier("assistant-price-warning")
+                Text(verbatim: warning.evidence).font(.callout).textSelection(.enabled)
+                DisclosureGroup(interfaceText("模型原答")) {
+                    Text(verbatim: model.output).textSelection(.enabled)
+                }.accessibilityIdentifier("assistant-original-answer")
+            } else {
+                Text(verbatim: model.output).textSelection(.enabled).accessibilityIdentifier("assistant-output")
+            }
             Text(model.outputComplete ? (model.snapshots.isEmpty ? interfaceText("回答由 AI 生成，请核实重要信息。") : AegisLocalization.string("AI 生成内容，请结合下方原文核对。")) : AegisLocalization.string("当前内容尚未完成核对，不能保存为完成结果。"))
                 .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("assistant-output-status")
             if !model.snapshots.isEmpty { sourceDetails }

@@ -212,7 +212,19 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
     }
 #endif
     auto weak = weak_factory_.GetWeakPtr();
-    const bool opened = tabs->OpenTab(GURL(url), tabs->GetTabCount(), true);
+    // 只在同一窗口复用阅读库。切换已有标签不重载，也不替换编辑中的资料。
+    const GURL target(url);
+    bool opened = false;
+    if (tool == "reading" && !parsed->FindBool("newTab").value_or(false)) {
+      for (auto* tab : tabs->GetAllTabs()) {
+        if (tab->GetProfile() == profile_ && tab->GetURL() == target) {
+          opened = true;
+          tabs->ActivateTab(tab->GetHandle());
+          break;
+        }
+      }
+    }
+    if (!opened) opened = tabs->OpenTab(target, tabs->GetTabCount(), true) != nullptr;
     if (weak) {
       if (!opened) resume_method_.clear();
 #if !BUILDFLAG(IS_ANDROID)
@@ -269,11 +281,13 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
 
 // 网页端只保存当前文档的文字节点和原文。隔离环境不向网页提供浏览器接口。
 void AegisReadingWorkspace::BindPage(content::WeakDocumentPtr document,
-                                     const GURL& url) {
+                                     const GURL& url,
+                                     bool read_page) {
   inline_page_ = true;
   source_document_ = document;
   source_url_ = url;
   draft_ = NewEntry(url, "", "web", 0);
+  if (read_page) draft_.Set("readPage", true);
   captured_at_ = base::TimeTicks::Now();
 }
 
@@ -1048,7 +1062,50 @@ void AegisReadingWorkspace::Question(const std::string& request,
   const auto op = Field(*parsed, "op");
 #if !BUILDFLAG(IS_ANDROID)
   if (op == "choose") {
-    // 用浏览器原生标签搜索选择网页，问答面板不需要获取其他标签的标题或网址。
+    // 用户主动选来源时只列出本窗口的普通网页，不读正文或传递完整地址。
+    auto* tabs = TabListInterface::From(browser_);
+    listed_tabs_.clear();
+    preview_id_.clear();
+    question_source_.clear();
+    base::ListValue choices;
+    if (tabs) {
+      for (auto* tab : tabs->GetAllTabs()) {
+        auto* contents = tab->GetContents();
+        if (tab->GetProfile() != profile_ || !aegis::CanTranslateInReading(contents)) continue;
+        const int id = tab->GetHandle().raw_value();
+        const GURL& url = contents->GetLastCommittedURL();
+        listed_tabs_.emplace(id, url);
+        choices.Append(base::DictValue().Set("id", id).Set("host", url.host())
+            .Set("title", aegis::agent::BoundedAgentObservationText(
+                base::UTF16ToUTF8(tab->GetTitle()), 256)));
+        if (choices.size() == 100) break;
+      }
+    }
+    Reply(std::move(callback), base::DictValue().Set("tabs", std::move(choices)));
+    return;
+  }
+  if (op == "select") {
+    auto* tabs = TabListInterface::From(browser_);
+    const auto id = parsed->FindInt("tab");
+    if (tabs && id && listed_tabs_.contains(*id)) {
+      for (auto* tab : tabs->GetAllTabs()) {
+        auto* contents = tab->GetContents();
+        if (tab->GetHandle().raw_value() == *id && tab->GetProfile() == profile_ &&
+            aegis::CanTranslateInReading(contents) &&
+            contents->GetLastCommittedURL() == listed_tabs_.at(*id)) {
+          listed_tabs_.clear();
+          // 切换标签会同步销毁本次问答，先回执。前端仍须等活动标签匹配才绑定来源。
+          const auto handle = tab->GetHandle();
+          Reply(std::move(callback), {});
+          tabs->ActivateTab(handle);
+          return;
+        }
+      }
+    }
+    Reply(std::move(callback), {}, "tabs_changed");
+    return;
+  }
+  if (op == "search") {
     const bool enabled = chrome::IsCommandEnabled(browser_, IDC_TAB_SEARCH);
     auto weak = weak_factory_.GetWeakPtr();
     if (enabled) chrome::ExecuteCommand(browser_, IDC_TAB_SEARCH);

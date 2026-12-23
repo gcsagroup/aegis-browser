@@ -1863,8 +1863,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (workspace && ['protection', 'downloads', 'summary', 'reading'].includes(workspace)) {
     document.body.dataset['workspace'] = workspace;
     const zh = document.documentElement.lang.startsWith('zh');
-    const names: Record<string, string> = localeCode() === 'zh-TW' ? {protection: '防護詳情', downloads: '下載中心', summary: '網頁摘要', reading: '閱讀工作區'} : zh ? {protection: '防护详情', downloads: '下载中心', summary: '网页摘要', reading: '阅读工作区'} :
-        {protection: 'Protection details', downloads: 'Downloads', summary: 'Page summary', reading: 'Reading workspace'};
+    const names: Record<string, string> = localeCode() === 'zh-TW' ? {protection: '防護詳情', downloads: '下載中心', summary: '網頁摘要', reading: '閱讀庫'} : zh ? {protection: '防护详情', downloads: '下载中心', summary: '网页摘要', reading: '阅读库'} :
+        {protection: 'Protection details', downloads: 'Downloads', summary: 'Page summary', reading: 'Reading library'};
     const title = names[workspace];
     if (!title) throw Error('缺少工作区标题：' + workspace);
     getRequiredElement('workspace-title').textContent = title;

@@ -9,7 +9,7 @@ interface ReadingRecord {
   id: string; url: string; title: string; kind: string; page: number;
   text: string; note: string; quote: string; group: string;
   paragraphs: string[]; translation: string[]; language: string;
-  archived: boolean; created: string;
+  archived: boolean; created: string; readPage?: boolean;
 }
 interface ReadingState {
   method?: string; translated?: boolean; limited?: boolean;
@@ -88,6 +88,25 @@ function clarifyChildAge(source: string, text: string): string {
   return text.replace(boundary, '$1未满$2岁的');
 }
 
+// 仅处理线下导览中的明确设施名。文件、网络和否定语境沿用原译。
+function clarifyAccessibleRoute(source: string, translated: string): string {
+  if (!/\b(?:entrance|museum|visitors?|lifts?|elevators?|wheelchairs?|restrooms?|exhibit|audio guide)\b/i.test(source) ||
+      /\b(?:no|not|never|without|except|server|network|online|website|download|file|login)\b|n['’]t\b/i.test(source)) {
+    return translated;
+  }
+  if (/\baccessible route maps?\b/i.test(source)) {
+    translated = translated.replace(/可(?:访问|进入)的?路线图/g, '无障碍路线图');
+  }
+  if (/\baccessible exits?\b/i.test(source)) {
+    translated = translated.replace(/可(?:访问|进入)的?出口/g, '无障碍出口');
+  }
+  return translated;
+}
+
+function localTranslation(direction: string, source: string, text: string): string {
+  return direction === 'en-zh' ? clarifyAccessibleRoute(source, clarifyChildAge(source, text)) : text;
+}
+
 export class ReadingWorkspace {
   private records: ReadingRecord[] = [];
   private revision = '';
@@ -130,6 +149,12 @@ export class ReadingWorkspace {
       }
     });
     void this.describeExperiments();
+    const newTab = element('new-tab');
+    newTab.textContent = packText('在新标签页打开阅读库', 'Open library in a new tab', '在新分頁開啟閱讀庫');
+    newTab.hidden = loadTimeData.getBoolean('isAndroid');
+    newTab.onclick = () => {
+      void this.proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'reading', newTab: true}));
+    };
     element('tools').textContent = packText('分屏与标签管理', 'Split view and tabs', '分割畫面與分頁管理');
     element('filter-title').textContent = packText('搜索与筛选', 'Search and filter', '搜尋與篩選');
     if (document.body.classList.contains('central-settings')) {
@@ -245,7 +270,7 @@ export class ReadingWorkspace {
           progress => { this.localProgress(status, progress); });
       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
       result.push(...batch.translations.map((text, index) =>
-          direction === 'en-zh' ? clarifyChildAge(paragraphs.at(index) ?? '', text) : text));
+          localTranslation(direction, paragraphs.at(index) ?? '', text)));
     }
     return result;
   }
@@ -258,7 +283,9 @@ export class ReadingWorkspace {
     card.className = 'card';
     card.id = 'page-translation';
     const title = node('h2', packText('翻译网页', 'Translate page', '翻譯網頁'));
-    const close = node('button', packText('关闭', 'Close', '關閉'));
+    const close = node('button', document.body.classList.contains('reading-workspace-only') ?
+        packText('返回阅读库', 'Back to library', '返回閱讀庫') :
+        packText('返回助手', 'Back to assistant', '返回助手'));
     let awaitingModel = false;
     close.onclick = () => {
       this.pageLocal.cancel();
@@ -294,11 +321,11 @@ export class ReadingWorkspace {
       host.className = 'help';
       heading.after(host);
       const translatedTitle = title.textContent;
-      const offerRestore = () => {
+      const offerRestore = (openReader = false) => {
         title.textContent = translatedTitle;
         status.textContent = packText('已在原网页显示译文。', 'The translation is on the page.', '已在原網頁顯示譯文。');
         const restore = node('button', packText('显示原文', 'Show original', '顯示原文'));
-        restore.className = 'primary';
+        restore.setAttribute('aria-pressed', 'false');
         restore.onclick = async () => {
           restore.disabled = true;
           try {
@@ -310,8 +337,10 @@ export class ReadingWorkspace {
           }
         };
         const read = node('button', packText('阅读此页', 'Read this page', '閱讀此頁'));
-        read.onclick = async () => {
-          read.disabled = true;
+        const compare = node('button', packText('对照原文', 'Compare original', '對照原文'));
+        compare.className = 'primary';
+        const readText = async (originalFirst: boolean) => {
+          read.disabled = compare.disabled = true;
           try {
             // 复用本次翻译的原文与译文。核对当前文档后只在本机切换，不改动网页或阅读库。
             const {reading} = await this.pageCommand({op: 'read', id});
@@ -322,7 +351,7 @@ export class ReadingWorkspace {
             const article = node('article');
             article.dir = 'auto';
             article.tabIndex = 0;
-            let original = false;
+            let original = originalFirst;
             const renderText = () => {
               const position = article.scrollTop / Math.max(1, article.scrollHeight - article.clientHeight);
               toggle.textContent = original ? packText('查看译文', 'View translation', '查看譯文') :
@@ -332,16 +361,18 @@ export class ReadingWorkspace {
             };
             toggle.onclick = () => { original = !original; renderText(); };
             back.onclick = () => { offerRestore(); };
-            title.textContent = read.textContent;
+            title.textContent = originalFirst ? compare.textContent : read.textContent;
             choices.replaceChildren(toggle, back, article);
             status.textContent = '';
             renderText();
             article.focus();
           } catch {
             status.textContent = label('TextUnavailable');
-            read.disabled = false;
+            read.disabled = compare.disabled = false;
           }
         };
+        read.onclick = () => { void readText(false); };
+        compare.onclick = () => { void readText(true); };
         const library = node('button', packText('打开阅读库', 'Open reading library', '開啟閱讀庫'));
         library.onclick = async () => {
           try {
@@ -359,10 +390,11 @@ export class ReadingWorkspace {
             status.textContent = label('Error');
           }
         };
-        choices.replaceChildren(restore, read, library);
+        choices.replaceChildren(compare, read, restore, library);
+        if (openReader) void readText(false);
         card.scrollIntoView({block: 'nearest'});
       };
-      if (state.translated) { offerRestore(); return; }
+      if (state.translated) { offerRestore(record.readPage); return; }
       if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
       const picker = this.methodPicker(false);
       // “每次询问”只在设置中出现。翻译卡不预选，等用户选择一种翻译方式。
@@ -498,11 +530,28 @@ export class ReadingWorkspace {
               method === 'local' ? this.localError(error) : label('TranslationUnavailable');
         }
       };
-      choices.append(field(picker), localDirection, settings, modelTarget, preview, consent,
-                     configure, start, cancel);
-      render();
-      await this.packs.fillDirections(direction, record.text);
-      if (picker.value === 'local') start.disabled = !direction.value;
+      const showOptions = async () => {
+        title.textContent = translatedTitle;
+        choices.replaceChildren(field(picker), localDirection, settings, modelTarget, preview,
+                                consent, configure, start, cancel);
+        render();
+        await this.packs.fillDirections(direction, record.text);
+        if (picker.value === 'local') start.disabled = !direction.value;
+      };
+      if (record.readPage) {
+        title.textContent = packText('阅读此页', 'Read this page', '閱讀此頁');
+        const article = node('article');
+        article.dir = 'auto';
+        article.tabIndex = 0;
+        article.append(...record.paragraphs.map(line => node('p', line)));
+        const translate = node('button', translatedTitle || '');
+        translate.onclick = () => { void showOptions(); };
+        choices.replaceChildren(translate, article);
+        status.textContent = packText('临时阅读 · 未保存', 'Temporary reading · not saved', '暫時閱讀 · 未儲存');
+        article.focus();
+      } else {
+        await showOptions();
+      }
     } catch {
       status.textContent = label('TextUnavailable');
     }
@@ -700,7 +749,11 @@ export class ReadingWorkspace {
         (!notes || !!(r.note.trim() || r.quote.trim())) && matchesReading(r, query));
     element('found').textContent = matching.length + ' / ' + this.records.length;
     element('records').replaceChildren();
-    if (!matching.length) element('records').append(node('p', label('Empty')));
+    if (!matching.length) {
+      const empty = !this.records.length && !query.trim() && !archived && !notes;
+      element('records').append(node('p', empty ?
+          packText('还没有保存的资料', 'No saved items yet', '還沒有儲存的資料') : label('Empty')));
+    }
     for (const record of matching.slice().reverse()) {
       const details = node('details');
       details.className = 'reading-entry';
@@ -822,7 +875,9 @@ export class ReadingWorkspace {
           if (!Array.isArray(result.translations) || !result.language) throw new Error('invalid_result');
           this.localBusy = false;
           const ok = await this.run({op: 'translate_local', id: record.id, draft, language: result.language,
-            translation: result.translations, quote: quote.value, note: note.value, group: group.value});
+            translation: result.translations.map((line: string, i: number) =>
+                localTranslation(direction.value, record.paragraphs.at(i) ?? '', line)),
+            quote: quote.value, note: note.value, group: group.value});
           if (!ok) status.textContent = element('status').textContent;
         } catch (error) {
           status.textContent = this.localError(error);

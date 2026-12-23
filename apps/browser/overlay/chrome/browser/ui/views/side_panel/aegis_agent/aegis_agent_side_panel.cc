@@ -91,6 +91,8 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
                                 .Resolve(aegis::UseQuestionPanel() ? "?view=questions"
                                                                    : "?view=reading")),
         base::NullCallback());
+    // 标题由内容区显示，翻译、阅读时不再叠加固定的助手标题。
+    reading->SetProperty(kShouldShowTitleInSidePanelHeaderKey, false);
     reading->set_should_show_ephemerally_in_toolbar(false);
     registry->Register(std::move(reading));
   }
@@ -113,6 +115,7 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
   // The assistant owns one in-content header, including a native close button.
   // Keep Chromium's standard header for the legacy task-oriented panel.
   if (aegis::assistant::IsAssistantMode()) entry->set_should_show_header(false);
+  entry->SetProperty(kShouldShowTitleInSidePanelHeaderKey, false);
   registry->Register(std::move(entry));
 }
 

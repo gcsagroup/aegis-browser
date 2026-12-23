@@ -731,8 +731,15 @@ void AegisAgentPageHandler::StartPageTranslation(BrowserWindowInterface* window)
     return;
   }
   // 新菜单操作取代旧任务，旧请求的回调仍需结束，不能占住新卡片。
+  if (request->action == aegis::PageAction::kAsk) {
+    page_translation_.reset();
+    page_->OnPageTranslation(false);
+    page_->OnAskCurrentPage(tab->GetHandle().raw_value());
+    return;
+  }
   page_translation_ = std::make_unique<AegisReadingWorkspace>(profile_, window);
-  page_translation_->BindPage(request->document, request->url);
+  page_translation_->BindPage(request->document, request->url,
+                              request->action == aegis::PageAction::kRead);
   page_->OnPageTranslation(true);
 #endif
 }

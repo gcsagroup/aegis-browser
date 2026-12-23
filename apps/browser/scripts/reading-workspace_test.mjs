@@ -37,7 +37,7 @@ vm.runInNewContext(code, {exports, document, Error, URL, TextEncoder, window: do
       if (selected) select.value = selected;
     }
     showRoute() {}
-  }} : name.includes('local_ai_client') ? {LocalAiClient} : {loadTimeData: {getString: name => name}}});
+  }} : name.includes('local_ai_client') ? {LocalAiClient} : {loadTimeData: {getBoolean: () => false, getString: name => name}}});
 const fixture = {id: 'a', url: 'https://fixture.invalid/article', title: '<img src=x onerror=alert(1)>',
   kind: 'web', page: 0, text: '原文与唯一关键词', note: '批注', quote: '原文', group: '项目甲',
   paragraphs: ['原文与唯一关键词'], translation: ['unique translation'], language: 'en', archived: false, created: '1'};
@@ -299,6 +299,15 @@ const chooseDefault = async method => {
 const panel = selector => document.querySelector('#page-translation ' + selector);
 const action = text => [...document.querySelectorAll('#page-translation button')].find(b => b.textContent === text);
 // 新用户只预选本机，缺包时保留管理入口，不下载也不转交在线服务。
+const local = vm.runInNewContext(code + '\nlocalTranslation', {exports: {}, require: () => ({})});
+const guidance = 'Ask at the entrance for an accessible route map.';
+assert.equal(local('en-zh', guidance, '可访问的路线图'), '无障碍路线图');
+assert.equal(local('en-zh', 'The museum has accessible exits.', '可进入的出口'), '无障碍出口');
+for (const source of ['Files are accessible to visitors.', 'The museum has no accessible route map.',
+                      'The network lists an accessible route map.', 'The museum route map is accessible online.']) {
+  assert.equal(local('en-zh', source, '可访问的路线图'), '可访问的路线图');
+}
+assert.equal(local('fr-zh', guidance, '可访问的路线图'), '可访问的路线图');
 const beforeDefault = localCalls.length;
 await page.showPageTranslation(true);
 assert.equal(panel('h2').textContent, '翻译网页');
@@ -380,6 +389,12 @@ assert.equal(panel('article').textContent, fixture.translation[0]);
 action('返回翻译').click();
 assert.deepEqual(pageCalls.slice(readStart), [{op: 'read', id: fixture.id}]);
 assert.ok(translated, '切换对照只应影响阅读区');
+action('对照原文').click();
+await flush();
+assert.equal(panel('article').textContent, fixture.title);
+assert.equal(panel('article img'), null);
+assert.equal(pageCalls.at(-1).op, 'read');
+action('返回翻译').click();
 pageChanged = true;
 action('阅读此页').click();
 await flush();
@@ -478,5 +493,19 @@ assert.equal(pageCalls.at(-1).op, 'apply');
 assert.deepEqual(pageCalls.at(-1).translation, childAgeCases.map(row => row[2] ?? row[1]));
 await page.showPageTranslation(false);
 assert.equal(document.getElementById('page-translation'), null);
+// 从主菜单直接读原文。切换到翻译面板不能默认调用模型。
+translated = false;
+document.body.className = 'central-settings';
+fixture.readPage = true;
+const beforeRead = pageCalls.length;
+await page.showPageTranslation(true);
+assert.equal(panel('h2').textContent, '阅读此页');
+assert.equal(panel('article').textContent, fixture.paragraphs.join(''));
+action('翻译网页').click();
+await flush();
+assert.equal(panel('h2').textContent, '翻译网页');
+assert.deepEqual(pageCalls.slice(beforeRead).map(c => c.op), ['capture']);
+action('返回助手').click();
+assert.equal(document.querySelector('#page-translation'), null);
 dom.window.close();
 console.log('阅读模块真实 DOM 回归通过：选择、文本、高亮、搜索、授权、译文、冲突、实验默认关闭和本机译文保存。');
