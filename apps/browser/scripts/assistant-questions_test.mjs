@@ -17,8 +17,10 @@ const bundle = ts.transpileModule(block, {
 const dom = await JSDOM.fromFile(join(base, 'agent.html'));
 const {document, Event} = dom.window;
 // 网页标题可含看似标签的文字，助手必须按浏览器返回的标题原样显示。
-const article = new JSDOM('<title>&lt;img src=x&gt;</title>', {url: 'https://example.com/'});
+const article = await JSDOM.fromFile(join(import.meta.dirname, 'testdata/assistant-source-title.html'),
+                                    {url: 'https://example.com/'});
 const page = article.window.document;
+assert.ok(page.title.startsWith('<') && page.title.endsWith('>'));
 const el = id => document.getElementById('question-' + id);
 const snapshot = {
   agentEnabled: true, modelConfigured: true, modelName: '测试模型',
