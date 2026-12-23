@@ -1,6 +1,5 @@
 // 使用实际助手页面和问答代码验证消息边界。原生的来源检查还需在应用内验收。
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import vm from 'node:vm';
@@ -8,14 +7,17 @@ import {JSDOM} from 'jsdom';
 
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const base = join(import.meta.dirname, '../overlay/chrome/browser/resources/aegis_agent');
-const source = readFileSync(join(base, 'agent.ts'), 'utf8');
+const source = ts.sys.readFile(join(base, 'agent.ts'));
+assert.ok(source, '助手源文件应存在且非空');
 const block = source.slice(source.indexOf('function initializeQuestions('),
                            source.indexOf('function renderView()'));
 const bundle = ts.transpileModule(block, {
   compilerOptions: {target: ts.ScriptTarget.ES2022},
 }).outputText;
-const {document, Event} = new JSDOM(readFileSync(join(base, 'agent.html'), 'utf8')).window;
-const untrustedTitle = document.createTextNode('<img src=x>');
+const dom = await JSDOM.fromFile(join(base, 'agent.html'));
+const {document, Event} = dom.window;
+const sampleImage = document.createElement('img');
+sampleImage.alt = '网页标题';
 const el = id => document.getElementById('question-' + id);
 const snapshot = {
   agentEnabled: true, modelConfigured: true, modelName: '测试模型',
@@ -36,7 +38,7 @@ const handler = {
     calls.push(cmd);
     const reply = data => ({result: JSON.stringify(data)});
     if (cmd.op === 'source') return reply({
-      source: '文档', title: untrustedTitle.data, host: 'example.com',
+      source: '文档', title: sampleImage.outerHTML, host: 'example.com',
     });
     if (cmd.op === 'preview') return reply({
       id: '单次令牌', question: cmd.question, text: cmd.source ? '测试正文' : '',
@@ -70,7 +72,7 @@ assert.deepEqual(calls, [{op: 'preview', question: '只发送这个问题', sour
 assert.equal(el('body').textContent, '只发送这个问题');
 await click('back');
 await click('page');
-assert.equal(el('source').textContent, untrustedTitle.data + '\nexample.com');
+assert.equal(el('source').textContent, sampleImage.outerHTML + '\nexample.com');
 assert.equal(el('source').querySelector('img'), null);
 await click('action');
 assert.match(el('body').textContent, /测试正文/);
@@ -133,4 +135,5 @@ assert.equal(document.getElementById('pause-button').closest('nav').hidden, true
 assert.equal(document.getElementById('timeline').closest('section').hidden, true);
 await click('advanced');
 assert.equal(calls.at(-1), '高级助手');
+dom.window.close();
 console.log('问答通过。默认只问、正文预览、来源和模型失效、单次发送、取消、继续提问、任务切换、设置跳转。');
