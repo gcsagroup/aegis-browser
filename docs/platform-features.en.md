@@ -8,10 +8,10 @@ Source indicates code or contract coverage. Partial indicates a subset or a buil
 
 | Platform | Source | Partial | Not ported | System | N/A | Runtime records |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 73 | 6 | 2 | 1 | 5 | 64 |
-| Windows | 70 | 10 | 1 | 3 | 3 | 5 |
-| Android | 51 | 20 | 3 | 2 | 11 | 41 |
-| iOS | 17 | 41 | 6 | 10 | 13 | 59 |
+| macOS | 74 | 6 | 2 | 1 | 6 | 64 |
+| Windows | 71 | 10 | 1 | 3 | 4 | 5 |
+| Android | 52 | 20 | 3 | 2 | 12 | 42 |
+| iOS | 17 | 41 | 6 | 10 | 15 | 59 |
 
 Runtime records may cover older builds, simulators, isolated components, individual steps or failures. They overlap with implementation counts and do not measure a pass rate.
 
@@ -104,6 +104,8 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | 85 | [Offline file preview and safe opening](#item-offline-file-preview) | Source | Source | Source | Source |
 | 86 | [Desktop assistant work page and long session recovery](#item-desktop-assistant-workpage) | Source | Source | N/A | N/A |
 | 87 | [Legacy task panel](#item-kAegisLegacyTaskPanel) | Source | Source | N/A | N/A |
+| 88 | [Desktop page translation and original text restoration](#item-desktop-page-translation) | Source | Source | N/A | N/A |
+| 89 | [Android page translation preferences and consent](#item-android-page-translation) | N/A | N/A | Source | N/A |
 
 ## Implementation and verification by platform
 
@@ -1063,5 +1065,27 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | Windows | **Source** · The legacy task panel is off by default. The x64 installer includes the assistant. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | No runtime record listed |
 | Android | **N/A** · This flag only controls the legacy desktop task panel. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
 | iOS | **N/A** · This flag only controls the legacy desktop task panel. | [features.cc](../apps/browser/overlay/chrome/common/aegis/features.cc) · [aegis_agent_ui.cc](../apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc) | — |
+
+<a id="item-desktop-page-translation"></a>
+
+### Desktop page translation and original text restoration
+
+| `desktop-page-translation` | Implementation and verification by platform | Source | Validation evidence |
+| --- | --- | --- | --- |
+| macOS | **Source** · The context menu offers a single translation command on regular pages and hides it on internal pages. Readers can restore the original text in the same tab. | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | No runtime record listed |
+| Windows | **Source** · The context menu offers a single translation command on regular pages and hides it on internal pages. Readers can restore the original text in the same tab. | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | No runtime record listed |
+| Android | **N/A** · Android uses the page menu. Desktop context menu tests do not apply. | [0518-android-page-translation-methods.patch](../apps/browser/patches-android/0518-android-page-translation-methods.patch) · [android-interface.test.mjs](../apps/browser/tests/enhancements/android-interface.test.mjs) | — |
+| iOS | **N/A** · iOS uses WebKit and native menus. Its tests cover restoring the original text and remembering the default method. | [PageTranslationView.swift](../apps/ios/AegisApp/PageTranslationView.swift) · [AegisUITests.swift](../apps/ios/Tests/AegisUITests/AegisUITests.swift) | — |
+
+<a id="item-android-page-translation"></a>
+
+### Android page translation preferences and consent
+
+| `android-page-translation` | Implementation and verification by platform | Source | Validation evidence |
+| --- | --- | --- | --- |
+| macOS | **N/A** · Desktop browsers have separate page translation checks. The Android menu and preference migration tests apply only to the APK. | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | — |
+| Windows | **N/A** · Desktop browsers have separate page translation checks. The Android menu and preference migration tests apply only to the APK. | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | — |
+| Android | **Source** · The page menu and settings offer on-device, AI and Google translation. A one-time choice preserves the default. Sending text to a model requires confirmation. | [0518-android-page-translation-methods.patch](../apps/browser/patches-android/0518-android-page-translation-methods.patch) · [android-interface.test.mjs](../apps/browser/tests/enhancements/android-interface.test.mjs) | Android Emulator evidence · [android-page-translation-2026-12-23.zh-CN.md](../docs/audit/android-page-translation-2026-12-23.zh-CN.md) |
+| iOS | **N/A** · iOS uses WebKit and native menus. Its tests cover restoring the original text and remembering the default method. | [PageTranslationView.swift](../apps/ios/AegisApp/PageTranslationView.swift) · [AegisUITests.swift](../apps/ios/Tests/AegisUITests/AegisUITests.swift) | — |
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

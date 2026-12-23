@@ -266,7 +266,8 @@ def torrent_cases(summary):
 
 
 def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, suite):
-    filters = feature['testFilters']
+    filters = (feature['testFilters'] if 'testFilters' in feature
+               else feature['testFiltersByPlatform'][RELEASE_PLATFORM[name]])
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=evidence))
     cases = set()
     summaries = {}
@@ -281,6 +282,18 @@ def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, su
     if any(not any(fnmatch.fnmatchcase(n, pattern) for n in cases) for pattern in filters):
         raise ValueError(suite + '功能清单中的测试过滤器未命中')
     return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
+
+
+def run_desktop_entry_tests(features, name, src, out, evidence, minimum):
+    by_id = {f['id']: f for f in features if RELEASE_PLATFORM[name] in f['platforms']}
+    required = ['desktop-page-translation']
+    if name == 'windows':
+        required.extend(['kAegisLegacyTaskPanel', 'windows-installer-progress'])
+    return {
+        key: run_filtered_tests(by_id[key], name, src, out, evidence, minimum,
+                                prefix=key + '-', suite=by_id[key]['name'])
+        for key in required
+    }
 
 
 def run_workspace_tests(feature, name, src, out, evidence, minimum):
@@ -514,6 +527,8 @@ def build(name, evidence, *, mac_upstream=False):
                     assistant = next(f for f in baseline['features'] if f['id'] == 'desktop-assistant-workpage')
                     result['assistantTests'] = run_filtered_tests(
                         assistant, name, src, out, evidence, minimum, prefix='assistant-', suite='助手工作页')
+                    result['desktopEntryTests'] = run_desktop_entry_tests(
+                        baseline['features'], name, src, out, evidence, minimum)
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'
