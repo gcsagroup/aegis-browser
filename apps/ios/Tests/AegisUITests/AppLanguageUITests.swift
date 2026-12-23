@@ -55,7 +55,7 @@ final class AppLanguageUITests: XCTestCase {
         if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         app.buttons["settings-done"].tap()
         XCTAssertEqual(app.textFields["address-field"].label, "搜索或輸入網址")
-        XCTAssertTrue(app.webViews.staticTexts["安心瀏覽，清楚掌控。"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["安心瀏覽，清楚掌控。"].waitForExistence(timeout: 8))
     }
 
     func testLiveSwitchPickerChromeStartPageAndPersistence() {
@@ -88,7 +88,7 @@ final class AppLanguageUITests: XCTestCase {
         let address = app.textFields["address-field"]
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertEqual(address.label, "Suchen oder Adresse eingeben")
-        XCTAssertTrue(app.webViews.staticTexts["Sicher surfen. Die Kontrolle behalten."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sicher surfen. Die Kontrolle behalten."].waitForExistence(timeout: 8))
         openMenuItem("find-in-page", in: app)
         let find = app.textFields["find-text"]
         XCTAssertTrue(find.waitForExistence(timeout: 5))

@@ -698,8 +698,9 @@ body[data-settings] select {
 }
 
 /* 工作区只呈现日常操作，偏好集中在设置。 */
-body[data-settings='ai'] #model-fields,
-body[data-settings='ai'] .privacy > .actions,
+body[data-settings='ai']:not([data-question-model]) #model-fields,
+body[data-settings='ai']:not([data-question-model]) .privacy > .actions,
+body[data-settings='ai'] #summarize,
 body[data-settings='ai'] #privacy-meta { display:none; }
 
 body[data-workspace] .page > * { display:none; }

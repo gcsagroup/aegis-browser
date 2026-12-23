@@ -40,7 +40,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
   const newButton = element<HTMLButtonElement>('new'), close = element<HTMLButtonElement>('close-editor'), discover = element<HTMLButtonElement>('discover');
   const retryState = element<HTMLButtonElement>('state-retry'), reloadState = element<HTMLButtonElement>('state-reload');
   const dialog = element<HTMLDialogElement>('discovery-dialog'), candidateSearch = element<HTMLInputElement>('discovery-search'), candidateToggle = element<HTMLButtonElement>('discovery-toggle');
-  element('models-title').textContent = text('模型服务', '模型服務', 'Model services');
+  element('models-title').textContent = text(
+      '高级操作的模型服务', '進階操作的模型服務', 'Models for advanced actions');
   newButton.textContent = text('添加模型服务', '新增模型服務', 'Add model service');
   close.textContent = text('取消', '取消', 'Cancel');
   addModel.textContent = text('＋ 添加模型', '＋ 新增模型', '+ Add model');

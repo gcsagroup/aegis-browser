@@ -1811,6 +1811,20 @@ function focusSettingsControl(target: unknown) {
 
 if (embeddedSettings) {
   document.body.dataset['settings'] = settingsSection;
+  // 独立助手运行时只管理高级操作。日常问答沿用网页翻译与摘要的模型和密钥。
+  if (settingsSection === 'ai' &&
+      new URLSearchParams(location.search).get('service') === 'questions') {
+    document.body.dataset['questionModel'] = '';
+    getRequiredElement('privacy-ai-title').textContent = settingsText(
+        '问答、网页翻译与摘要', 'Questions, page translation and summaries',
+        '問答、網頁翻譯與摘要');
+    getRequiredElement('privacy-ai-label').textContent = settingsText(
+        '允许使用 AI 模型', 'Allow AI models', '允許使用 AI 模型');
+    getRequiredElement('privacy-ai-hint').textContent = settingsText(
+        '这三项共用以下模型。高级操作使用单独的模型服务。',
+        'These features share the model below. Advanced actions use a separate service.',
+        '這三項共用以下模型。進階操作使用單獨的模型服務。');
+  }
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== 'chrome://settings') return;
     if (event.data?.type === 'aegis-settings-focus') {

@@ -1351,8 +1351,23 @@ body.central-settings {
   gap: 12px;
 }
 
+#page-translation select {
+  margin-block-start: 4px;
+  min-height: 34px;
+}
+
+#page-translation .page-consent {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  line-height: 1.5;
+}
+
+#page-translation .page-consent input { flex: none; }
+
 #page-translation .translation-preview {
-  max-height: 28vh;
+  margin: 0;
+  max-height: min(20vh, 8em);
   overflow: auto;
   white-space: pre-wrap;
   border-inline-start: 2px solid var(--line);
@@ -1360,3 +1375,154 @@ body.central-settings {
 }
 
 #page-translation [hidden] { display: none !important; }
+
+/* 问答、任务和翻译共享一个侧栏，始终只给当前步骤一个主操作。 */
+body.central-settings main:has(> #page-translation) > :not(#page-translation),
+body.asking :is(#task-view, #target-card, .hero .status),
+body.asking:has(#question-paper:not([hidden])) .hero,
+#question-notice:empty,
+#reading-status:empty {
+  display: none !important;
+}
+
+body.asking .hero h1 {
+  font-size: 20px;
+  letter-spacing: -.2px;
+}
+
+#question-view,
+#question-editor,
+#question-paper {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#question-view :is(p, label, h2, textarea) {
+  margin: 0;
+}
+
+#question-view .source-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  background: var(--surface-strong);
+  border-radius: 13px;
+}
+
+#question-view .source-buttons button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+#question-view .source-buttons button[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 650;
+}
+
+#question-source,
+#question-body,
+#question-recipient {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+#question-source,
+#question-body {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface-strong);
+  line-height: 1.65;
+}
+
+#question-source {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#question-source::first-line {
+  color: var(--text);
+}
+
+#question-body {
+  max-height: 43vh;
+  overflow-y: auto;
+  user-select: text;
+}
+
+#question-view textarea {
+  font: inherit;
+  min-height: 106px;
+  resize: vertical;
+}
+
+#question-view .primary {
+  min-height: 44px;
+}
+
+#question-suggestions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#question-suggestions button {
+  padding: 5px 9px;
+  min-height: 30px;
+  font-size: 12px;
+  border-radius: 20px;
+}
+
+#question-advanced {
+  color: var(--primary);
+  background: transparent;
+}
+
+body.asking #tool-drawer {
+  border-block-start: 1px solid var(--border-color, #8884);
+}
+
+#question-notice {
+  color: var(--text);
+}
+
+#question-recipient {
+  color: var(--muted);
+}
+
+.central-settings #reading-view :is(summary, #reading-refresh) {
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.central-settings #reading-view > #reading-refresh {
+  border: none;
+  background: transparent;
+  justify-self: start;
+  padding-inline: 0;
+}
+
+.central-settings #reading-tabs {
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.central-settings #reading-tabs span {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.central-settings #reading-view > h3 {
+  margin-top: 10px;
+}
+
+.central-settings #reading-view > :is(#reading-manage, #reading-filter) {
+  padding: 8px 0;
+  border-block: 1px solid var(--border-color, #8884);
+}

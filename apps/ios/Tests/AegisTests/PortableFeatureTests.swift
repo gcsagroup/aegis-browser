@@ -571,6 +571,32 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertThrowsError(try GooglePageTranslation.decode(Data(#"{"error":{"code":403}}"#.utf8), count: 1))
     }
 
+    func testWebTranslationAcceptsOnlyCompleteJSONBlocks() throws {
+        let wrapped = """
+        ```json
+        {
+          "translations": [
+            "港口博物馆",
+            "新展厅于周六上午 9:30 开放，最后入场时间为下午 4:15。",
+            "成人门票每张 18.50 美元，12 岁以下儿童免费入场。",
+            "博物馆周一开放，但咖啡厅不营业。",
+            "您无需打印门票，在 B 口出示二维码即可。",
+            "交通指引与无障碍设施"
+          ]
+        }
+        ```
+        """
+        let result = try ReadingTranslation.decodeSegments(wrapped, count: 6)
+        XCTAssertEqual(result, ["港口博物馆", "新展厅于周六上午 9:30 开放，最后入场时间为下午 4:15。", "成人门票每张 18.50 美元，12 岁以下儿童免费入场。", "博物馆周一开放，但咖啡厅不营业。", "您无需打印门票，在 B 口出示二维码即可。", "交通指引与无障碍设施"])
+        let plain = #"{"translations":["甲","乙"]}"#
+        XCTAssertEqual(try ReadingTranslation.decodeSegments("```\r\n\(plain)\r\n```", count: 2), ["甲", "乙"])
+        for invalid in ["说明\n" + wrapped, wrapped + "\n说明", wrapped + "\n" + wrapped,
+                        "```json\n\(plain)", "```xml\n\(plain)\n```", "```json\n{}\n```"] {
+            XCTAssertThrowsError(try ReadingTranslation.decodeSegments(invalid, count: 6))
+        }
+        XCTAssertThrowsError(try ReadingTranslation.decodeSegments(wrapped, count: 5))
+    }
+
     func testPageTranslationRequiresCompleteOrderedText() throws {
         XCTAssertEqual(try ReadingTranslation.decodeSegments(#"{"translations":["甲","乙"]}"#, count: 2), ["甲", "乙"])
         for value in [#"{"translations":["甲"]}"#, #"{"translations":["甲","乙"],"html":"x"}"#,

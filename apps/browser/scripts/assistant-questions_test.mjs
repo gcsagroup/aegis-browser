@@ -1,0 +1,136 @@
+// 使用实际助手页面和问答代码验证消息边界。原生的来源检查还需在应用内验收。
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import vm from 'node:vm';
+import {JSDOM} from 'jsdom';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const ts = createRequire(root + 'packages/core/package.json')('typescript');
+const base = root + 'apps/browser/overlay/chrome/browser/resources/aegis_agent/';
+const source = readFileSync(base + 'agent.ts', 'utf8');
+const block = source.slice(source.indexOf('function initializeQuestions('),
+                           source.indexOf('function renderView()'));
+const bundle = ts.transpileModule(block, {
+  compilerOptions: {target: ts.ScriptTarget.ES2022},
+}).outputText;
+const {document, Event} = new JSDOM(readFileSync(base + 'agent.html', 'utf8')).window;
+const el = id => document.getElementById('question-' + id);
+const snapshot = {
+  agentEnabled: true, modelConfigured: true, modelName: '测试模型',
+  modelConnectionRevision: '1', activeTabId: 1, activeOrigin: 'https://example.com',
+  taskId: '',
+};
+const calls = [];
+let finish;
+let expired = false;
+const handler = {
+  async readingCommand(wire) {
+    if (wire === 'question:cancel') return {};
+    if (wire === 'question:advanced') {
+      calls.push('高级助手');
+      return {};
+    }
+    const cmd = JSON.parse(wire.replace(/^question:/, ''));
+    calls.push(cmd);
+    const reply = data => ({result: JSON.stringify(data)});
+    if (cmd.op === 'source') return reply({
+      source: '文档', title: '<img src=x>', host: 'example.com',
+    });
+    if (cmd.op === 'preview') return reply({
+      id: '单次令牌', question: cmd.question, text: cmd.source ? '测试正文' : '',
+      model: '测试模型', destination: 'http://127.0.0.1/v1',
+    });
+    if (expired && cmd.op === 'send') return {error: 'tabs_changed'};
+    if (cmd.op === 'send') return new Promise(done => {
+      finish = () => done(reply({answer: '测试回复'}));
+    });
+    assert.equal(cmd.op, 'open_tool');
+    return {};
+  },
+};
+const panel = vm.runInNewContext(bundle + '\ninitializeQuestions()', {
+  document, snapshot, launchGoal: '', activeView: 'task', proxy: {handler},
+  element: id => document.getElementById(id), packText: zh => zh,
+  renderView: () => panel.render(),
+});
+const click = async id => {
+  el(id).click();
+  await new Promise(resolve => setImmediate(resolve));
+};
+panel.render();
+assert.equal(el('view').hidden, false);
+assert.equal(el('plain').getAttribute('aria-pressed'), 'true');
+assert.ok(el('action').disabled);
+el('input').value = '只发送这个问题';
+el('input').dispatchEvent(new Event('input'));
+await click('action');
+assert.deepEqual(calls, [{op: 'preview', question: '只发送这个问题', source: ''}]);
+assert.equal(el('body').textContent, '只发送这个问题');
+await click('back');
+await click('page');
+assert.match(el('source').textContent, /example.com/);
+assert.equal(el('source').querySelector('img'), null);
+await click('action');
+assert.match(el('body').textContent, /测试正文/);
+assert.match(el('recipient').textContent, /测试模型.*127.0.0.1/);
+snapshot.activeTabId++;
+panel.render();
+assert.equal(el('paper').hidden, true);
+assert.equal(el('plain').getAttribute('aria-pressed'), 'true');
+assert.equal(el('input').value, '只发送这个问题');
+await click('action');
+snapshot.modelConnectionRevision = '2';
+panel.render();
+assert.equal(el('paper').hidden, true);
+assert.equal(calls.some(c => c.op === 'send'), false);
+await click('page');
+await click('action');
+await click('action');
+await click('action');
+assert.deepEqual(calls.filter(c => c.op === 'send'), [{op: 'send', id: '单次令牌'}]);
+await click('back');
+finish();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(el('paper').hidden, true);
+assert.match(el('notice').textContent, /可能已收到/);
+await click('action');
+await click('action');
+finish();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(el('body').textContent, '测试回复');
+await click('action');
+assert.equal(el('input').value, '');
+assert.equal(el('action').disabled, true);
+expired = true;
+el('input').value = '旧网页上的问题';
+el('input').dispatchEvent(new Event('input'));
+await click('page');
+await click('action');
+await click('action');
+assert.match(el('notice').textContent, /页面或模型已更改/);
+assert.equal(el('paper').hidden, true);
+assert.equal(el('plain').getAttribute('aria-pressed'), 'true');
+assert.equal(el('input').value, '旧网页上的问题');
+await click('advanced');
+assert.equal(el('view').hidden, true);
+await click('advanced');
+assert.equal(el('view').hidden, false);
+snapshot.agentEnabled = false;
+panel.render();
+await click('action');
+assert.deepEqual(calls.at(-1), {op: 'open_tool', tool: 'ai'});
+const installed = vm.runInNewContext(bundle + '\ninitializeQuestions(true)', {
+  document, snapshot, launchGoal: '', activeView: 'task', proxy: {handler},
+  element: id => document.getElementById(id), packText: zh => zh,
+});
+snapshot.taskId = '已有任务';
+installed.render();
+assert.equal(el('view').hidden, false);
+assert.equal(document.getElementById('tool-drawer').hidden, true);
+assert.equal(document.getElementById('pause-button').closest('nav').hidden, true);
+assert.equal(document.getElementById('timeline').closest('section').hidden, true);
+await click('advanced');
+assert.equal(calls.at(-1), '高级助手');
+console.log('问答通过。默认只问、正文预览、来源和模型失效、单次发送、取消、继续提问、任务切换、设置跳转。');

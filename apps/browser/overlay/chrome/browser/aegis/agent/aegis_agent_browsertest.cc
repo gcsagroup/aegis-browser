@@ -2774,7 +2774,7 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
   for (const auto& [command, url] : {
            std::pair(IDC_SHOW_AEGIS, "chrome://settings/aegis"),
            std::pair(IDC_AEGIS_ENHANCEMENTS, "chrome://settings/aegisEnhancements"),
-           std::pair(IDC_AEGIS_MARKDOWN, "chrome://settings/aegisReading")}) {
+           std::pair(IDC_AEGIS_MARKDOWN, "chrome://aegis/?workspace=reading")}) {
     ASSERT_TRUE(chrome::IsCommandEnabled(browser(), command));
     ASSERT_TRUE(chrome::ExecuteCommand(browser(), command));
     ASSERT_TRUE(base::test::RunUntil([&]() {
@@ -6378,6 +6378,53 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingWorkspaceStorageAndConflict
   EXPECT_EQ(profile->GetPrefs()->GetString(AegisReadingWorkspace::kStoragePref), "broken");
 }
 
+TEST(AegisReadingTranslationTest, ParsesOnlyCompleteBatches) {
+  const auto parse = AegisReadingWorkspace::ParseTranslation;
+  for (const char* input : {"[\"译文\"]", "[[\"译文\"]]",
+                            "```json\n[\"译文\"]\n```",
+                            "  ```JSON\r\n[\"译文\"]\r\n```\n",
+                            "```\n[\"译文\"]\n```"}) {
+    auto parsed = parse(input, 1);
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed->front().GetString(), "译文");
+  }
+  for (const char* input : {"```", "```js\n[\"译文\"]\n```",
+                            "```\n[\"译文\"]", "说明\n```\n[\"译文\"]\n```",
+                            "```\n```json\n[\"译文\"]\n```\n```",
+                            "```\n[\"译文\"]\n```\n```\n[\"译文\"]\n```",
+                            "[\"译文\"]备注", "[[[\"译文\"]]]", "[1]",
+                            "[\" \"]", "[\"译文\",\"多一项\"]"}) {
+    EXPECT_FALSE(parse(input, 1));
+  }
+  EXPECT_FALSE(parse("[\"译文\"]", 2));
+  EXPECT_FALSE(parse(std::string(65536, ' ') + "[\"译文\"]", 1));
+}
+
+IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
+                       ReadingPageTranslationRequiresConfiguredModel) {
+  ASSERT_TRUE(embedded_test_server()->Start());
+  const GURL url = embedded_test_server()->GetURL("/title1.html");
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), url));
+  auto* source = browser()->tab_strip_model()->GetActiveWebContents();
+  ASSERT_TRUE(content::ExecJs(source, "document.body.textContent='Harbor Museum'"));
+  auto* prefs = browser()->GetProfile()->GetPrefs();
+  prefs->ClearPref(aegis::prefs::kModelName);
+  prefs->ClearPref(aegis::prefs::kModelBaseUrl);
+  prefs->ClearPref(aegis::prefs::kModelProvider);
+  AegisReadingWorkspace workspace(browser()->GetProfile(), browser());
+  workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
+  base::test::TestFuture<std::string, std::string> done;
+  workspace.Run(R"({"op":"capture"})", done.GetCallback());
+  ASSERT_TRUE(done.Get<1>().empty());
+  auto state = base::JSONReader::ReadDict(done.Get<0>(), base::JSON_PARSE_RFC);
+  ASSERT_TRUE(state);
+  EXPECT_FALSE(state->FindBool("canTranslate").value_or(true));
+  ASSERT_TRUE(state->FindString("aiBlocked"));
+  EXPECT_EQ(*state->FindString("aiBlocked"), "settings");
+  EXPECT_FALSE(state->contains("destination"));
+  EXPECT_FALSE(state->contains("model"));
+}
+
 IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocument) {
   ASSERT_TRUE(embedded_test_server()->Start());
   const GURL url = embedded_test_server()->GetURL("/title1.html");
@@ -6405,12 +6452,16 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocum
     EXPECT_EQ(*run(preference.Clone()).FindString("method"), method);
   }
   run(preference.Clone().Set("method", "invalid"), "invalid_request");
+  run(base::DictValue().Set("op", "open_tool").Set("tool", "https://example.test"),
+      "invalid_request");
   EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
   workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
   auto result = run(base::DictValue().Set("op", "capture"));
   const auto* draft = result.FindDict("draft");
   ASSERT_TRUE(draft);
   EXPECT_FALSE(result.FindBool("canTranslate").value_or(true));
+  ASSERT_TRUE(result.FindString("aiBlocked"));
+  EXPECT_EQ(*result.FindString("aiBlocked"), "forms");
   EXPECT_EQ(*draft->FindList("paragraphs"),
             base::ListValue().Append("Title").Append("Open link"));
   const std::string id = *draft->FindString("id");

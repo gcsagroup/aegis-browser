@@ -446,7 +446,7 @@ private struct BrowserPane: View {
                           onImage: { image in
                               guard !tab.isLoading, tab.protectionIncident == nil else { return }
                               presentation.request(.webpageCapture(WebpageCaptureItem(image: image, recognizesText: true)))
-                          })
+                          }, openStartItem: { presentation.request($0) })
                 .id(tab.id)
                 .accessibilityHidden(sitePanelOpen)
                 .overlay { browserOverlay }
@@ -531,7 +531,7 @@ private struct BrowserPane: View {
 
     @ViewBuilder private var translationAction: some View {
         if tab.hasPageTranslation {
-            Button(interfaceText("还原原文"), systemImage: "arrow.uturn.backward") {
+            Button(interfaceText("显示原文"), systemImage: "arrow.uturn.backward") {
                 translatePage(restore: true)
             }.accessibilityIdentifier("restore-page-translation")
         } else {
@@ -589,7 +589,7 @@ private struct BrowserPane: View {
         sitePanelOpen = false
         recentlyClosed = nil
         toolbarCollapsed = false
-        address = current.addressBarURL?.absoluteString ?? address
+        address = current.addressBarURL?.absoluteString == "aegis://start" ? "" : current.addressBarURL?.absoluteString ?? address
         addressFocused = true
         addressSelectionRequest += 1
     }
@@ -736,6 +736,64 @@ private struct BrowserPane: View {
                 settingsMenuButton
             }
             Section {
+                Button("AI 助手", systemImage: "sparkles") { presentation.request(.assistant) }
+                    .disabled(!browser.agentIsAvailable)
+                    .accessibilityIdentifier("agent-button")
+                if let scheme = tab.url?.scheme, ["http", "https"].contains(scheme) {
+                    translationAction
+                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                }
+                Menu {
+                    Button(browser.bookmarkIsActive ? "移除收藏" : "添加收藏", systemImage: browser.bookmarkIsActive ? "star.fill" : "star") {
+                        if browser.profile.isPrivate, let url = tab.url {
+                            presentation.request(.privateBookmark(tab.id, url, tab.navigationEpoch))
+                        } else { browser.toggleBookmark() }
+                    }.accessibilityIdentifier("toggle-bookmark")
+                    Button("前进", systemImage: "chevron.right") { tab.goForward() }.disabled(!tab.canGoForward)
+                    Button("编辑网址", systemImage: "text.cursor", action: editAddress)
+                    Button("打开主页", systemImage: "house") { tab.load(browser.preferences.homeURL) }
+                    if tab.securityResourcesTemporarilyAllowed {
+                        Button("恢复安全资源拦截", systemImage: "shield.fill") { tab.restoreSecurityResourceProtection() }
+                    } else if tab.url?.host != nil {
+                        Button("临时允许本站安全资源（10 分钟）", systemImage: "shield.slash") { tab.temporarilyRestoreSecurityResources() }
+                    }
+                    Button("在页面中查找", systemImage: "doc.text.magnifyingglass") { presentation.request(.find(tab.id, tab.instanceID)) }
+                        .accessibilityIdentifier("find-in-page")
+                    if let url = tab.url, ["http", "https"].contains(url.scheme ?? "") {
+                        Button("分享页面", systemImage: "square.and.arrow.up") {
+                            if !browser.profile.isPrivate, !tab.isLoading, tab.webView.url == url {
+                                presentation.request(.pageShare(BrowserPageShare(items: [tab.webView, url])))
+                            } else {
+                                presentation.request(.pageShare(BrowserPageShare(items: [url])))
+                            }
+                        }
+                        .accessibilityIdentifier("share-webpage")
+                        Button(interfaceText("截取可见区域"), systemImage: "viewfinder") { capturePage(visibleOnly: true) }
+                            .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                            .accessibilityIdentifier("capture-visible-webpage")
+                        Button(AegisLocalization.additional("整页截图"), systemImage: "document.viewfinder") { capturePage(visibleOnly: false) }
+                            .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                            .accessibilityIdentifier("capture-full-webpage")
+                    }
+                    Button("打印或保存 PDF", systemImage: "printer") {
+                        let controller = UIPrintInteractionController.shared
+                        controller.printFormatter = tab.webView.viewPrintFormatter()
+                        controller.present(animated: true)
+                    }
+                    Button("关闭当前标签", systemImage: "xmark") { browser.close(tab.id) }
+                } label: { Label("页面操作", systemImage: "doc.text") }
+                    .accessibilityIdentifier("page-actions")
+            }
+            Section {
+                Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
+                    .accessibilityIdentifier("reading-library-button")
+                Button("资料", systemImage: "books.vertical") { presentation.request(.library) }
+                    .accessibilityIdentifier("data-button")
+                Button("下载", systemImage: "arrow.down.circle") { presentation.request(.downloads(nil, nil)) }.accessibilityIdentifier("downloads-button")
+                Button("打开文件", systemImage: "folder", action: chooseFile)
+                    .accessibilityIdentifier("open-local-file")
+            }
+            Section {
                 Button("新建标签页", systemImage: "plus") { _ = browser.newTab() }
                     .accessibilityIdentifier("new-tab-button")
                 Menu {
@@ -747,64 +805,6 @@ private struct BrowserPane: View {
                 } label: {
                     Label(browser.profile.title, systemImage: browser.profile.isPrivate ? "eye.slash" : "person.crop.circle")
                 }.accessibilityIdentifier("profile-menu")
-            }
-            Section {
-                Button("资料", systemImage: "books.vertical") { presentation.request(.library) }
-                    .accessibilityIdentifier("data-button")
-                Button("AI 助手", systemImage: "sparkles") { presentation.request(.assistant) }
-                    .disabled(!browser.agentIsAvailable)
-                    .accessibilityIdentifier("agent-button")
-                Button("下载", systemImage: "arrow.down.circle") { presentation.request(.downloads(nil, nil)) }.accessibilityIdentifier("downloads-button")
-                Button("打开文件", systemImage: "folder", action: chooseFile)
-                    .accessibilityIdentifier("open-local-file")
-                Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
-                    .accessibilityIdentifier("reading-library-button")
-                if let scheme = tab.url?.scheme, ["http", "https"].contains(scheme) {
-                    translationAction
-                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
-                }
-            }
-            Menu {
-                Button(browser.bookmarkIsActive ? "移除收藏" : "添加收藏", systemImage: browser.bookmarkIsActive ? "star.fill" : "star") {
-                    if browser.profile.isPrivate, let url = tab.url {
-                        presentation.request(.privateBookmark(tab.id, url, tab.navigationEpoch))
-                    } else { browser.toggleBookmark() }
-                }.accessibilityIdentifier("toggle-bookmark")
-                Button("前进", systemImage: "chevron.right") { tab.goForward() }.disabled(!tab.canGoForward)
-                Button("编辑网址", systemImage: "text.cursor", action: editAddress)
-                Button("打开主页", systemImage: "house") { tab.load(browser.preferences.homeURL) }
-                if tab.securityResourcesTemporarilyAllowed {
-                    Button("恢复安全资源拦截", systemImage: "shield.fill") { tab.restoreSecurityResourceProtection() }
-                } else if tab.url?.host != nil {
-                    Button("临时允许本站安全资源（10 分钟）", systemImage: "shield.slash") { tab.temporarilyRestoreSecurityResources() }
-                }
-                Button("在页面中查找", systemImage: "doc.text.magnifyingglass") { presentation.request(.find(tab.id, tab.instanceID)) }
-                    .accessibilityIdentifier("find-in-page")
-                if let url = tab.url, ["http", "https"].contains(url.scheme ?? "") {
-                    Button("分享页面", systemImage: "square.and.arrow.up") {
-                        if !browser.profile.isPrivate, !tab.isLoading, tab.webView.url == url {
-                            presentation.request(.pageShare(BrowserPageShare(items: [tab.webView, url])))
-                        } else {
-                            presentation.request(.pageShare(BrowserPageShare(items: [url])))
-                        }
-                    }
-                    .accessibilityIdentifier("share-webpage")
-                    Button(interfaceText("截取可见区域"), systemImage: "viewfinder") { capturePage(visibleOnly: true) }
-                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
-                        .accessibilityIdentifier("capture-visible-webpage")
-                    Button(AegisLocalization.additional("整页截图"), systemImage: "document.viewfinder") { capturePage(visibleOnly: false) }
-                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
-                        .accessibilityIdentifier("capture-full-webpage")
-                }
-                Button("打印或保存 PDF", systemImage: "printer") {
-                    let controller = UIPrintInteractionController.shared
-                    controller.printFormatter = tab.webView.viewPrintFormatter()
-                    controller.present(animated: true)
-                }
-                Button("关闭当前标签", systemImage: "xmark") { browser.close(tab.id) }
-            } label: { Label("页面操作", systemImage: "doc.text") }
-                .accessibilityIdentifier("page-actions")
-            Section {
                 if !browser.profile.isPrivate {
                     Button("网页应用", systemImage: "app.badge") { presentation.request(.webApplications) }
                         .accessibilityIdentifier("web-applications")
@@ -818,6 +818,7 @@ private struct BrowserPane: View {
             Image(systemName: "ellipsis").frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .accessibilityLabel("更多")
         .simultaneousGesture(TapGesture().onEnded { sitePanelOpen = false })
         .accessibilityIdentifier("browser-more")
@@ -1099,6 +1100,90 @@ private struct BrowserPageShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+/// 只列出当前普通标签组仍打开的网页，不查询其他窗口、无痕标签或历史记录。
+private struct BrowserStartSurface: View {
+    @EnvironmentObject private var browser: BrowserSession
+    @Environment(\.dynamicTypeSize) private var textSize
+    let editAddress: () -> Void
+    let open: (BrowserPresentationCoordinator.Route) -> Void
+
+    private var recent: [BrowserTab] {
+        guard !browser.profile.isPrivate else { return [] }
+        return Array(browser.displayedTabs.filter {
+            !$0.isDisposed && $0.protectionIncident == nil && ["http", "https"].contains($0.url?.scheme ?? "")
+        }.sorted { $0.lastActivatedAt > $1.lastActivatedAt }.prefix(3))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(systemName: browser.profile.isPrivate ? "eye.slash.fill" : "shield.checkered")
+                        .font(.largeTitle).foregroundStyle(browser.profile.isPrivate ? Color.purple : .browserAccent)
+                    Text(verbatim: "Aegis").font(.largeTitle.bold()).foregroundStyle(.primary)
+                    if browser.profile.isPrivate {
+                        Text("私密浏览：不记录历史，保存和发送资料前需确认")
+                    } else {
+                        Text("安心浏览，清楚掌控。")
+                    }
+                }.foregroundStyle(.secondary).padding(.top, 32)
+                Button(action: editAddress) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.browserAccent)
+                        Text("搜索或输入网址").foregroundStyle(.secondary)
+                        Spacer()
+                        Image(systemName: "text.cursor").font(.callout).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 18).frame(minHeight: 58)
+                    .background(.background, in: Capsule())
+                    .overlay { Capsule().strokeBorder(.quaternary) }
+                }.accessibilityIdentifier("start-search")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 138 : 116), spacing: 10)], spacing: 10) {
+                    shortcut("AI 助手", "sparkles", "start-assistant", .assistant).disabled(!browser.agentIsAvailable)
+                    shortcut("阅读库", "text.book.closed", "start-reading", .reading)
+                    shortcut("资料", "books.vertical", "start-data", .library)
+                    shortcut("下载", "arrow.down.circle", "start-downloads", .downloads(nil, nil))
+                }
+                let tabs = recent
+                if !tabs.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(interfaceText("继续浏览")).font(.headline)
+                        ForEach(tabs) { tab in
+                            Button { browser.activate(tab.id) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "rectangle.on.rectangle").foregroundStyle(Color.browserAccent)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(verbatim: tab.title).lineLimit(1)
+                                        Text(verbatim: tab.url?.host ?? "").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
+                                }.padding(.vertical, 8).contentShape(Rectangle())
+                            }.accessibilityIdentifier("start-tab-" + tab.id.uuidString)
+                        }
+                    }
+                }
+            }.frame(maxWidth: 620, alignment: .leading).padding(22).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .background(LinearGradient(colors: [.browserAction.opacity(0.08), .clear], startPoint: .topLeading, endPoint: .center))
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+
+    private func shortcut(_ title: LocalizedStringKey, _ icon: String, _ id: String,
+                          _ target: BrowserPresentationCoordinator.Route) -> some View {
+        Button { open(target) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(Color.browserAccent)
+                Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        }.accessibilityIdentifier(id)
+    }
+}
+
 struct ActiveTabView: View {
     @ObservedObject var tab: BrowserTab
     @Binding var address: String
@@ -1107,6 +1192,7 @@ struct ActiveTabView: View {
     let onFind: () -> Void
     let onScroll: (Bool) -> Void
     let onImage: (UIImage) -> Void
+    var openStartItem: ((BrowserPresentationCoordinator.Route) -> Void)?
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
 
     @Environment(\.locale) private var localizationLocale
@@ -1167,9 +1253,18 @@ struct ActiveTabView: View {
                     Text("观察到多种指纹读取接口；正常绘图与音频也可能使用这些接口。")
                         .font(.caption).padding(8).accessibilityIdentifier("fingerprint-observation")
                 }
+                // 仅接管应用自身的起始页。保留 WebKit 视图和历史，外部页面不能触发原生快捷操作。
+                let starting = tab.url?.absoluteString == "aegis://start" &&
+                    tab.addressBarURL == tab.url && openStartItem != nil && tab.lastPolicyIntervention == nil
                 BrowserWebView(webView: tab.webView, onFind: onFind, onScroll: onScroll, onImage: onImage)
                     .id("\(tab.webViewGeneration)-\(ObjectIdentifier(tab.webView))")
                     .accessibilityIdentifier("browser-webview")
+                    .accessibilityHidden(starting)
+                    .overlay {
+                        if starting, let openStartItem {
+                            BrowserStartSurface(editAddress: onEditAddress, open: openStartItem)
+                        }
+                    }
             }
         }
         .onChange(of: tab.addressBarURL) { _, url in

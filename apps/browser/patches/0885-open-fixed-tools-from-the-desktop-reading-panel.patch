@@ -1,0 +1,203 @@
+From 90990884297aeab415d08ea76fee4b71f9835ec2 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:14:53 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=8E=9F=E7=94=9F=E6=89=93=E5=BC=80=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E7=BF=BB=E8=AF=91=E4=B8=8E=E5=8A=A9=E6=89=8B=E7=9A=84?=
+ =?UTF-8?q?=E5=9B=BA=E5=AE=9A=E8=AE=BE=E7=BD=AE=E5=85=A5=E5=8F=A3=EF=BC=8C?=
+ =?UTF-8?q?=E8=BF=94=E5=9B=9E=E6=97=B6=E9=87=8D=E6=96=B0=E7=A1=AE=E8=AE=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/agent/aegis_agent_browsertest.cc    |  2 +
+ .../aegis_agent/reading_workspace.ts          | 26 ++++++++++
+ .../aegis_agent/aegis_agent_page_handler.cc   |  4 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc | 49 +++++++++++++++++++
+ .../ui/webui/aegis_agent/reading_workspace.h  |  2 +
+ .../ui/webui/help/aegis_github_update.h       |  6 +--
+ 6 files changed, 85 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index b2b4aa32be025392b2f496e6d9cf92ed479d5b0d..31fbe9c1bd98a4fce5d43c726bae2b3e06bb46e6 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -6452,6 +6452,8 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocum
+     EXPECT_EQ(*run(preference.Clone()).FindString("method"), method);
+   }
+   run(preference.Clone().Set("method", "invalid"), "invalid_request");
++  run(base::DictValue().Set("op", "open_tool").Set("tool", "https://example.test"),
++      "invalid_request");
+   EXPECT_EQ(*run(preference.Clone()).FindString("method"), "local");
+   workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
+   auto result = run(base::DictValue().Set("op", "capture"));
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 066bf423ad7b7b5b7670d4fd3a02edd7d6a591f5..3e52595634ee8a0219ab8fe65b607e68eeadc2e2 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -90,6 +90,20 @@ export class ReadingWorkspace {
+   private edits = new Map<string, Record<string, string>>();
+   private localDirections = new Map<string, string>();
+   constructor(private proxy: BrowserProxy) {
++    // 侧栏不能直接导航到内部页面。仅传递工具标识，地址由浏览器决定。
++    const tools: Record<string, string> = {
++      '#aegis-settings-link, #setup-action': 'ai', '#script-draft-link': 'scripts',
++      '#enhancement-link': 'enhancements', '#markdown-link': 'markdown',
++      '.reading-experiment-link': 'reading',
++    };
++    for (const [selector, tool] of Object.entries(tools)) {
++      for (const link of document.querySelectorAll<HTMLAnchorElement>(selector)) {
++        link.onclick = event => {
++          event.preventDefault();
++          void this.proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool}));
++        };
++      }
++    }
+     this.packs = new LanguagePacks(element('language-packs'), routes => {
+       for (const status of document.querySelectorAll<HTMLElement>('[data-missing-route]')) {
+         if (routes.has(status.dataset['missingRoute'] || '')) {
+@@ -288,6 +302,18 @@ export class ReadingWorkspace {
+       configure.href = 'chrome://settings/aegisAi';
+       configure.target = '_blank';
+       configure.rel = 'noopener';
++      const openSettings = (link: HTMLAnchorElement, tool: string) => {
++        link.onclick = async event => {
++          event.preventDefault();
++          try {
++            await this.pageCommand({op: 'open_tool', tool, id});
++          } catch {
++            status.textContent = label('TextUnavailable');
++          }
++        };
++      };
++      openSettings(settings, 'packs');
++      openSettings(configure, 'ai');
+       const explain = () => {
+         switch (state.aiBlocked) {
+           case 'forms':
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index 7ef405f36a7c727185f6b94376af6a384a3cea92..432649bbee5d029b520e907fc58c0d57abccc088 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -728,7 +728,9 @@ void AegisAgentPageHandler::OnAgentEnabledChanged() {
+ void AegisAgentPageHandler::OnActiveTabDidChange(
+     BrowserWindowInterface* browser) {
+   if (browser == browser_) {
+-    if (page_translation_) page_->OnPageTranslation(false);
++    if (page_translation_) {
++      page_->OnPageTranslation(page_translation_->ResumeAfterSettings());
++    }
+     PushSnapshot();
+   }
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 38da6a04c9cd3184285d82e0ed5839219fb92767..86df14248bc45109f6e98eac6ccace8ad27ba1b2 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -165,6 +165,40 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+     return;
+   }
+   const std::string op = Field(*parsed, "op");
++  // 不可信侧栏不能直接跳转到 chrome://。只接受固定入口名称，不接受 URL。
++  if (op == "open_tool") {
++    auto* tabs = TabListInterface::From(browser_);
++    const auto tool = Field(*parsed, "tool");
++    const char* url = nullptr;
++    if (inline_page_) {
++      if (!SourceCurrent() || Field(*parsed, "id") != Field(draft_, "id")) {
++        Reply(std::move(callback), {}, "tabs_changed");
++        return;
++      }
++      if (tool == "ai") url = "chrome://settings/aegisAi";
++      if (tool == "packs") url = "chrome://settings/aegisReading";
++    } else {
++      if (tool == "ai") url = "chrome://settings/aegisAi";
++      if (tool == "scripts") url = "chrome://settings/aegisScripts#ai-write";
++      if (tool == "enhancements") url = "chrome://settings/aegisEnhancements";
++      if (tool == "markdown") url = "chrome://aegis/markdown.html";
++      if (tool == "reading") url = "chrome://aegis/?workspace=reading";
++    }
++    if (!tabs || !url) {
++      Reply(std::move(callback), {}, "invalid_request");
++      return;
++    }
++    if (inline_page_) {
++      resume_method_ = tool == "ai" ? "model" : "local";
++    }
++    auto weak = weak_factory_.GetWeakPtr();
++    const bool opened = tabs->OpenTab(GURL(url), tabs->GetTabCount(), true);
++    if (weak) {
++      if (!opened) resume_method_.clear();
++      Reply(std::move(callback), {}, opened ? "" : "reading_unavailable");
++    }
++    return;
++  }
+   if (inline_page_) {
+     busy_ = true;
+     PageCommand(*parsed, std::move(callback));
+@@ -213,6 +247,18 @@ void AegisReadingWorkspace::BindPage(content::WeakDocumentPtr document,
+   captured_at_ = base::TimeTicks::Now();
+ }
+ 
++// 从设置回到同一篇网页时，重新获取正文与发送目的地。旧的授权不可复用。
++bool AegisReadingWorkspace::ResumeAfterSettings() {
++  if (resume_method_.empty() || !SourceCurrent() || busy_ ||
++      base::TimeTicks::Now() - captured_at_ > base::Minutes(5)) {
++    return false;
++  }
++  draft_ = NewEntry(source_url_, "", "web", 0);
++  page_captured_ = false;
++  model_allowed_ = false;
++  return true;
++}
++
+ void AegisReadingWorkspace::PageCommand(const base::DictValue& request,
+                                        Callback callback) {
+   const std::string op = Field(request, "op");
+@@ -350,6 +396,9 @@ void AegisReadingWorkspace::PageResult(Callback callback, base::Value value) {
+       .Set("method", profile_->GetPrefs()->GetString(aegis::kPageTranslationPref))
+       .Set("translated", translated)
+       .Set("limited", result.FindBool("limited").value_or(false));
++  if (!resume_method_.empty()) {
++    state.Set("method", std::exchange(resume_method_, std::string()));
++  }
+   if (!translated) {
+     std::string text;
+     const bool has_forms = result.FindBool("sensitive").value_or(true);
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index f69ffafc7ab53ed1e00ce6657f0c12f10f21e652..daed71136950f1b78ddcfa0bae30356eb3506863 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -34,6 +34,7 @@ class AegisReadingWorkspace {
+   ~AegisReadingWorkspace();
+   void BindPage(content::WeakDocumentPtr document, const GURL& url);
+   void Run(const std::string& request, Callback callback);
++  bool ResumeAfterSettings();
+   static std::optional<base::ListValue> ParseTranslation(
+       std::string_view output, size_t count);
+   static bool ValidateRecords(const base::ListValue& records);
+@@ -43,6 +44,7 @@ class AegisReadingWorkspace {
+   void PageResult(Callback callback, base::Value value);
+   bool inline_page_ = false;
+   bool page_captured_ = false;
++  std::string resume_method_;
+   void Load(base::DictValue request, Callback callback,
+             scoped_refptr<os_crypt_async::Encryptor> encryptor);
+   void Dispatch(base::DictValue request, Callback callback,
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index cefa56e06dc38148e6f9cca460da39766d6be731..f7ff9854058dad8fc91ff7d4dfcff0a5e35eeb5b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.534";
+-inline constexpr unsigned kMacInstallSerial = 534;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (534)";
++inline constexpr char kProductVersion[] = "12.0.0.535";
++inline constexpr unsigned kMacInstallSerial = 535;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (535)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

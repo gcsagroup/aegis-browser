@@ -30,66 +30,73 @@ export function getHtml(this: SettingsAboutPageElement) {
 <if expr="not _google_chrome and not _is_chrome_for_testing">
       <div class="secondary">$i18n{aegisProductVersion}</div>
 </if>
+      <div class="secondary">$i18n{aboutBrowserVersion}</div>
 <if expr="not _google_chrome and not _is_chrome_for_testing">
       <div class="secondary">$i18n{aboutProductDescription}</div>
 </if>
     </div>
   </div>
   <div class="cr-row two-line">
-    <!-- Set the icon from the iconset (when it's obsolete/EOL and
-      when update is done) or set the src (when it's updating). -->
-<if expr="not is_chromeos">
-    <div class="icon-container"
-        ?hidden="${!this.shouldShowIcons_()}">
-      <cr-icon id="updateStatusIcon"
-          ?hidden="${this.shouldShowThrobber_()}"
-          icon="${this.getUpdateStatusIcon_()}">
-      </cr-icon>
-      <img id="throbber" src="chrome://resources/images/throbber_small.svg"
-          ?hidden="${!this.shouldShowThrobber_()}">
-    </div>
-</if>
     <div class="flex cr-padded-text">
 <if expr="not is_chromeos">
-      <div id="updateStatusMessage" ?hidden="${!this.showUpdateStatus_}">
-        <div role="alert" aria-live="polite"
-            .innerHTML="${this.getUpdateStatusMessage_()}">
+      <div class="aegis-update-status">
+        <div class="aegis-update-message">
+          <div class="icon-container" ?hidden="${!this.shouldShowIcons_()}"
+              aria-hidden="true">
+            <cr-icon id="updateStatusIcon"
+                ?hidden="${this.shouldShowThrobber_()}"
+                icon="${this.getUpdateStatusIcon_()}">
+            </cr-icon>
+            <img id="throbber" src="chrome://resources/images/throbber_small.svg"
+                ?hidden="${!this.shouldShowThrobber_()}">
+          </div>
+          <div>
+            <div id="updateStatusMessage" ?hidden="${!this.showUpdateStatus_}">
+              <div role="alert" aria-live="polite"
+                  .innerHTML="${this.getUpdateStatusMessage_()}">
+              </div>
+<if expr="_google_chrome or _is_chrome_for_testing">
+              <a ?hidden="${!this.shouldShowLearnMoreLink_()}" target="_blank"
+                  href="https://support.google.com/chrome?p=update_error"
+                  aria-label="$i18nPolymer{aboutLearnMoreUpdatingErrors}">
+                $i18n{learnMore}
+              </a>
+</if>
+            </div>
+            <span id="deprecationWarning"
+                ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
+              $i18n{aboutObsoleteSystem}
+<if expr="_google_chrome or _is_chrome_for_testing">
+              <a href="$i18n{aboutObsoleteSystemURL}" target="_blank"
+                  aria-label="$i18nPolymer{aboutLearnMoreSystemRequirements}">
+                $i18n{learnMore}
+              </a>
+</if>
+            </span>
+          </div>
         </div>
-<if expr="_google_chrome or _is_chrome_for_testing">
-        <a ?hidden="${!this.shouldShowLearnMoreLink_()}" target="_blank"
-            href="https://support.google.com/chrome?p=update_error"
-            aria-label="$i18nPolymer{aboutLearnMoreUpdatingErrors}">
-          $i18n{learnMore}
-        </a>
+<if expr="not _google_chrome and not _is_chrome_for_testing">
+        <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
+            ?disabled="${this.shouldShowThrobber_()}"
+            ?hidden="${this.shouldShowAegisUpdate_()}">
+          ${this.getAegisCheckLabel_()}
+        </cr-button>
+        <cr-button id="aegisShowUpdate" @click="${this.onAegisShowUpdateClick_}"
+            ?hidden="${!this.shouldShowAegisUpdate_()}">$i18n{aegisShowUpdate}</cr-button>
 </if>
       </div>
-      <span id="deprecationWarning"
-          ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
-        $i18n{aboutObsoleteSystem}
-<if expr="_google_chrome or _is_chrome_for_testing">
-        <a href="$i18n{aboutObsoleteSystemURL}" target="_blank"
-            aria-label="$i18nPolymer{aboutLearnMoreSystemRequirements}">
-          $i18n{learnMore}
-        </a>
-</if>
-      </span>
-</if>
-      <div class="secondary">$i18n{aboutBrowserVersion}</div>
-<if expr="not _google_chrome and not _is_chrome_for_testing and not is_chromeos">
-<if expr="not is_macosx">
-      <div class="secondary">$i18n{aegisUpdateHint}</div>
-      <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
-        $i18n{aegisDownloadPageHint}
-      </div>
-</if>
+<if expr="not _google_chrome and not _is_chrome_for_testing">
       <div class="aegis-update-actions">
-      <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
-          ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
-      <cr-button id="aegisShowUpdate" @click="${this.onAegisShowUpdateClick_}"
-          ?hidden="${!this.shouldShowAegisUpdate_()}">$i18n{aegisShowUpdate}</cr-button>
-      <a id="aegisReleases" href="https://github.com/gcsagroup/aegis-browser/releases"
-          target="_blank" rel="noopener">$i18n{aegisReleases}</a>
+<if expr="not is_macosx">
+        <div class="secondary">$i18n{aegisUpdateHint}</div>
+        <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
+          $i18n{aegisDownloadPageHint}
+        </div>
+</if>
+        <a id="aegisReleases" href="https://github.com/gcsagroup/aegis-browser/releases"
+            target="_blank" rel="noopener">$i18n{aegisReleases}</a>
       </div>
+</if>
 </if>
     </div>
 <if expr="not is_chromeos">

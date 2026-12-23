@@ -24,6 +24,35 @@ struct ReadingLibraryView: View {
         let _ = localizationLocale
         NavigationStack {
             List {
+                startReading
+                Section("已保存的资料") {
+                    Picker("已保存的资料", selection: $shelf) {
+                        Text(interfaceText("最近阅读")).tag(Shelf.recent)
+                        Text(interfaceText("批注")).tag(Shelf.annotated)
+                        Text("查看归档").tag(Shelf.archived)
+                    }.pickerStyle(.segmented).accessibilityIdentifier("reading-shelf")
+                    let records = library.search(query, archived: shelf == .archived)
+                        .filter { shelf != .annotated || !$0.note.isEmpty || !$0.quote.isEmpty }
+                        .sorted { $0.updatedAt > $1.updatedAt }
+                    if records.isEmpty {
+                        if query.isEmpty && shelf == .recent {
+                            Label(interfaceText("保存的网页和文档会出现在这里。"), systemImage: "books.vertical")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Text("没有匹配的阅读资料。")
+                        }
+                    }
+                    ForEach(records) { record in
+                        Button { draft = record } label: {
+                            VStack(alignment: .leading) {
+                                Text(record.title).font(.headline)
+                                Text(record.sourceURL?.host ?? AegisLocalization.string("PDF 第 \(record.pdfPage ?? 1) 页"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                if !record.note.isEmpty { Text(record.note).lineLimit(2).font(.caption) }
+                            }
+                        }.accessibilityIdentifier("reading-record-\(record.id.uuidString)")
+                    }
+                }
                 if browser.profile == .standard {
                     Section {
                         if let tab = browser.activeTab, let url = tab.url,
@@ -65,41 +94,6 @@ struct ReadingLibraryView: View {
                         }
                     } header: { Text(browserKey: "阅读清单", table: "LinkBookmarkSync") }
                 }
-                Section("添加资料") {
-                    Button("打开 Markdown 文档", systemImage: "doc.richtext") { showsMarkdown = true }
-                        .accessibilityIdentifier("reading-open-markdown")
-                    Button(busy ? "正在读取页面…" : "读取当前网页") { readCurrentPage() }
-                        .disabled(busy || browser.activeTab?.url == nil).accessibilityIdentifier("reading-capture-page")
-                    Button("导入 PDF 页面") { importing = true }.disabled(busy)
-                        .accessibilityIdentifier("reading-import-pdf")
-                    Text("读取只保留在当前界面，点击保存后才进入本机加密资料库。PDF 从“文件”选择，只提取指定页的文字层。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if browser.profile.isPrivate {
-                        Text("私密页面的正文和来源不自动保存；主动保存或导出时会再次确认。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                Section("已保存的资料") {
-                    Picker("已保存的资料", selection: $shelf) {
-                        Text(interfaceText("最近阅读")).tag(Shelf.recent)
-                        Text(interfaceText("批注")).tag(Shelf.annotated)
-                        Text("查看归档").tag(Shelf.archived)
-                    }.pickerStyle(.segmented).accessibilityIdentifier("reading-shelf")
-                    let records = library.search(query, archived: shelf == .archived)
-                        .filter { shelf != .annotated || !$0.note.isEmpty || !$0.quote.isEmpty }
-                        .sorted { $0.updatedAt > $1.updatedAt }
-                    if records.isEmpty { Text("没有匹配的阅读资料。") }
-                    ForEach(records) { record in
-                        Button { draft = record } label: {
-                            VStack(alignment: .leading) {
-                                Text(record.title).font(.headline)
-                                Text(record.sourceURL?.host ?? AegisLocalization.string("PDF 第 \(record.pdfPage ?? 1) 页"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if !record.note.isEmpty { Text(record.note).lineLimit(2).font(.caption) }
-                            }
-                        }.accessibilityIdentifier("reading-record-\(record.id.uuidString)")
-                    }
-                }
                 if let message { Text(message.text).foregroundStyle(.red).accessibilityIdentifier("reading-error") }
                 if let error = library.storageError {
                     Text(error).foregroundStyle(.red)
@@ -108,7 +102,8 @@ struct ReadingLibraryView: View {
             }
             .searchable(text: $query, prompt: "搜索标题、正文、批注或译文")
             .sheet(isPresented: $showsMarkdown) { MarkdownReaderView() }
-            .localizedNavigationTitle("阅读与批注")
+            .localizedNavigationTitle("阅读库")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("reading-library-done") } }
         }
         .fullScreenCover(item: $draft) { ReadingEditor(record: $0) }
@@ -125,6 +120,36 @@ struct ReadingLibraryView: View {
             do { links = try library.readingList() } catch { message = .error(error) }
         }
         .onDisappear { operation?.cancel() }
+    }
+
+    private var startReading: some View {
+        Section {
+            if let tab = browser.activeTab, PageAssistantModel.supports(tab) {
+                Button(action: readCurrentPage) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "book.pages").font(.title2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(busy ? "正在读取页面…" : "读取当前网页").font(.headline)
+                            Text(verbatim: tab.title).font(.subheadline).lineLimit(1).foregroundStyle(.primary)
+                            Text(verbatim: tab.url?.host ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if busy { ProgressView() } else { Image(systemName: "chevron.forward").font(.caption) }
+                    }.padding(.vertical, 5).contentShape(Rectangle())
+                }.disabled(busy || tab.isLoading || tab.protectionIncident != nil)
+                    .accessibilityIdentifier("reading-capture-page")
+            }
+            Button("打开 Markdown 文档", systemImage: "doc.richtext") { showsMarkdown = true }
+                .accessibilityIdentifier("reading-open-markdown")
+            Button("导入 PDF 页面", systemImage: "doc.viewfinder") { importing = true }.disabled(busy)
+                .accessibilityIdentifier("reading-import-pdf")
+        } footer: {
+            if browser.profile.isPrivate {
+                Text("私密页面的正文和来源不自动保存；主动保存或导出时会再次确认。")
+            } else {
+                Text("读取只保留在当前界面，点击保存后才进入本机加密资料库。PDF 从“文件”选择，只提取指定页的文字层。")
+            }
+        }
     }
 
     private func updateLinks(_ change: (inout [String: BrowserReadingLink]) -> Void) {

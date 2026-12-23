@@ -1,0 +1,45 @@
+From 730f4bce9ffb1c230bb14a362795847bd04f83c4 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:25:20 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AF=B9=E9=BD=90=20Chromium=20=E8=8F=9C?=
+ =?UTF-8?q?=E5=8D=95=E5=8A=A8=E4=BD=9C=E4=B8=8E=E4=BC=A0=E7=BB=9F=E9=98=85?=
+ =?UTF-8?q?=E8=AF=BB=E5=BA=93=E5=91=BD=E4=BB=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/browser_actions.cc               | 2 +-
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 6bfe360337e812b03dd44f6f5f81a5a0715d4cf5..9971946d6b2ff830cee586022e8c987cb144a0a0 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -2127,7 +2127,7 @@ void BrowserActions::InitializeToolbarAndMiscActions() {
+           [](BrowserWindowInterface* browser, actions::ActionItem*,
+              actions::ActionInvocationContext) {
+             if (aegis::IsAegisProfileSupported(browser->GetProfile())) {
+-              ::ShowSingletonTab(browser, GURL("chrome://settings/aegisReading"));
++              ::ShowSingletonTab(browser, GURL("chrome://aegis/?workspace=reading"));
+             }
+           }, bwi))
+           .SetActionId(kActionAegisMarkdown)
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index a1b8980be58b1d41f709986b50f6528e199152a8..aaffc3e7a3494ee4307c2269bec34ac623c34a66 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.536";
+-inline constexpr unsigned kMacInstallSerial = 536;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (536)";
++inline constexpr char kProductVersion[] = "12.0.0.537";
++inline constexpr unsigned kMacInstallSerial = 537;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (537)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

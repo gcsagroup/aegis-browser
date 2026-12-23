@@ -237,6 +237,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     chrome.send('showAegisUpdate');
   }
 
+  protected getAegisCheckLabel_(): string {
+    return this.currentUpdateStatusEvent_?.status === UpdateStatus.FAILED ?
+        this.i18n('retry') : this.i18n('aegisCheckUpdate');
+  }
+
   protected onAegisCheckUpdateClick_() {
     this.aboutBrowserProxy_.refreshUpdateStatus(true);
   }

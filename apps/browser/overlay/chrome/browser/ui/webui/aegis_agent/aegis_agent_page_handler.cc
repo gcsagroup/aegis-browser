@@ -42,6 +42,9 @@
 #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
 #if BUILDFLAG(IS_WIN)
 #include "chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom-shared-message-ids.h"
+#include "chrome/browser/aegis/question_panel.h"
+#include "chrome/browser/ui/side_panel/side_panel_ui.h"
+#include "chrome/common/webui_url_constants.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #include "mojo/public/cpp/bindings/message.h"
 #endif
@@ -643,6 +646,54 @@ AegisAgentPageHandler::AegisAgentPageHandler(
 
 void AegisAgentPageHandler::ReadingCommand(
     const std::string& request, ReadingCommandCallback callback) {
+  // 问答只使用临时预览，不进入任务规划器，也不复用阅读批注和网页翻译的授权。
+  if (request.starts_with("question:")) {
+#if !BUILDFLAG(IS_ANDROID)
+    if (!ui_ || !ui_->embedder()) {
+      std::move(callback).Run("{}", "question_unavailable");
+      return;
+    }
+#endif
+#if BUILDFLAG(IS_WIN)
+    if (aegis::assistant::IsAssistantMode()) {
+      const auto& url = ui_->web_ui()->GetWebContents()->GetLastCommittedURL();
+      if (!browser_ || !aegis::UseQuestionPanel() ||
+          url != GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=questions")) {
+        std::move(callback).Run("{}", "question_unavailable");
+        return;
+      }
+      if (request == "question:advanced") {
+        auto* panel = SidePanelUI::From(browser_);
+        question_.reset();
+        std::move(callback).Run("{}", panel ? "" : "question_unavailable");
+        if (panel) panel->Show(SidePanelEntryId::kAegisAgent);
+        return;
+      }
+    }
+#endif
+    if (request == "question:cancel") {
+      question_.reset();
+      std::move(callback).Run("{}", "");
+      return;
+    }
+    if (BUILDFLAG(IS_ANDROID) || !service_ || !service_->IsEnabled() ||
+        !profile_ || !browser_ ||
+        !profile_->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
+      std::move(callback).Run("{}", "assistant_disabled");
+      return;
+    }
+    if (!question_) {
+      question_ = std::make_unique<AegisReadingWorkspace>(profile_, browser_);
+    }
+    auto reply = base::BindOnce(
+        [](ReadingCommandCallback done, std::string result, std::string error) {
+          std::move(done).Run(result, error);
+        }, std::move(callback));
+    question_->Question(
+        request.substr(9), mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                               std::move(reply), "{}", "tabs_changed"));
+    return;
+  }
   if (request.starts_with("page:")) {
     if (!page_translation_) {
       std::move(callback).Run("{}", "tabs_changed");
@@ -694,8 +745,8 @@ void AegisAgentPageHandler::ShowUI() {
     ui_->embedder()->ShowUI();
 #if BUILDFLAG(IS_WIN)
     // 测试时可同时启用旧任务侧栏，只有阅读侧栏应消费当前文档的请求。
-    if (ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query() !=
-        "view=reading") {
+    const auto query = ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query();
+    if (query != "view=reading" && query != "view=questions") {
       return;
     }
 #endif
@@ -711,6 +762,7 @@ void AegisAgentPageHandler::ShowUI() {
 AegisAgentPageHandler::~AegisAgentPageHandler() = default;
 
 void AegisAgentPageHandler::OnAgentEnabledChanged() {
+  question_.reset();
   if (!profile_) {
     return;
   }
@@ -728,7 +780,10 @@ void AegisAgentPageHandler::OnAgentEnabledChanged() {
 void AegisAgentPageHandler::OnActiveTabDidChange(
     BrowserWindowInterface* browser) {
   if (browser == browser_) {
-    if (page_translation_) page_->OnPageTranslation(false);
+    question_.reset();
+    if (page_translation_) {
+      page_->OnPageTranslation(page_translation_->ResumeAfterSettings());
+    }
     PushSnapshot();
   }
 }

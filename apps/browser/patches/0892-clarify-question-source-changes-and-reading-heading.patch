@@ -1,0 +1,60 @@
+From c9bedfdca20a12021b6307cb139d75fab3fe8da2 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:56:56 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=98=8E=E7=A1=AE=E9=97=AE=E7=AD=94=E6=9D=A5?=
+ =?UTF-8?q?=E6=BA=90=E5=A4=B1=E6=95=88=E6=8F=90=E7=A4=BA=EF=BC=8C=E5=8C=BA?=
+ =?UTF-8?q?=E5=88=86=E9=98=85=E8=AF=BB=E5=B7=A5=E4=BD=9C=E5=8C=BA=E5=92=8C?=
+ =?UTF-8?q?=E6=9D=A5=E6=BA=90=E6=A0=87=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts      | 6 +++++-
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 2648f59e883d4cd47bba8e3c890e2ddd63cd422d..80cc93d04ef5fe34a0401999d7fef7c9456181e2 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -359,10 +359,10 @@ function initializeQuestions(separate = false) {
+       configure = error === 'model_settings';
+       reset(configure ? t('请检查 AI 权限和默认模型连接。', 'Check AI permissions and the default model.',
+                           '請檢查 AI 權限和預設模型連線。') :
++          error === 'tabs_changed' && op !== 'source' ? changed :
+           op === 'send' ? t('未收到可用回复。请重新预览后再试。',
+               'No answer received. Preview again to retry.', '未收到可用回覆。請重新預覽後再試。') :
+           error === 'invalid_question' ? t('请精简问题后重试。', 'Please shorten your question.', '請精簡問題後重試。') :
+-          error === 'tabs_changed' && op !== 'source' ? changed :
+           t('无法安全读取此页，请换一个普通网页，或只问问题。',
+               'Cannot safely read this page. Choose a regular page or ask without it.',
+               '無法安全讀取此頁，請改選一般網頁，或只問問題。'));
+@@ -2781,6 +2781,10 @@ try {
+   }
+   if (readingOnly) {
+     document.body.classList.add('reading-workspace-only');
++    if (window !== window.top && !loadTimeData.getBoolean('isAndroid')) {
++      element('reading-title').textContent =
++          packText('阅读来源', 'Reading sources', '閱讀來源');
++    }
+     activeView = 'reading'; renderView();
+     if (readingPanel) {
+       // 翻译只依赖当前文档的授权，不等待旧任务面板的快照或初始化。
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 3fcc5734d98c269384c9a0565a0aa9dcdc7ca7bb..45c7f528fdd4b5795af42b1bfb82bb1b4c25079b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.540";
+-inline constexpr unsigned kMacInstallSerial = 540;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (540)";
++inline constexpr char kProductVersion[] = "12.0.0.541";
++inline constexpr unsigned kMacInstallSerial = 541;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (541)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,96 @@
+From 69d1f02c0becd55b00835108cea38240c3be64f6 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:22:08 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E6=AD=A3=E7=BD=91=E9=A1=B5=E6=9C=AC?=
+ =?UTF-8?q?=E6=9C=BA=E7=BF=BB=E8=AF=91=E5=84=BF=E7=AB=A5=E5=B9=B4=E9=BE=84?=
+ =?UTF-8?q?=E6=AD=A7=E4=B9=89=E5=B9=B6=E7=9B=B4=E8=BE=BE=E9=98=85=E8=AF=BB?=
+ =?UTF-8?q?=E5=B7=A5=E4=BD=9C=E5=8C=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/agent/aegis_agent_browsertest.cc      |  2 +-
+ .../resources/aegis_agent/reading_workspace.ts  | 17 ++++++++++++++++-
+ chrome/browser/ui/browser_command_controller.cc |  2 +-
+ .../browser/ui/webui/help/aegis_github_update.h |  6 +++---
+ 4 files changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 31fbe9c1bd98a4fce5d43c726bae2b3e06bb46e6..e0899b5615e35d4f434243dc5471310978d4f26b 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -2774,7 +2774,7 @@ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
+   for (const auto& [command, url] : {
+            std::pair(IDC_SHOW_AEGIS, "chrome://settings/aegis"),
+            std::pair(IDC_AEGIS_ENHANCEMENTS, "chrome://settings/aegisEnhancements"),
+-           std::pair(IDC_AEGIS_MARKDOWN, "chrome://settings/aegisReading")}) {
++           std::pair(IDC_AEGIS_MARKDOWN, "chrome://aegis/?workspace=reading")}) {
+     ASSERT_TRUE(chrome::IsCommandEnabled(browser(), command));
+     ASSERT_TRUE(chrome::ExecuteCommand(browser(), command));
+     ASSERT_TRUE(base::test::RunUntil([&]() {
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 3e52595634ee8a0219ab8fe65b607e68eeadc2e2..40e359e7160f976e1136dc66b951f00d0ae7dd67 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -73,6 +73,20 @@ export function translationWarnings(source: string, translation: string): string
+   }
+   return warnings;
+ }
++// 只在英译简中且年龄关系唯一时消除“以下”歧义。遇到范围、否定或数字不符保留译文。
++function clarifyChildAge(source: string, text: string): string {
++  const age = source.match(/(?:^|[.!?]\s+)(?:children|kids)\s+under\s+([1-9]\d?)(?=\s+(?:enter|travel|ride|stay|pay|receive|get|visit|eat|can|may|are)\b)/i);
++  if (!age || /\b(?:no|not|never|unless|except|without|exclude\w*|only|or|nor|between)\b|n['’]t\b/i.test(source) ||
++      /[不未禁非除無无限]|以下含|及以下/.test(text)) return text;
++  const numbers = source.replace(/[$£€¥]\s*\d+(?:[.,]\d+)?/g, '').match(/\d+/g);
++  if (numbers?.length !== 1 || numbers[0] !== age[1] ||
++      text.match(/[岁歲]/g)?.length !== 1) return text;
++  const boundary = /(^|[。！？；，]\s*)([1-9]\d?)\s*岁\s*以下的?(?=儿童|孩子|孩童|小童)/u;
++  const match = text.match(boundary);
++  if (!match || match[2] !== age[1]) return text;
++  return text.replace(boundary, '$1未满$2岁的');
++}
++
+ export class ReadingWorkspace {
+   private records: ReadingRecord[] = [];
+   private revision = '';
+@@ -210,7 +224,8 @@ export class ReadingWorkspace {
+       const batch = await this.pageLocal.run({op: 'translate', direction, paragraphs},
+           progress => { this.localProgress(status, progress); });
+       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
+-      result.push(...batch.translations);
++      result.push(...batch.translations.map((text, index) =>
++          direction === 'en-zh' ? clarifyChildAge(paragraphs[index] ?? '', text) : text));
+     }
+     return result;
+   }
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index cb5a26cfcded19e61b0cd76f3a357e5eadb5fefd..3225280743107072c1588723c44c3a50fbb511ac 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -1377,7 +1377,7 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_AEGIS_ENHANCEMENTS:
+     case IDC_AEGIS_MARKDOWN:
+       if (IsAegisProfileSupported(profile()))
+-        ShowSingletonTab(browser_, GURL(id == IDC_AEGIS_ENHANCEMENTS ? "chrome://settings/aegisEnhancements" : "chrome://settings/aegisReading"));
++        ShowSingletonTab(browser_, GURL(id == IDC_AEGIS_ENHANCEMENTS ? "chrome://settings/aegisEnhancements" : "chrome://aegis/?workspace=reading"));
+       break;
+     case IDC_SHOW_AEGIS_AGENT:
+       SidePanelUI::From(browser_)->Show(
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index f7ff9854058dad8fc91ff7d4dfcff0a5e35eeb5b..a1b8980be58b1d41f709986b50f6528e199152a8 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.535";
+-inline constexpr unsigned kMacInstallSerial = 535;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (535)";
++inline constexpr char kProductVersion[] = "12.0.0.536";
++inline constexpr unsigned kMacInstallSerial = 536;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (536)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

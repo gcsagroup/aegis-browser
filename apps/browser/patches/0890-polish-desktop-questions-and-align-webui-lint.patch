@@ -1,0 +1,299 @@
+From ea9a2d0e4e3c9b7aac801f185d96f0b785c7fada Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:43:56 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=8C=E5=96=84=E7=BD=91=E9=A1=B5=E5=94=A4?=
+ =?UTF-8?q?=E8=B5=B7=E5=92=8C=E5=85=B3=E9=97=AD=E6=8F=90=E7=A4=BA=EF=BC=8C?=
+ =?UTF-8?q?=E6=8C=89=20Chromium=20=E8=A7=84=E8=8C=83=E8=B0=83=E6=95=B4?=
+ =?UTF-8?q?=E6=A0=B7=E5=BC=8F=E5=92=8C=E7=9B=91=E5=90=AC=E5=99=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/resources/aegis_agent/agent.css   | 101 +++++++++++++++---
+ chrome/browser/resources/aegis_agent/agent.ts |   9 +-
+ .../aegis_agent/reading_workspace.ts          |  17 ++-
+ .../ui/webui/help/aegis_github_update.h       |   6 +-
+ .../most_visited/most_visited.html.ts         |   2 +-
+ .../most_visited/most_visited.ts              |   2 +-
+ 6 files changed, 113 insertions(+), 24 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index dc4ff74b9bef8ce55ff81c882b9432c5e68be401..edc1420d645d04c25d044355f700383fea5a5a79 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1384,17 +1384,25 @@ body.asking:has(#question-paper:not([hidden])) .hero,
+ #reading-status:empty {
+   display: none !important;
+ }
++
+ body.asking .hero h1 {
+   font-size: 20px;
+   letter-spacing: -.2px;
+ }
+-#question-view, #question-editor, #question-paper {
++
++#question-view,
++#question-editor,
++#question-paper {
+   display: grid;
+   gap: 12px;
+   min-width: 0;
+   overflow-wrap: anywhere;
+ }
+-#question-view :is(p, label, h2, textarea) { margin: 0; }
++
++#question-view :is(p, label, h2, textarea) {
++  margin: 0;
++}
++
+ #question-view .source-buttons {
+   display: grid;
+   grid-template-columns: repeat(2, minmax(0, 1fr));
+@@ -1402,59 +1410,118 @@ body.asking .hero h1 {
+   background: var(--surface-strong);
+   border-radius: 13px;
+ }
++
+ #question-view .source-buttons button {
+   border: 1px solid transparent;
+   background: transparent;
+   color: var(--muted);
+ }
++
+ #question-view .source-buttons button[aria-pressed='true'] {
+   border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+   background: var(--surface);
+   color: var(--primary);
+   font-weight: 650;
+ }
+-#question-source, #question-body, #question-recipient {
++
++#question-source,
++#question-body,
++#question-recipient {
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   min-width: 0;
+ }
+-#question-source, #question-body {
++
++#question-source,
++#question-body {
+   border-radius: 12px;
+   padding: 12px;
+   background: var(--surface-strong);
+   line-height: 1.65;
+ }
+-#question-source { color: var(--muted); font-size: 13px; }
+-#question-source::first-line { color: var(--text); }
+-#question-body { max-height: 43vh; overflow-y: auto; user-select: text; }
+-#question-view textarea { font: inherit; min-height: 106px; resize: vertical; }
+-#question-view .primary { min-height: 44px; }
+-#question-suggestions { display: flex; gap: 6px; flex-wrap: wrap; }
++
++#question-source {
++  color: var(--muted);
++  font-size: 13px;
++}
++
++#question-source::first-line {
++  color: var(--text);
++}
++
++#question-body {
++  max-height: 43vh;
++  overflow-y: auto;
++  user-select: text;
++}
++
++#question-view textarea {
++  font: inherit;
++  min-height: 106px;
++  resize: vertical;
++}
++
++#question-view .primary {
++  min-height: 44px;
++}
++
++#question-suggestions {
++  display: flex;
++  gap: 6px;
++  flex-wrap: wrap;
++}
++
+ #question-suggestions button {
+   padding: 5px 9px;
+   min-height: 30px;
+   font-size: 12px;
+   border-radius: 20px;
+ }
+-#question-advanced { color: var(--primary); background: transparent; }
+-body.asking #tool-drawer { border-block-start: 1px solid var(--border); }
+-#question-notice { color: var(--text); }
+-#question-recipient { color: var(--muted); }
++
++#question-advanced {
++  color: var(--primary);
++  background: transparent;
++}
++
++body.asking #tool-drawer {
++  border-block-start: 1px solid var(--border-color, #8884);
++}
++
++#question-notice {
++  color: var(--text);
++}
++
++#question-recipient {
++  color: var(--muted);
++}
+ 
+ .central-settings #reading-view :is(summary, #reading-refresh) {
+   cursor: pointer;
+   color: var(--primary);
+   font-size: 13px;
+ }
++
+ .central-settings #reading-view > #reading-refresh {
+   border: none;
+   background: transparent;
+   justify-self: start;
+   padding-inline: 0;
+ }
+-.central-settings #reading-tabs { max-height: 148px; overflow-y: auto; }
+-.central-settings #reading-tabs span { white-space: pre-line; overflow-wrap: anywhere; }
+-.central-settings #reading-view > h3 { margin-top: 10px; }
++
++.central-settings #reading-tabs {
++  max-height: 148px;
++  overflow-y: auto;
++}
++
++.central-settings #reading-tabs span {
++  white-space: pre-line;
++  overflow-wrap: anywhere;
++}
++
++.central-settings #reading-view > h3 {
++  margin-top: 10px;
++}
++
+ .central-settings #reading-view > :is(#reading-manage, #reading-filter) {
+   padding: 8px 0;
+   border-block: 1px solid var(--border-color, #8884);
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index c0b566a7aa74cc0010d9578b24f573c97f8b0b62..417db7a11db8f3c6359a5f9c4ae8a7119deb65e4 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -233,7 +233,7 @@ function initializeQuestions() {
+   const paper = element('question-paper'), heading = element('question-heading');
+   const body = element('question-body'), recipient = element('question-recipient');
+   const t = packText;
+-  let generation = 0, stamp = '', sourceId = '', previewId = '';
++  let generation = 0, stamp = '', sourceId = '', previewId = '', invocation = '';
+   let previousTask = '', taskMode = Boolean(launchGoal), configure = false;
+   let stage: 'draft'|'source'|'reading'|'review'|'sending'|'answer' = 'draft';
+   const title = t('想了解什么？', 'What would you like to know?', '想瞭解什麼？');
+@@ -412,6 +412,13 @@ function initializeQuestions() {
+           reset(stage === 'sending' ? stopped : sourceId || previewId ? changed : '');
+         }
+         stamp = next;
++        // 网页主动唤起时只预选来源并展示草稿，正文仍需用户主动预览。
++        if (snapshot.invocationContext && invocation !== snapshot.invocationContext &&
++            !taskMode && task && !input.value && stage === 'draft') {
++          invocation = snapshot.invocationContext;
++          input.value = snapshot.suggestedGoal;
++          if (snapshot.agentEnabled) void request('source');
++        }
+       }
+       if (!task || taskMode) this.suspend();
+       view.hidden = !task || taskMode;
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 9e8a9ba51fcf29c821d973477fbac392e366609b..5452ed33deb5f5d54786c40ca814c19f8374b8da 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -258,7 +258,19 @@ export class ReadingWorkspace {
+     card.id = 'page-translation';
+     const title = node('h2', packText('翻译网页', 'Translate page', '翻譯網頁'));
+     const close = node('button', packText('关闭', 'Close', '關閉'));
+-    close.onclick = () => { this.pageLocal.cancel(); card.remove(); };
++    let awaitingModel = false;
++    close.onclick = () => {
++      this.pageLocal.cancel();
++      card.remove();
++      if (awaitingModel) {
++        const message = node('p', packText('已关闭翻译，模型服务可能已收到请求。',
++            'Closed. The model service may have received your request.',
++            '已關閉翻譯，模型服務可能已收到請求。'));
++        message.setAttribute('role', 'status');
++        document.querySelector('main')?.prepend(message);
++        window.setTimeout(() => message.remove(), 6500);
++      }
++    };
+     const heading = node('div');
+     heading.className = 'section-heading';
+     heading.append(title, close);
+@@ -401,14 +413,17 @@ export class ReadingWorkspace {
+             card.remove();
+             return;
+           }
++          awaitingModel = method === 'model';
+           const translation = method === 'local' ?
+               await this.translateNodes(record.paragraphs, direction.value, status) :
+               (await this.pageCommand({op: 'translate', id, language: target.value,
+                 destination: state.destination, model: state.model})).draft?.translation;
++          awaitingModel = false;
+           if (!card.isConnected) return;
+           await this.pageCommand({op: 'apply', id, translation});
+           offerRestore();
+         } catch (error) {
++          awaitingModel = false;
+           picker.disabled = direction.disabled = target.disabled = checked.disabled = false;
+           cancel.hidden = true;
+           render();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 6d58a5343c48343f6f5674d91545c3c6c9388a2d..fa1a3756a23bb4da6d16cb0cbd78143442f3cae8 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.538";
+-inline constexpr unsigned kMacInstallSerial = 538;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (538)";
++inline constexpr char kProductVersion[] = "12.0.0.539";
++inline constexpr unsigned kMacInstallSerial = 539;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (539)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.html.ts b/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
+index 530b09bc21334526a91347b67b7d449946b542c1..865fab26f9aee3c79f9f1cc775a33aa4cb8e7a6d 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
+@@ -13,7 +13,7 @@ ${this.aegisStart_ ? html`
+   <section class="start">
+     ${this.thirdPartyStart_ ? html`
+       <h1>Aegis</h1>
+-      <button class="search" @click="${this.focusAegisSearch_}">
++      <button class="search" @click="${this.onAegisSearchClick_}">
+         <svg viewBox="0 0 24 24" aria-hidden="true">
+           <circle cx="10" cy="10" r="7"></circle><path d="M15 15l6 6"></path>
+         </svg>
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.ts b/ui/webui/resources/cr_components/most_visited/most_visited.ts
+index 02f77221b2f8e5a4684ce9b7f8a6eb94e5fc4af7..b959dddd538fa14ec43165c937b769575613e5a4 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.ts
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.ts
+@@ -235,7 +235,7 @@ export class MostVisitedElement extends MostVisitedElementBase {
+         locale.startsWith('zh') ? zh : en;
+   }
+ 
+-  protected focusAegisSearch_() {
++  protected onAegisSearchClick_() {
+     this.browserProxy_.handler.focusAegisSearch();
+   }
+ 

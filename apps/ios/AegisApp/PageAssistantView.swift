@@ -30,10 +30,11 @@ struct PageAssistantView: View {
     @FocusState private var goalFocused: Bool
 
     @State private var showingSources = false
+    @State private var configuringModel = false
     @State private var template: String?
     @State private var showingPreview = false
     @State private var showJump = false
-    @State private var detent: PresentationDetent = .large
+    @State private var detent: PresentationDetent = .fraction(0.72)
     @Environment(\.locale) private var localizationLocale
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -62,6 +63,17 @@ struct PageAssistantView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { model.cancel(); dismiss() }
+                }
+            }
+            .navigationDestination(isPresented: $configuringModel) {
+                ModelSettingsView { configuringModel = false }
+            }
+            .onChange(of: configuringModel) { _, active in
+                if active {
+                    goalFocused = false
+                    detent = .large
+                } else if model.output.isEmpty && !typeSize.isAccessibilitySize && !browser.profile.isPrivate {
+                    detent = .fraction(0.72)
                 }
             }
             .sheet(isPresented: $showingSources) { sourceSelection }
@@ -106,9 +118,10 @@ struct PageAssistantView: View {
                 if case let .failure(failure) = result { model.error = failure }
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([.fraction(0.72), .large], selection: $detent)
         .background(AssistantSceneAttachment(lifetime: model.lifetime).frame(width: 0, height: 0))
         .onAppear {
+            if typeSize.isAccessibilitySize || browser.profile.isPrivate { detent = .large }
             model.attach(browser: browser, settings: settings, tasks: tasks)
             if startWithTranslation {
                 startWithTranslation = false
@@ -139,7 +152,10 @@ struct PageAssistantView: View {
                         }
                     }
                     if !model.output.isEmpty { result.id("answer") }
-                    if typeSize.isAccessibilitySize && !model.busy { question }
+                    if !model.busy && (typeSize.isAccessibilitySize || height == .compact) { question }
+                    if model.output.isEmpty && !model.busy && model.snapshots.isEmpty && !goalFocused && !typeSize.isAccessibilitySize {
+                        Text(interfaceText("想了解什么？")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    }
                     if !goalFocused || (height != .compact && !typeSize.isAccessibilitySize) {
                         context
                         if browser.profile.isPrivate {
@@ -147,21 +163,12 @@ struct PageAssistantView: View {
                                 .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("private-assistant-notice")
                         }
                     }
-                    if !model.busy {
-                        if !typeSize.isAccessibilitySize { question }
-                        templates
-                    }
                     if !model.snapshots.isEmpty { preview }
                     if let storageError = tasks.storageError { Text(storageError).foregroundStyle(.red) }
                     if !model.selected.isEmpty && model.snapshots.isEmpty {
                         Text("只读取所选页面的正文，不读取输入框、密码或 Cookie。此步骤不联系模型服务。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Divider()
-                    Button("浏览器操作与工作流", systemImage: "list.bullet.clipboard") { showingOperations = true }
-                        .disabled(model.busy).accessibilityIdentifier("browser-operations")
-                    Button(AegisLocalization.additional("为当前网站编写脚本"), systemImage: "curlybraces") { showingScripts = true }
-                        .disabled(model.busy)
                 }
                 .frame(maxWidth: 680, alignment: .leading)
                 .padding(.horizontal, 18).padding(.vertical, 12)
@@ -171,57 +178,119 @@ struct PageAssistantView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Color(uiColor: .systemGroupedBackground))
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                HStack {
-                    if showJump && !model.output.isEmpty {
-                        Button(interfaceText("查看新回答"), systemImage: "arrow.up") {
-                            showJump = false
-                            proxy.scrollTo("answer", anchor: .top)
-                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                VStack(alignment: .leading, spacing: 8) {
+                    if !model.busy && !typeSize.isAccessibilitySize && height != .compact {
+                        if model.output.isEmpty { templates }
+                        question
                     }
-                    if model.outputComplete && !goalFocused {
-                        Button(interfaceText("继续提问"), systemImage: "square.and.pencil") {
-                            if model.goal == model.resultGoal { model.goal = "" }
-                            proxy.scrollTo("goal", anchor: .center)
-                            goalFocused = true
-                        }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                    }
-                    primaryAction
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .tint(Color.browserAction)
-                        .frame(maxWidth: .infinity)
-                    if goalFocused {
-                        Button("完成", systemImage: "keyboard.chevron.compact.down") { goalFocused = false }
-                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    HStack {
+                        if showJump && !model.output.isEmpty {
+                            Button(interfaceText("查看新回答"), systemImage: "arrow.up") {
+                                showJump = false
+                                proxy.scrollTo("answer", anchor: .top)
+                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        }
+                        if model.outputComplete && !goalFocused {
+                            Button(interfaceText("继续提问"), systemImage: "square.and.pencil") {
+                                if model.goal == model.resultGoal { model.goal = "" }
+                                proxy.scrollTo("goal", anchor: .center)
+                                goalFocused = true
+                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        }
+                        if !model.busy { moreTools }
+                        primaryAction
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .tint(Color.browserAction)
+                            .frame(maxWidth: .infinity)
+                        if goalFocused {
+                            Button("完成", systemImage: "keyboard.chevron.compact.down") { goalFocused = false }
+                                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        }
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
+                .frame(maxWidth: 680)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity).background(.bar)
             }
             .onChange(of: model.output.isEmpty) { _, empty in
                 if empty { showJump = false }
-                else if !showJump { proxy.scrollTo("answer", anchor: .top) }
+                else { detent = .large }
+                if !empty && !showJump { proxy.scrollTo("answer", anchor: .top) }
             }
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting && model.busy { showJump = true }
             }
             .onChange(of: goalFocused) { _, active in
-                if active { detent = .large; proxy.scrollTo("goal", anchor: .center) }
+                if active {
+                    detent = .large
+                    if typeSize.isAccessibilitySize || height == .compact { proxy.scrollTo("goal", anchor: .center) }
+                }
             }
         }
     }
 
     private var question: some View {
         TextField(interfaceText("希望我做什么？"), text: $model.goal, prompt: Text(verbatim: ""), axis: .vertical)
-            .lineLimit(height == .compact ? 1...3 : 2...6)
+            .lineLimit(height == .compact ? 1...3 : 2...4)
             .visibleHint(interfaceText("希望我做什么？"), whenEmpty: model.goal.isEmpty)
             .padding(12).background(.background, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityIdentifier("assistant-goal").focused($goalFocused).id("goal")
     }
 
     private var context: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if configured || (!model.selected.isEmpty && model.snapshots.isEmpty) {
-                NavigationLink {
-                    ModelSettingsView()
+        let sources = browser.visibleTabs.filter { model.selected.contains($0.id) }
+        let available = browser.visibleTabs.contains { PageAssistantModel.supports($0) }
+        return VStack(alignment: .leading, spacing: 6) {
+            Picker(interfaceText("资料范围"), selection: Binding(
+                get: { !model.selected.isEmpty }, set: chooseScope
+            )) {
+                Text(interfaceText("只问问题")).tag(false)
+                if !sources.isEmpty && (sources.count > 1 || sources.first?.id != browser.activeTab?.id) {
+                    Text(interfaceText("已选 \(sources.count) 页")).tag(true)
+                } else {
+                    Text(interfaceText("结合此页")).tag(true)
+                }
+            }.pickerStyle(.segmented).disabled(model.busy || !available)
+                .accessibilityIdentifier("assistant-scope")
+            if !available {
+                Text(interfaceText("打开网页后可添加资料，也可以直接提问。")).font(.footnote)
+                    .foregroundStyle(.secondary).accessibilityIdentifier("assistant-no-page")
+            } else if sources.isEmpty {
+                Text(interfaceText("仅发送问题，不读取网页。")).font(.callout).foregroundStyle(.secondary)
+                    .padding(.vertical, 6).accessibilityIdentifier("assistant-question-only")
+            }
+            if available {
+                HStack {
+                    Button {
+                        goalFocused = false
+                        showingSources = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "rectangle.on.rectangle")
+                            if let first = sources.first {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: first.title).lineLimit(1).font(.subheadline.weight(.medium))
+                                    Text(verbatim: first.url?.host ?? "").font(.caption).foregroundStyle(.secondary)
+                                }
+                            } else {
+                                Text(interfaceText("添加资料"))
+                            }
+                            Spacer()
+                            if !sources.isEmpty {
+                                Text(interfaceText("已选 \(sources.count) 页")).font(.caption.weight(.medium))
+                            }
+                            Image(systemName: "chevron.forward").font(.caption)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("assistant-sources")
+                    if let single = sources.first, sources.count == 1 {
+                        Button(interfaceText("移除资料"), systemImage: "xmark.circle") { model.select(single.id, included: false) }
+                            .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    }
+                }.disabled(model.busy).font(.subheadline)
+            }
+            if configured || !model.selected.isEmpty {
+                Button {
+                    configuringModel = true
                 } label: {
                     HStack {
                         Label(configured ? settings.model.model : interfaceText("未配置模型"), systemImage: "slider.horizontal.3")
@@ -236,29 +305,19 @@ struct PageAssistantView: View {
                     .font(.footnote).foregroundStyle(.primary.opacity(0.72))
                     .accessibilityIdentifier("assistant-model-missing")
             }
-            HStack {
-                Button {
-                    goalFocused = false
-                    showingSources = true
-                } label: {
-                    let titles = browser.visibleTabs.filter { model.selected.contains($0.id) }.compactMap { $0.url?.host }
-                    HStack {
-                        Image(systemName: "plus.circle")
-                        Text(titles.isEmpty ? interfaceText("添加资料") : titles.joined(separator: " · "))
-                            .lineLimit(2).truncationMode(.middle)
-                        Spacer()
-                        Text(verbatim: "\(model.selected.count)/5").monospacedDigit()
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }.accessibilityIdentifier("assistant-sources")
-                if model.selected.count == 1, let id = model.selected.first {
-                    Button(interfaceText("移除资料"), systemImage: "xmark.circle") { model.select(id, included: false) }
-                        .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                }
-            }.disabled(model.busy).font(.subheadline)
-            if model.selected.isEmpty && !browser.visibleTabs.contains(where: { PageAssistantModel.supports($0) }) {
-                Text(interfaceText("打开网页后可添加资料，也可以直接提问。")).font(.footnote)
-                    .foregroundStyle(.primary.opacity(0.72)).accessibilityIdentifier("assistant-no-page")
-            }
+        }
+    }
+
+    // 选择范围只改变本轮资料，读取和外发始终分别经过预览和确认。
+    private func chooseScope(_ includePage: Bool) {
+        guard !model.busy else { return }
+        showingPreview = false
+        if !includePage {
+            model.clearSelection()
+        } else if let current = browser.activeTab, PageAssistantModel.supports(current) {
+            model.select(current.id, included: true)
+        } else {
+            showingSources = true
         }
     }
 
@@ -266,10 +325,10 @@ struct PageAssistantView: View {
         if model.busy {
             Button("取消任务", role: .cancel) { model.cancel() }.accessibilityIdentifier("cancel-assistant")
         } else if !model.selected.isEmpty && model.snapshots.isEmpty {
-            Button("读取所选页面") { goalFocused = false; model.readPages() }
+            Button(interfaceText("预览网页正文")) { goalFocused = false; detent = .large; showingPreview = true; model.readPages() }
                 .disabled(!browser.agentIsAvailable).accessibilityIdentifier("read-pages")
         } else if !configured {
-            NavigationLink { ModelSettingsView() } label: { Text(interfaceText("配置模型")) }
+            Button(interfaceText("配置模型")) { configuringModel = true }
                 .accessibilityIdentifier("assistant-configure")
         } else {
             Button {
@@ -278,7 +337,7 @@ struct PageAssistantView: View {
             } label: {
                 if model.error != nil { Text("重新确认并重试") }
                 else if model.snapshots.isEmpty { Text(interfaceText("预览问题")) }
-                else { Text("使用模型分析") }
+                else { Text(interfaceText("预览问题和正文")) }
             }
             .disabled(!browser.agentIsAvailable || model.resolvedGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier(model.error == nil ? "analyze-pages" : "retry-model-request")
@@ -311,7 +370,7 @@ struct PageAssistantView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button("确认发送") { model.send() }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button("确认发送") { detent = .large; model.send() }.buttonStyle(.borderedProminent).controlSize(.large)
                     .tint(Color.browserAction)
                     .accessibilityIdentifier("confirm-model-send").padding(8).frame(maxWidth: .infinity).background(.bar)
             }
@@ -323,24 +382,44 @@ struct PageAssistantView: View {
     }
 
     private var templates: some View {
-        HStack(spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
-                Button("翻译", action: proposeTranslation)
-            }
-            Menu {
-                if typeSize.isAccessibilitySize {
-                    Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
-                    Button("翻译", action: proposeTranslation)
-                }
-                Button("研究比较") { choosePageGoal(.research) }
-                Button("商品比较") { choosePageGoal(.shopping) }
-            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel(Text("更多")) }
+        HStack(spacing: 10) {
+            Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
+            Button("翻译", action: proposeTranslation)
             if model.canUndoTemplate {
                 Button("撤销", systemImage: "arrow.uturn.backward") { model.undoTemplate() }
                     .labelStyle(.iconOnly).accessibilityIdentifier("assistant-template-undo")
             }
-        }.buttonStyle(.bordered).controlSize(.large).frame(minHeight: 44)
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.browserAccent)
+    }
+
+    private var moreTools: some View {
+        Menu {
+            if height == .compact || typeSize.isAccessibilitySize || !model.output.isEmpty {
+                Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
+                Button("翻译", action: proposeTranslation)
+                if model.canUndoTemplate {
+                    Button("撤销", systemImage: "arrow.uturn.backward") { model.undoTemplate() }
+                        .accessibilityIdentifier("assistant-template-undo")
+                }
+            }
+            Button("研究比较") { choosePageGoal(.research) }
+            Button("商品比较") { choosePageGoal(.shopping) }
+            Divider()
+            Button("浏览器操作与工作流", systemImage: "list.bullet.clipboard") {
+                goalFocused = false
+                showingOperations = true
+            }.accessibilityIdentifier("browser-operations")
+            Button(AegisLocalization.additional("为当前网站编写脚本"), systemImage: "curlybraces") {
+                goalFocused = false
+                showingScripts = true
+            }.accessibilityIdentifier("assistant-script")
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Text(interfaceText("更多工具")).font(.subheadline.weight(.medium)).fixedSize()
+                Image(systemName: "ellipsis.circle")
+            }.frame(minWidth: 44, minHeight: 44)
+        }.accessibilityLabel(Text(interfaceText("更多工具")))
+            .accessibilityIdentifier("assistant-tools")
     }
 
     private func proposeTranslation() {

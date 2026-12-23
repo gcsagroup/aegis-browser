@@ -24,8 +24,16 @@ public enum ReadingTranslation {
 extension ReadingTranslation {
     /// 仅在每一个原文节点都能按顺序取得非空译文时才写回网页。
     public static func decodeSegments(_ output: String, count: Int) throws -> [String] {
-        guard count > 0, output.utf8.count <= 200_000, let data = output.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard count > 0, output.utf8.count <= 200_000 else { throw ModelClientError.invalidResponse }
+        // 只接受完整包裹在单个代码块内的 JSON，保留原有字段、段数和内容校验。
+        var text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("```") {
+            let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            guard lines.count >= 3, ["```json", "```"].contains(lines[0].lowercased()),
+                  lines.last == "```" else { throw ModelClientError.invalidResponse }
+            text = lines.dropFirst().dropLast().joined(separator: "\n")
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               Set(object.keys) == ["translations"], let segments = object["translations"] as? [String] else { throw ModelClientError.invalidResponse }
         return try validatedSegments(segments, count: count)
     }

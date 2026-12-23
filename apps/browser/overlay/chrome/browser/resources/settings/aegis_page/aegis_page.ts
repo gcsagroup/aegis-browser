@@ -43,6 +43,7 @@ export class SettingsAegisPageElement extends PolymerElement {
       privacyUrl_: {type: String, value: () => 'chrome://aegis/?settings=privacy' +
           (location.hash === '#fingerprint' ? '#fingerprint' : '')},
       aiUrl_: {type: String, value: () => 'chrome://aegis/?settings=ai' +
+          (loadTimeData.getBoolean('aegisAssistantRuntime') ? '&service=questions' : '') +
           (location.hash === '#enable' ? '#enable' : '')},
       agentUrl_: {type: String, value: () => 'chrome-untrusted://aegis-agent/?settings=1' +
           (location.hash === '#api-key' ? '#api-key' : '')},
@@ -454,7 +455,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     const target = location.hash.slice(1);
     const agent = this.mode === 'ai' && !this.assistantRuntime_ && target === 'api-key';
     const legacy = this.mode === 'privacy' && target === 'fingerprint' ||
-        this.mode === 'ai' && !this.assistantRuntime_ && target === 'enable';
+        this.mode === 'ai' && target === 'enable';
     if (!agent && !legacy) return;
     const frame = this.checkedRoot_().querySelector<HTMLIFrameElement>(
         agent ? 'iframe.agent-frame' : 'iframe.legacy-frame');
@@ -475,7 +476,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     if (this.mode === 'privacy') {
       this.showFingerprintHint_ = location.hash === '#fingerprint';
       this.focusFrame_();
-    } else if (this.mode === 'ai' && !this.assistantRuntime_) {
+    } else if (this.mode === 'ai' && (!this.assistantRuntime_ || location.hash === '#enable')) {
       this.focusFrame_();
     } else if (this.mode === 'ai' && location.hash === '#api-key') {
       this.focusServiceKey_?.();

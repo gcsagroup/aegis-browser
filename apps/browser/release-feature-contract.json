@@ -146,9 +146,11 @@
         "android-arm64"
       ],
       "regressionScripts": [
-        "tests/enhancements/android-interface.test.mjs"
+        "tests/enhancements/android-interface.test.mjs",
+        "tests/enhancements/android-assistant-layout.test.mjs",
+        "scripts/assistant-questions_test.mjs"
       ],
-      "additionalChecks": "Android 从网页助手打开任务记录，空输入进入历史，有草稿时原样进入编辑页。追加和撤销模板后核对空格、换行和特殊字符。不得自动提交，刷新或返回不得重放，隐私资料不得泄露草稿。"
+      "additionalChecks": "在起始页、普通网页和私密窗口分别检查问答与阅读入口。切换到只问问题后不发送旧正文，发送前核对来源、模型和目标地址。检查取消和换页使旧预览失效。翻译时不得同时展示第二套阅读或任务面板。Android 从网页助手打开任务记录，空输入进入历史，有草稿时原样进入编辑页。追加和撤销模板后核对空格、换行和特殊字符。不得自动提交，刷新或返回不得重放，隐私资料不得泄露草稿。"
     },
     {
       "id": "kAegisLegacyTaskPanel",
@@ -398,6 +400,8 @@
       "platforms": ["mac-arm64", "win-x64"],
       "nativeTargets": ["browser_tests"],
       "testFilters": [
+        "AegisReadingTranslationTest.ParsesOnlyCompleteBatches",
+        "AegisAgentBrowserTest.ReadingPageTranslationRequiresConfiguredModel",
         "AegisAgentBrowserTest.ReadingPageTranslationStaysInDocument",
         "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.ReadingTranslationOpensForSourceTab/0",
         "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.ReadingTranslationOpensForSourceTab/1",
@@ -407,14 +411,17 @@
         "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.InternalPageHasNoPageTranslationCommand/1"
       ],
       "regressionScripts": ["scripts/reading-workspace_test.mjs"],
-      "additionalChecks": "用已安装程序验证网页菜单只有一个翻译入口，内部页面没有入口。初次使用预选本机，切换服务后优先恢复原文。拒绝发送或 Google 缺少配置时保留原文，不向其他服务转交正文。"
+      "additionalChecks": "用已安装程序验证网页菜单只有一个翻译入口，内部页面没有入口。初次使用预选本机，切换服务后优先恢复原文。缺少模型时可进入设置，表单受限时明确提示未发送。核对段数、模型和地址后才能确认发送。拒绝发送或 Google 缺少配置时保留原文，不向其他服务转交正文。"
     },
     {
       "id": "android-page-translation",
       "name": "Android 网页翻译选择、发送确认与原文恢复",
       "platforms": ["android-arm64"],
-      "regressionScripts": ["tests/enhancements/android-interface.test.mjs"],
-      "androidAcceptance": "在 ARM64 真机上覆盖安装本次 APK，回读包摘要、版本和内核。首次或无效偏好预选本机，旧版有效偏好保留。菜单与设置按本机、AI、Google 排列。拒绝发送或 Google 缺少配置时保留原文且不外发。单次改选本机翻译后还原，核对网址、正文和交互状态。冷启动后仍使用设置中保存的方式。"
+      "regressionScripts": [
+        "tests/enhancements/android-interface.test.mjs",
+        "tests/enhancements/android-page-translation.test.mjs"
+      ],
+      "androidAcceptance": "在 ARM64 真机上覆盖安装本次 APK，回读包摘要、版本和内核。首次或无效偏好预选本机，旧版有效偏好保留。菜单与设置按本机、AI、Google 排列。表单页能看到拦截原因和本机翻译入口。确认框应能读出名称与勾选状态，核对发送段数、模型和地址。进入模型设置并返回时不得自动发送。拒绝发送或 Google 缺少配置时保留原文且不外发。翻译后可从菜单直接显示原文，核对网址、正文和交互状态。冷启动后仍使用设置中保存的方式。"
     },
     {
       "id": "pdf-text-notes",
