@@ -32,7 +32,8 @@ class AegisReadingWorkspace {
   using Callback = base::OnceCallback<void(std::string, std::string)>;
   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
   ~AegisReadingWorkspace();
-  void BindPage(content::WeakDocumentPtr document, const GURL& url);
+  void BindPage(content::WeakDocumentPtr document, const GURL& url,
+                bool read_page = false);
   void Run(const std::string& request, Callback callback);
   bool ResumeAfterSettings();
   void Question(const std::string& request, Callback callback);

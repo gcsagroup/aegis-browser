@@ -59,6 +59,7 @@ struct AegisRootView: View {
     @StateObject private var presentation = BrowserPresentationCoordinator()
     @StateObject private var closeCommand = BrowserWindowCloseCommand()
     @StateObject private var inputs = BrowserInputOwner()
+    @StateObject private var readingWindow = ReadingWindowState()
 
     @Environment(\.locale) private var localizationLocale
     var body: some View {
@@ -157,6 +158,7 @@ struct AegisRootView: View {
         .onChange(of: browser.profile) { _, _ in
             updateAddress()
             choosingFile = false
+            readingWindow.clear()
             if browser.profile.isPrivate {
                 regionNotice = nil
                 torrents.suspendAll()
@@ -268,8 +270,8 @@ struct AegisRootView: View {
         case let .downloads(url, access): DownloadsView(initialURL: url, protectedContext: access)
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
-        case .reading: ReadingLibraryView()
-        case let .readPage(record): ReadingEditor(record: record)
+        case .reading: ReadingLibraryView(window: readingWindow)
+        case let .readPage(record): ReadingEditor(record: record, window: readingWindow)
         case let .pageTranslation(preview):
             PageTranslationView(preview: preview, method: preview.method, open: presentation.request)
         case let .translationLimit(record): PageTranslationLimitView(record: record)
@@ -563,13 +565,35 @@ private struct BrowserPane: View {
         }
     }
 
+    private var translationMenu: some View {
+        Menu {
+            Button(interfaceText("显示原文"), systemImage: "arrow.uturn.backward") { translatePage(restore: true) }
+                .accessibilityIdentifier("translation-original")
+            Button(interfaceText("阅读此页"), systemImage: "book") { openPageReader() }
+                .accessibilityIdentifier("translation-reader")
+            Button(interfaceText("恢复原文并换语言"), systemImage: "translate") { translatePage(restore: false) }
+                .accessibilityIdentifier("translation-change")
+            Button("刷新", systemImage: "arrow.clockwise") { tab.stopOrReload() }
+        } label: {
+            Text("译文").font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 6).padding(.vertical, 5)
+                .background(Color.browserAccent.opacity(0.13), in: Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+        }.menuOrder(.fixed).disabled(captureTask != nil || tab.isLoading)
+        .accessibilityValue(Text(verbatim: tab.pageTranslationLanguage))
+        .accessibilityIdentifier("translation-badge")
+    }
+
     private func translatePage(restore: Bool) {
         guard captureTask == nil else { return }
         let profile = browser.profile
         captureTask = Task {
             defer { if !Task.isCancelled { captureTask = nil } }
             do {
-                if restore { try await tab.restorePageTranslation(); return }
+                if restore || tab.hasPageTranslation {
+                    try await tab.restorePageTranslation()
+                    guard !restore, !Task.isCancelled, browser.profile == profile, browser.activeTab === tab else { return }
+                }
                 let route: BrowserPresentationCoordinator.Route
                 do {
                     let page = try await tab.pageTranslation(privateReadConfirmed: profile.isPrivate)
@@ -703,7 +727,9 @@ private struct BrowserPane: View {
                     if focused { toolbarCollapsed = false; sitePanelOpen = false; recentlyClosed = nil }
                 }
                 if !addressFocused && !sitePanelOpen { locationPrivacyButton }
-                if !isCollapsed && !addressFocused {
+                if tab.hasPageTranslation && !addressFocused && !sitePanelOpen && !tab.isLoading {
+                    translationMenu
+                } else if !isCollapsed && !addressFocused {
                     Button { sitePanelOpen = false; tab.stopOrReload() } label: {
                         Image(systemName: tab.showsStopControl ? "xmark" : "arrow.clockwise").frame(width: 44, height: 44)
                     }
@@ -737,19 +763,25 @@ private struct BrowserPane: View {
         .background(Color(uiColor: .systemBackground).opacity(0.94))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(isCollapsed ? "browser-toolbar-collapsed" : "browser-toolbar-expanded")
+        .onChange(of: tab.hasPageTranslation) { _, translated in
+            let label = translated ? AegisLocalization.string("译文") + " " + tab.pageTranslationLanguage : AegisLocalization.string("原文")
+            UIAccessibility.post(notification: .announcement, argument: label)
+        }
     }
 
     private var tabsButton: some View {
-        Button { presentation.request(.tabs) } label: {
-            Text(browser.displayedTabs.count.formatted())
+        let count = browser.displayedTabs.count
+        return Button { presentation.request(.tabs) } label: {
+            Text(verbatim: count > 99 ? "99+" : count.formatted())
                 .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
-                .frame(width: 22, height: 22)
+                .padding(.horizontal, 3)
+                .frame(width: count > 99 ? 28 : 22, height: 22)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(lineWidth: 1.4))
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("标签页")
-        .accessibilityValue(AegisLocalization.string("标签 \(browser.displayedTabs.count)"))
+        .accessibilityValue(AegisLocalization.string("标签 \(count)"))
         .accessibilityIdentifier("tabs-button")
     }
 
@@ -758,8 +790,9 @@ private struct BrowserPane: View {
             if dynamicTypeSize.isAccessibilitySize {
                 settingsMenuButton
             }
-            Section {
-                Button("AI 助手", systemImage: "sparkles") { presentation.request(.assistant) }
+            Section(interfaceText("当前页面")) {
+                Button(PageAssistantModel.supports(tab) ? interfaceText("问此页") : AegisLocalization.string("AI 助手"),
+                       systemImage: "sparkles") { presentation.request(.assistant) }
                     .disabled(!browser.agentIsAvailable)
                     .accessibilityIdentifier("agent-button")
                 if let scheme = tab.url?.scheme, ["http", "https"].contains(scheme) {
@@ -810,10 +843,10 @@ private struct BrowserPane: View {
                 } label: { Label("页面操作", systemImage: "doc.text") }
                     .accessibilityIdentifier("page-actions")
             }
-            Section {
-                Button(interfaceText("打开阅读库"), systemImage: "text.book.closed") { presentation.request(.reading) }
+            Section(interfaceText("我的内容")) {
+                Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
                     .accessibilityIdentifier("reading-library-button")
-                Button("资料", systemImage: "books.vertical") { presentation.request(.library) }
+                Button(interfaceText("书签与历史"), systemImage: "books.vertical") { presentation.request(.library) }
                     .accessibilityIdentifier("data-button")
                 Button("下载", systemImage: "arrow.down.circle") { presentation.request(.downloads(nil, nil)) }.accessibilityIdentifier("downloads-button")
                 Button("打开文件", systemImage: "folder", action: chooseFile)
@@ -1204,7 +1237,10 @@ private struct BrowserStartSurface: View {
         Button { open(target) } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon).foregroundStyle(Color.browserAccent)
-                Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                Group {
+                    if id == "start-data" { Text(interfaceText("书签与历史")) }
+                    else { Text(title) }
+                }.font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
@@ -1222,6 +1258,12 @@ struct ActiveTabView: View {
     let onScroll: (Bool) -> Void
     let onImage: (UIImage) -> Void
     var openStartItem: ((BrowserPresentationCoordinator.Route) -> Void)?
+    @State private var originalSentence: String?
+
+    private var translatedPress: ((CGPoint) -> Void)? {
+        guard tab.hasPageTranslation else { return nil }
+        return { point in Task { originalSentence = await tab.originalTranslation(at: point) } }
+    }
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
 
     @Environment(\.locale) private var localizationLocale
@@ -1285,7 +1327,8 @@ struct ActiveTabView: View {
                 // 仅接管应用自身的起始页。保留 WebKit 视图和历史，外部页面不能触发原生快捷操作。
                 let starting = tab.url?.absoluteString == "aegis://start" &&
                     tab.addressBarURL == tab.url && openStartItem != nil && tab.lastPolicyIntervention == nil
-                BrowserWebView(webView: tab.webView, onFind: onFind, onScroll: onScroll, onImage: onImage)
+                BrowserWebView(webView: tab.webView, onFind: onFind, onScroll: onScroll, onImage: onImage,
+                               onTranslatedPress: translatedPress)
                     .id("\(tab.webViewGeneration)-\(ObjectIdentifier(tab.webView))")
                     .accessibilityIdentifier("browser-webview")
                     .accessibilityHidden(starting)
@@ -1296,6 +1339,10 @@ struct ActiveTabView: View {
                     }
             }
         }
+        .alert("原文", isPresented: Binding(get: { originalSentence != nil }, set: { if !$0 { originalSentence = nil } })) {
+            Button("关闭") { originalSentence = nil }
+        } message: { Text(verbatim: originalSentence ?? "") }
+        .onChange(of: tab.hasPageTranslation) { _, translated in if !translated { originalSentence = nil } }
         .onChange(of: tab.addressBarURL) { _, url in
             if !addressIsEditing, let url { address = url.absoluteString }
         }

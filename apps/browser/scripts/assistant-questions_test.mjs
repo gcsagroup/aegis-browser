@@ -29,6 +29,8 @@ const snapshot = {
 };
 const calls = [];
 let finish;
+let sourceText = '测试正文';
+let answer = '测试回复';
 let expired = false;
 let protectedPage = false;
 const handler = {
@@ -41,18 +43,19 @@ const handler = {
     const cmd = JSON.parse(wire.replace(/^question:/, ''));
     calls.push(cmd);
     const reply = data => ({result: JSON.stringify(data)});
-    if (cmd.op === 'choose') return {};
+    if (cmd.op === 'choose') return reply({tabs: [{id: 42, title: page.title, host: page.location.hostname}]});
+    if (cmd.op === 'select') return reply({});
     if (cmd.op === 'source' && protectedPage) return {error: 'tabs_changed'};
     if (cmd.op === 'source') return reply({
       source: '文档', title: page.title, host: page.location.hostname,
     });
     if (cmd.op === 'preview') return reply({
-      id: '单次令牌', question: cmd.question, text: cmd.source ? '测试正文' : '',
+      id: '单次令牌', question: cmd.question, text: cmd.source ? sourceText : '',
       model: '测试模型', destination: 'http://127.0.0.1/v1',
     });
     if (expired && cmd.op === 'send') return {error: 'tabs_changed'};
     if (cmd.op === 'send') return new Promise(done => {
-      finish = () => done(reply({answer: '测试回复'}));
+      finish = () => done(reply({answer}));
     });
     assert.equal(cmd.op, 'open_tool');
     return {};
@@ -137,9 +140,20 @@ for (const question of ['第一问', '第二问']) {
   assert.equal(el('input').value, '');
   assert.equal(el('excerpt').textContent, '');
   assert.equal(el('action').disabled, true);
+  assert.equal(el('history').hidden, question !== '第一问');
+  assert.equal(el('history').open, false);
+  assert.equal(el('reference').textContent, question === '第一问' ? answer : '');
   assert.equal(el('page').getAttribute('aria-pressed'), String(question === '第一问'));
   assert.deepEqual(calls.slice(count), question === '第一问' ? [{op: 'source', tab: snapshot.activeTabId}] : []);
 }
+const justBeforeMenu = calls.length;
+panel.askPage(snapshot.activeTabId + 1);
+assert.equal(calls.length, justBeforeMenu);
+panel.askPage(snapshot.activeTabId);
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls.slice(justBeforeMenu), [{op: 'source', tab: snapshot.activeTabId}]);
+assert.equal(el('page').getAttribute('aria-pressed'), 'true');
+assert.equal(el('excerpt').textContent, '');
 protectedPage = true;
 el('input').value = '保留草稿';
 await click('page');
@@ -148,6 +162,45 @@ await click('choose');
 assert.deepEqual(calls.at(-1), {op: 'choose'});
 assert.equal(el('input').value, '保留草稿');
 protectedPage = false;
+const choice = el('choices').querySelector('button');
+assert.equal(choice.querySelector('img'), null);
+assert.ok(choice.textContent.includes(page.title));
+choice.click();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls.at(-1), {op: 'select', tab: 42});
+snapshot.activeTabId = 42;
+panel.render();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls.at(-1), {op: 'source', tab: 42});
+assert.equal(el('input').value, '保留草稿');
+assert.match(el('recipient').textContent, /本次问题＋所选网页/);
+assert.equal(el('action').textContent, '预览发送内容');
+assert.equal(el('excerpt').textContent, '');
+// 成人价和免费地图不是儿童票价格的证据。保留原回答，不能为了修正再调用一次模型。
+const verify = vm.runInNewContext(bundle + '\ncheckAdmission', {packText: zh => zh});
+const question = 'Can a visitor aged 12 enter free and get a free map?';
+sourceText = 'Tickets cost $23.75 per adult. Children under 12 enter free.\nVisitors aged 12 and under receive a free pocket map.';
+answer = '不能免费入场，但可以拿到免费地图。\n所以要买票，票价为“Tickets cost $23.75 per adult.”中的23.75美元（该句只提到成人票价）。';
+assert.equal(verify(question, sourceText, 'Tickets cost $23.75 per adult. No other price is stated.'), '');
+assert.equal(verify(question, sourceText, '只有成人票价是23.75美元，未说明儿童票价。'), '');
+assert.equal(verify(question, sourceText + ' Children aged 12 pay $10.', answer), '');
+assert.equal(verify(question, sourceText + ' Visitors aged 12 pay the adult rate.', answer), '');
+assert.equal(verify('Total admission for one adult and an 11 year old?', sourceText, answer), '');
+el('input').value = question;
+const beforeWarning = calls.length;
+await click('action');
+await click('action');
+finish();
+await new Promise(resolve => setImmediate(resolve));
+assert.deepEqual(calls.slice(beforeWarning).map(c => c.op), ['preview', 'send']);
+assert.match(el('body').textContent, /12 岁不符合免票条件，可领取免费地图。[\s\S]*原文未证实 · 该年龄票价未说明/);
+assert.doesNotMatch(el('body').textContent, /23\.75/);
+assert.equal(el('original').hidden, false);
+assert.equal(el('original').open, false);
+assert.equal(el('raw').textContent, answer);
+await click('new');
+assert.equal(el('raw').textContent, '');
+assert.equal(el('original').hidden, true);
 expired = true;
 el('input').value = '旧网页上的问题';
 el('input').dispatchEvent(new Event('input'));

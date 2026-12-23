@@ -1,0 +1,1359 @@
+From 65ad524e6331c24c8122d92efa43d9c7e40148fd Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:13:38 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=A0=B8=E5=AF=B9=E7=A5=A8=E4=BB=B7?=
+ =?UTF-8?q?=E9=80=82=E7=94=A8=E5=AF=B9=E8=B1=A1=EF=BC=8C=E6=95=B4=E5=90=88?=
+ =?UTF-8?q?=E6=A8=A1=E5=9E=8B=E9=85=8D=E7=BD=AE=E3=80=81=E7=BF=BB=E8=AF=91?=
+ =?UTF-8?q?=E9=98=85=E8=AF=BB=E5=92=8C=E5=BA=95=E6=A0=8F=E4=BA=A4=E4=BA=92?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../res/layout/aegis_agent_bottom_sheet.xml   |   7 +
+ .../res/layout/fake_search_box_layout.xml     |   6 +-
+ chrome/android/java/res/values/ids.xml        |   1 +
+ .../chrome/browser/ChromeTabbedActivity.java  |   6 +
+ .../AegisAgentBottomSheetCoordinator.java     | 132 ++++++++++-
+ .../browser/ntp/NewTabPageCoordinator.java    |  14 +-
+ .../browser/settings/AegisSettings.java       | 177 +++++++++++++--
+ .../settings/AegisSettingsCatalog.java        |  25 ++-
+ .../TabbedAppMenuPropertiesDelegate.java      |  17 +-
+ .../chrome/browser/hub/HubToolbarView.java    |  14 +-
+ chrome/browser/resources/aegis/aegis.css      |   8 +
+ chrome/browser/resources/aegis/aegis.ts       |  23 ++
+ .../browser/resources/aegis_agent/agent.css   |  61 ++++++
+ .../resources/aegis_agent/mobile_settings.ts  |   2 +-
+ .../aegis_agent/reading_workspace.ts          | 206 +++++++++++++++---
+ .../bars_common/TabSwitcherDrawable.java      |   4 +-
+ .../browser/omnibox/FuseboxSessionState.java  |  12 +-
+ .../toolbar/ToolbarPositionController.java    |   1 -
+ .../ui/webui/aegis_agent/reading_workspace.cc |  60 ++++-
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ 20 files changed, 691 insertions(+), 89 deletions(-)
+
+diff --git a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+index 0c51c2f44ceed7e5da3ee76b4a072a8fd08b14af..1799715480dd8aac033a8f1ddd4dc920c3955fad 100644
+--- a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
++++ b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+@@ -72,6 +72,13 @@
+                 android:layout_height="wrap_content"
+                 android:layout_marginTop="6dp"
+                 android:textAppearance="@style/TextAppearance.TextMedium.Primary" />
++            <org.chromium.ui.widget.ButtonCompat
++                android:id="@+id/aegis_agent_original_answer"
++                style="@style/TextButton"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:minHeight="48dp"
++                android:visibility="gone" />
+             <org.chromium.ui.widget.ButtonCompat
+                 android:id="@+id/aegis_agent_reference"
+                 style="@style/TextButton"
+diff --git a/chrome/android/java/res/layout/fake_search_box_layout.xml b/chrome/android/java/res/layout/fake_search_box_layout.xml
+index d8fbce2b3afb9a280e9c818457c059572acde4e0..d57b90f5117414a716992554b6fceb812876411f 100644
+--- a/chrome/android/java/res/layout/fake_search_box_layout.xml
++++ b/chrome/android/java/res/layout/fake_search_box_layout.xml
+@@ -56,11 +56,13 @@ found in the LICENSE file.
+             android:gravity="center_vertical">
+ 
+             <TextView
+-                android:id="@+id/aegis_voice_shortcut"
++                android:id="@+id/aegis_search_shortcut"
+                 style="@style/TextAppearance.FakeSearchBoxText"
+                 android:layout_width="match_parent"
+                 android:layout_height="match_parent"
+-                android:text="@string/accessibility_toolbar_btn_mic"
++                android:text="@string/omnibox_empty_hint"
++                android:ellipsize="end"
++                android:maxLines="1"
+                 android:gravity="center_vertical"
+                 android:visibility="gone" />
+ 
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index 544332a2d193488a3ebae11a621386a2f768c5b9..83358675be94bc3415c19820f4bf96ed950b48b0 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -325,6 +325,7 @@ found in the LICENSE file.
+     <item type="id" name="aegis_page_heading" />
+     <item type="id" name="aegis_content_heading" />
+     <item type="id" name="aegis_preferences_heading" />
++    <item type="id" name="aegis_read_page_id" />
+     <item type="id" name="aegis_reading_menu_id" />
+     <item type="id" name="aegis_torrent_menu_id" />
+     <item type="id" name="aegis_file_menu_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 52cfdecde663a9e33d6777e4bbb3b7ebd31fd50b..ccc3b244044c23dbb73f4dc88cd8f5167804e4a9 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4625,6 +4625,12 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                 AegisTorrentActivity.open(this, null, null);
+             }
+             return true;
++        } else if (id == R.id.aegis_read_page_id) {
++            if (currentTab != null && !currentTab.isOffTheRecord()
++                    && UrlUtilities.isHttpOrHttps(currentTab.getUrl())) {
++                AegisSettingsCatalog.readPage(this, currentTab);
++            }
++            return true;
+         } else if (id == R.id.aegis_reading_menu_id) {
+             if (currentTab != null && !currentTab.isOffTheRecord()) {
+                 AegisSettingsCatalog.rememberSource(currentTab);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index caf72a5e0507bbb93a6eea6d94288e91f2576dec..5f0d99001ab558d4cd877194ff8033a74efc8acc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -144,6 +144,86 @@ public final class AegisAgentBottomSheetCoordinator {
+             + "visibilityProperty:true}))continue;const s=t.data.trim().slice(0,6000-n);"
+             + "if(s){parts.push(s);n+=s.length}}return parts.join('\\n')})()";
+ 
++    // 仅在原文明确给出成人价和儿童免票界限时核对。含其他收费对象时不猜测其票价。
++    private static final class TicketEvidence {
++        final int age;
++        final String source;
++        final boolean freeMap;
++
++        TicketEvidence(int age, String source, boolean freeMap) {
++            this.age = age;
++            this.source = source;
++            this.freeMap = freeMap;
++        }
++
++        static java.util.regex.Matcher match(String regex, String text) {
++            return java.util.regex.Pattern.compile(regex, java.util.regex.Pattern.CASE_INSENSITIVE)
++                    .matcher(text);
++        }
++
++        static @Nullable TicketEvidence check(String question, String excerpt, String answer) {
++            if (excerpt.isEmpty() || !match("ticket|admission|enter|free|票|入[场場]|[費费]", question).find()
++                    || match("adult|total|together|成人|大人|合[计計]|一共|[总總][价價]", question).find()) {
++                return null;
++            }
++            var target = match("(?:aged?\\s*)?(\\d{1,2})\\s*(?:[岁歲]|[- ]?year[- ]?old)|"
++                    + "\\bage[d]?\\s+(\\d{1,2})\\b", question);
++            if (!target.find()) return null;
++            int age = Integer.parseInt(target.group(1) != null ? target.group(1) : target.group(2));
++            if (target.find() || age >= 18) return null;
++
++            String price = "";
++            String amount = "";
++            String free = "";
++            String map = "";
++            for (String raw : excerpt.split("(?<=[。！？!?；;])|(?<=\\.)\\s+|\\n+")) {
++                String line = raw.trim();
++                var money = match("[$€£¥￥]\\s*(\\d{1,6}(?:\\.\\d{1,2})?)|"
++                        + "(\\d{1,6}(?:\\.\\d{1,2})?)\\s*(?:美元|元|港[币幣]|USD|EUR|dollars?)", line);
++                if (money.find()) {
++                    if (!price.isEmpty() || !match("\\badults?\\b|成人|大人", line).find()
++                            || match("child|youth|age[ds]?\\b|儿童|兒童|学生|學生|[岁歲]|青少年", line).find()) {
++                        return null;
++                    }
++                    amount = money.group(1) != null ? money.group(1) : money.group(2);
++                    if (money.find()) return null;
++                    price = line;
++                    continue;
++                }
++                if (!match("\\bfree\\b|免[费費票]", line).find()
++                        || match("not |never |no |不|非|取消", line).find()) continue;
++                var rule = match("\\bunder\\s+(\\d{1,2})\\b|未[满滿]\\s*(\\d{1,2})\\s*[岁歲]|"
++                        + "(\\d{1,2})\\s*(?:and under|[岁歲]及以下)", line);
++                if (!rule.find()) continue;
++                boolean inclusive = rule.group(3) != null;
++                int boundary = Integer.parseInt(inclusive ? rule.group(3)
++                        : rule.group(1) != null ? rule.group(1) : rule.group(2));
++                if (rule.find()) return null;
++                boolean qualifies = inclusive ? age <= boundary : age < boundary;
++                if (match("\\bmaps?\\b|地[图圖]", line).find()) {
++                    if (qualifies && match("map|地[图圖]", question).find()) map = line;
++                } else if (match("\\b(?:enter|entry|admission|ticket)\\b|入[场場]|免票|[门門]票", line).find()) {
++                    if (qualifies || !free.isEmpty()) return null;
++                    free = line;
++                }
++            }
++            if (price.isEmpty() || free.isEmpty()) return null;
++            // 引用成人原价本身没有问题，只检查答案里把金额直接当作应付票价的断言。
++            String claim = answer.replace(price, "");
++            for (String clause : claim.split("[。！？!?；;，,（(\\n]|(?<=\\.)\\s+")) {
++                if (!match("(?<![\\d.])" + java.util.regex.Pattern.quote(amount) + "(?!\\d)", clause).find()
++                        || match("成人|大人|adult|未[明说說提列]|[无無]法|不[明能可应應]|并非|並非|没有|沒有|"
++                                + "not |no |unknown|unspecified|cannot|isn't|can't", clause).find()) continue;
++                if (match("票[价價]|[需应應]付|支付|[购買买]票|收费|收費|[岁歲]|"
++                        + "\\b(?:pays?|charged|costs?|price|ticket|fare)\\b", clause).find()) {
++                    return new TicketEvidence(age, price + "\n" + free + (map.isEmpty() ? "" : "\n" + map),
++                            !map.isEmpty());
++                }
++            }
++            return null;
++        }
++    }
++
+     private static final class Question {
+         final Context context;
+         final Tab tab;
+@@ -156,6 +236,7 @@ public final class AegisAgentBottomSheetCoordinator {
+         final TextView review;
+         final TextView reference;
+         final TextView comparison;
++        final TextView originalAnswer;
+         boolean following;
+         final TextView cancel;
+         final @Nullable WebContents content;
+@@ -175,10 +256,10 @@ public final class AegisAgentBottomSheetCoordinator {
+         void newQuestion(boolean keepPage) {
+             following = keepPage;
+             if (keepPage) {
+-                comparison.setMaxLines(3);
++                comparison.setMaxLines(2);
+                 comparison.setEllipsize(android.text.TextUtils.TruncateAt.END);
+-                comparison.setText(t(context, "上一条回答 · 不会发送", "Last answer · Not sent",
+-                        "上一條回答 · 不會傳送") + "\n" + review.getText());
++                comparison.setText(t(context, "上一条回答 · 仅供对照，不会发送", "Last answer · Not sent",
++                        "上一條回答 · 僅供對照，不會傳送") + "\n" + review.getText());
+             } else {
+                 comparison.setText("");
+                 scopes.check(R.id.aegis_agent_question_only);
+@@ -206,6 +287,7 @@ public final class AegisAgentBottomSheetCoordinator {
+             source.setEllipsize(android.text.TextUtils.TruncateAt.END);
+             review = root.findViewById(R.id.aegis_agent_review);
+             reference = root.findViewById(R.id.aegis_agent_reference);
++            originalAnswer = root.findViewById(R.id.aegis_agent_original_answer);
+             comparison = root.findViewById(R.id.aegis_agent_context);
+             review.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+             cancel = root.findViewById(R.id.aegis_agent_cancel_review);
+@@ -226,6 +308,8 @@ public final class AegisAgentBottomSheetCoordinator {
+             }
+             approvedText = null;
+             answered = sending = false;
++            originalAnswer.setVisibility(View.GONE);
++            originalAnswer.setOnClickListener(null);
+             reference.setVisibility(View.GONE);
+             reference.setOnClickListener(null);
+             if (!withPage()) {
+@@ -237,7 +321,8 @@ public final class AegisAgentBottomSheetCoordinator {
+             cancel.setVisibility(View.GONE);
+             review.setVisibility(View.GONE);
+             if (!tab.isDestroyed()) {
+-                source.setText(withPage() ? tab.getTitle() + " · " + tab.getUrl().getHost() :
++                source.setText(withPage() ? t(context, "本次问题＋网页 · ", "Question + page · ",
++                        "本次問題＋網頁 · ") + tab.getTitle() + " · " + tab.getUrl().getHost() :
+                         t(context, "仅发送问题，不读取网页", "Question only. Page not read.",
+                                 "僅傳送問題，不讀取網頁"));
+             }
+@@ -274,6 +359,34 @@ public final class AegisAgentBottomSheetCoordinator {
+             });
+         }
+ 
++        void presentAnswer(String question, String excerpt, String answer) {
++            TicketEvidence proof = TicketEvidence.check(question, excerpt, answer);
++            if (proof == null) {
++                message(answer);
++                return;
++            }
++            String warning = t(context, "原文未证实 · 该年龄票价未说明", "Unverified · No price for this age",
++                    "原文未證實 · 未說明此年齡的票價") + "\n\n" + proof.age +
++                    t(context, " 岁不符合免票条件", " years old is outside the free admission rule",
++                            " 歲不符合免票條件") +
++                    (proof.freeMap ? t(context, "，可领取免费地图", ", but qualifies for a free map",
++                            "，可領取免費地圖") : "") +
++                    t(context, "。网页仅注明成人票价。", ". Only the adult price is listed.",
++                            "。網頁僅註明成人票價。") + "\n\n" + proof.source;
++            message(warning);
++            String expand = t(context, "查看模型原答", "Show model response", "檢視模型原答");
++            originalAnswer.setText(expand);
++            originalAnswer.setVisibility(View.VISIBLE);
++            originalAnswer.setOnClickListener(v -> {
++                boolean open = expand.contentEquals(originalAnswer.getText());
++                originalAnswer.setText(open ?
++                        t(context, "收起模型原答", "Hide model response", "收起模型原答") : expand);
++                message(open ? warning + "\n\n" +
++                        t(context, "模型原答 · 金额未证实", "Model response · Unverified amount",
++                                "模型原答 · 金額未證實") + "\n" + answer : warning);
++            });
++        }
++
+         void previewOrSend() {
+             if (!current()) {
+                 message(t(context, "页面已变化，请重新打开助手。", "Page changed. Reopen the assistant.",
+@@ -348,7 +461,7 @@ public final class AegisAgentBottomSheetCoordinator {
+                                 ? t(context, "继续问此页", "Ask about this page", "繼續問此頁") : fresh);
+                         following = false;
+                         comparison.setVisibility(View.GONE);
+-                        message(answer);
++                        presentAnswer(question, excerpt, answer);
+                         if (withPage()) showReference(excerpt);
+                     });
+         }
+@@ -394,6 +507,8 @@ public final class AegisAgentBottomSheetCoordinator {
+         source.setText(t(context, "结合此页", "Use this page", "結合此頁"));
+         source.setEnabled(webpage);
+         RadioGroup scopes = (RadioGroup) links;
++        // 空草稿从网页的“问此页”重新打开时重新选中本页，保留已有草稿的隐私范围。
++        if (webpage && draft.value.isBlank()) draft.questionOnly = false;
+         scopes.check(webpage && !draft.questionOnly ? source.getId() : only.getId());
+         Question question = new Question(view, tab, sourceUrl, goal, start, scopes);
+         scopes.setOnCheckedChangeListener((group, checked) -> {
+@@ -546,9 +661,10 @@ public final class AegisAgentBottomSheetCoordinator {
+             state.setVisibility(editing || question.answered ? View.VISIBLE : View.GONE);
+             action.setVisibility(question.sending ? View.INVISIBLE : View.VISIBLE);
+             if (!incognito) {
+-                String header = editing ? title(context) : question.answered
+-                        ? t(context, "回答", "Answer", "回答") : question.sending
+-                        ? title(context) : t(context, "发送预览", "Review", "傳送預覽");
++                String header = editing ? (draft.value.isBlank() ? title(context) :
++                        t(context, "草稿 · 未发送", "Draft · Not sent", "草稿 · 未傳送")) : question.answered
++                        ? t(context, "回答 · 已完成", "Answer · Complete", "回答 · 已完成") : question.sending
++                        ? title(context) : t(context, "发送预览 · 待确认", "Review · Awaiting confirmation", "傳送預覽 · 待確認");
+                 if (!header.contentEquals(heading.getText())) heading.setText(header);
+             }
+             quick.setVisibility(compact ? View.GONE : View.VISIBLE);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+index fff81038e0653d68bc94821ad2c5dfa8b6356319..ad5f7f31d9e56846740b90d82ff684dd96c95bd2 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+@@ -1358,16 +1358,14 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+         // 使用一体底栏输入文字。保留起始页上独立的语音、图片及扩展操作。
+         View box = mNtpSearchBox.getView();
+         View field = box.findViewById(R.id.search_box_text);
+-        View voice = box.findViewById(R.id.voice_search_button);
+-        View shortcut = box.findViewById(R.id.aegis_voice_shortcut);
+-        if (field != null && shortcut != null && voice != null) {
++        View shortcut = box.findViewById(R.id.aegis_search_shortcut);
++        if (field != null && shortcut != null) {
+             boolean separate = !mIsLff && !AddressBarPreference.isToolbarConfiguredToShowOnTop();
+             field.setVisibility(separate ? View.GONE : View.VISIBLE);
+-            shortcut.setVisibility(separate && shouldShowVoiceSearchButton ? View.VISIBLE : View.GONE);
+-            shortcut.setOnClickListener(v -> voice.performClick());
+-            box.setVisibility(separate && !shouldShowVoiceSearchButton && !shouldShowLensButton
+-                    && mCanShowComposeplateButton != TriState.TRUE
+-                    && !mIsAim3pEntrypointEnabled ? View.GONE : View.VISIBLE);
++            shortcut.setVisibility(separate ? View.VISIBLE : View.GONE);
++            shortcut.setOnClickListener(v -> mManager.focusSearchBox(false,
++                    AutocompleteRequestType.SEARCH, OmniboxFocusReason.FAKE_BOX_TAP, null));
++            box.setVisibility(View.VISIBLE);
+         }
+         // As long as mComposeplateCoordinator has been initialized, we should update its
+         // visibility.
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index d708dee07f3240d19ac5e4edb1e8ec1864abbb6f..30c95a493d215133d3bef679dccc73c96b56a8dc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -74,6 +74,7 @@ public final class AegisSettings extends Fragment
+     private final SettableNonNullObservableSupplier<Boolean> mCanGoBack =
+             ObservableSuppliers.createNonNull(false);
+     private String mDetailTitle = "";
++    private boolean mReadingDirty;
+     private @Nullable Profile mProfile;
+     private @Nullable WebContents mWebContents;
+     private @Nullable WebContentsObserver mObserver;
+@@ -166,6 +167,24 @@ public final class AegisSettings extends Fragment
+ 
+                     @Override
+                     public void titleWasSet(String title) {
++                        if ("AegisReadingDirty".equals(title) || "AegisReadingClean".equals(title)) {
++                            if (!contents.isDestroyed() && "chrome-untrusted://aegis-agent/?view=reading"
++                                    .equals(contents.getLastCommittedUrl().getSpec())) {
++                                mReadingDirty = "AegisReadingDirty".equals(title);
++                                updateBackState();
++                            }
++                            return;
++                        }
++                        if ("AegisReadingClosed".equals(title)) {
++                            contentView.post(() -> {
++                                if (isAdded() && !contents.isDestroyed()
++                                        && "chrome-untrusted://aegis-agent/?view=reading".equals(
++                                                contents.getLastCommittedUrl().getSpec())) {
++                                    activity.finishSettings();
++                                }
++                            });
++                            return;
++                        }
+                         if (!"AegisQuestionReady".equals(title)) return;
+                         contentView.post(() -> {
+                             if (isAdded() && !contents.isDestroyed()
+@@ -350,7 +369,7 @@ public final class AegisSettings extends Fragment
+                             || !current.getAsBoolean()) return;
+                     if ("AegisPageTranslated".equals(title)) {
+                         dialog.dismiss();
+-                        showReadingActions(browser, tab, current);
++                        showReadingActions(browser, tab, current, model);
+                     } else if (model && "AegisTranslationReady".equals(title)) {
+                         consent.setChecked(false);
+                         consent.setVisibility(View.VISIBLE);
+@@ -416,28 +435,136 @@ public final class AegisSettings extends Fragment
+         contents.getNavigationController().loadUrl(new LoadUrlParams(target));
+     }
+ 
++    // 提示行贴着当前窗口的地址栏，收起后仍有“译文”按钮。标签切换、编辑网址或键盘弹出时不遮挡操作。
++    private static final java.util.WeakHashMap<Tab, java.lang.ref.WeakReference<View>>
++            sTranslationBars = new java.util.WeakHashMap<>();
++
++    static void hideTranslationBar(Tab tab) {
++        var previous = sTranslationBars.remove(tab);
++        View bar = previous == null ? null : previous.get();
++        if (bar != null && bar.getParent() instanceof ViewGroup parent) parent.removeView(bar);
++    }
++
+     private static void showReadingActions(ChromeTabbedActivity browser, Tab tab,
+-            java.util.function.BooleanSupplier current) {
++            java.util.function.BooleanSupplier current, boolean model) {
++        if (!current.getAsBoolean()) return;
++        ViewGroup host = browser.findViewById(android.R.id.content);
++        View address = browser.findViewById(org.chromium.chrome.R.id.url_bar);
++        WebContents contents = tab.getWebContents();
++        if (host == null || address == null || contents == null || contents.isDestroyed()) return;
++        var frame = contents.getMainFrame();
++        String url = tab.getUrl().getSpec();
++        hideTranslationBar(tab);
+         int lang = AegisSettingsCatalog.language(browser);
++        int dp = Math.round(browser.getResources().getDisplayMetrics().density);
+         String library = new String[]{"阅读库", "Library", "閱讀庫"}[lang];
+         String read = new String[]{"阅读此页", "Read this page", "閱讀此頁"}[lang];
+-        AlertDialog actions = new AlertDialog.Builder(browser)
+-                .setPositiveButton(read, (d, which) -> {
+-                    if (!current.getAsBoolean()) return;
+-                    AegisSettingsCatalog.rememberSource(tab);
+-                    AegisSettingsCatalog.detail(browser,
+-                            "chrome-untrusted://aegis-agent/?view=reading#read-page", read);
+-                })
+-                .setNeutralButton(library, (d, which) -> {
++        String show = new String[]{"显示原文", "Show original", "顯示原文"}[lang];
++        String change = new String[]{"更换语言", "Change language", "更換語言"}[lang];
++        String close = new String[]{"收起提示", "Collapse", "收起提示"}[lang];
++        LinearLayout bar = new LinearLayout(browser);
++        bar.setGravity(android.view.Gravity.CENTER);
++        bar.setElevation(6 * dp);
++        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
++        surface.setCornerRadius(20 * dp);
++        surface.setColor(SemanticColorUtils.getSettingsBackgroundColor(browser));
++        bar.setBackground(surface);
++        java.util.function.Function<String, android.widget.TextView> button = label -> {
++            android.widget.TextView item = new android.widget.TextView(browser);
++            item.setText(label);
++            item.setGravity(android.view.Gravity.CENTER);
++            item.setMinHeight(44 * dp);
++            item.setMinWidth(44 * dp);
++            item.setPadding(12 * dp, 0, 12 * dp, 0);
++            item.setFocusable(true);
++            bar.addView(item, new LinearLayout.LayoutParams(-2, -2));
++            return item;
++        };
++        var badge = button.apply(new String[]{"译文 ▾", "Translated ▾", "譯文 ▾"}[lang]);
++        var open = button.apply(read);
++        var dismiss = button.apply("×");
++        dismiss.setContentDescription(close);
++        Runnable collapse = () -> {
++            open.setVisibility(View.GONE);
++            dismiss.setVisibility(View.GONE);
++        };
++        dismiss.setOnClickListener(v -> collapse.run());
++        Runnable readPage = () -> {
++            if (current.getAsBoolean()) AegisSettingsCatalog.readPage(browser, tab);
++        };
++        open.setOnClickListener(v -> readPage.run());
++        int world = ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL;
++        badge.setOnClickListener(v -> {
++            if (!current.getAsBoolean()) return;
++            new AlertDialog.Builder(browser).setTitle(badge.getContentDescription())
++                    .setItems(new String[]{show, read, change, library}, (dialog, which) -> {
++                        if (!current.getAsBoolean()) return;
++                        if (which == 1) {
++                            readPage.run();
++                        } else if (which == 3) {
++                            AegisSettingsCatalog.rememberSource(tab);
++                            AegisSettingsCatalog.open(browser, "reading");
++                        } else {
++                            frame.executeJavaScriptInIsolatedWorld(
++                                    "globalThis.aegisPageTranslation?.restore()", world, ignored -> {
++                                        if (!current.getAsBoolean()) return;
++                                        hideTranslationBar(tab);
++                                        if (which == 2) translatePage(browser, tab, contents, model);
++                                        else Toast.makeText(browser, new String[]{"已显示原文",
++                                                "Showing original", "已顯示原文"}[lang], Toast.LENGTH_SHORT).show();
++                                    });
++                        }
++                    }).show();
++        });
++        badge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        frame.executeJavaScriptInIsolatedWorld("globalThis.aegisPageTranslation?.language", world,
++                value -> {
+                     if (!current.getAsBoolean()) return;
+-                    AegisSettingsCatalog.rememberSource(tab);
+-                    AegisSettingsCatalog.open(browser, "reading");
+-                })
+-                .setNegativeButton(new String[]{"关闭", "Close", "關閉"}[lang], null).create();
+-        android.view.Window window = assumeNonNull(actions.getWindow());
+-        window.setGravity(android.view.Gravity.BOTTOM);
+-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+-        actions.show();
++                    String language = "\"zh-CN\"".equals(value) ? "简体中文" :
++                            "\"zh-TW\"".equals(value) ? "繁體中文" : "English";
++                    badge.setContentDescription(new String[]{"译文", "Translated", "譯文"}[lang]
++                            + " · " + language);
++                });
++        int[] anchor = new int[2];
++        int[] origin = new int[2];
++        bar.setVisibility(View.INVISIBLE);
++        host.addView(bar, new ViewGroup.LayoutParams(-2, -2));
++        sTranslationBars.put(tab, new java.lang.ref.WeakReference<>(bar));
++        bar.postDelayed(collapse, 9000);
++        // 仅计算屏幕坐标。无需监听网页脚本或定时查询页面。
++        host.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
++            @Override public boolean onPreDraw() {
++                if (bar.getParent() == null || tab.isDestroyed() || contents.isDestroyed()
++                        || contents != tab.getWebContents() || frame != contents.getMainFrame()
++                        || !url.equals(tab.getUrl().getSpec())) {
++                    host.getViewTreeObserver().removeOnPreDrawListener(this);
++                    if (bar.getParent() == host) hideTranslationBar(tab);
++                    return true;
++                }
++                var insets = host.getRootWindowInsets();
++                boolean keyboard = android.os.Build.VERSION.SDK_INT >= 30 && insets != null
++                        && insets.isVisible(android.view.WindowInsets.Type.ime());
++                boolean visible = current.getAsBoolean() && !keyboard && !address.hasFocus() && address.isShown();
++                // 选词时给原生复制工具和搜索建议让位。只读取原生选择状态，清除选择即恢复。
++                if (visible) {
++                    var selection = org.chromium.content_public.browser.SelectionPopupController
++                            .fromWebContentsNoCreate(contents);
++                    visible = selection == null
++                            || (!selection.hasSelection() && selection.getSelectedText().isEmpty());
++                }
++                if (visible) {
++                    address.getLocationOnScreen(anchor);
++                    host.getLocationOnScreen(origin);
++                    int y = anchor[1] - origin[1];
++                    boolean bottom = y > host.getHeight() / 2;
++                    visible = y >= 0 && y + address.getHeight() <= host.getHeight() + dp;
++                    bar.setY(bottom ? y - bar.getHeight() - 6 * dp : y + address.getHeight() + 6 * dp);
++                    bar.setX(Math.max(0, host.getWidth() - bar.getWidth() - 10 * dp));
++                }
++                bar.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
++                return true;
++            }
++        });
+     }
+ 
+     @NativeMethods
+@@ -455,8 +582,11 @@ public final class AegisSettings extends Fragment
+                 "chrome".equals(url.getScheme())
+                         && "aegis".equals(url.getHost())
+                         && (url.getRef().isEmpty() || "home".equals(url.getRef()));
+-        mCanGoBack.set(mDetailTitle.isEmpty() ? !url.isEmpty() && !isHome
+-                : mWebContents.getNavigationController().canGoBack());
++        if (!"chrome-untrusted://aegis-agent/?view=reading".equals(url.getSpec())) {
++            mReadingDirty = false;
++        }
++        mCanGoBack.set(mReadingDirty || (mDetailTitle.isEmpty() ? !url.isEmpty() && !isHome
++                : mWebContents.getNavigationController().canGoBack()));
+     }
+ 
+     @Override
+@@ -478,6 +608,13 @@ public final class AegisSettings extends Fragment
+                 return BackPressResult.SUCCESS;
+             }
+         }
++        // 浏览器可跳过无用户手势的历史项，不能用重复 pushState 保护批注。
++        if (mReadingDirty && !mWebContents.isDestroyed()) {
++            mWebContents.getMainFrame().executeJavaScriptInIsolatedWorld(
++                    "document.dispatchEvent(new Event('aegis-reading-back'))",
++                    ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL, null);
++            return BackPressResult.SUCCESS;
++        }
+         if (mWebContents.getNavigationController().canGoBack()) {
+             mWebContents.getNavigationController().goBack();
+         } else {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 29a7d438f3e9016b52e74ec49ad048c6667ecd67..279d24a3e38bc678a3597d97754ba842336d3a40 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -170,6 +170,24 @@ public final class AegisSettingsCatalog {
+                 });
+     }
+ 
++    public static void readPage(ChromeTabbedActivity browser, Tab tab) {
++        WebContents contents = tab.getWebContents();
++        if (contents == null || contents.isDestroyed() || tab.isOffTheRecord()) return;
++        RenderFrameHost frame = contents.getMainFrame();
++        String url = tab.getUrl().getSpec();
++        frame.executeJavaScriptInIsolatedWorld(ACTIVE,
++                ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL, result -> {
++                    if (browser.isFinishing() || browser.isDestroyed() || tab.isDestroyed()
++                            || tab != browser.getActivityTab() || tab.getWebContents() != contents
++                            || contents.isDestroyed() || contents.getMainFrame() != frame
++                            || !url.equals(tab.getUrl().getSpec())) return;
++                    rememberSource(tab);
++                    String route = "true".equals(result) ? "#read-page" : "#read-original";
++                    detail(browser, "chrome-untrusted://aegis-agent/?view=reading" + route,
++                            new String[]{"阅读此页", "Read this page", "閱讀此頁"}[language(browser)]);
++                });
++    }
++
+     /** 在当前标签操作，导航、切换标签或关闭窗口后不使用旧选择。 */
+     public static void choosePageTranslation(
+             ChromeTabbedActivity browser, Tab tab, Runnable google) {
+@@ -189,7 +207,12 @@ public final class AegisSettingsCatalog {
+             String title = new String[]{"翻译网页", "Translate page", "翻譯網頁"}[lang];
+             if ("true".equals(result)) {
+                 frame.executeJavaScriptInIsolatedWorld(
+-                        "globalThis.aegisPageTranslation?.restore()", world, null);
++                        "globalThis.aegisPageTranslation?.restore()", world, ignored -> {
++                            if (!current.getAsBoolean()) return;
++                            AegisSettings.hideTranslationBar(tab);
++                            Toast.makeText(browser, new String[]{"已显示原文", "Showing original", "已顯示原文"}[lang],
++                                    Toast.LENGTH_SHORT).show();
++                        });
+                 return;
+             }
+             String[] names = methods(lang);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index 6a19b246fa443779e1f5f5e288bdc6b4da724a17..79a4d9a1a52d34328f42bc4b9228477de465a271 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -1426,10 +1426,25 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+     private void addPageAndContent(MVCListAdapter.ModelList items, @Nullable Tab tab) {
+         int language = AegisSettingsCatalog.language(mContext);
+         items.add(groupLabel(R.id.aegis_page_heading, "当前页面", "This page", "目前頁面"));
+-        items.add(buildAegisAgentItem());
++        boolean page = tab != null && !tab.isOffTheRecord() && !isIncognitoShowing()
++                && UrlUtilities.isHttpOrHttps(tab.getUrl());
++        ListItem ask = buildAegisAgentItem();
++        if (page) ask.model.set(AppMenuItemProperties.TITLE,
++                new String[]{"问此页", "Ask about this page", "詢問此頁"}[language]);
++        items.add(ask);
+         if (shouldShowTranslateMenuItem(tab)) {
+             items.add(buildTranslateMenuItem(tab, shouldShowIconBeforeItem()));
+         }
++        if (page) {
++            PropertyModel read = AppMenuItemUtils.buildModelForStandardMenuItem(
++                    mContext, getAppMenuItemTheme(), R.id.aegis_read_page_id,
++                    R.string.menu_aegis_open_file,
++                    shouldShowIconBeforeItem() ? R.drawable.ic_reading_list_folder_24dp
++                            : Resources.ID_NULL, isMenuIconAtStart());
++            read.set(AppMenuItemProperties.TITLE,
++                    new String[]{"阅读此页", "Read this page", "閱讀此頁"}[language]);
++            items.add(new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, read));
++        }
+         if (!isSubmenusEnabled(mContext) && ShareUtils.shouldEnableShare(tab)) {
+             items.add(buildShareListItem(shouldShowIconBeforeItem()));
+         }
+diff --git a/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarView.java b/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarView.java
+index 65b124bdb93272a3c5a52df7dedc53df36d8baa8..5eac70d320c64ea4825da4bdb69b7d8df558f5e7 100644
+--- a/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarView.java
++++ b/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubToolbarView.java
+@@ -169,6 +169,7 @@ public class HubToolbarView extends LinearLayout {
+         }
+ 
+         mCachedButtonDataList = buttonDataList;
++        updateSearchBoxHint();
+     }
+ 
+     private void updatePaneSwitcherButtonData(FullButtonData buttonData, int index) {
+@@ -320,6 +321,7 @@ public class HubToolbarView extends LinearLayout {
+         mBlockTabSelectionCallback = true;
+         tab.select();
+         mBlockTabSelectionCallback = false;
++        updateSearchBoxHint();
+     }
+ 
+     void setColorMixer(HubColorMixer mixer) {
+@@ -705,7 +707,17 @@ public class HubToolbarView extends LinearLayout {
+                 isIncognito
+                         ? R.string.hub_search_empty_hint_incognito
+                         : R.string.hub_search_empty_hint;
+-        mSearchBoxTextView.setHint(getContext().getString(emptyHintRes));
++        // 底栏图标大于 99 时只显示 99+。在列表复用当前标签栈已经本地化的精确数量。
++        // 切换面板时不带入上一栈的内容，切换完成后按选中项刷新。
++        String hint = getContext().getString(emptyHintRes);
++        if (transitionIsIncognito == null) {
++            Tab selected = mPaneSwitcher.getTabAt(mPaneSwitcher.getSelectedTabPosition());
++            CharSequence count = selected == null ? null : selected.getContentDescription();
++            if (count != null && count.toString().codePoints().anyMatch(Character::isDigit)) {
++                hint += " · " + count;
++            }
++        }
++        mSearchBoxTextView.setHint(hint);
+     }
+ 
+     void setSearchBoxTransitionIsIncognito(@Nullable Boolean isIncognito) {
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index ac534a03284c45f743e0d57179999d7eab5e4653..698a537092a9b5b78b49d327c870b4b326502e02 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1022,3 +1022,11 @@ body.mobile-settings-shell {
+ .mobile-settings #model-discard::backdrop { background: rgb(0 0 0 / 38%); }
+ 
+ .mobile-settings #model-discard button { margin-inline-end: 8px; }
++
++.mobile-settings .model-footer.detect-model #model-save { display: none; }
++
++.mobile-settings .model-footer.detect-model #model-load {
++  background: var(--accent);
++  color: var(--bg);
++  font-weight: 600;
++}
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index f1fe26540a9f0ada931e126994961f22c0bebd8a..d7f417f3633bf95413c8f2984aed8651a6653ca7 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -461,6 +461,10 @@ function fillModelList(
+   const uniqueModels = Array.from(new Set(
+       models.map((name) => name.trim()).filter((name) => name.length > 0)));
+   uniqueModels.sort((left, right) => left.localeCompare(right));
++  // 只有明确、唯一的检测结果才能作为建议。已填的模型和自定义名称优先。
++  if (state === 'loaded' && uniqueModels.length === 1 && !selectedModel) {
++    selectedModel = uniqueModels[0]!;
++  }
+   const selectedModelIsListed = uniqueModels.includes(selectedModel);
+ 
+   const placeholder = document.createElement('option');
+@@ -615,7 +619,22 @@ function updateModelFormatPresentation() {
+   updateCustomModelVisibility();
+ }
+ 
++function updateModelStep() {
++  if (!questionSetup) return;
++  const save = actionButton('model-save');
++  const load = actionButton('model-load');
++  if (!save.parentElement?.classList.contains('model-footer')) return;
++  const detect = !selectedModelName() && selectField('model-select').value !== CUSTOM_MODEL_VALUE;
++  // 键盘展开时也只展示一个主要操作。选择自定义模型后仍能跳过检测直接保存。
++  save.parentElement.classList.toggle('detect-model', detect);
++  if (detect) save.before(load);
++  else getRequiredElement('model-api-key-field').after(load);
++  load.textContent = detect ? mobileText('检测连接', 'Check connection', '檢查連線') :
++      mobileText('重新检测模型', 'Reload models', '重新檢查模型');
++}
++
+ function updateModelControlAvailability() {
++  updateModelStep();
+   const available = modelControlsEnabled;
+   selectField('model-provider').disabled = !available;
+   textField('model-endpoint').disabled = !available;
+@@ -1428,6 +1447,7 @@ function bindModelControls() {
+   save.parentElement!.classList.add('model-footer');
+   save.before(cancel);
+   save.parentElement!.before(clear);
++  updateModelStep();
+   const reset = () => {
+     if (!savedForm) return;
+     pendingModelCheck = false;
+@@ -1531,12 +1551,14 @@ function bindModelControls() {
+   });
+   selectField('model-select').addEventListener('change', () => {
+     updateCustomModelVisibility();
++    updateModelStep();
+     markModelFormChanged();
+   });
+   textField('model-custom').addEventListener('input', () => {
+     markModelFormChanged();
+   });
+   actionButton('model-load').addEventListener('click', () => {
++    if (questionSetup && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+     void loadModels();
+   });
+   actionButton('model-save').addEventListener('click', () => {
+@@ -1585,6 +1607,7 @@ async function loadModels() {
+         models.length > 0                    ? 'loaded' :
+                                                'empty';
+     fillModelList(models, snapshot.modelName, state);
++    if (questionSetup) selectField('model-select').scrollIntoView({block: 'center'});
+     getRequiredElement('model-status').textContent = formatModelStatus(result);
+     renderCredentialState();
+   } catch (error) {
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 7ab688a9f7beab7494906c5bd34b5952f1f08473..47914ce48f05ea84ecd7c579cf76fc2c9130d66e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1199,3 +1199,64 @@ body.mobile-agent-shell #task-entries button {
+   cursor: pointer;
+   padding-block: 14px;
+ }
++
++body:not([data-page-translation]) .reading-original pre {
++  max-height: none;
++  overflow: visible;
++}
++
++.reading-editor :is(p, pre) {
++  margin-block: 8px;
++  line-height: 1.6;
++}
++
++.reading-editor summary {
++  padding-block: 12px;
++  cursor: pointer;
++}
++
++.reading-modes {
++  position: sticky;
++  top: 0;
++  z-index: 2;
++  display: grid;
++  grid-template-columns: repeat(3, minmax(0, 1fr));
++  gap: 4px;
++  padding-block: 6px;
++  background: Canvas;
++}
++
++.reading-modes button {
++  padding-inline: 3px;
++  min-height: 44px;
++}
++
++.reading-modes button[aria-pressed=true] {
++  background: #355898;
++  color: white;
++}
++
++.reading-passage {
++  border-block-end: 1px solid #8886;
++  padding-block: 6px;
++}
++
++.reading-passage > p + p,
++.reading-editor p small:not([hidden]) {
++  display: block;
++  opacity: .8;
++}
++
++#reading-discard {
++  border: 0;
++  padding: 20px;
++  border-radius: 16px;
++  max-width: min(80vw, 25rem);
++}
++
++#reading-discard button {
++  min-height: 44px;
++  margin-inline-end: 6px;
++}
++
++#reading-discard::backdrop { background: #0005; }
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index fac53f5481206d6500357c6c26322fd3899f0ecc..c9e7f7ff7d5017aa37b6084d60f7f5573048e5d7 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -28,7 +28,7 @@ export function initializeMobileAgentSettings(
+     const title = document.getElementById('title');
+     const subtitle = document.getElementById('subtitle');
+     if (!title || !subtitle) throw Error('缺少阅读工作区标题区域');
+-    const workspaceTitle = text('阅读工作区', 'Reading workspace', '閱讀工作區');
++    const workspaceTitle = text('阅读库', 'Reading library', '閱讀資料庫');
+     title.textContent = workspaceTitle;
+     document.title = workspaceTitle;
+     subtitle.textContent = text(
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 7122c8d9984ee8b78e9dd93bc5d76557ec6d72eb..69f3ffa5bc109b29fe2c6c390fbab40845f15be9 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -29,6 +29,10 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''):
+   result.textContent = text;
+   return result;
+ }
++function t(zh: string, en: string, tw: string) {
++  const locale = document.documentElement.lang.toLowerCase();
++  return !locale.startsWith('zh') ? en : /tw|hk|hant|mo/.test(locale) ? tw : zh;
++}
+ export function matchesReading(record: ReadingRecord, query: string): boolean {
+   // 上限为 128 条，不建立额外的明文索引。
+   return [record.title, record.url, record.text, record.note, record.quote,
+@@ -53,7 +57,39 @@ export class ReadingWorkspace {
+   private phishlangEnabled = false;
+   private packReady = false;
+   private edits = new Map<string, Record<string, string>>();
++  // 内嵌阅读窗口只保留尚未提交的编辑状态。写入阅读库仍要求用户明确点保存。
++  private dirty = new Set<string>();
++  private confirmDiscard(accept: () => void) {
++    if (!this.dirty.size) { accept(); return; }
++    if (document.getElementById('reading-discard')) return;
++    const prompt = node('dialog');
++    prompt.id = 'reading-discard';
++    const title = node('p', t('放弃尚未保存的批注和修改？', 'Discard unsaved notes and changes?',
++                              '捨棄尚未儲存的註解和變更？'));
++    title.id = 'reading-discard-title';
++    prompt.setAttribute('aria-labelledby', title.id);
++    const keep = node('button', t('继续编辑', 'Keep editing', '繼續編輯'));
++    const discard = node('button', t('放弃更改', 'Discard changes', '捨棄變更'));
++    keep.addEventListener('click', () => prompt.close());
++    discard.addEventListener('click', () => {
++      prompt.close();
++      this.dirty.clear();
++      document.title = 'AegisReadingClean';
++      accept();
++    });
++    prompt.addEventListener('close', () => prompt.remove());
++    prompt.append(title, keep, discard);
++    document.body.append(prompt);
++    prompt.showModal();
++  }
+   constructor(private proxy: BrowserProxy) {
++    if (location.search === '?view=reading') {
++      document.addEventListener('aegis-reading-back', () => {
++        const prompt = document.getElementById('reading-discard') as HTMLDialogElement|null;
++        if (prompt) { prompt.close(); return; }
++        this.confirmDiscard(() => { document.title = 'AegisReadingClosed'; });
++      });
++    }
+     element('refresh').addEventListener('click', () => void this.refresh());
+     element('search').addEventListener('input', () => this.renderRecords());
+     element('archived').addEventListener('change', () => this.renderRecords());
+@@ -90,10 +126,12 @@ export class ReadingWorkspace {
+   async refresh() {
+     // 编辑中的草稿保留；原生会重新核对选中标签。
+     const loaded = await this.run({op: 'list'});
+-    if (loaded && location.search === '?view=reading' && location.hash === '#read-page') {
++    if (loaded && location.search === '?view=reading' &&
++        ['#read-page', '#read-original'].includes(location.hash)) {
++      const compare = location.hash === '#read-page';
+       history.replaceState(null, '', location.pathname + location.search);
+       if (this.activeSource !== undefined) {
+-        await this.run({op: 'capture', tab: this.activeSource, page: 1, compare: true});
++        await this.run({op: 'capture', tab: this.activeSource, page: 1, compare});
+       }
+     } else if (loaded && this.pageTranslation && this.selected.size === 1) {
+       await this.run({op: 'capture', tab: [...this.selected][0], page: 1});
+@@ -161,9 +199,6 @@ export class ReadingWorkspace {
+     action('UseLocal', 'AegisTranslationLocal');
+   }
+   private library(active?: {id: number, title: string, url: string}) {
+-    const locale = document.documentElement.lang.toLowerCase();
+-    const t = (zh: string, en: string, tw: string) =>
+-      !locale.startsWith('zh') ? en : /tw|hk|hant|mo/.test(locale) ? tw : zh;
+     let actions = element('library-actions');
+     if (!actions) {
+       const more = node('details');
+@@ -195,6 +230,10 @@ export class ReadingWorkspace {
+ 
+   private async run(request: Record<string, unknown>): Promise<boolean> {
+     if (this.busy || this.localBusy) return false;
++    if (request['op'] === 'capture' && this.dirty.size) {
++      this.confirmDiscard(() => void this.run(request));
++      return false;
++    }
+     this.busy = true;
+     if (this.pageTranslation && request['op'] === 'capture') element('draft').replaceChildren();
+     this.updateButtons();
+@@ -234,6 +273,12 @@ export class ReadingWorkspace {
+       }
+       if (['save', 'update', 'translate_local'].includes(String(request['op']))) {
+         this.edits.delete(String(request['id']));
++        if (request['op'] !== 'translate_local' || !request['draft']) {
++          this.dirty.delete(String(request['id']));
++          if (!this.dirty.size && location.search === '?view=reading') {
++            document.title = 'AegisReadingClean';
++          }
++        }
+       }
+       if (state.minimEnabled !== undefined) this.minimEnabled = state.minimEnabled;
+       if (state.phishlangEnabled !== undefined) this.phishlangEnabled = state.phishlangEnabled;
+@@ -314,7 +359,12 @@ export class ReadingWorkspace {
+     const archived = element<HTMLInputElement>('archived').checked;
+     const matching = this.records.filter(r => r.archived === archived && matchesReading(r, query));
+     element('records').replaceChildren();
+-    if (!matching.length) element('records').append(node('p', label('Empty')));
++    if (!matching.length) {
++      const message = query.trim() ? label('Empty') : archived ?
++          t('还没有归档资料', 'Nothing archived yet', '還沒有歸檔資料') :
++          t('还没有保存的资料', 'Nothing saved yet', '還沒有儲存的資料');
++      element('records').append(node('p', message));
++    }
+     for (const record of matching.slice().reverse()) {
+       const details = node('details');
+       details.className = 'reading-entry';
+@@ -354,41 +404,98 @@ export class ReadingWorkspace {
+       original.append(node('h4', label('Original')), originalText);
+     }
+     section.append(original);
+-    if (record.translation.length) {
++    if (record.translation.length && !this.pageTranslation) {
++      // 三种视图复用同一组已确认的段落。切换时保留正在阅读的段落，不再请求翻译。
++      const switcher = node('div');
++      switcher.className = 'reading-modes';
++      const translation = node('div');
+       const pairs = node('div');
+-      pairs.className = 'reading-pairs';
+-      pairs.append(node('h4', label('Original')), node('h4', label('Translation')));
++      const sources = node('div');
++      original.replaceChildren(sources);
++      const panels = [translation, original, pairs];
++      const passages = [translation, sources, pairs];
++      const modes = [t('译文', 'Translation', '譯文'), t('原文', 'Original', '原文'),
++                     t('对照', 'Compare', '對照')];
++      let offset = 0;
+       record.paragraphs.forEach((paragraph, index) => {
+-        pairs.append(node('p', paragraph), node('p', record.translation[index] || ''));
++        const translated = record.translation[index] || '';
++        const source = node('p', paragraph);
++        const start = record.text.indexOf(paragraph, offset);
++        const first = Math.max(0, position - start);
++        const last = Math.min(paragraph.length, position + record.quote.length - start);
++        if (position >= 0 && start >= 0 && first < last) {
++          source.replaceChildren(document.createTextNode(paragraph.slice(0, first)),
++              node('mark', paragraph.slice(first, last)), document.createTextNode(paragraph.slice(last)));
++        }
++        if (start >= 0) offset = start + paragraph.length;
++        sources.append(source);
++        const line = node('p', translated);
++        const hint = node('small', paragraph);
++        hint.hidden = true;
++        line.append(hint);
++        line.addEventListener('contextmenu', () => { hint.hidden = !hint.hidden; });
++        translation.append(line);
++        const pair = node('div');
++        pair.className = 'reading-passage';
++        pair.append(node('p', translated), node('p', paragraph));
++        pairs.append(pair);
+       });
+-      const locale = document.documentElement.lang.toLowerCase();
+-      const t = (zh: string, en: string, tw: string) =>
+-          !locale.startsWith('zh') ? en : /tw|hk|hant|mo/.test(locale) ? tw : zh;
+-      const translation = node('pre', record.translation.join('\n\n'));
+-      const change = node('button');
+-      change.type = 'button';
+-      const select = (showSource: boolean) => {
+-        original.hidden = !showSource;
+-        translation.hidden = showSource;
+-        change.textContent = showSource ? t('查看译文', 'Show translation', '檢視譯文') :
+-            t('查看原文', 'Show original', '檢視原文');
++      let active = 0;
++      const select = (index: number, keepPosition: boolean) => {
++        const current = passages[active]!;
++        const top = switcher.getBoundingClientRect().bottom;
++        const first = keepPosition && switcher.getBoundingClientRect().top <= 1 ?
++            Array.from(current.children).findIndex(p => p.getBoundingClientRect().bottom > top) : -1;
++        panels.forEach((panel, n) => {
++          panel.hidden = index !== n;
++          switcher.children[n]!.setAttribute('aria-pressed', String(index === n));
++        });
++        active = index;
++        if (first >= 0) {
++          const target = passages[index]!.children[first];
++          if (target) window.scrollBy(0, target.getBoundingClientRect().top - top);
++        }
+       };
+-      change.addEventListener('click', () => select(original.hidden));
+-      select(false);
+-      const compare = node('details');
+-      compare.append(node('summary', t('逐段对照', 'Compare passages', '逐段對照')), pairs);
+-      original.before(change, translation);
+-      original.after(compare);
++      modes.forEach((title, index) => {
++        const change = node('button', title);
++        change.type = 'button';
++        change.addEventListener('click', () => select(index, true));
++        switcher.append(change);
++      });
++      // 固定切换栏只跟随正文，滚入批注区时移出视口，避免覆盖正在编辑的字段。
++      const article = node('article');
++      original.before(article);
++      article.append(switcher, translation, original, pairs);
++      select(0, false);
+     }
+     if (this.pageTranslation && (!record.text || !record.paragraphs.length)) {
+       section.append(node('p', label('TextUnavailable')));
+       return section;
+     }
++    const tools = node('details');
++    const languages = node('details');
++    const saved = node('span');
++    saved.setAttribute('role', 'status');
++    if (!this.pageTranslation) {
++      tools.append(node('summary', t('批注与归档', 'Notes and filing', '註解與歸檔')));
++      languages.append(node('summary', t('语言与翻译工具', 'Language and translation', '語言與翻譯工具')));
++      if (draft) {
++        saved.textContent = t('临时阅读 · 未保存', 'Temporary · Not saved', '暫時閱讀 · 未儲存');
++        section.prepend(saved);
++      }
++      section.append(tools);
++    }
+     const field = (name: string, value: string, limit: number) => {
+       const wrapper = node('label', label(name));
+       const input = node('textarea');
+       input.value = (draft ? undefined : this.edits.get(record.id)?.[name]) ?? value;
+-      if (!draft) input.addEventListener('input', () => {
++      input.addEventListener('input', () => {
++        if (location.search === '?view=reading') {
++          this.dirty.add(record.id);
++          document.title = 'AegisReadingDirty';
++          saved.textContent = t('更改未保存', 'Unsaved changes', '變更未儲存');
++        }
++        if (draft) return;
+         const edits = this.edits.get(record.id) || {};
+         edits[name] = input.value;
+         this.edits.set(record.id, edits);
+@@ -397,7 +504,7 @@ export class ReadingWorkspace {
+       input.rows = name === 'Note' ? 3 : 2;
+       if (draft) input.id = 'reading-draft-' + name.toLowerCase();
+       wrapper.append(input);
+-      if (!this.pageTranslation) section.append(wrapper);
++      if (!this.pageTranslation) tools.append(wrapper);
+       return input;
+     };
+     const quote = field('Quote', record.quote, 2048);
+@@ -487,12 +594,14 @@ export class ReadingWorkspace {
+         } catch (error) { status.textContent = this.localError(error); }
+         finally { this.localBusy = false; cancel.disabled = true; this.updateButtons(); }
+       });
+-      controls.append(research, results); section.append(controls);
++      controls.append(research, results); languages.append(controls);
+     }
+     const button = (name: string, action: () => void) => {
+       const result = node('button', label(name));
+       result.type = 'button'; result.addEventListener('click', action);
+-      section.append(result); return result;
++      (name === 'QuoteSelection' || name === 'Archive' || name === 'Unarchive' ? tools :
++          name === 'Translate' ? languages : section).append(result);
++      return result;
+     };
+     if (!this.pageTranslation) button('QuoteSelection', () => {
+       const selection = window.getSelection();
+@@ -506,7 +615,34 @@ export class ReadingWorkspace {
+     const save = (archived = record.archived) => this.run({
+       op: draft ? 'save' : 'update', id: record.id,
+       quote: quote.value, note: note.value, group: group.value, archived});
+-    if (!this.pageTranslation) button('Save', () => void save());
++    if (!this.pageTranslation) {
++      const commit = button('Save', () => {
++        if (this.busy || this.localBusy) return;
++        commit.disabled = true;
++        void save().then(ok => {
++          commit.disabled = false;
++          if (!ok) {
++            saved.textContent = element('status').textContent || label('Error');
++            return;
++          }
++          saved.textContent = t('已保存到阅读库 · 最近阅读', 'Saved to library · Recent',
++                                '已儲存到閱讀資料庫 · 最近閱讀');
++          commit.textContent = t('保存更改', 'Save changes', '儲存變更');
++        });
++      });
++      if (draft) {
++        commit.textContent = t('保存到阅读库', 'Save to library', '儲存到閱讀資料庫');
++        commit.className = 'primary';
++      }
++      if (record.url && record.text && record.paragraphs.length) section.append(languages);
++      if (draft && location.search === '?view=reading') {
++        const close = node('button', t('关闭', 'Close', '關閉'));
++        close.addEventListener('click', () => this.confirmDiscard(() => {
++          document.title = 'AegisReadingClosed';
++        }));
++        section.append(close);
++      }
++    }
+     if (!draft) {
+       button(record.archived ? 'Unarchive' : 'Archive', () => void save(!record.archived));
+       if (record.url && !record.archived) button('Open', () => void this.run({op: 'open', id: record.id}));
+@@ -517,7 +653,7 @@ export class ReadingWorkspace {
+       for (const [value, title] of [['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English']]) {
+         const option = node('option', title); option.value = value!; target.append(option);
+       }
+-      targetLabel.append(target); section.append(targetLabel);
++      targetLabel.append(target); (this.pageTranslation ? section : languages).append(targetLabel);
+       if (this.pageTranslation) {
+         const service = node('div');
+         service.className = 'reading-recipient';
+@@ -539,7 +675,7 @@ export class ReadingWorkspace {
+       }
+       const consent = node('label', label('Consent') + '\n' + this.destination + ' · ' + this.model);
+       const checked = node('input'); checked.type = 'checkbox'; consent.prepend(checked);
+-      section.append(consent);
++      languages.append(consent);
+       const translate = button('Translate', () => {
+         if (checked.checked && this.canTranslate) {
+           void this.run({op: 'translate', id: record.id, language: target.value,
+@@ -550,7 +686,7 @@ export class ReadingWorkspace {
+       checked.addEventListener('change', () => {
+         translate.disabled = !checked.checked || !this.canTranslate;
+       });
+-      if (!this.canTranslate) section.append(node('p', label('TranslationUnavailable')));
++      if (!this.canTranslate) languages.append(node('p', label('TranslationUnavailable')));
+     }
+     return section;
+   }
+diff --git a/chrome/browser/ui/android/bars_common/java/src/org/chromium/chrome/browser/ui/android/bars_common/TabSwitcherDrawable.java b/chrome/browser/ui/android/bars_common/java/src/org/chromium/chrome/browser/ui/android/bars_common/TabSwitcherDrawable.java
+index c58474815b7edc61dd75cf63e406428da393681d..ae42d65b8ba0b84a57d32c6ee162de7f06b05109 100644
+--- a/chrome/browser/ui/android/bars_common/java/src/org/chromium/chrome/browser/ui/android/bars_common/TabSwitcherDrawable.java
++++ b/chrome/browser/ui/android/bars_common/java/src/org/chromium/chrome/browser/ui/android/bars_common/TabSwitcherDrawable.java
+@@ -216,7 +216,7 @@ public class TabSwitcherDrawable extends TintedDrawable {
+         mTabCount = tabCount;
+         mIncognito = incognito;
+         float textSizePx = mTabCount > 9 ? mDoubleDigitTextSize : mSingleDigitTextSize;
+-        mTextPaint.setTextSize(textSizePx);
++        mTextPaint.setTextSize(mTabCount > 99 ? textSizePx * .82f : textSizePx);
+         invalidateSelf();
+ 
+         for (Observer observer : mTabSwitcherDrawableObservers) {
+@@ -228,7 +228,7 @@ public class TabSwitcherDrawable extends TintedDrawable {
+         if (mTabCount <= 0) {
+             return "";
+         } else if (mTabCount > 99) {
+-            return mIncognito ? ";)" : ":D";
++            return "99+";
+         } else {
+             return String.format(Locale.getDefault(), "%d", mTabCount);
+         }
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java
+index f94bea8aa92409fddfacdaa33694d48aad8837d2..320b0bfb42fe06e327ff2d23d80c39c9a89397e5 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/FuseboxSessionState.java
+@@ -181,7 +181,11 @@ public class FuseboxSessionState implements UserData {
+         // Hub and Tab Search always start with an empty search box (see below), so the page URL
+         // must not become their initial input either. Otherwise an empty search box would be
+         // treated as text edited by the user (crbug.com/561860973).
+-        if (OmniboxCapabilities.hasDesktopExperience(context)
++        boolean desktop = OmniboxCapabilities.hasDesktopExperience(context);
++        boolean editAddress = !desktop && UrlUtilities.isHttpOrHttps(mAutocompleteInput.getPageUrl())
++                && mAutocompleteInput.getPageClassification() != PageClassification.ANDROID_SEARCH_WIDGET
++                && mAutocompleteInput.getPageClassification() != PageClassification.ANDROID_SHORTCUTS_WIDGET;
++        if ((desktop || editAddress)
+                 && !PageClassificationUtils.isHubOrTabSearch(
+                         mAutocompleteInput.getPageClassification())
+                 && UrlBarData.shouldShowUrl(
+@@ -189,8 +193,8 @@ public class FuseboxSessionState implements UserData {
+             GURL pageUrl = mAutocompleteInput.getPageUrl();
+             String initialUserText = pageUrl.getSpec();
+             // Roughly mirror UrlFormatter#formatUrlForDisplayOmitScheme().
+-            initialUserText = UrlUtilities.stripScheme(initialUserText);
+-            if (canStripTrailingSlash(pageUrl)) {
++            if (desktop) initialUserText = UrlUtilities.stripScheme(initialUserText);
++            if (desktop && canStripTrailingSlash(pageUrl)) {
+                 initialUserText = UrlUtilities.stripTrailingSlash(initialUserText);
+             }
+             mAutocompleteInput.setPreviewMatchUrl(pageUrl);
+@@ -211,7 +215,7 @@ public class FuseboxSessionState implements UserData {
+             mAutocompleteInput
+                     .setUserText(mAutocompleteInput.getInitialUserText())
+                     .setSelection(
+-                            OmniboxCapabilities.hasDesktopExperience(context)
++                            desktop || editAddress
+                                     ? TextSelection.SELECT_ALL
+                                     : TextSelection.SELECT_END);
+         }
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+index f3db58165c1c97c75d1e3a12c37873eb874e9c46..208327674f70c68a0f351472249b3d5855a41a20 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarPositionController.java
+@@ -717,7 +717,6 @@ public class ToolbarPositionController implements OnSharedPreferenceChangeListen
+         @ControlsPosition int newControlsPosition;
+         if (ntpShowing
+                 || tabSwitcherShowing
+-                || isOmniboxFocused
+                 || isFindInPageShowing
+                 || (isPictureInPictureShowing
+                         && ChromeFeatureList.sPictureInPictureMovesToolbarAndroid.isEnabled())
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index b0fe344ed9ae4ebcc5f721160289c284c5916d04..31580846b217d7f1d665703fcb1a8afd22745604 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -119,9 +119,55 @@ constexpr char kPageText[] = R"js((id => {
+     return text.replace(boundary, match[1] + (target === 'zh-TW' ? '未滿' : '未满') +
+         age[1] + match[3] + '的');
+   };
++  // 仅在场馆导览的明确通行语境下处理逐词误译，不改变文件访问等其他意思。
++  const clarifyAccess = (source, text, target) => {
++    if (target !== 'zh-CN' && target !== 'zh-TW') return text;
++    if (/\baccessible route maps?\b/i.test(source))
++      text = text.replace(/可(?:访问|訪問|存取|进入|進入)的?(?:路线图|路線圖)/gu,
++                          target === 'zh-TW' ? '無障礙路線圖' : '无障碍路线图');
++    if (/\baccessible exits?\b/i.test(source))
++      text = text.replace(/可(?:进入|進入|访问|訪問)的?出口/gu,
++                          target === 'zh-TW' ? '無障礙出口' : '无障碍出口');
++    return text;
++  };
++  // 仅对可信的长按展示该句原文，原有选择、复制与链接菜单仍由浏览器处理。
++  let timer, popup;
++  const clear = () => {
++    clearTimeout(timer);
++    popup?.remove();
++    popup = null;
++  };
++  const showOriginal = event => {
++    if (!event.isTrusted || !active || href !== location.href || event.pointerType !== 'touch' ||
++        !event.isPrimary || event.target.closest('a,button,input,textarea,select')) return;
++    clear();
++    const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
++    const row = rows.find(item => item.node === caret?.offsetNode);
++    if (!row) return;
++    timer = setTimeout(() => {
++      if (!active || !canRead(row.node) || row.node.data !== row.translated) return;
++      popup = document.createElement('div');
++      popup.setAttribute('translate', 'no');
++      popup.setAttribute('role', 'status');
++      popup.style.cssText = 'all:initial;display:block;position:fixed;z-index:2147483647;' +
++          'left:12px;right:12px;pointer-events:none;' +
++          (event.clientY > innerHeight / 2 ? 'top:12px' : 'bottom:66px');
++      const note = document.createElement('div');
++      note.style.cssText = 'font:16px/1.5 system-ui;color:white;background:#202124;' +
++          'border-radius:12px;padding:12px;max-height:30vh;overflow:hidden;overflow-wrap:anywhere';
++      note.textContent = row.text;
++      popup.attachShadow({mode:'closed'}).append(note);
++      document.documentElement.append(popup);
++      timer = setTimeout(clear, 5000);
++    }, 380);
++  };
++  const cancel = () => { if (!popup) clearTimeout(timer); };
++  const events = ['pointermove', 'pointercancel', 'pointerup'];
+   let active = false;
++  let language = '';
+   globalThis.aegisPageTranslation = {
+     get active() { return active; },
++    get language() { return language; },
+     apply(key, values, target) {
+       if (key !== id || active || href !== location.href ||
+           !Array.isArray(values) || values.length !== rows.length ||
+@@ -129,7 +175,8 @@ constexpr char kPageText[] = R"js((id => {
+           !rows.every(r => canRead(r.node) && r.node.parentNode === r.parent &&
+               r.node.data === r.original)) return false;
+       if (target) {
+-        const clarified = values.map((t, i) => clarifyChildAge(rows[i].text, t, target));
++        const clarified = values.map((t, i) =>
++            clarifyAccess(rows[i].text, clarifyChildAge(rows[i].text, t, target), target));
+         if (bytes.encode(JSON.stringify(clarified)).length <= 65536) values = clarified;
+       }
+       for (const [i, r] of rows.entries()) {
+@@ -138,6 +185,9 @@ constexpr char kPageText[] = R"js((id => {
+         r.node.data = r.translated;
+       }
+       active = true;
++      language = target;
++      document.addEventListener('pointerdown', showOriginal, true);
++      for (const event of events) document.addEventListener(event, cancel, true);
+       return true;
+     },
+     reading() {
+@@ -154,6 +204,10 @@ constexpr char kPageText[] = R"js((id => {
+             r.node.data === r.translated && document.designMode !== 'on' &&
+             !r.parent.isContentEditable && !r.parent.closest(ignored)) r.node.data = r.original;
+       }
++      active = false;
++      document.removeEventListener('pointerdown', showOriginal, true);
++      for (const event of events) document.removeEventListener(event, cancel, true);
++      clear();
+       delete globalThis.aegisPageTranslation;
+     }
+   };
+@@ -859,8 +913,8 @@ void AegisReadingWorkspace::ApplyToPage(Callback callback) {
+   // 标识来自 NewEntry 的 UUID。数组经 JSON 编码，所有译文仅写入 Text.data。
+   const std::string command = "globalThis.aegisPageTranslation?.apply('" +
+       Field(draft_, "id") + "'," + *json +
+-      (page_model_ && Field(draft_, "language") == "zh-CN" ? ",'zh-CN')" :
+-       page_model_ && Field(draft_, "language") == "zh-TW" ? ",'zh-TW')" : ")");
++      (Field(draft_, "language") == "zh-CN" ? ",'zh-CN')" :
++       Field(draft_, "language") == "zh-TW" ? ",'zh-TW')" : ",'en')");
+   source_document_.AsRenderFrameHostIfValid()->ExecuteJavaScriptInIsolatedWorld(
+       base::UTF8ToUTF16(command),
+       base::BindOnce([](base::WeakPtr<AegisReadingWorkspace> self,
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index dfa7f128e97b7cec76e4d360764801421fe82a91..6fdd4bfb02adf8e0f651a7f61f05e05535b7b1a6 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.514";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (514)";
++inline constexpr char kProductVersion[] = "12.0.0.519";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (519)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

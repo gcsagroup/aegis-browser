@@ -227,6 +227,7 @@ struct TaskSnapshot {
 
 interface Page {
   OnPageTranslation(bool active);
+  OnAskCurrentPage(int32 tab_id);
   OnSnapshotChanged(TaskSnapshot snapshot);
 };
 

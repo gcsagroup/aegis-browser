@@ -131,6 +131,7 @@ struct ModelSettingsView: View {
     @StateObject private var connection = ModelConnection()
     @State private var filter = ""
     @State private var clearing = false
+    @State private var detectionVisible = false
     @FocusState private var editing: Bool
 
     private func field<Value: Equatable>(_ path: WritableKeyPath<ModelConfiguration, Value>) -> Binding<Value> {
@@ -170,6 +171,7 @@ struct ModelSettingsView: View {
                 } else {
                     Button("检测可用模型") { editing = false; filter = ""; connection.detect() }
                         .accessibilityIdentifier("detect-models")
+                        .onScrollVisibilityChange(threshold: 0.95) { detectionVisible = $0 }
                 }
                 if let message = connection.message {
                     Text(message).font(.callout).textSelection(.enabled).accessibilityIdentifier("model-status")
@@ -223,7 +225,18 @@ struct ModelSettingsView: View {
                 Button("保存设置") {
                     editing = false
                     if connection.save(in: settings) { onSaved?() }
-                }.disabled(connection.busy).accessibilityIdentifier("save-model")
+                }.disabled(connection.busy || connection.configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("save-model")
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                if editing {
+                    if !detectionVisible && !connection.busy {
+                        Button("检测可用模型") { editing = false; filter = ""; connection.detect() }
+                            .accessibilityIdentifier("keyboard-detect-models")
+                    }
+                    Spacer()
+                    Button("收起键盘") { editing = false }.accessibilityIdentifier("model-dismiss-keyboard")
+                }
             }
         }
         .alert(interfaceText("清除已保存的密钥"), isPresented: $clearing) {

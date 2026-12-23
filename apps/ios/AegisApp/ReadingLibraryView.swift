@@ -3,13 +3,30 @@ import BrowserKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 每个窗口单独记忆当前位置，不落盘，退出当前模式后清空。
+@MainActor final class ReadingWindowState: ObservableObject {
+    enum Shelf { case recent, annotated, archived }
+    @Published var shelf = Shelf.recent
+    @Published var query = ""
+    @Published var selected: UUID?
+    var positions = [UUID: Int]()
+
+    func clear() {
+        query = ""
+        selected = nil
+        shelf = .recent
+        positions.removeAll()
+    }
+}
+
 struct ReadingLibraryView: View {
     @EnvironmentObject private var library: ReadingLibrary
     @EnvironmentObject private var browser: BrowserSession
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    private enum Shelf { case recent, annotated, archived }
-    @State private var shelf = Shelf.recent
+    @ObservedObject var window = ReadingWindowState()
+    private typealias Shelf = ReadingWindowState.Shelf
+    private var query: String { window.query }
+    private var shelf: Shelf { window.shelf }
     @State private var draft: ReadingRecord?
     @State private var message: AegisLocalizedMessage?
     @State private var busy = false
@@ -26,7 +43,7 @@ struct ReadingLibraryView: View {
             List {
                 startReading
                 Section("已保存的资料") {
-                    Picker("已保存的资料", selection: $shelf) {
+                    Picker("已保存的资料", selection: $window.shelf) {
                         Text(interfaceText("最近阅读")).tag(Shelf.recent)
                         Text(interfaceText("批注")).tag(Shelf.annotated)
                         Text("查看归档").tag(Shelf.archived)
@@ -36,21 +53,21 @@ struct ReadingLibraryView: View {
                         .sorted { $0.updatedAt > $1.updatedAt }
                     if records.isEmpty {
                         if query.isEmpty && shelf == .recent {
-                            Label(interfaceText("保存的网页和文档会出现在这里。"), systemImage: "books.vertical")
+                            Label(interfaceText("还没有保存的资料。"), systemImage: "books.vertical")
                                 .font(.callout).foregroundStyle(.secondary)
                         } else {
                             Text("没有匹配的阅读资料。")
                         }
                     }
                     ForEach(records) { record in
-                        Button { draft = record } label: {
+                        Button { window.selected = record.id; draft = record } label: {
                             VStack(alignment: .leading) {
                                 Text(record.title).font(.headline)
                                 Text(record.sourceURL?.host ?? AegisLocalization.string("PDF 第 \(record.pdfPage ?? 1) 页"))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if !record.note.isEmpty { Text(record.note).lineLimit(2).font(.caption) }
                             }
-                        }.accessibilityIdentifier("reading-record-\(record.id.uuidString)")
+                        }.id(record.id).accessibilityIdentifier("reading-record-\(record.id.uuidString)")
                     }
                 }
                 if browser.profile == .standard {
@@ -100,13 +117,14 @@ struct ReadingLibraryView: View {
                     Button("重新读取资料库") { library.reload() }
                 }
             }
-            .searchable(text: $query, prompt: "搜索标题、正文、批注或译文")
+            .scrollPosition(id: $window.selected, anchor: .top)
+            .searchable(text: $window.query, prompt: "搜索标题、正文、批注或译文")
             .sheet(isPresented: $showsMarkdown) { MarkdownReaderView() }
             .localizedNavigationTitle("阅读库")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("reading-library-done") } }
         }
-        .fullScreenCover(item: $draft) { ReadingEditor(record: $0) }
+        .fullScreenCover(item: $draft) { ReadingEditor(record: $0, window: window) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
             do {
                 pdfSource = FilePreviewItem(try result.get())
@@ -173,10 +191,12 @@ struct ReadingLibraryView: View {
         operation = Task { @MainActor in
             defer { busy = false }
             do {
-                let snapshot = try await tab.snapshot(privateReadConfirmed: profile.isPrivate)
+                let current: ReadingRecord
+                if tab.hasPageTranslation { current = try await tab.translatedReading(privateReadConfirmed: profile.isPrivate) }
+                else { current = ReadingLibrary.fromSnapshot(try await tab.snapshot(privateReadConfirmed: profile.isPrivate)) }
                 try Task.checkCancellation()
-                guard browser.profile == profile else { throw PageSnapshotError.changed }
-                draft = ReadingLibrary.fromSnapshot(snapshot)
+                guard browser.profile == profile, browser.activeTab === tab else { throw PageSnapshotError.changed }
+                draft = current
             } catch is CancellationError { } catch { message = .error(error) }
         }
     }
@@ -269,6 +289,20 @@ struct ReadingEditor: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State var record: ReadingRecord
     var translationFirst = false
+    var window: ReadingWindowState?
+    private enum Mode { case translated, original, comparison }
+    @State private var mode = Mode.original
+    @State private var initial: ReadingRecord?
+    @State private var annotationsOpen = false
+    @State private var discarding = false
+    @State private var destinationURL: URL?
+    @State private var paragraph: Int?
+    @State private var restoredPosition = false
+    private var dirty: Bool {
+        guard let initial else { return false }
+        return record.quote != initial.quote || record.note != initial.note || record.archived != initial.archived ||
+               record.translation != initial.translation || record.translationLanguage != initial.translationLanguage
+    }
     private enum Field { case quote, note }
     @FocusState private var editing: Field?
     @State private var expectedDate: Date?
@@ -279,7 +313,6 @@ struct ReadingEditor: View {
     @State private var confirmsExport = false
     @State private var exporting = false
     @State private var language = "English"
-    @State private var showTranslated = false
     private struct TranslationPreview: Identifiable {
         let id = UUID()
         let destination: ModelSendDestination
@@ -296,72 +329,75 @@ struct ReadingEditor: View {
     var body: some View {
         let _ = localizationLocale
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(record.title).font(.title2).accessibilityIdentifier("reading-title")
-                    if let url = record.sourceURL { Text(url.absoluteString).font(.caption).textSelection(.enabled) }
-                    if let page = record.pdfPage { Text("PDF 第 \(page) 页") }
-                    if record.truncated { Text("正文超过 24,000 个字符，仅保留显示的部分。") }
-                    if translationFirst {
-                        translationControls
-                        if let message { Text(message.text).accessibilityIdentifier("reading-status") }
-                    }
-                    if sizeClass == .regular, !record.translation.isEmpty {
-                        HStack(alignment: .top, spacing: 20) { original; translated }
-                    } else if !record.translation.isEmpty {
-                        Picker("阅读", selection: $showTranslated) {
-                            Text("原文").tag(false)
-                            Text("译文").tag(true)
-                        }.pickerStyle(.segmented).accessibilityIdentifier("reading-language-switch")
-                        if showTranslated { translated } else { original }
-                    } else { original }
-                    TextField("从原文复制引文（可留空）", text: $record.quote, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).focused($editing, equals: .quote).accessibilityIdentifier("reading-quote")
-                    TextField("你的批注", text: $record.note, axis: .vertical)
-                        .lineLimit(3...8).textFieldStyle(.roundedBorder).focused($editing, equals: .note).accessibilityIdentifier("reading-note")
-                    Toggle("归档此资料", isOn: $record.archived)
-                    if !translationFirst { translationControls }
-                    Button("保存资料与批注") {
-                        if browser.profile.isPrivate { confirmsSave = true } else { save() }
-                    }.disabled(busy).buttonStyle(.borderedProminent).accessibilityIdentifier("reading-save")
-                    Button("导出阅读资料") {
-                        if browser.profile.isPrivate { confirmsExport = true } else { exporting = true }
-                    }.disabled(busy)
-                    if let url = record.sourceURL {
-                        Button("打开原文") { browser.newTab().load(url); dismiss() }
-                    }
-                    if expectedDate != nil {
-                        Button("删除此阅读资料", role: .destructive) { confirmsRemoval = true }.disabled(busy)
-                    }
-                    if record.pdfPage == nil {
-                        Text("译文由模型生成，需要核对原文。翻译和批注只有点击保存后才会保留；搜索范围仅包含已保存的资料。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("reading-translation-notice")
-                    }
-                    if !translationFirst, let message { Text(message.text).accessibilityIdentifier("reading-status") }
-                }.padding(20)
-            }.accessibilityIdentifier("reading-editor-scroll").scrollDismissesKeyboard(.interactively)
-                .localizedNavigationTitle("阅读资料")
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("完成") { cancel(); dismiss() }.accessibilityIdentifier("reading-editor-done") }
-                    ToolbarItem(placement: .topBarLeading) {
-                        if editing != nil {
-                            Button("收起键盘") { editing = nil }.accessibilityIdentifier("reading-dismiss-keyboard")
+            ScrollViewReader { reader in
+                editorContent
+                    .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.2) { visible in
+                        guard !annotationsOpen, let first = visible.min() else { return }
+                        paragraph = first
+                        guard !restoredPosition, initialized else { return }
+                        restoredPosition = true
+                        // 对照段落比单语长。目标段落已在当前首屏时保留标题，不强行把正文顶到屏幕上缘。
+                        if let saved = window?.positions[record.id], !visible.contains(saved) {
+                            reader.scrollTo(saved, anchor: .top)
                         }
                     }
+                    .onChange(of: mode) { _, _ in
+                        if !annotationsOpen, let paragraph, paragraph > 0 {
+                            reader.scrollTo(paragraph, anchor: .top)
+                        }
+                    }
+                    // 键盘改变可视高度时只定位当前输入框，避免重新定位正文把批注压在键盘下。
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                        if let editing { reader.scrollTo(editing, anchor: .center) }
+                    }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) { readingHeader }
+            .safeAreaInset(edge: .bottom, spacing: 0) { saveBar }
+            .localizedNavigationTitle("阅读资料")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("关闭") { requestClose() }.accessibilityIdentifier("reading-editor-done")
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    if editing != nil {
+                        Button("收起键盘") { editing = nil }.accessibilityIdentifier("reading-dismiss-keyboard")
+                    }
+                }
+            }
         }
         .onAppear {
             if !initialized {
+                // 同一普通网页再次进入时沿用已存记录和批注，私密阅读不关联普通资料。
+                if !browser.profile.isPrivate, record.sourceURL != nil, record.pdfPage == nil,
+                   !library.records.contains(where: { $0.id == record.id }),
+                   var saved = library.records.first(where: { $0.sourceURL == record.sourceURL && $0.text == record.text }) {
+                    if !record.translation.isEmpty {
+                        saved.translation = record.translation
+                        saved.translationLanguage = record.translationLanguage
+                    }
+                    record = saved
+                }
                 expectedDate = library.records.first { $0.id == record.id }?.updatedAt
-                showTranslated = !record.translation.isEmpty
+                initial = record
+                mode = record.translation.isEmpty ? .original : .translated
                 if ["English", "简体中文", "繁體中文"].contains(record.translationLanguage) {
                     language = record.translationLanguage
                 }
                 initialized = true
             }
         }
-        .onDisappear { cancel() }
+        .interactiveDismissDisabled(dirty)
+        .onDisappear {
+            if !browser.profile.isPrivate, expectedDate != nil {
+                window?.positions[record.id] = paragraph
+            }
+            cancel()
+        }
+        .alert(interfaceText("放弃未保存的修改？"), isPresented: $discarding) {
+            Button(interfaceText("继续编辑"), role: .cancel) { destinationURL = nil }
+            Button(interfaceText("放弃更改"), role: .destructive) { finishClose() }
+        }
         .onChange(of: scenePhase) { _, phase in if phase != .active { cancel() } }
         .onChange(of: browser.profile) { _, _ in cancel(); dismiss() }
         .alert("永久删除此阅读资料？", isPresented: $confirmsRemoval) {
@@ -414,28 +450,152 @@ struct ReadingEditor: View {
         if busy { Button("取消翻译") { cancel() } }
     }
 
-    private var original: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("原文").font(.headline)
-            if !record.truncated { SourceAgeNote(source: record.text, answer: record.translation) }
-            Text(highlighted).textSelection(.enabled).accessibilityIdentifier("reading-original")
+    private var editorContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(record.title).font(.title2).accessibilityIdentifier("reading-title")
+                if let url = record.sourceURL { Text(url.absoluteString).font(.caption).textSelection(.enabled) }
+                if let page = record.pdfPage { Text("PDF 第 \(page) 页") }
+                if record.truncated { Text("正文超过 24,000 个字符，仅保留显示的部分。") }
+                if translationFirst && record.translation.isEmpty { translationControls }
+                readingText
+                DisclosureGroup(isExpanded: $annotationsOpen) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        TextField("从原文复制引文（可留空）", text: $record.quote, axis: .vertical)
+                            .textFieldStyle(.roundedBorder).focused($editing, equals: .quote).accessibilityIdentifier("reading-quote").id(Field.quote)
+                        TextField("你的批注", text: $record.note, axis: .vertical)
+                            .lineLimit(3...8).textFieldStyle(.roundedBorder).focused($editing, equals: .note).accessibilityIdentifier("reading-note").id(Field.note)
+                        Toggle("归档此资料", isOn: $record.archived)
+                    }.padding(.top, 8)
+                } label: { Label(interfaceText("批注与归档"), systemImage: "highlighter") }
+                if !translationFirst && record.translation.isEmpty { translationControls }
+                Button("导出阅读资料") {
+                    if browser.profile.isPrivate { confirmsExport = true } else { exporting = true }
+                }.disabled(busy)
+                if let url = record.sourceURL {
+                    Button("打开原文") { requestClose(opening: url) }
+                }
+                if expectedDate != nil {
+                    Button("删除此阅读资料", role: .destructive) { confirmsRemoval = true }.disabled(busy)
+                }
+                if record.pdfPage == nil {
+                    Text("译文由模型生成，需要核对原文。翻译和批注只有点击保存后才会保留；搜索范围仅包含已保存的资料。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("reading-translation-notice")
+                }
+            }.padding(20)
+        }.accessibilityIdentifier("reading-editor-scroll").scrollDismissesKeyboard(.interactively)
+    }
+
+    private func requestClose(opening url: URL? = nil) {
+        editing = nil
+        destinationURL = url
+        if dirty { discarding = true } else { finishClose() }
+    }
+
+    private func finishClose() {
+        cancel()
+        if let destinationURL { browser.newTab().load(destinationURL) }
+        dismiss()
+    }
+
+    private var readingHeader: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if dirty {
+                    Label(interfaceText("有未保存的修改"), systemImage: "pencil.circle")
+                } else if expectedDate == nil {
+                    Text(interfaceText("临时阅读 · 未保存"))
+                } else {
+                    Label("已保存", systemImage: "checkmark.circle")
+                }
+                Spacer()
+                if !record.translation.isEmpty {
+                    Menu {
+                        Picker("翻译语言", selection: $language) {
+                            Text("English").tag("English")
+                            Text("简体中文").tag("简体中文")
+                            Text("繁體中文").tag("繁體中文")
+                        }
+                        Button(interfaceText("重新翻译"), action: prepareTranslation)
+                            .accessibilityIdentifier("reading-retranslate")
+                    } label: {
+                        Label(language, systemImage: "translate")
+                    }.disabled(busy).accessibilityIdentifier("reading-translation-language")
+                }
+            }.font(.subheadline)
+            if !record.translation.isEmpty {
+                Picker("阅读", selection: $mode) {
+                    Text("译文").tag(Mode.translated)
+                    Text("原文").tag(Mode.original)
+                    Text(interfaceText("对照")).tag(Mode.comparison)
+                }.pickerStyle(.segmented).accessibilityIdentifier("reading-language-switch")
+            }
+            if busy && !record.translation.isEmpty { Button("取消翻译") { cancel() } }
+        }.padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
+    }
+
+    private var saveBar: some View {
+        VStack(spacing: 6) {
+            if let message, !dirty || message.text != AegisLocalization.string("阅读资料已保存。") {
+                Text(message.text).font(.footnote).accessibilityIdentifier("reading-status")
+            }
+            if editing == nil {
+                Button {
+                    if browser.profile.isPrivate { confirmsSave = true } else { save() }
+                } label: {
+                    Text(expectedDate == nil ? "保存到阅读库" : "保存资料与批注").frame(maxWidth: .infinity)
+                }.disabled(busy).buttonStyle(.borderedProminent).controlSize(.large)
+                    .accessibilityIdentifier("reading-save")
+            }
+        }.padding(.horizontal, 20).padding(.vertical, 8).background(.bar)
+    }
+
+    private var readingText: some View {
+        let originals = record.text.components(separatedBy: "\n")
+        let translations = record.translation.components(separatedBy: "\n")
+        // 未对齐的整篇翻译不能按序号强行配对。
+        let paired = !record.translation.isEmpty && originals.count == translations.count
+        let source = paired ? originals : [record.text]
+        let target = paired ? translations : [record.translation]
+        return VStack(alignment: .leading, spacing: 12) {
+            if !record.truncated && mode != .translated {
+                SourceAgeNote(source: record.text, answer: record.translation)
+            }
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(source.indices, id: \.self) { index in
+                    let layout = mode == .comparison && sizeClass == .regular
+                        ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    layout {
+                        if mode != .original, !record.translation.isEmpty {
+                            Text(verbatim: target[index]).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier(index == 0 ? "reading-translation" : "reading-translation-\(index)")
+                        }
+                        if mode != .translated || record.translation.isEmpty {
+                            Text(highlighted(source[index])).textSelection(.enabled)
+                                .foregroundStyle(mode == .comparison ? .secondary : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier(index == 0 ? "reading-original" : "reading-original-\(index)")
+                        }
+                    }.id(index)
+                }
+            }.scrollTargetLayout()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private var translated: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("译文").font(.headline)
-            Text(record.translation).textSelection(.enabled).accessibilityIdentifier("reading-translation")
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private var highlighted: AttributedString {
-        var value = AttributedString(record.text)
+
+    private func highlighted(_ text: String) -> AttributedString {
+        var value = AttributedString(text)
         if !record.quote.isEmpty, let range = value.range(of: record.quote) { value[range].backgroundColor = .yellow.opacity(0.3) }
         return value
     }
+
     private func save() {
         do {
             try library.save(record, replacing: expectedDate)
             expectedDate = library.records.first { $0.id == record.id }?.updatedAt
+            initial = record
             message = .resource("阅读资料已保存。")
         } catch { message = .error(error) }
     }
@@ -465,7 +625,7 @@ struct ReadingEditor: View {
                 _ = try preview.destination.approvedKey(for: settings.model)
                 record.translation = translation
                 record.translationLanguage = target
-                showTranslated = true
+                mode = .translated
                 message = .resource("翻译完成，点击保存后保留。")
             } catch is CancellationError { } catch { if token == generation { message = .error(error) } }
         }

@@ -290,10 +290,33 @@ struct PageTranslationView: View {
         }
     }
 
+    // 仅对场馆语境中明确对应的本机误译校词。文件访问、网页可访问性及其他句子不受影响。
+    static func venueTranslation(_ text: String, source: String, traditional: Bool) -> String {
+        let english = source.lowercased()
+        guard english.contains("entrance") || english.contains("museum") || english.contains("visitor center") else { return text }
+        var corrected = text
+        if english.contains("accessible route map") {
+            for phrase in ["可访问的路线图", "可訪問的路線圖", "可存取的路線圖"] {
+                corrected = corrected.replacingOccurrences(of: phrase, with: traditional ? "無障礙路線圖" : "无障碍路线图")
+            }
+        }
+        if english.contains("accessible exits") {
+            for phrase in ["可进入的出口", "可進入的出口", "可访问的出口", "可訪問的出口"] {
+                corrected = corrected.replacingOccurrences(of: phrase, with: traditional ? "無障礙出口" : "无障碍出口")
+            }
+        }
+        return corrected
+    }
+
     private func apply(_ translations: [String], to tab: BrowserTab) async throws {
         try Task.checkCancellation()
         guard browser.activeTab === tab else { throw PageSnapshotError.changed }
-        let validated = try ReadingTranslation.validatedSegments(translations, count: preview.page.segments.count)
+        var validated = try ReadingTranslation.validatedSegments(translations, count: preview.page.segments.count)
+        if method == .local && language != .english {
+            for i in validated.indices {
+                validated[i] = Self.venueTranslation(validated[i], source: preview.page.segments[i], traditional: language == .traditional)
+            }
+        }
         try await tab.checkPageTranslation(preview.page, applying: validated, language: language.rawValue)
         dismiss()
     }

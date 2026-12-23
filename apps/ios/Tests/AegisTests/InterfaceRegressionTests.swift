@@ -230,6 +230,55 @@ final class InterfaceRegressionTests: XCTestCase {
         XCTAssertTrue(connection.dirty)
     }
 
+    func testAdmissionChecksAgeAndMapWithoutApplyingAdultPriceToAChild() throws {
+        let source = """
+        Tickets cost $23.75 per adult. Children under 12 enter free.
+        Visitors aged 12 and under receive a free pocket map.
+        """
+        let question = "Can a visitor aged 12 enter free and get a free map Cite both rules in Chinese"
+        let review = try XCTUnwrap(AdmissionEvidence.read(source: source, question: question))
+        XCTAssertEqual(review.age, 12)
+        XCTAssertEqual(review.canCollectMap, true)
+        let original = """
+        不能免费入场，但可以拿到免费地图。
+
+        依据原文：
+        1）“Children under 12 enter free.”——即未满12岁免费入场；12岁不属于“未满12岁”，所以要买票，票价为“Tickets cost $23.75 per adult.”中的23.75美元（该句只提到成人票价，未说明12岁游客适用的其他票价类别）。
+        2）“Visitors aged 12 and under receive a free pocket map.”——即12岁及以下可获免费口袋地图；12岁包含在内，因此可以领取。
+        """
+        XCTAssertTrue(review.unverifiedPrice(in: original))
+        XCTAssertTrue(review.unverifiedPrice(in: "要购票，票价为23.75美元。"))
+        XCTAssertFalse(review.unverifiedPrice(in: "12 岁票价未说明。成人票价为 23.75 美元。"))
+        XCTAssertFalse(review.unverifiedPrice(in: "Tickets cost $23.75 per adult."))
+        XCTAssertFalse(review.unverifiedPrice(in: """
+        总价为 23.75 美元。
+
+        依据原文：“Tickets cost $23.75 per adult. Children under 12 enter free.”
+
+        成人 23.75 美元；11 岁属于“未满 12 岁”，免费入场，故合计 23.75 美元。
+        """))
+        XCTAssertNil(AdmissionEvidence.read(source: source, question: "一位成人和 11 岁的孩子合计多少钱？"))
+        XCTAssertNil(AdmissionEvidence.read(source: source, question: "11 岁可以领地图吗？"))
+        XCTAssertNil(AdmissionEvidence.read(source: source + " Children pay $8.", question: question))
+        XCTAssertNil(AdmissionEvidence.read(source: source + " Except on Mondays.", question: question))
+        XCTAssertNil(AdmissionEvidence.read(source: source.replacingOccurrences(of: "under 12", with: "12 and under"), question: question))
+        let alternate = source.replacingOccurrences(of: "aged 12 and under", with: "aged under 12")
+        XCTAssertEqual(AdmissionEvidence.read(source: alternate, question: question)?.canCollectMap, false)
+    }
+
+    func testAccessibleVenueTermsStayScoped() {
+        XCTAssertEqual(PageTranslationView.venueTranslation("请在入口索取可访问的路线图。",
+            source: "Ask at the entrance for an audio guide or an accessible route map.", traditional: false),
+            "请在入口索取无障碍路线图。")
+        XCTAssertEqual(PageTranslationView.venueTranslation("入口地图标出可进入的出口。",
+            source: "A map at the main entrance shows the lifts, restrooms and accessible exits.", traditional: false),
+            "入口地图标出无障碍出口。")
+        XCTAssertEqual(PageTranslationView.venueTranslation("文件可访问。", source: "This file is accessible.",
+            traditional: false), "文件可访问。")
+        XCTAssertEqual(PageTranslationView.venueTranslation("可访问的路线图", source: "An accessible route map file.",
+            traditional: false), "可访问的路线图")
+    }
+
     func testAgeNoteRequiresMatchingUnambiguousSource() {
         let source = "Tickets cost $18.50 per adult. Children under 12 enter free."
         let answer = "原文 under 12。12 岁以下儿童免票，11 岁符合，刚满 12 岁和 13 岁不符合。"
@@ -394,6 +443,8 @@ final class InterfaceRegressionTests: XCTestCase {
         XCTAssertTrue(messages.first?["content"]?.contains("N and under") == true)
         XCTAssertTrue(messages.first?["content"]?.contains("不符合免票条件不代表适用成人票价") == true)
         model.dismissConsent()
+        XCTAssertEqual(model.status, PageAssistantModel.draftStatus)
+        XCTAssertTrue(model.awaitingConfirmation)
         model.send()
         XCTAssertEqual(count, 0)
         XCTAssertEqual(model.goal, "第一个问题 user@example.com")

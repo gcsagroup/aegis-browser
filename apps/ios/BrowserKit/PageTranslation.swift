@@ -45,6 +45,7 @@ public struct PageTranslation: Sendable {
         for (const row of rows) {
             if (intact(row) && row.node.data === row.translated) row.node.data = row.original;
         }
+        delete globalThis.originalAt;
         delete globalThis.readTranslation;
         delete globalThis.restorePage;
         removeEventListener('pagehide', restore);
@@ -62,6 +63,15 @@ public struct PageTranslation: Sendable {
         });
         delete globalThis.pageDraft;
         // 与恢复原文共用文档生命周期。页面变化后，不再把旧译文交给阅读器。
+        globalThis.originalAt = (x, y) => {
+            if (location.href !== expectedURL || sensitive()) return null;
+            const v = visualViewport;
+            const range = document.caretRangeFromPoint(x * (v?.width || innerWidth) + (v?.offsetLeft || 0),
+                                                       y * (v?.height || innerHeight) + (v?.offsetTop || 0));
+            const row = rows.find(({node}) => node === range?.startContainer);
+            if (!row || !intact(row) || row.node.data !== row.translated || row.parent.closest('a,button')) return null;
+            return row.original.trim();
+        };
         globalThis.readTranslation = () => {
             if (location.href !== expectedURL || sensitive() ||
                 rows.some(row => !intact(row) || row.node.data !== row.translated)) return null;
@@ -105,7 +115,22 @@ extension BrowserTab {
             in: nil, contentWorld: PageTranslation.world)
         guard result as? Bool == true, webViewGeneration == page.generation, navigationEpoch == page.epoch,
               !isDisposed, url == page.url else { throw PageSnapshotError.changed }
-        if translations != nil { hasPageTranslation = true }
+        if translations != nil {
+            pageTranslationLanguage = language
+            hasPageTranslation = true
+        }
+    }
+
+    /// 长按只在当前文档的隔离脚本环境中找原句，不读取表单，不重新翻译。
+    public func originalTranslation(at fraction: CGPoint) async -> String? {
+        guard hasPageTranslation, !isDisposed, isResident, !isLoading, protectionIncident == nil, let url,
+              webView.url == url else { return nil }
+        let epoch = navigationEpoch, generation = webViewGeneration
+        let result = try? await webView.callAsyncJavaScript("return globalThis.originalAt?.(x,y);",
+            arguments: ["x": fraction.x, "y": fraction.y], in: nil, contentWorld: PageTranslation.world)
+        guard !Task.isCancelled, hasPageTranslation, !isDisposed, isResident, !isLoading, protectionIncident == nil,
+              self.url == url, epoch == navigationEpoch, generation == webViewGeneration else { return nil }
+        return result as? String
     }
 
     public func translatedReading(privateReadConfirmed: Bool = false) async throws -> ReadingRecord {

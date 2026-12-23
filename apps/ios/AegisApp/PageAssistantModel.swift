@@ -5,6 +5,67 @@ import Combine
 import CryptoKit
 import SwiftUI
 
+/// 只检查单页中独立、肯定的票务条款。地图赠送和免票是两种资格，不能互相推导。
+struct AdmissionEvidence: Equatable {
+    let age: Int
+    let adultPrice: String
+    let entrySentence: String
+    let mapSentence: String?
+    let canCollectMap: Bool?
+
+    static func read(source: String, question: String) -> Self? {
+        guard !question.contains(#/(?i)\b(?:total|altogether|combined|family|adults?)\b|合计|总价|总共|成人|大人/#),
+              !source.contains(#/(?i)\b(?:except|unless|only|excluding|restrictions?|not valid|not applicable)\b|\d+\s*(?:[-–—]|through|to)\s*\d+/#)
+        else { return nil }
+        let ages = question.matches(of: #/(?i)(?:\baged?\s+(\d{1,2})\b|(\d+)\s*(?:岁|歲|[- ]years?[- ]old\b))/#)
+        let numbers = Set(ages.compactMap { $0.1 ?? $0.2 })
+        let prices = source.matches(of: #/[$€£¥]\s*\d+(?:[.,]\d+)?|(?i:\b(?:USD|EUR|GBP)\s*\d+|\d+\s*(?:USD|EUR|GBP)\b)/#)
+        guard numbers.count == 1, let number = numbers.first, let age = Int(number), age < 18,
+              prices.count == 1,
+              let adult = source.firstMatch(of: #/(?i)\btickets? costs? ([$€£¥]\s*\d+(?:[.,]\d+)?) per adult\b/#),
+              let entry = source.firstMatch(of: #/(?i)(?:^|[.!?\n])\s*children (?:under (\d+)|(\d+) and under) enter free[.](?=\s|$)/#),
+              let limit = Int(entry.1 ?? entry.2 ?? ""),
+              entry.1 == nil ? age > limit : age >= limit else { return nil }
+        let map = source.firstMatch(of: #/(?i)(?:^|[.!?\n])\s*visitors aged (?:under (\d+)|(\d+) and under) receive a free (?:pocket )?map[.](?=\s|$)/#)
+        // 只在来源能完整解释这项请求时给出结论，其他条件保留原答与原文对照。
+        if question.contains(#/(?i)\bmap\b|地图|地圖/#) && map == nil { return nil }
+        var other = source.replacingCharacters(in: entry.range, with: " ")
+        if let map { other = other.replacingOccurrences(of: String(map.0).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)), with: "") }
+        guard !other.contains(#/(?i)\b(?:under|over|aged?|children|youth|students?|teenagers?|minors?|discounts?)\b|\d+[- ]years?/#) else { return nil }
+        let eligible = map.flatMap { rule -> Bool? in
+            guard let threshold = Int(rule.1 ?? rule.2 ?? "") else { return nil }
+            return rule.1 == nil ? age <= threshold : age < threshold
+        }
+        let trim = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        return Self(age: age, adultPrice: String(adult.0),
+                    entrySentence: String(entry.0).trimmingCharacters(in: trim),
+                    mapSentence: map.map { String($0.0).trimmingCharacters(in: trim) }, canCollectMap: eligible)
+    }
+
+    func unverifiedPrice(in answer: String) -> Bool {
+        let claim = answer.replacingOccurrences(of: adultPrice, with: "", options: .caseInsensitive)
+        // “成人票价为 …”和家庭合计不是询问年龄的个人应付金额。
+        let statements = claim.components(separatedBy: CharacterSet(charactersIn: "。！；，\n;,"))
+        return statements.contains { text in
+            guard !text.contains(#/(?i)总价|合计|总计|\btotal\b/#) else { return false }
+            if text.contains(#/(?i)按成人(?:票)?价|(?:需|要|应)买成人票|(?:pays?|charged) (?:the )?adult (?:fare|price)/#) { return true }
+            let withoutAdult = text.replacingOccurrences(of: #"(?i)(?:每位)?成人(?:门票|票价|价格|票|价)|(?:per )?adult (?:ticket|price|fare)"#, with: "", options: .regularExpression)
+            return withoutAdult.contains(#/(?i)(?:票价|门票|支付|应付|需付|需花|pays?|charged|ticket costs?|fare is|price is)[为為是约需：:\s“”「」中的.$€£¥]{0,14}\d+(?:[.,]\d+)?/#)
+        }
+    }
+
+    var summary: String {
+        var parts = [interfaceText("\(age) 岁不符合免票条件。")]
+        if let canCollectMap { parts.append(canCollectMap ? interfaceText("可以领取免费地图。") : interfaceText("不符合免费地图领取条件。")) }
+        parts.append(interfaceText("该年龄票价未说明。"))
+        return parts.joined(separator: " ")
+    }
+
+    var evidence: String {
+        ([adultPrice, entrySentence, mapSentence].compactMap { $0 }).joined(separator: "\n")
+    }
+}
+
 /// 在发送确认与提交之间，服务地址、模型和凭据都必须仍然一致。
 struct ModelSendDestination {
     let configuration: ModelConfiguration
@@ -73,7 +134,7 @@ final class PageAssistantModel: ObservableObject {
     }
     // 只有本次已读完、仍绑定原页面的资料才处于待确认。发送前不落盘，也不创建历史记录。
     var awaitingConfirmation: Bool {
-        !busy && error == nil && !snapshots.isEmpty && output.isEmpty && status == "等待确认发送"
+        !busy && error == nil && !snapshots.isEmpty && output.isEmpty && (status == "等待确认发送" || status == Self.draftStatus)
             && sourcesMatch(identities) && lifetime.isCurrent(lifetime.generation)
     }
 
@@ -116,6 +177,10 @@ final class PageAssistantModel: ObservableObject {
     private(set) var resultGoal = ""
     // 仅供继续提问时在屏幕上对照，不加入下一次授权或请求。
     @Published private(set) var previousAnswer = ""
+    @Published private(set) var priceWarning: AdmissionEvidence?
+    var displayAnswer: String { priceWarning?.summary ?? output }
+
+    static let draftStatus = LocalizedStringResource("草稿 · 未发送", table: "Interface")
     let lifetime: AssistantOperationLifetime
     private weak var browser: BrowserSession?
     private weak var settings: BrowserSettings?
@@ -224,7 +289,7 @@ final class PageAssistantModel: ObservableObject {
 
     func beginQuestion(keepingSources: Bool) {
         guard outputComplete, !busy else { return }
-        let answer = output
+        let answer = displayAnswer
         let sourceIDs = Set(snapshots.map(\.id))
         revoke(clearSources: true)
         selected = keepingSources ? sourceIDs : []
@@ -274,7 +339,7 @@ final class PageAssistantModel: ObservableObject {
                     revokeIfCurrent(token)
                     return
                 }
-                snapshots = values; identities = captured; busy = false; status = "等待确认发送"
+                snapshots = values; identities = captured; busy = false; status = Self.draftStatus
                 lifetime.operation = nil
                 observeDocuments(captured)
                 if thenPreview { requestConsent() }
@@ -305,9 +370,14 @@ final class PageAssistantModel: ObservableObject {
             return
         }
         error = nil
+        status = "等待确认发送"
         consent = proposal
     }
-    func dismissConsent() { consent = nil }
+    func dismissConsent() {
+        guard consent != nil else { return }
+        consent = nil
+        status = Self.draftStatus
+    }
 
     private func valid(_ consent: Consent) -> Bool {
         guard let browser, let settings, !browser.isWindowClosed, browser.profile == consent.profile,
@@ -336,6 +406,9 @@ final class PageAssistantModel: ObservableObject {
         busy = true; error = nil; output = ""; outputComplete = false; status = "正在连接模型服务"
         previousAnswer = ""
         resultGoal = approved.goal
+        priceWarning = nil
+        let admission = approved.sources.count == 1 && !approved.sources[0].truncated
+            ? AdmissionEvidence.read(source: approved.sources[0].text, question: approved.goal) : nil
         lifetime.operation = Task { @MainActor [weak self] in
             guard let self else { return }
             // Consent can be revoked between the confirm tap and the task's first turn.
@@ -353,13 +426,16 @@ final class PageAssistantModel: ObservableObject {
                 let text = try await stream(approved.configuration, key, approved.goal, sourceTexts, AegisLocalization.current.dialect) { [weak self] partial in
                     guard let self, self.streamingGeneration == token,
                           self.active(token, profile: approved.profile, lifetimeToken: approved.lifetime), self.valid(approved) else { return }
-                    self.output = partial; self.status = "正在生成回答"
+                    // 核对票价前不将未经证实的金额作为流式结论先展示。
+                    if admission == nil { self.output = partial }
+                    self.status = "正在生成回答"
                 }
                 // Seal before publishing or persisting a terminal state. Generation
                 // validity alone also permits a completed result to remain saveable.
                 sealStream(token)
                 guard active(token, profile: approved.profile, lifetimeToken: approved.lifetime), valid(approved) else { revokeIfCurrent(token); return }
                 if let recordID { try tasks.finish(recordID, state: .completed) }
+                if let admission, admission.unverifiedPrice(in: text) { priceWarning = admission }
                 output = text; outputComplete = true; busy = false; status = "已完成"; lifetime.operation = nil
             } catch {
                 sealStream(token)
@@ -384,7 +460,7 @@ final class PageAssistantModel: ObservableObject {
         if busy { outputComplete = false; status = "已暂停，可重新运行" }
         busy = false
         if clearSources {
-            previousAnswer = ""; resultGoal = ""
+            priceWarning = nil; previousAnswer = ""; resultGoal = ""
             skipped = [:]; snapshots = []; identities = []; output = ""; outputComplete = false; error = nil
             documentObservers.removeAll()
             if !wasBusy { status = "准备中" }
@@ -392,7 +468,10 @@ final class PageAssistantModel: ObservableObject {
     }
 
     var report: String {
-        output + "\n\n" + snapshots.enumerated().map { "[\($0.offset + 1)] \($0.element.title)\n\($0.element.url.absoluteString)\n\($0.element.capturedAt.formatted())" }.joined(separator: "\n\n")
+        let answer = priceWarning.map {
+            [$0.summary, $0.evidence, interfaceText("原文未证实"), interfaceText("模型原答"), output].joined(separator: "\n\n")
+        } ?? output
+        return answer + "\n\n" + snapshots.enumerated().map { "[\($0.offset + 1)] \($0.element.title)\n\($0.element.url.absoluteString)\n\($0.element.capturedAt.formatted())" }.joined(separator: "\n\n")
     }
     func saveResult() {
         guard outputComplete, sourcesMatch(identities), let browser, let tasks else { return }

@@ -31,9 +31,14 @@ struct TabSwitcher: View {
                         HStack {
                             Label(browser.selectedGroupName, systemImage: "folder")
                             Spacer()
+                            Text(verbatim: browser.displayedTabs.count.formatted())
+                                .monospacedDigit().fixedSize()
                             Image(systemName: "chevron.down")
                         }.frame(maxWidth: .infinity).contentShape(Rectangle())
-                    }.buttonStyle(.borderless).accessibilityIdentifier("tab-group-selector")
+                    }.buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: browser.selectedGroupName))
+                        .accessibilityValue(AegisLocalization.string("标签 \(browser.displayedTabs.count)"))
+                        .accessibilityIdentifier("tab-group-selector")
                     if browser.profile.isPrivate {
                         Text("私密标签组仅保留在当前窗口内存中，关闭窗口或退出 App 后不会恢复。")
                             .font(.footnote).foregroundStyle(.secondary)

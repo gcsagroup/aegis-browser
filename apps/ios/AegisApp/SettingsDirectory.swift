@@ -180,9 +180,11 @@ private struct SettingsDraftGuard: ViewModifier {
             .toolbar {
                 if dirty {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") {
-                            if editing?.wrappedValue == true { editing?.wrappedValue = false }
-                            else { leaving = true }
+                        if let editing {
+                            Button(interfaceText("返回")) { editing.wrappedValue = false; leaving = true }
+                                .accessibilityIdentifier("model-back")
+                        } else {
+                            Button("取消") { leaving = true }
                         }
                     }
                 }

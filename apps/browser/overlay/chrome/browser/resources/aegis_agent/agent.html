@@ -31,6 +31,11 @@
           </div>
           <p id="question-source" role="status"></p>
           <button id="question-choose" type="button" hidden></button>
+          <div id="question-choices" hidden></div>
+          <details id="question-history" hidden>
+            <summary id="question-previous"></summary>
+            <div id="question-reference" tabindex="0" dir="auto"></div>
+          </details>
           <label id="question-label" for="question-input"></label>
           <textarea id="question-input" rows="4" maxlength="4096"></textarea>
           <div id="question-suggestions"></div>
@@ -41,6 +46,10 @@
           <p id="question-asked" dir="auto" hidden></p>
           <div id="question-body" tabindex="0" dir="auto"></div>
           <button id="question-expand" type="button" hidden></button>
+          <details id="question-original" hidden>
+            <summary id="question-disclosure"></summary>
+            <div id="question-raw" tabindex="0" dir="auto"></div>
+          </details>
           <details id="question-evidence" hidden>
             <summary id="question-citation"></summary>
             <div id="question-excerpt" tabindex="0" dir="auto"></div>
@@ -89,6 +98,7 @@
         <div id="reading-tabs" class="research-sources"></div>
         <details id="reading-manage" open>
           <summary id="reading-tools"></summary>
+          <button id="reading-new-tab" type="button"></button>
           <p class="help">$i18n{readingHelp}</p>
           <p class="help">$i18n{readingSelection}</p>
         <label for="reading-group">$i18n{readingGroup}</label>

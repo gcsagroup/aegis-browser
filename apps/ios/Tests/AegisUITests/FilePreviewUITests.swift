@@ -40,6 +40,7 @@ import XCTest
         XCTAssertTrue(original.label.contains("Local excerpt 2"))
         XCTAssertFalse(app.buttons["reading-translate"].exists)
         XCTAssertFalse(app.staticTexts["reading-translation-notice"].exists)
+        app.buttons["批注与归档"].firstMatch.tap()
         let note = app.textFields["reading-note"].exists ? app.textFields["reading-note"] : app.textViews["reading-note"]
         note.tap()
         note.typeText("PDF note")

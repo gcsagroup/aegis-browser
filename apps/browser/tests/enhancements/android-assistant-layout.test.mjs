@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {runInContext} from 'node:vm';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {JSDOM} from 'jsdom';
 import ts from 'typescript';
 import {patchedResources} from './patch-resources.mjs';
@@ -24,7 +28,7 @@ test('Android 助手只提取可读正文，排除编辑区、按钮和禁用内
   t.after(() => w.close());
   w.Element.prototype.checkVisibility = () => true;
   const code = files.get(sheet).split('private static final String EXCERPT =')[1]
-      .split('private static final class Question')[0];
+      .split(/;\r?\n/, 1)[0];
   const script = [...code.matchAll(/"(?:[^"\\]|\\.)*"/g)].map(x => JSON.parse(x[0])).join('');
   const extract = () => runInContext(script, dom.getInternalVMContext(), {filename: sheet});
   assert.equal(extract(), '博物馆\n周二开馆');
@@ -108,6 +112,19 @@ test('Android 从提问进入配置，未保存的服务地址可继续编辑或
       dom.getInternalVMContext());
   const find = id => w.document.getElementById('model-' + id);
   assert.equal(find('custom').value, '');
+  assert.equal(find('load').closest('.model-footer'), find('save').parentElement);
+  const fill = (list, saved) => runInContext(
+      'fillModelList(' + JSON.stringify(list) + ',' + JSON.stringify(saved) +
+      ', "loaded"); updateModelStep();', dom.getInternalVMContext());
+  fill(['only', 'only'], '');
+  assert.equal(find('select').value, 'only');
+  assert.equal(find('load').closest('.model-footer'), null);
+  fill(['only'], 'mine');
+  assert.equal(find('custom').value, 'mine');
+  fill(['a', 'b'], '');
+  assert.equal(find('select').value, '');
+  fill([], '');
+  assert.equal(find('load').closest('.model-footer'), find('save').parentElement);
   assert.equal(find('save').textContent, '保存并返回提问');
   find('endpoint').value = 'https://draft.invalid/v1';
   find('endpoint').dispatchEvent(new w.Event('input'));
@@ -145,4 +162,88 @@ test('Android 翻译后阅读此页仅采集一次当前来源，刷新阅读库
   r.library();
   await r.refresh();
   assert.deepEqual(calls, ['list:', 'capture:7', 'list:']);
+});
+
+test('Android 本地回放票价争议，区分免费界限、地图和成人价，保留可查的模型回答', t => {
+  const source = files.get(sheet);
+  const start = source.indexOf('private static final class TicketEvidence');
+  const end = source.indexOf('private static final class Question', start);
+  assert.ok(start > 0 && end > start);
+  assert.match(source, /原文未证实 · 该年龄票价未说明/);
+  assert.match(source, /查看模型原答/);
+  const java = spawnSync('java', ['--version'], {encoding: 'utf8'});
+  if (java.status !== 0) return t.skip('当前环境没有安装 Java，需在 Android 构建环境运行');
+  const dir = mkdtempSync(join(tmpdir(), 'aegis-ticket-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'Check.java');
+  const check = source.slice(start, end).replaceAll('@Nullable ', '');
+  writeFileSync(file, 'class Check {\n' + check + String.raw`
+  public static void main(String[] args) {
+    String source = "Tickets cost $23.75 per adult. Children under 12 enter free.\n"
+        + "Visitors aged 12 and under receive a free pocket map.";
+    String question = "Can a visitor aged 12 enter free and get a free map?";
+    String answer = "不能免费入场，但可以拿到免费地图。12岁不属于未满12岁，所以要买票，票价为"
+        + "“Tickets cost $23.75 per adult.”中的23.75美元（该句只提到成人票价，未说明其他票价类别）。";
+    var result = TicketEvidence.check(question, source, answer);
+    if (result == null || result.age != 12 || !result.freeMap) throw new AssertionError();
+    if (TicketEvidence.check(question, source + " Ages 12-15: $11.", answer) != null ||
+        TicketEvidence.check(question, source, "成人票价为23.75美元。该年龄价格未说明。") != null ||
+        TicketEvidence.check("一位成人和11岁儿童合计票价", source, "票价为23.75美元。") != null ||
+        TicketEvidence.check(question, source.replace("under 12", "12 and under"), answer) != null)
+        throw new AssertionError();
+  }
+}`);
+  const result = spawnSync('java', [file], {encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Android 临时阅读批注可取消退出，只主动保存一次，空库与搜索无匹配分开', async t => {
+  const dom = new JSDOM(files.get(html), {url: 'https://local.test/?view=reading',
+    runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  w.document.documentElement.lang = 'zh-CN';
+  w.LocalAiClient = class { cancel() {} };
+  w.loadTimeData = {getString: key => key};
+  w.HTMLDialogElement.prototype.showModal = function() { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function() { this.dispatchEvent(new w.Event('close')); };
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  const code = files.get(reader).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
+  const script = ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+  const Reader = runInContext(script + '\nReadingWorkspace;', dom.getInternalVMContext());
+  const calls = [];
+  const record = {id: 'record1', title: '博物馆', kind: 'web', url: 'https://example.invalid/',
+    text: 'Open', paragraphs: ['Open'], translation: ['开放'], archived: false, note: '', quote: ''};
+  const r = new Reader({handler: {readingCommand: async cmd => {
+    const {op, note} = JSON.parse(cmd);
+    calls.push(op);
+    const state = op === 'save' ? {records: [{...record, note}]} : {draft: record};
+    return {result: JSON.stringify(state)};
+  }}});
+  const find = id => w.document.getElementById('reading-' + id);
+  r.renderRecords();
+  assert.match(find('records').textContent, /还没有保存/);
+  find('search').value = '不存在';
+  r.renderRecords();
+  assert.equal(find('records').textContent, 'readingEmpty');
+  find('search').value = '';
+  assert.equal(await r.run({op: 'capture'}), true);
+  const note = find('draft-note');
+  note.value = '需要地图';
+  note.dispatchEvent(new w.Event('input'));
+  assert.equal(w.document.title, 'AegisReadingDirty');
+  w.document.dispatchEvent(new w.Event('aegis-reading-back'));
+  assert.ok(find('discard').open);
+  w.document.dispatchEvent(new w.Event('aegis-reading-back'));
+  assert.equal(find('discard'), null);
+  w.document.dispatchEvent(new w.Event('aegis-reading-back'));
+  find('discard').querySelector('button').click();
+  assert.equal(note.value, '需要地图');
+  const save = find('draft').querySelector('button.primary');
+  save.click();
+  save.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['capture', 'save']);
+  assert.equal(find('records').querySelectorAll('.reading-entry').length, 1);
+  assert.match(find('draft').textContent, /已保存到阅读库/);
 });

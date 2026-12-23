@@ -11,6 +11,7 @@
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #if BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/question_panel.h"
 #include "chrome/browser/ui/side_panel/side_panel_registry.h"
 #endif
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
@@ -23,6 +24,7 @@
 namespace aegis {
 
 inline constexpr int kTranslateInReading = 40315;
+inline constexpr int kReadCurrentPage = 40317;
 inline constexpr char kPageTranslationPref[] = "aegis.page_translation_method";
 
 inline bool CanTranslateInReading(content::WebContents* contents) {
@@ -36,11 +38,15 @@ inline bool CanTranslateInReading(content::WebContents* contents) {
 }
 
 // 菜单只授权当前文档一次。侧栏已经打开时立即通知，冷启动时由 ShowUI 消费。
+enum class PageAction { kAsk, kTranslate, kRead };
+
 struct ReadingTranslationRequest final : base::SupportsUserData::Data {
-  explicit ReadingTranslationRequest(content::WebContents* contents)
-      : document(contents->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
+  explicit ReadingTranslationRequest(content::WebContents* contents, PageAction action)
+      : action(action),
+        document(contents->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
         url(contents->GetLastCommittedURL()),
         expires(base::TimeTicks::Now() + base::Seconds(30)) {}
+  const PageAction action;
   content::WeakDocumentPtr document;
   GURL url;
   base::TimeTicks expires;
@@ -52,7 +58,7 @@ inline auto& PageTranslationRequests() {
   return *requests;
 }
 
-inline void TranslateInReading(content::WebContents* contents) {
+inline void OpenPageAction(content::WebContents* contents, PageAction action) {
   if (!CanTranslateInReading(contents)) return;
   auto* tab = tabs::TabInterface::MaybeGetFromContents(contents);
   if (!tab || !tab->IsActivated()) return;
@@ -61,7 +67,8 @@ inline void TranslateInReading(content::WebContents* contents) {
   // 已译页面先提供还原。未翻译时再由侧栏选中默认方式。
   if (auto* panel = SidePanelUI::From(browser)) {
 #if BUILDFLAG(IS_WIN)
-    constexpr auto entry = SidePanelEntryId::kAegisReading;
+    const auto entry = action == PageAction::kAsk ? AssistantEntry()
+                                                 : SidePanelEntryId::kAegisReading;
     auto* registry = SidePanelRegistry::From(browser);
     if (!registry || !registry->GetEntryForKey(SidePanelEntryKey(entry))) {
       return;
@@ -70,10 +77,14 @@ inline void TranslateInReading(content::WebContents* contents) {
     constexpr auto entry = SidePanelEntryId::kAegisAgent;
 #endif
     contents->SetUserData(&PageTranslationRequests(),
-                          std::make_unique<ReadingTranslationRequest>(contents));
+                          std::make_unique<ReadingTranslationRequest>(contents, action));
     panel->Show(entry);
     PageTranslationRequests().Notify(browser);
   }
+}
+
+inline void TranslateInReading(content::WebContents* contents) {
+  OpenPageAction(contents, PageAction::kTranslate);
 }
 
 }  // namespace aegis

@@ -1357,11 +1357,23 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
   LogMenuMetrics(command_id);
 
   switch (command_id) {
+    case IDC_SHOW_AEGIS_AGENT: {
+      auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
+      if (IsCommandIdEnabled(command_id) && aegis::CanTranslateInReading(contents)) {
+        aegis::OpenPageAction(contents, aegis::PageAction::kAsk);
+      } else {
+        chrome::ExecuteCommand(browser_, command_id);
+      }
+      break;
+    }
+    case aegis::kReadCurrentPage:
     case aegis::kTranslateInReading:
       // 菜单操作与网页右键共用入口，执行前再次核对活动标签和阅读权限。
       if (IsCommandIdEnabled(command_id)) {
-        aegis::TranslateInReading(
-            browser_->GetTabStripModel()->GetActiveWebContents());
+        aegis::OpenPageAction(
+            browser_->GetTabStripModel()->GetActiveWebContents(),
+            command_id == aegis::kReadCurrentPage ? aegis::PageAction::kRead
+                                                   : aegis::PageAction::kTranslate);
       }
       break;
     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
@@ -2140,6 +2152,7 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
   }
 
   switch (command_id) {
+    case aegis::kReadCurrentPage:
     case aegis::kTranslateInReading:
       return chrome::IsCommandEnabled(browser_, IDC_AEGIS_MARKDOWN) &&
              aegis::CanTranslateInReading(
@@ -2280,8 +2293,18 @@ void AppMenuModel::Build() {
 
   if (aegis::features::IsAgentPanelEnabled() &&
       IsAegisProfileSupported(browser_->GetProfile())) {
-    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
-                                     IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
+    if (aegis::CanTranslateInReading(
+            browser_->GetTabStripModel()->GetActiveWebContents())) {
+      AddItemWithIcon(
+          IDC_SHOW_AEGIS_AGENT,
+          menu_locale == "zh-TW" ? u"詢問此頁"
+          : menu_locale.starts_with("zh") ? u"问此页" : u"Ask about this page",
+          ui::ImageModel::FromVectorIcon(omnibox::kSparkIcon, ui::kColorMenuIcon,
+                                         ui::SimpleMenuModel::kDefaultIconSize));
+    } else {
+      AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
+                                       IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
+    }
   }
 
   if (aegis::CanTranslateInReading(
@@ -2293,6 +2316,14 @@ void AppMenuModel::Build() {
         ui::ImageModel::FromVectorIcon(omnibox::kTranslateIcon,
                                        ui::kColorMenuIcon,
                                        ui::SimpleMenuModel::kDefaultIconSize));
+    AddItemWithIcon(
+        aegis::kReadCurrentPage,
+        menu_locale == "zh-TW" ? u"閱讀此頁"
+        : menu_locale.starts_with("zh") ? u"阅读此页" : u"Read this page",
+        ui::ImageModel::FromVectorIcon(
+            features::IsRoundedIconsEnabled() ? kMenuBookIcon
+                                               : kMenuBookChromeRefreshOldIcon,
+            ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
   }
 
   AddItemWithStringIdAndVectorIcon(
@@ -2515,9 +2546,9 @@ void AppMenuModel::Build() {
   }
 
   AddSeparator(ui::NORMAL_SEPARATOR);
-  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器設定"
-           : menu_locale.starts_with("zh") ? u"浏览器设置"
-                                            : u"Browser settings");
+  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器"
+           : menu_locale.starts_with("zh") ? u"浏览器"
+                                            : u"Browser");
 
 #if !BUILDFLAG(IS_CHROMEOS)
   sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(

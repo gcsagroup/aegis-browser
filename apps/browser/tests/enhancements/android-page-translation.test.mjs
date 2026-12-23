@@ -138,6 +138,9 @@ test('Android 在原页消除单一儿童年龄歧义，兼顾简繁，保留金
   ]) assert.equal(translated(source, text), text, source);
   assert.equal(translated(article, output, 'en'), output);
   assert.equal(translated(article, output, null), output);
+  assert.equal(translated('Accessible route map and accessible exits',
+      '可访问的路线图和可进入的出口'), '无障碍路线图和无障碍出口');
+  assert.equal(translated('Accessible file', '可访问的文件'), '可访问的文件');
   // 原结果在 64 KiB 边缘时仍保留模型输出，不因措辞修正而扩大上限。
   const long = output + 'x'.repeat(65536 - Buffer.byteLength(JSON.stringify([output])));
   assert.equal(translated(article, long) === long, true);
@@ -174,17 +177,25 @@ test('Android 阅读时可切回原文再看译文，保留引文和批注，不
   const record = {id: 'id1', kind: 'web', url: 'https://example.invalid/', title: '活动',
     text: 'Open', paragraphs: ['Open'], note: '', quote: 'Open', group: '', translation: ['开放']};
   draft.append(workspace.editor(record, true));
-  const change = draft.querySelector('button');
+  const [translated, source, compare] = draft.querySelectorAll('.reading-modes button');
   const note = draft.querySelector('#reading-draft-note');
   note.value = '下次再看';
-  assert.equal(change.textContent, '查看原文');
-  assert.equal(draft.querySelector('pre:not([hidden])').textContent, '开放');
-  change.click();
-  assert.equal(change.textContent, '查看译文');
+  assert.equal(translated.textContent, '译文');
+  assert.equal(translated.getAttribute('aria-pressed'), 'true');
+  assert.equal(draft.querySelector('.reading-passage').parentElement.hidden, true);
+  assert.equal(note.closest('details').open, false);
+  source.click();
+  assert.equal(source.getAttribute('aria-pressed'), 'true');
   assert.equal(draft.querySelector('.reading-original').hidden, false);
   assert.equal(draft.querySelector('mark').textContent, 'Open');
-  change.click();
+  compare.click();
   assert.equal(draft.querySelector('.reading-original').hidden, true);
+  assert.equal(draft.querySelector('.reading-passage').parentElement.hidden, false);
+  assert.equal(draft.querySelector('.reading-passage').textContent, '开放Open');
+  translated.click();
+  assert.equal(draft.querySelector('.reading-passage').parentElement.hidden, true);
+  assert.match(draft.textContent, /临时阅读 · 未保存/);
+  assert.equal(draft.querySelector('.primary').textContent, '保存到阅读库');
   assert.equal(note.value, '下次再看');
   assert.deepEqual(sent, []);
 });

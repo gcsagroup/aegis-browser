@@ -833,7 +833,7 @@ final class AegisUITests: XCTestCase {
         let read = app.buttons["read-pages"]
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         read.tap()
-        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["草稿 · 未发送"].waitForExistence(timeout: 8))
         app.buttons["assistant-history"].tap()
         let revoke = app.buttons["assistant-pending-revoke"]
         XCTAssertTrue(scrollUntilVisible(revoke, in: app))
@@ -856,7 +856,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["analyze-pages"].exists)
         read.tap()
-        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["草稿 · 未发送"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["confirm-model-send"].exists)
         attachScreenshot("撤销后重新读取仍需确认", app)
     }
@@ -886,7 +886,7 @@ final class AegisUITests: XCTestCase {
         app.buttons["read-pages"].tap()
         XCTAssertTrue(app.buttons["assistant-edit"].waitForExistence(timeout: 8))
         app.buttons["assistant-edit"].tap()
-        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["草稿 · 未发送"].waitForExistence(timeout: 8))
         app.buttons["assistant-history"].tap()
         let pending = app.buttons["assistant-pending-return"]
         XCTAssertTrue(pending.waitForExistence(timeout: 5))
@@ -1859,7 +1859,7 @@ final class AegisUITests: XCTestCase {
 
     private func browserButtonPredicate(_ identifier: String) -> NSPredicate {
         let labels = ["reading-library-button": ["打开阅读库", "阅读库"], "open-browser-settings": ["设置"],
-                      "agent-button": ["AI 助手"], "data-button": ["资料"], "downloads-button": ["下载"],
+                      "agent-button": ["AI 助手", "问此页"], "data-button": ["资料", "书签与历史"], "downloads-button": ["下载"],
                       "profile-menu": ["普通", "私密"], "page-actions": ["页面操作"], "translate-page": ["翻译网页"],
                       "restore-page-translation": ["显示原文"], "toggle-bookmark": ["添加收藏", "移除收藏"]]
         guard let labels = labels[identifier] else { return NSPredicate(format: "identifier == %@", identifier) }
@@ -2268,6 +2268,8 @@ extension AegisUITests {
         tapBrowserButton("reading-library-button", in: app)
         app.buttons["reading-capture-page"].tap()
         XCTAssertTrue(app.staticTexts["reading-original"].waitForExistence(timeout: 8))
+        let annotations = app.buttons["批注与归档"].firstMatch
+        XCTAssertTrue(scrollReadingControl(annotations, in: app)); annotations.tap()
         let quote = app.textFields["reading-quote"].exists ? app.textFields["reading-quote"] : app.textViews["reading-quote"]
         XCTAssertTrue(scrollReadingControl(quote, in: app)); quote.tap(); quote.typeText("12 公顷")
         if app.keyboards.firstMatch.exists { app.buttons["reading-dismiss-keyboard"].tap() }
@@ -2286,9 +2288,10 @@ extension AegisUITests {
         XCTAssertTrue(scrollPortableControl(confirm, in: app)); confirm.tap()
         XCTAssertTrue(app.staticTexts["reading-translation"].waitForExistence(timeout: 15))
         if UIDevice.current.userInterfaceIdiom == .pad {
+            app.segmentedControls["reading-language-switch"].buttons["对照"].tap()
             let originalFrame = app.staticTexts["reading-original"].frame
             let translationFrame = app.staticTexts["reading-translation"].frame
-            XCTAssertLessThanOrEqual(originalFrame.maxX, translationFrame.minX)
+            XCTAssertLessThanOrEqual(translationFrame.maxX, originalFrame.minX)
             XCTAssertEqual(originalFrame.minY, translationFrame.minY, accuracy: 5)
         } else {
             XCTAssertFalse(app.staticTexts["reading-original"].exists)
@@ -2307,6 +2310,8 @@ extension AegisUITests {
         XCTAssertTrue(record.waitForExistence(timeout: 5)); record.tap()
         XCTAssertTrue(app.staticTexts["reading-translation"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["reading-translation"].label.contains("12 hectares"))
+        let annotationPanel = app.buttons["批注与归档"].firstMatch
+        XCTAssertTrue(scrollReadingControl(annotationPanel, in: app)); annotationPanel.tap()
         let archive = app.switches["归档此资料"]
         XCTAssertTrue(scrollReadingControl(archive, in: app)); tapPortableSwitch(archive)
         XCTAssertEqual(archive.value as? String, "1")
