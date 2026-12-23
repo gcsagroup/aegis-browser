@@ -1116,7 +1116,7 @@ void AegisReadingWorkspace::Question(const std::string& request,
           : "用提问语言直接回答问题。没有附带网页，不假设能访问浏览器或执行操作。",
       input, base::BindOnce(
           [](base::WeakPtr<AegisReadingWorkspace> self, Callback done,
-             bool ok, std::string error, std::string output) {
+             bool ok, std::string /*error*/, std::string output) {
             if (!self) return;
             if (!ok || output.empty() || !base::IsStringUTF8(output) ||
                 output.size() > 2 * kMaxText ||

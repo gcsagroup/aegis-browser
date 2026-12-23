@@ -268,7 +268,9 @@ function initializeQuestions(separate = false) {
   function paint() {
     const draft = stage === 'draft';
     const waiting = stage === 'reading' || stage === 'sending' || stage === 'source';
-    const ready = snapshot?.agentEnabled && snapshot.modelConfigured && !configure;
+    const modelName = snapshot?.agentEnabled && snapshot.modelConfigured && !configure ?
+        snapshot.modelName : null;
+    const ready = modelName !== null;
     element('question-editor').hidden = !draft && stage !== 'source';
     plain.setAttribute('aria-pressed', String(!sourceId && stage !== 'source'));
     page.setAttribute('aria-pressed', String(!!sourceId || stage === 'source'));
@@ -281,11 +283,11 @@ function initializeQuestions(separate = false) {
     if (draft) {
       recipient.textContent = !ready ?
           t('可先起草，不会自动发送。', 'Draft now. Nothing sends automatically.', '可先起草，不會自動傳送。') :
-          snapshot!.modelName + ' · ' + (sourceId ?
+          modelName + ' · ' + (sourceId ?
               t('问题和预览正文', 'Question and previewed text', '問題和預覽正文') :
               t('仅问题', 'Question only', '只含問題'));
     }
-    action.disabled = waiting || (draft && !!ready && !input.value.trim());
+    action.disabled = waiting || (draft && ready && !input.value.trim());
     action.textContent = stage === 'review' ? t('确认发送', 'Confirm and send', '確認傳送') :
         stage === 'answer' ? t('继续提问', 'Ask another question', '繼續提問') :
         stage === 'sending' ? t('正在回答…', 'Waiting for reply…', '正在回答…') :
@@ -369,7 +371,7 @@ function initializeQuestions(separate = false) {
     }
   }
 
-  plain.onclick = () => reset();
+  plain.onclick = () => { reset(); };
   page.onclick = () => { reset(); void request('source'); };
   input.oninput = () => { notice.textContent = ''; paint(); };
   back.onclick = () => {
@@ -443,7 +445,8 @@ function initializeQuestions(separate = false) {
         }
       }
       if (!task || taskMode) this.suspend();
-      element('title').closest('header')!.hidden = !task;
+      const header = element('title').closest('header');
+      if (header) header.hidden = !task;
       view.hidden = !task || taskMode;
       advanced.hidden = !task;
       advanced.textContent = taskMode ? t('返回问答', 'Back to questions', '返回問答') :

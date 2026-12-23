@@ -78,7 +78,7 @@ function clarifyChildAge(source: string, text: string): string {
   const age = source.match(/(?:^|[.!?]\s+)(?:children|kids)\s+under\s+([1-9]\d?)(?=\s+(?:enter|travel|ride|stay|pay|receive|get|visit|eat|can|may|are)\b)/i);
   if (!age || /\b(?:no|not|never|unless|except|without|exclude\w*|only|or|nor|between)\b|n['’]t\b/i.test(source) ||
       /[不未禁非除無无限]|以下含|及以下/.test(text)) return text;
-  const numbers = source.replace(/[$£€¥]\s*\d+(?:[.,]\d+)?/g, '').match(/\d+/g);
+  const numbers = source.replace(/[$£€¥]\s*\d+[.,]\d+|[$£€¥]\s*\d+/g, '').match(/\d+/g);
   if (numbers?.length !== 1 || numbers[0] !== age[1] ||
       text.match(/[岁歲]/g)?.length !== 1) return text;
   const boundary = /(^|[。！？；，]\s*)([1-9]\d?)\s*岁\s*以下的?(?=儿童|孩子|孩童|小童)/u;
@@ -244,7 +244,7 @@ export class ReadingWorkspace {
           progress => { this.localProgress(status, progress); });
       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
       result.push(...batch.translations.map((text, index) =>
-          direction === 'en-zh' ? clarifyChildAge(paragraphs[index] ?? '', text) : text));
+          direction === 'en-zh' ? clarifyChildAge(paragraphs.at(index) ?? '', text) : text));
     }
     return result;
   }
@@ -268,7 +268,7 @@ export class ReadingWorkspace {
             '已關閉翻譯，模型服務可能已收到請求。'));
         message.setAttribute('role', 'status');
         document.querySelector('main')?.prepend(message);
-        window.setTimeout(() => message.remove(), 6500);
+        window.setTimeout(() => { message.remove(); }, 6500);
       }
     };
     const heading = node('div');

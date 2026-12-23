@@ -414,6 +414,8 @@ const fare = 'Tickets cost $18.50 per adult. Children under 12 enter free.';
 const ambiguous = '每张成人票价为18.50美元。 12岁以下儿童免费入场。';
 const childAgeCases = [
   [fare, ambiguous, '每张成人票价为18.50美元。 未满12岁的儿童免费入场。'],
+  ['Tickets cost £8. Kids under 6 enter free.', '票价8英镑。6岁以下儿童免费。', '票价8英镑。未满6岁的儿童免费。'],
+  ['Tickets cost € 8,50. Kids under 6 enter free.', '票价8.50欧元。6岁以下儿童免费。', '票价8.50欧元。未满6岁的儿童免费。'],
   ['Kids under 8 travel free.', '8 岁以下的孩子免费。', '未满8岁的孩子免费。'],
   ['No children under 12 may enter.', ambiguous],
   ['Children under 12 may not enter.', ambiguous],

@@ -1,6 +1,7 @@
 // Copyright 2026 GCSA
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {runInContext} from 'node:vm';
 import {JSDOM} from 'jsdom';
 import ts from 'typescript';
 import {patchedResources} from './patch-resources.mjs';
@@ -20,10 +21,10 @@ function open(t) {
   t.after(() => w.close());
   w.loadTimeData = {getString: key => key, getStringF: (key, n) => key + n};
   const code = files.get(editor).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
-  w.eval(ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText +
-    '\nglobalThis.Reader = ReadingWorkspace;');
+  const script = ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+  const Reader = runInContext(script + '\nReadingWorkspace;', dom.getInternalVMContext(), {filename: editor});
   const sent = [];
-  const workspace = Object.assign(Object.create(w.Reader.prototype), {
+  const workspace = Object.assign(Object.create(Reader.prototype), {
     run: command => sent.push(command), canTranslate: true, edits: new Map(),
     model: 'local', destination: 'http://127.0.0.1:8080/v1',
   });
@@ -101,7 +102,7 @@ test('Android 在原页消除单一儿童年龄歧义，兼顾简繁，保留金
   w.TextEncoder = TextEncoder;
   w.Element.prototype.checkVisibility = () => true;
   const code = files.get(core).split('kPageText[] = R"js(')[1].split(')js";')[0];
-  const capture = w.eval(code);
+  const capture = runInContext(code, dom.getInternalVMContext(), {filename: core});
   const p = w.document.querySelector('p');
   function translated(source, output, language = 'zh-CN') {
     p.textContent = source;

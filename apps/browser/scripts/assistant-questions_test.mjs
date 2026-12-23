@@ -2,20 +2,20 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {join} from 'node:path';
 import vm from 'node:vm';
 import {JSDOM} from 'jsdom';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const ts = createRequire(root + 'packages/core/package.json')('typescript');
-const base = root + 'apps/browser/overlay/chrome/browser/resources/aegis_agent/';
-const source = readFileSync(base + 'agent.ts', 'utf8');
+const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
+const base = join(import.meta.dirname, '../overlay/chrome/browser/resources/aegis_agent');
+const source = readFileSync(join(base, 'agent.ts'), 'utf8');
 const block = source.slice(source.indexOf('function initializeQuestions('),
                            source.indexOf('function renderView()'));
 const bundle = ts.transpileModule(block, {
   compilerOptions: {target: ts.ScriptTarget.ES2022},
 }).outputText;
-const {document, Event} = new JSDOM(readFileSync(base + 'agent.html', 'utf8')).window;
+const {document, Event} = new JSDOM(readFileSync(join(base, 'agent.html'), 'utf8')).window;
+const untrustedTitle = document.createTextNode('<img src=x>');
 const el = id => document.getElementById('question-' + id);
 const snapshot = {
   agentEnabled: true, modelConfigured: true, modelName: '测试模型',
@@ -36,7 +36,7 @@ const handler = {
     calls.push(cmd);
     const reply = data => ({result: JSON.stringify(data)});
     if (cmd.op === 'source') return reply({
-      source: '文档', title: '<img src=x>', host: 'example.com',
+      source: '文档', title: untrustedTitle.data, host: 'example.com',
     });
     if (cmd.op === 'preview') return reply({
       id: '单次令牌', question: cmd.question, text: cmd.source ? '测试正文' : '',
@@ -70,7 +70,7 @@ assert.deepEqual(calls, [{op: 'preview', question: '只发送这个问题', sour
 assert.equal(el('body').textContent, '只发送这个问题');
 await click('back');
 await click('page');
-assert.match(el('source').textContent, /example.com/);
+assert.equal(el('source').textContent, untrustedTitle.data + '\nexample.com');
 assert.equal(el('source').querySelector('img'), null);
 await click('action');
 assert.match(el('body').textContent, /测试正文/);
