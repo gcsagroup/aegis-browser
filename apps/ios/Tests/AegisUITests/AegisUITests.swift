@@ -3199,7 +3199,8 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
                    last["classification"] as? String != "BROWSER_START_PAGE",
                    (last["visible_text_characters"] as? Int ?? 0) > 30 { break }
             } else {
-                last = ["classification": "NO_WEBVIEW"]
+                // 原生起始页会隐藏底层网页，不能把它记成浏览器没有加载视图。
+                last = ["classification": app.buttons["start-search"].exists ? "BROWSER_START_PAGE" : "NO_WEBVIEW"]
                 stable = 0; previous = ""
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
@@ -3234,7 +3235,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
            ["password", "email", "sign up", "密码", "注册"].contains(where: text.contains), !detected.contains("LOGIN") {
             detected.append("LOGIN")
         }
-        let startPage = text.contains("安心浏览，清楚掌控") && (text.contains("Aegis") || text.contains("网页摘要与研究"))
+        let startPage = text.contains("安心浏览，清楚掌控") && (text.contains("aegis") || text.contains("网页摘要与研究"))
         let classification = startPage ? "BROWSER_START_PAGE" : detected.first.map { $0 + "_REQUIRES_MANUAL_REVIEW" } ??
             (text.count < 30 ? "BLANK_OR_INSUFFICIENT_CONTENT" : "CONTENT_PRESENT_NEEDS_VISUAL_REVIEW")
         return ["classification": classification, "signals": detected, "visible_text_characters": text.count,
