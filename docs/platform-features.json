@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-20",
+  "updated": "2026-12-23",
   "platforms": [
     "macOS",
     "Windows",
@@ -6489,6 +6489,144 @@
           "source": [
             "apps/browser/overlay/chrome/common/aegis/features.cc",
             "apps/browser/overlay/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "desktop-page-translation",
+      "name": {
+        "zh-CN": "桌面网页翻译入口与原文恢复",
+        "en": "Desktop page translation and original text restoration",
+        "zh-TW": "桌面網頁翻譯入口與原文還原"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "普通网页的右键菜单只显示一个翻译入口，内部页面不显示。译文在原标签页显示，可还原原文。",
+            "en": "The context menu offers a single translation command on regular pages and hides it on internal pages. Readers can restore the original text in the same tab.",
+            "zh-TW": "一般網頁的右鍵選單只顯示一個翻譯入口，內部頁面不顯示。譯文在原分頁顯示，可還原原文。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc",
+            "apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc",
+            "apps/browser/scripts/reading-workspace_test.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "普通网页的右键菜单只显示一个翻译入口，内部页面不显示。译文在原标签页显示，可还原原文。",
+            "en": "The context menu offers a single translation command on regular pages and hides it on internal pages. Readers can restore the original text in the same tab.",
+            "zh-TW": "一般網頁的右鍵選單只顯示一個翻譯入口，內部頁面不顯示。譯文在原分頁顯示，可還原原文。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc",
+            "apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc",
+            "apps/browser/scripts/reading-workspace_test.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "Android 从网页菜单进入翻译，桌面右键菜单测试不适用。",
+            "en": "Android uses the page menu. Desktop context menu tests do not apply.",
+            "zh-TW": "Android 從網頁選單進入翻譯，桌面右鍵選單測試不適用。"
+          },
+          "source": [
+            "apps/browser/patches-android/0518-android-page-translation-methods.patch",
+            "apps/browser/tests/enhancements/android-interface.test.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "iOS 通过 WebKit 和原生菜单翻译网页，单独验证原文恢复和默认方式。",
+            "en": "iOS uses WebKit and native menus. Its tests cover restoring the original text and remembering the default method.",
+            "zh-TW": "iOS 透過 WebKit 和原生選單翻譯網頁，單獨驗證原文還原和預設方式。"
+          },
+          "source": [
+            "apps/ios/AegisApp/PageTranslationView.swift",
+            "apps/ios/Tests/AegisUITests/AegisUITests.swift"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "android-page-translation",
+      "name": {
+        "zh-CN": "Android 网页翻译偏好与发送确认",
+        "en": "Android page translation preferences and consent",
+        "zh-TW": "Android 網頁翻譯偏好與傳送確認"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "桌面端单独验证原网页翻译。Android 的菜单与偏好迁移检查仅用于移动安装包。",
+            "en": "Desktop browsers have separate page translation checks. The Android menu and preference migration tests apply only to the APK.",
+            "zh-TW": "桌面端單獨驗證原網頁翻譯。Android 的選單與偏好移轉檢查僅用於行動安裝套件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc",
+            "apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc",
+            "apps/browser/scripts/reading-workspace_test.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "桌面端单独验证原网页翻译。Android 的菜单与偏好迁移检查仅用于移动安装包。",
+            "en": "Desktop browsers have separate page translation checks. The Android menu and preference migration tests apply only to the APK.",
+            "zh-TW": "桌面端單獨驗證原網頁翻譯。Android 的選單與偏好移轉檢查僅用於行動安裝套件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc",
+            "apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc",
+            "apps/browser/scripts/reading-workspace_test.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "网页菜单和设置提供本机、AI 和 Google 翻译。单次选择保留默认方式，模型服务须经确认。",
+            "en": "The page menu and settings offer on-device, AI and Google translation. A one-time choice preserves the default. Sending text to a model requires confirmation.",
+            "zh-TW": "網頁選單和設定提供本機、AI 和 Google 翻譯。單次選擇會保留預設方式，使用模型服務須經確認。"
+          },
+          "source": [
+            "apps/browser/patches-android/0518-android-page-translation-methods.patch",
+            "apps/browser/tests/enhancements/android-interface.test.mjs"
+          ],
+          "validation": "emulator",
+          "evidence": [
+            "docs/audit/android-page-translation-2026-12-23.zh-CN.md"
+          ]
+        },
+        "iOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "iOS 通过 WebKit 和原生菜单翻译网页，单独验证原文恢复和默认方式。",
+            "en": "iOS uses WebKit and native menus. Its tests cover restoring the original text and remembering the default method.",
+            "zh-TW": "iOS 透過 WebKit 和原生選單翻譯網頁，單獨驗證原文還原和預設方式。"
+          },
+          "source": [
+            "apps/ios/AegisApp/PageTranslationView.swift",
+            "apps/ios/Tests/AegisUITests/AegisUITests.swift"
           ],
           "validation": "not-run",
           "evidence": []
