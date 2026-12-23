@@ -1,6 +1,6 @@
-From 0c993f0df48b6c994009cc4a05576d0c814a5b73 Mon Sep 17 00:00:00 2001
+From d38b1d6108d6b2632e524ca2a174770e8c4f6de8 Mon Sep 17 00:00:00 2001
 From: GCSA Aegis <builds@users.noreply.github.com>
-Date: Wed, 23 Dec 2026 23:32:35 +0800
+Date: Wed, 23 Dec 2026 23:42:41 +0800
 Subject: [PATCH] =?UTF-8?q?=E6=A0=B8=E5=AF=B9=E5=B9=B4=E9=BE=84=E7=A5=A8?=
  =?UTF-8?q?=E4=BB=B7=EF=BC=8C=E7=BB=9F=E4=B8=80=E6=9D=A5=E6=BA=90=E9=80=89?=
  =?UTF-8?q?=E6=8B=A9=E3=80=81=E9=98=85=E8=AF=BB=E5=BA=93=E5=92=8C=E8=AF=91?=
@@ -17,7 +17,7 @@ Content-Transfer-Encoding: 8bit
  .../resources/aegis/mobile_settings.ts        |   2 +-
  .../browser/resources/aegis_agent/agent.css   |  29 ++++
  .../browser/resources/aegis_agent/agent.html  |  10 ++
- chrome/browser/resources/aegis_agent/agent.ts | 129 ++++++++++++++++--
+ chrome/browser/resources/aegis_agent/agent.ts | 130 ++++++++++++++++--
  .../resources/aegis_agent/mobile_settings.ts  |   4 +-
  .../aegis_agent/reading_workspace.ts          |  93 ++++++++++---
  chrome/browser/ui/toolbar/app_menu_model.cc   |  45 +++++-
@@ -27,7 +27,7 @@ Content-Transfer-Encoding: 8bit
  .../ui/webui/aegis_agent/reading_workspace.cc |  63 ++++++++-
  .../ui/webui/aegis_agent/reading_workspace.h  |   3 +-
  .../ui/webui/help/aegis_github_update.h       |   6 +-
- 17 files changed, 371 insertions(+), 54 deletions(-)
+ 17 files changed, 372 insertions(+), 54 deletions(-)
 
 diff --git a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
 index 0c0c176802790d983e31f2321b39d518d84adb6b..98c9d112ec52028d9e10a262fb8a033ff333a55d 100644
@@ -239,7 +239,7 @@ index fc56911b4194373bcea54f6a61a7ef1b32b16e8c..2e9eb5afd4c113b6e717afc189972bfb
            <p class="help">$i18n{readingSelection}</p>
          <label for="reading-group">$i18n{readingGroup}</label>
 diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
-index 93a5ea9540944d13444d6d745ca305bbe0fe4686..f83079b27438acb863188de965953156276f9f4d 100644
+index 93a5ea9540944d13444d6d745ca305bbe0fe4686..85fc66bdc2499114b1084bcdfacccc18caf6f4ba 100644
 --- a/chrome/browser/resources/aegis_agent/agent.ts
 +++ b/chrome/browser/resources/aegis_agent/agent.ts
 @@ -238,7 +238,16 @@ function initializeQuestions(separate = false) {
@@ -418,7 +418,7 @@ index 93a5ea9540944d13444d6d745ca305bbe0fe4686..f83079b27438acb863188de965953156
          }
          stamp = next;
          // 网页主动唤起时只预选来源并展示草稿，正文仍需用户主动预览。
-@@ -497,6 +570,42 @@ function initializeQuestions(separate = false) {
+@@ -497,6 +570,43 @@ function initializeQuestions(separate = false) {
    };
  }
  
@@ -429,14 +429,15 @@ index 93a5ea9540944d13444d6d745ca305bbe0fe4686..f83079b27438acb863188de965953156
 +      /\badults?\b|成人|大人/i.test(question)) return '';
 +  const boundary = source.match(/(?:children|kids)\s+under\s+(\d{1,2})\s+enter\s+free\b|未[满滿]\s*(\d{1,2})\s*[岁歲](?:的)?(?:儿童|兒童)?(?:免票|免费入场|免費入場)/i);
 +  if (question.match(/\baged?\s+\d{1,2}\b|\b\d{1,2}[ -]years?[ -]old\b|\d{1,2}\s*[岁歲]/gi)?.length !== 1 ||
-+      /\b(?:unless|except|discounts?|teenagers?|youth|excluding)\b|\d+\s*(?:[-–—]|through|to)\s*\d+/i.test(source)) return '';
++      /\b(?:unless|except|discounts?|teenagers?|youth|excluding)\b|(?<!\d)\d+\s*(?:[-–—]|through|to)\s*\d+/i.test(source)) return '';
 +  const years = Number(age[1] || age[2] || age[3]);
 +  if (!boundary || years < Number(boundary[1] || boundary[2]) || years >= 18) return '';
-+  const rate = source.match(/[$£€¥]\s*(\d+(?:[.,]\d+)?)\s*(?:per|an?)\s+adult\b|成人票(?:价|價)?(?:为|為)?\s*[¥￥]?\s*(\d+(?:[.,]\d+)?)/i);
++  const rate = source.match(/[$£€¥]\s*(\d+[.,]\d+|\d+)\s*(?:per|an?)\s+adult\b|成人票[价價]?[为為]?(?:\s*[¥￥]\s*|\s*)(\d+[.,]\d+|\d+)/i);
 +  if (!rate) return '';
 +  const price = rate[1] || rate[2] || '';
 +  // 有独立票价、明确同价规则或其他例外时不代替原文作判断。
-+  if (source.match(/[$£€¥￥]\s*\d+|\d+(?:[.,]\d+)?\s*(?:元|美元)/g)?.length !== 1 ||
++  // 优先匹配完整小数，避免将「￥23.75 元」的小数部分当成第二个票价。
++  if (source.match(/[$£€¥￥]\s*(?:\d+[.,]\d+|\d+)|(?<!\d)(?:\d+[.,]\d+|\d+)\s*(?:元|美元)/g)?.length !== 1 ||
 +      /(?:same|adult|full|standard) (?:price|rate|fare)|pay (?:the )?adult|all visitors|except|同价|同價|全票|按成人/i.test(source) ||
 +      !answer.includes(price)) return '';
 +  const unquoted = answer.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '');
@@ -461,7 +462,7 @@ index 93a5ea9540944d13444d6d745ca305bbe0fe4686..f83079b27438acb863188de965953156
  function renderView() {
    const taskView = element('task-view');
    element('tool-label').textContent = activeView === 'task' ?
-@@ -2799,6 +2908,8 @@ try {
+@@ -2799,6 +2909,8 @@ try {
    bindActions();
    const reading = new ReadingWorkspace(proxy);
    if (settingsSection === 'reading') void reading.initializePageMethod();

@@ -186,6 +186,10 @@ assert.equal(verify(question, sourceText, '只有成人票价是23.75美元，�
 assert.equal(verify(question, sourceText + ' Children aged 12 pay $10.', answer), '');
 assert.equal(verify(question, sourceText + ' Visitors aged 12 pay the adult rate.', answer), '');
 assert.equal(verify('Total admission for one adult and an 11 year old?', sourceText, answer), '');
+assert.match(verify(question, '成人票价为 ￥ 23.75 元，未满12岁免票。', '需要支付23.75元。'), /该年龄票价未说明/);
+assert.match(verify(question, '€23,75 per adult. Kids under 12 enter free.', 'It costs 23,75 euros.'), /该年龄票价未说明/);
+assert.equal(verify(question, sourceText + ' 儿童票 8.50 元。', answer), '');
+assert.match(verify(question, sourceText + ' ID ' + '9'.repeat(32000), answer), /该年龄票价未说明/);
 el('input').value = question;
 const beforeWarning = calls.length;
 await click('action');

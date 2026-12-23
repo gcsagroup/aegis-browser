@@ -577,14 +577,15 @@ function checkAdmission(question: string, source: string, answer: string): strin
       /\badults?\b|成人|大人/i.test(question)) return '';
   const boundary = source.match(/(?:children|kids)\s+under\s+(\d{1,2})\s+enter\s+free\b|未[满滿]\s*(\d{1,2})\s*[岁歲](?:的)?(?:儿童|兒童)?(?:免票|免费入场|免費入場)/i);
   if (question.match(/\baged?\s+\d{1,2}\b|\b\d{1,2}[ -]years?[ -]old\b|\d{1,2}\s*[岁歲]/gi)?.length !== 1 ||
-      /\b(?:unless|except|discounts?|teenagers?|youth|excluding)\b|\d+\s*(?:[-–—]|through|to)\s*\d+/i.test(source)) return '';
+      /\b(?:unless|except|discounts?|teenagers?|youth|excluding)\b|(?<!\d)\d+\s*(?:[-–—]|through|to)\s*\d+/i.test(source)) return '';
   const years = Number(age[1] || age[2] || age[3]);
   if (!boundary || years < Number(boundary[1] || boundary[2]) || years >= 18) return '';
-  const rate = source.match(/[$£€¥]\s*(\d+(?:[.,]\d+)?)\s*(?:per|an?)\s+adult\b|成人票(?:价|價)?(?:为|為)?\s*[¥￥]?\s*(\d+(?:[.,]\d+)?)/i);
+  const rate = source.match(/[$£€¥]\s*(\d+[.,]\d+|\d+)\s*(?:per|an?)\s+adult\b|成人票[价價]?[为為]?(?:\s*[¥￥]\s*|\s*)(\d+[.,]\d+|\d+)/i);
   if (!rate) return '';
   const price = rate[1] || rate[2] || '';
   // 有独立票价、明确同价规则或其他例外时不代替原文作判断。
-  if (source.match(/[$£€¥￥]\s*\d+|\d+(?:[.,]\d+)?\s*(?:元|美元)/g)?.length !== 1 ||
+  // 优先匹配完整小数，避免将「￥23.75 元」的小数部分当成第二个票价。
+  if (source.match(/[$£€¥￥]\s*(?:\d+[.,]\d+|\d+)|(?<!\d)(?:\d+[.,]\d+|\d+)\s*(?:元|美元)/g)?.length !== 1 ||
       /(?:same|adult|full|standard) (?:price|rate|fare)|pay (?:the )?adult|all visitors|except|同价|同價|全票|按成人/i.test(source) ||
       !answer.includes(price)) return '';
   const unquoted = answer.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '');
