@@ -2301,7 +2301,8 @@ extension AegisUITests {
             XCTAssertTrue(app.staticTexts["reading-translation"].waitForExistence(timeout: 5))
         }
         let save = app.buttons["reading-save"]
-        XCTAssertTrue(scrollReadingControl(save, in: app)); save.tap()
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        save.tap()
         XCTAssertTrue(app.staticTexts["阅读资料已保存。"].waitForExistence(timeout: 5))
         attachScreenshot("阅读译文与批注保存", app)
         app.terminate(); app.launchArguments += ["--ui-testing-reading-keep"]; app.launch()
@@ -2315,7 +2316,8 @@ extension AegisUITests {
         let archive = app.switches["归档此资料"]
         XCTAssertTrue(scrollReadingControl(archive, in: app)); tapPortableSwitch(archive)
         XCTAssertEqual(archive.value as? String, "1")
-        XCTAssertTrue(scrollReadingControl(app.buttons["reading-save"], in: app)); app.buttons["reading-save"].tap()
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        save.tap()
         app.buttons["reading-editor-done"].tap()
         XCTAssertFalse(record.exists)
         app.buttons["查看归档"].tap(); XCTAssertTrue(record.waitForExistence(timeout: 5))
@@ -2332,7 +2334,8 @@ extension AegisUITests {
         tapBrowserButton("reading-library-button", in: app); app.buttons["reading-capture-page"].tap()
         XCTAssertTrue(app.staticTexts["reading-original"].waitForExistence(timeout: 8))
         let save = app.buttons["reading-save"]
-        XCTAssertTrue(scrollReadingControl(save, in: app)); save.tap()
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        save.tap()
         XCTAssertTrue(app.alerts["保存私密阅读资料？"].waitForExistence(timeout: 5)); app.alerts.buttons["取消"].tap()
         let translate = app.buttons["reading-translate"]
         XCTAssertTrue(scrollReadingControl(translate, in: app)); translate.tap()
