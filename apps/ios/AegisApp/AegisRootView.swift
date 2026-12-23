@@ -269,6 +269,7 @@ struct AegisRootView: View {
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
         case .reading: ReadingLibraryView()
+        case let .readPage(record): ReadingEditor(record: record)
         case let .pageTranslation(preview):
             PageTranslationView(preview: preview, method: preview.method, open: presentation.request)
         case let .translationLimit(record): PageTranslationLimitView(record: record)
@@ -540,6 +541,28 @@ private struct BrowserPane: View {
         }
     }
 
+    private func openPageReader() {
+        guard captureTask == nil else { return }
+        let profile = browser.profile
+        captureTask = Task {
+            defer { if !Task.isCancelled { captureTask = nil } }
+            do {
+                let record: ReadingRecord
+                if tab.hasPageTranslation {
+                    record = try await tab.translatedReading(privateReadConfirmed: profile.isPrivate)
+                } else {
+                    let snapshot = try await tab.snapshot(privateReadConfirmed: profile.isPrivate)
+                    record = ReadingLibrary.fromSnapshot(snapshot)
+                }
+                guard !Task.isCancelled, scenePhase == .active, browser.profile == profile, browser.activeTab === tab else { return }
+                presentation.request(.readPage(record))
+            } catch {
+                guard !Task.isCancelled, scenePhase == .active, browser.profile == profile, browser.activeTab === tab else { return }
+                presentation.request(.inputError(.error(error)))
+            }
+        }
+    }
+
     private func translatePage(restore: Bool) {
         guard captureTask == nil else { return }
         let profile = browser.profile
@@ -742,6 +765,9 @@ private struct BrowserPane: View {
                 if let scheme = tab.url?.scheme, ["http", "https"].contains(scheme) {
                     translationAction
                         .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                    Button(interfaceText("阅读此页"), systemImage: "book") { openPageReader() }
+                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                        .accessibilityIdentifier("read-current-page")
                 }
                 Menu {
                     Button(browser.bookmarkIsActive ? "移除收藏" : "添加收藏", systemImage: browser.bookmarkIsActive ? "star.fill" : "star") {
@@ -785,7 +811,7 @@ private struct BrowserPane: View {
                     .accessibilityIdentifier("page-actions")
             }
             Section {
-                Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
+                Button(interfaceText("打开阅读库"), systemImage: "text.book.closed") { presentation.request(.reading) }
                     .accessibilityIdentifier("reading-library-button")
                 Button("资料", systemImage: "books.vertical") { presentation.request(.library) }
                     .accessibilityIdentifier("data-button")
@@ -819,7 +845,7 @@ private struct BrowserPane: View {
                 .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("更多")
+        .accessibilityLabel(Text(interfaceText("打开 Aegis 菜单")))
         .simultaneousGesture(TapGesture().onEnded { sitePanelOpen = false })
         .accessibilityIdentifier("browser-more")
     }
@@ -1104,6 +1130,7 @@ private struct BrowserPageShareSheet: UIViewControllerRepresentable {
 private struct BrowserStartSurface: View {
     @EnvironmentObject private var browser: BrowserSession
     @Environment(\.dynamicTypeSize) private var textSize
+    let addressIsEditing: Bool
     let editAddress: () -> Void
     let open: (BrowserPresentationCoordinator.Route) -> Void
 
@@ -1127,17 +1154,19 @@ private struct BrowserStartSurface: View {
                         Text("安心浏览，清楚掌控。")
                     }
                 }.foregroundStyle(.secondary).padding(.top, 32)
-                Button(action: editAddress) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.browserAccent)
-                        Text("搜索或输入网址").foregroundStyle(.secondary)
-                        Spacer()
-                        Image(systemName: "text.cursor").font(.callout).foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 18).frame(minHeight: 58)
-                    .background(.background, in: Capsule())
-                    .overlay { Capsule().strokeBorder(.quaternary) }
-                }.accessibilityIdentifier("start-search")
+                if !addressIsEditing {
+                    Button(action: editAddress) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(Color.browserAccent)
+                            Text("搜索或输入网址").foregroundStyle(.secondary)
+                            Spacer()
+                            Image(systemName: "text.cursor").font(.callout).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 18).frame(minHeight: 58)
+                        .background(.background, in: Capsule())
+                        .overlay { Capsule().strokeBorder(.quaternary) }
+                    }.accessibilityIdentifier("start-search")
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 138 : 116), spacing: 10)], spacing: 10) {
                     shortcut("AI 助手", "sparkles", "start-assistant", .assistant).disabled(!browser.agentIsAvailable)
                     shortcut("阅读库", "text.book.closed", "start-reading", .reading)
@@ -1262,7 +1291,7 @@ struct ActiveTabView: View {
                     .accessibilityHidden(starting)
                     .overlay {
                         if starting, let openStartItem {
-                            BrowserStartSurface(editAddress: onEditAddress, open: openStartItem)
+                            BrowserStartSurface(addressIsEditing: addressIsEditing, editAddress: onEditAddress, open: openStartItem)
                         }
                     }
             }

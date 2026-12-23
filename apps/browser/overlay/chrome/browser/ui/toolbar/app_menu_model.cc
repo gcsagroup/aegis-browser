@@ -2400,6 +2400,11 @@ void AppMenuModel::Build() {
     const size_t lens_command_index =
         target_model->GetIndexOfCommandId(IDC_CONTENT_CONTEXT_LENS_OVERLAY)
             .value();
+    if (menu_locale.starts_with("zh")) {
+      target_model->SetLabel(lens_command_index, menu_locale == "zh-TW"
+                                                     ? u"在此頁搜圖"
+                                                     : u"在此页搜图");
+    }
     target_model->SetElementIdentifierAt(lens_command_index, kShowLensOverlay);
     target_model->SetIsNewFeatureAt(
         lens_command_index,

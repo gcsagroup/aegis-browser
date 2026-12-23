@@ -25,26 +25,38 @@
 
       <section id="question-view" hidden>
         <div id="question-editor">
-          <p id="question-hint" class="help"></p>
-          <div class="source-buttons" role="group" aria-labelledby="question-hint">
+          <div class="source-buttons" role="group" id="question-sources">
             <button id="question-plain" type="button"></button>
             <button id="question-page" type="button"></button>
           </div>
           <p id="question-source" role="status"></p>
+          <button id="question-choose" type="button" hidden></button>
           <label id="question-label" for="question-input"></label>
           <textarea id="question-input" rows="4" maxlength="4096"></textarea>
           <div id="question-suggestions"></div>
         </div>
+        <small id="question-recipient"></small>
         <div id="question-paper" hidden>
           <h2 id="question-heading" tabindex="-1"></h2>
+          <p id="question-asked" dir="auto" hidden></p>
           <div id="question-body" tabindex="0" dir="auto"></div>
+          <button id="question-expand" type="button" hidden></button>
+          <details id="question-evidence" hidden>
+            <summary id="question-citation"></summary>
+            <div id="question-excerpt" tabindex="0" dir="auto"></div>
+          </details>
         </div>
-        <small id="question-recipient"></small>
         <p id="question-notice" role="status"></p>
-        <button id="question-action" class="primary" type="button"></button>
-        <button id="question-back" type="button" hidden></button>
+        <div id="question-actions">
+          <button id="question-action" class="primary" type="button"></button>
+          <button id="question-new" type="button" hidden></button>
+          <button id="question-back" type="button" hidden></button>
+        </div>
       </section>
-      <button id="question-advanced" type="button" hidden></button>
+      <div id="question-tools" hidden>
+        <button id="question-reading" type="button"></button>
+        <button id="question-advanced" type="button"></button>
+      </div>
 
       <details id="tool-drawer">
         <summary id="tool-label"></summary>

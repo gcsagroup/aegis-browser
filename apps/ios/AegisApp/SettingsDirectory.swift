@@ -161,13 +161,14 @@ struct AppearanceSettings: View {
 }
 
 extension View {
-    func guardSettingsDraft(_ dirty: Bool) -> some View {
-        modifier(SettingsDraftGuard(dirty: dirty))
+    func guardSettingsDraft(_ dirty: Bool, editing: FocusState<Bool>.Binding? = nil) -> some View {
+        modifier(SettingsDraftGuard(dirty: dirty, editing: editing))
     }
 }
 
 private struct SettingsDraftGuard: ViewModifier {
     let dirty: Bool
+    let editing: FocusState<Bool>.Binding?
     @Environment(\.dismiss) private var dismiss
     @State private var leaving = false
 
@@ -178,12 +179,22 @@ private struct SettingsDraftGuard: ViewModifier {
             .preference(key: SettingsDraftKey.self, value: dirty)
             .toolbar {
                 if dirty {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { leaving = true } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") {
+                            if editing?.wrappedValue == true { editing?.wrappedValue = false }
+                            else { leaving = true }
+                        }
+                    }
                 }
             }
             .alert(interfaceText("放弃未保存的修改？"), isPresented: $leaving) {
-                Button(interfaceText("放弃修改"), role: .destructive) { dismiss() }
-                Button("取消", role: .cancel) {}
+                if editing != nil {
+                    Button(interfaceText("放弃更改"), role: .destructive) { dismiss() }
+                    Button(interfaceText("继续编辑"), role: .cancel) {}
+                } else {
+                    Button(interfaceText("放弃修改"), role: .destructive) { dismiss() }
+                    Button("取消", role: .cancel) {}
+                }
             }
     }
 }

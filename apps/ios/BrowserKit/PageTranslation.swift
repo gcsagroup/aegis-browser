@@ -18,8 +18,7 @@ public struct PageTranslation: Sendable {
     if (sensitive()) return {sensitive:true};
     const readable = element => {
         if (!element || element.isContentEditable ||
-            element.closest('script,style,template,noscript,iframe,object,canvas,svg,math,form,input,textarea,select,option,button,code,pre,' +
-                '[contenteditable],[role=textbox],[role=searchbox],[role=combobox],[translate=no i],.notranslate,[hidden],[inert],[aria-hidden=true]')) return false;
+            element.closest('\#(PageSnapshot.excludedElements),code,pre')) return false;
         for (let e = element; e; e = e.parentElement) {
             const style = getComputedStyle(e);
             if (style.display === 'none' || style.visibility !== 'visible' ||
@@ -46,10 +45,11 @@ public struct PageTranslation: Sendable {
         for (const row of rows) {
             if (intact(row) && row.node.data === row.translated) row.node.data = row.original;
         }
+        delete globalThis.readTranslation;
         delete globalThis.restorePage;
         removeEventListener('pagehide', restore);
     };
-    globalThis.pageDraft = {id, run(translations) {
+    globalThis.pageDraft = {id, run(translations, language) {
         if (location.href !== expectedURL || sensitive() ||
             rows.some(row => !intact(row) || row.node.data !== row.original)) return false;
         if (!translations) return true;
@@ -61,6 +61,12 @@ public struct PageTranslation: Sendable {
             row.node.data = row.translated;
         });
         delete globalThis.pageDraft;
+        // 与恢复原文共用文档生命周期。页面变化后，不再把旧译文交给阅读器。
+        globalThis.readTranslation = () => {
+            if (location.href !== expectedURL || sensitive() ||
+                rows.some(row => !intact(row) || row.node.data !== row.translated)) return null;
+            return {original:segments.join('\n'), translation:translations.join('\n'), language};
+        };
         globalThis.restorePage = restore;
         addEventListener('pagehide', restore, {once:true});
         return true;
@@ -87,18 +93,37 @@ extension BrowserTab {
     }
 
     /// 发送前和写回前都重新核对。仅修改原文本节点，模型输出永远不作为 HTML 或脚本执行。
-    public func checkPageTranslation(_ page: PageTranslation, applying translations: [String]? = nil) async throws {
+    public func checkPageTranslation(_ page: PageTranslation, applying translations: [String]? = nil,
+                                     language: String = "") async throws {
         try Task.checkCancellation()
         guard !isDisposed, isResident, instanceID == page.tab, webViewGeneration == page.generation,
               !isLoading, navigationEpoch == page.epoch, url == page.url, webView.url == page.url,
               protectionIncident == nil, loadingError == nil else { throw PageSnapshotError.changed }
         let result = try await webView.callAsyncJavaScript(
-            "const draft = globalThis.pageDraft; return draft?.id === id && draft.run(translations);",
-            arguments: ["id": page.id, "translations": translations as Any? ?? NSNull()],
+            "const draft = globalThis.pageDraft; return draft?.id === id && draft.run(translations, language);",
+            arguments: ["id": page.id, "translations": translations as Any? ?? NSNull(), "language": language],
             in: nil, contentWorld: PageTranslation.world)
         guard result as? Bool == true, webViewGeneration == page.generation, navigationEpoch == page.epoch,
               !isDisposed, url == page.url else { throw PageSnapshotError.changed }
         if translations != nil { hasPageTranslation = true }
+    }
+
+    public func translatedReading(privateReadConfirmed: Bool = false) async throws -> ReadingRecord {
+        guard (!profile.isPrivate || privateReadConfirmed), hasPageTranslation, !isDisposed, isResident, !isLoading,
+              protectionIncident == nil, loadingError == nil, let url, webView.url == url else { throw PageSnapshotError.changed }
+        let generation = webViewGeneration, epoch = navigationEpoch
+        let result = try await webView.callAsyncJavaScript("return globalThis.readTranslation?.();", arguments: [:],
+                                                          in: nil, contentWorld: PageTranslation.world)
+        try Task.checkCancellation()
+        guard hasPageTranslation, !isDisposed, isResident, !isLoading, protectionIncident == nil, loadingError == nil,
+              generation == webViewGeneration, navigationEpoch == epoch, self.url == url, webView.url == url,
+              let pair = result as? [String: String], let original = pair["original"], let translation = pair["translation"],
+              !original.isEmpty, !translation.isEmpty else { throw PageSnapshotError.changed }
+        var record = ReadingLibrary.fromSnapshot(PageSnapshot(id: id, navigationEpoch: epoch, url: url,
+            title: String(title.prefix(300)), text: original, capturedAt: Date(), truncated: false))
+        record.translation = translation
+        record.translationLanguage = pair["language"] ?? ""
+        return record
     }
 
     public func restorePageTranslation() async throws {

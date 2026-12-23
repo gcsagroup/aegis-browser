@@ -355,6 +355,9 @@ struct ReadingEditor: View {
             if !initialized {
                 expectedDate = library.records.first { $0.id == record.id }?.updatedAt
                 showTranslated = !record.translation.isEmpty
+                if ["English", "简体中文", "繁體中文"].contains(record.translationLanguage) {
+                    language = record.translationLanguage
+                }
                 initialized = true
             }
         }
@@ -414,6 +417,7 @@ struct ReadingEditor: View {
     private var original: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("原文").font(.headline)
+            if !record.truncated { SourceAgeNote(source: record.text, answer: record.translation) }
             Text(highlighted).textSelection(.enabled).accessibilityIdentifier("reading-original")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

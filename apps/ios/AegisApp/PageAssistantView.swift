@@ -12,6 +12,41 @@ struct TextReportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
 }
 
+// 只解释独立、肯定且唯一的英文免票年龄条件。不改写模型输出，不推断票价。
+enum AgeBoundary: Equatable {
+    case exclusive(Int), inclusive(Int)
+
+    static func checked(source: String, answer: String) -> AgeBoundary? {
+        guard !answer.isEmpty,
+              let rule = source.firstMatch(of: #/(?i)(?:^|[.!?\n])\s*(?:children|kids|visitors|passengers|guests)\s+(?:aged\s+)?(?:under\s+([1-9]\d?)|([1-9]\d?)\s+and\s+under)\s+(?:enter|travel|ride|are\s+admitted)\s+(?:for\s+)?free(?:[.!](?=\s|$)|$|\n)/#),
+              let digits = rule.1 ?? rule.2, let age = Int(digits) else { return nil }
+        let rest = source.replacingCharacters(in: rule.range, with: " ")
+        guard !rest.contains(#/(?i)\b(?:under|over|ages?|aged|except|exceptions?|unless|excluding|excludes?|restrictions?|only|without|not\s+(?:valid|on|available|applicable|for)|does\s+not\s+apply)\b|\d+\s*(?:[-–—]|to|through)\s*\d+|\d+[- ]years?/#) else { return nil }
+        let mentions = answer.matches(of: #/(?i)(?:\bunder\s+|未满\s*|未滿\s*)(\d+)|(\d+)\s*(?:and\s+under\b|[岁歲]及?以下)/#)
+        guard !mentions.isEmpty, mentions.allSatisfy({ ($0.1 ?? $0.2) == digits }) else { return nil }
+        return rule.1 == nil ? .inclusive(age) : .exclusive(age)
+    }
+}
+
+struct SourceAgeNote: View {
+    let source: String
+    let answer: String
+
+    var body: some View {
+        if let boundary = AgeBoundary.checked(source: source, answer: answer) {
+            Label {
+                switch boundary {
+                case let .exclusive(age):
+                    Text(interfaceText("under \(age) 表示未满 \(age) 岁，不含 \(age) 岁。"))
+                case let .inclusive(age):
+                    Text(interfaceText("\(age) and under 表示 \(age) 岁及以下，包含 \(age) 岁。"))
+                }
+            } icon: { Image(systemName: "info.circle") }
+            .font(.callout.weight(.medium)).accessibilityIdentifier("source-age-note")
+        }
+    }
+}
+
 struct PageAssistantView: View {
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var settings: BrowserSettings
@@ -32,7 +67,7 @@ struct PageAssistantView: View {
     @State private var showingSources = false
     @State private var configuringModel = false
     @State private var template: String?
-    @State private var showingPreview = false
+    @State private var expandedPreview = false
     @State private var showJump = false
     @State private var detent: PresentationDetent = .fraction(0.72)
     @Environment(\.locale) private var localizationLocale
@@ -152,20 +187,28 @@ struct PageAssistantView: View {
                         }
                     }
                     if !model.output.isEmpty { result.id("answer") }
-                    if !model.busy && (typeSize.isAccessibilitySize || height == .compact) { question }
-                    if model.output.isEmpty && !model.busy && model.snapshots.isEmpty && !goalFocused && !typeSize.isAccessibilitySize {
-                        Text(interfaceText("想了解什么？")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    }
-                    if !goalFocused || (height != .compact && !typeSize.isAccessibilitySize) {
-                        context
-                        if browser.profile.isPrivate {
-                            Text("私密分析只在本次界面保留，不自动保存任务、来源网址或回答。发送前会说明模型服务；主动保存或导出后，结果会保留在设备上。")
-                                .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("private-assistant-notice")
+                    if !model.outputComplete && !model.busy {
+                        if typeSize.isAccessibilitySize || height == .compact { question }
+                        if model.output.isEmpty && model.previousAnswer.isEmpty && model.snapshots.isEmpty && !goalFocused && !typeSize.isAccessibilitySize {
+                            Text(interfaceText("想了解什么？")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         }
+                        if !goalFocused || (height != .compact && !typeSize.isAccessibilitySize) {
+                            context
+                            if browser.profile.isPrivate {
+                                Text("私密分析只在本次界面保留，不自动保存任务、来源网址或回答。发送前会说明模型服务；主动保存或导出后，结果会保留在设备上。")
+                                    .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("private-assistant-notice")
+                            }
+                        }
+                        if !model.previousAnswer.isEmpty {
+                            Text(verbatim: model.previousAnswer).textSelection(.enabled)
+                                .accessibilityIdentifier("assistant-previous-answer")
+                            Text(interfaceText("上次回答仅供对照，不会随新问题发送。"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if !configured && !model.snapshots.isEmpty { sourceDetails }
                     }
-                    if !model.snapshots.isEmpty { preview }
                     if let storageError = tasks.storageError { Text(storageError).foregroundStyle(.red) }
-                    if !model.selected.isEmpty && model.snapshots.isEmpty {
+                    if !model.busy && !model.selected.isEmpty && model.snapshots.isEmpty {
                         Text("只读取所选页面的正文，不读取输入框、密码或 Cookie。此步骤不联系模型服务。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -179,8 +222,8 @@ struct PageAssistantView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if !model.busy && !typeSize.isAccessibilitySize && height != .compact {
-                        if model.output.isEmpty { templates }
+                    if !model.outputComplete && !model.busy && !typeSize.isAccessibilitySize && height != .compact {
+                        if model.output.isEmpty && (model.previousAnswer.isEmpty || !goalFocused) { templates }
                         question
                     }
                     HStack {
@@ -190,18 +233,18 @@ struct PageAssistantView: View {
                                 proxy.scrollTo("answer", anchor: .top)
                             }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
                         }
-                        if model.outputComplete && !goalFocused {
-                            Button(interfaceText("继续提问"), systemImage: "square.and.pencil") {
-                                if model.goal == model.resultGoal { model.goal = "" }
-                                proxy.scrollTo("goal", anchor: .center)
-                                goalFocused = true
-                            }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-                        }
                         if !model.busy { moreTools }
-                        primaryAction
-                            .buttonStyle(.borderedProminent).controlSize(.large)
-                            .tint(Color.browserAction)
-                            .frame(maxWidth: .infinity)
+                        if model.outputComplete {
+                            ViewThatFits(in: .horizontal) {
+                                HStack { nextQuestionActions }.fixedSize(horizontal: true, vertical: false)
+                                VStack { nextQuestionActions }
+                            }.frame(maxWidth: .infinity)
+                        } else {
+                            primaryAction
+                                .buttonStyle(.borderedProminent).controlSize(.large)
+                                .tint(Color.browserAction)
+                                .frame(maxWidth: .infinity)
+                        }
                         if goalFocused {
                             Button("完成", systemImage: "keyboard.chevron.compact.down") { goalFocused = false }
                                 .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
@@ -273,7 +316,7 @@ struct PageAssistantView: View {
                                     Text(verbatim: first.url?.host ?? "").font(.caption).foregroundStyle(.secondary)
                                 }
                             } else {
-                                Text(interfaceText("添加资料"))
+                                Text(interfaceText("选择普通网页"))
                             }
                             Spacer()
                             if !sources.isEmpty {
@@ -288,7 +331,11 @@ struct PageAssistantView: View {
                     }
                 }.disabled(model.busy).font(.subheadline)
             }
-            if configured || !model.selected.isEmpty {
+            if !configured && !model.selected.isEmpty && model.snapshots.isEmpty {
+                Button(interfaceText("预览网页正文")) { goalFocused = false; detent = .large; model.readPages() }
+                    .disabled(!browser.agentIsAvailable).accessibilityIdentifier("read-pages")
+            }
+            if configured {
                 Button {
                     configuringModel = true
                 } label: {
@@ -311,7 +358,6 @@ struct PageAssistantView: View {
     // 选择范围只改变本轮资料，读取和外发始终分别经过预览和确认。
     private func chooseScope(_ includePage: Bool) {
         guard !model.busy else { return }
-        showingPreview = false
         if !includePage {
             model.clearSelection()
         } else if let current = browser.activeTab, PageAssistantModel.supports(current) {
@@ -321,50 +367,82 @@ struct PageAssistantView: View {
         }
     }
 
+    private func beginQuestion(keepingSources: Bool) {
+        model.beginQuestion(keepingSources: keepingSources)
+        goalFocused = true
+    }
+
+    @ViewBuilder private var nextQuestionActions: some View {
+        Button(interfaceText("新问题")) { beginQuestion(keepingSources: false) }
+            .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("assistant-new")
+        if !model.snapshots.isEmpty {
+            Button(model.snapshots.count == 1 ? interfaceText("继续问此页") : interfaceText("继续问这些页面")) {
+                beginQuestion(keepingSources: true)
+            }.buttonStyle(.borderedProminent).controlSize(.large).tint(Color.browserAction)
+                .accessibilityIdentifier("assistant-follow-up")
+        }
+    }
+
     @ViewBuilder private var primaryAction: some View {
         if model.busy {
             Button("取消任务", role: .cancel) { model.cancel() }.accessibilityIdentifier("cancel-assistant")
-        } else if !model.selected.isEmpty && model.snapshots.isEmpty {
-            Button(interfaceText("预览网页正文")) { goalFocused = false; detent = .large; showingPreview = true; model.readPages() }
-                .disabled(!browser.agentIsAvailable).accessibilityIdentifier("read-pages")
         } else if !configured {
             Button(interfaceText("配置模型")) { configuringModel = true }
                 .accessibilityIdentifier("assistant-configure")
         } else {
-            Button {
+            let needsRead = !model.selected.isEmpty && model.snapshots.isEmpty
+            Button(interfaceText("预览发送内容")) {
                 goalFocused = false
-                model.requestConsent()
-            } label: {
-                if model.error != nil { Text("重新确认并重试") }
-                else if model.snapshots.isEmpty { Text(interfaceText("预览问题")) }
-                else { Text(interfaceText("预览问题和正文")) }
+                detent = .large
+                expandedPreview = false
+                if needsRead { model.readPages(thenPreview: true) }
+                else { model.requestConsent() }
             }
-            .disabled(!browser.agentIsAvailable || model.resolvedGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityIdentifier(model.error == nil ? "analyze-pages" : "retry-model-request")
+            .disabled(!browser.agentIsAvailable || (!needsRead && model.resolvedGoal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            .accessibilityIdentifier(needsRead ? "read-pages" : model.error == nil ? "analyze-pages" : "retry-model-request")
         }
     }
 
     private func confirmation(_ consent: PageAssistantModel.Consent) -> some View {
-        NavigationStack {
+        let text = consent.preview
+        let goal = PIIScanner.scan(consent.goal).redacted
+        let separate = !consent.sources.isEmpty && text.hasPrefix(goal + "\n\n")
+        let body = separate ? String(text.dropFirst(goal.count + 2)) : text
+        let excerpt = String(body.prefix(280))
+        return NavigationStack {
             Form {
+                Section("发送前预览") {
+                    if separate {
+                        Text(verbatim: goal).font(.headline).textSelection(.enabled)
+                            .accessibilityIdentifier("assistant-send-question")
+                    }
+                    if consent.sources.isEmpty { Text(interfaceText("仅发送问题，不读取网页。")) }
+                    else {
+                        ForEach(consent.sources) { source in
+                            Label(source.url.host ?? "", systemImage: "globe").font(.caption).foregroundStyle(.secondary)
+                            if source.truncated { Text("此页面正文较长，仅使用前 24,000 个字符。").font(.caption).foregroundStyle(.orange) }
+                        }
+                        skippedSources
+                    }
+                    Text(verbatim: expandedPreview || excerpt == body ? body : excerpt + "…")
+                        .textSelection(.enabled).accessibilityIdentifier("assistant-send-preview")
+                    if excerpt != body {
+                        Button(expandedPreview ? interfaceText("收起全文") : interfaceText("展开全文")) {
+                            expandedPreview.toggle()
+                        }.accessibilityIdentifier("assistant-expand-preview")
+                    }
+                }
                 Section("模型服务") {
-                    Text(verbatim: consent.configuration.model).bold()
-                    Text(verbatim: consent.configuration.endpoint).font(.callout).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(verbatim: consent.configuration.model).bold()
+                        Text(verbatim: consent.configuration.endpoint).font(.callout).textSelection(.enabled)
+                    }
                     if browser.profile.isPrivate {
                         Text(interfaceText("你正在私密浏览。模型服务可能保留请求或回答。浏览器不会自动保存本次记录。"))
                             .accessibilityIdentifier("private-model-send-notice")
                     }
-                    Text(interfaceText("仅本次发送以下内容，服务可能收费。网页操作需另行授权。"))
+                    Text(interfaceText("仅本次发送预览内容，服务可能收费。网页操作需另行授权。"))
                         .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("发送前预览") {
-                    if consent.sources.isEmpty { Text(interfaceText("仅发送问题，不读取网页。")) }
-                    else {
-                        ForEach(consent.sources) { source in
-                            Text(verbatim: source.url.host ?? "").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    Text(verbatim: consent.preview).textSelection(.enabled).accessibilityIdentifier("assistant-send-preview")
                     Text("检测到的个人信息会脱敏；发现密钥或登录令牌会停止发送。请仍检查预览内容。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -376,7 +454,7 @@ struct PageAssistantView: View {
             }
             .localizedNavigationTitle("将资料发送给模型？").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { model.dismissConsent() }
+                Button(interfaceText("返回编辑")) { model.dismissConsent() }.accessibilityIdentifier("assistant-edit")
             } }
         }
     }
@@ -385,7 +463,7 @@ struct PageAssistantView: View {
         HStack(spacing: 10) {
             Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
             Button("翻译", action: proposeTranslation)
-            if model.canUndoTemplate {
+            if !model.outputComplete && model.canUndoTemplate {
                 Button("撤销", systemImage: "arrow.uturn.backward") { model.undoTemplate() }
                     .labelStyle(.iconOnly).accessibilityIdentifier("assistant-template-undo")
             }
@@ -394,10 +472,17 @@ struct PageAssistantView: View {
 
     private var moreTools: some View {
         Menu {
-            if height == .compact || typeSize.isAccessibilitySize || !model.output.isEmpty {
+            if model.outputComplete {
+                Button(interfaceText("返回编辑")) {
+                    let previous = model.resultGoal
+                    beginQuestion(keepingSources: true)
+                    model.goal = previous
+                }
+            }
+            if height == .compact || typeSize.isAccessibilitySize || !model.output.isEmpty || (!model.previousAnswer.isEmpty && goalFocused) {
                 Button("摘要") { propose(AegisLocalization.string("总结主要内容，并给出来源引用。")) }
                 Button("翻译", action: proposeTranslation)
-                if model.canUndoTemplate {
+                if !model.outputComplete && model.canUndoTemplate {
                     Button("撤销", systemImage: "arrow.uturn.backward") { model.undoTemplate() }
                         .accessibilityIdentifier("assistant-template-undo")
                 }
@@ -427,6 +512,7 @@ struct PageAssistantView: View {
     }
 
     private func propose(_ text: String) {
+        if model.outputComplete { model.beginQuestion(keepingSources: true) }
         if model.hasCustomDraft { template = text }
         else { model.applyTemplate(text) }
     }
@@ -471,36 +557,48 @@ struct PageAssistantView: View {
             .toolbar { Button("完成") { showingSources = false } }
         }
     }
-    private var preview: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(browser.visibleTabs) { tab in
-                if let issue = model.skipped[tab.id] {
-                    Label([tab.url?.host ?? "", issue].joined(separator: " · "), systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                }
-            }
-            DisclosureGroup("发送前预览", isExpanded: $showingPreview) {
-                ForEach(model.snapshots) { source in
-                    DisclosureGroup(PIIScanner.scan(source.title).redacted) {
-                        if source.truncated { Text("此页面正文较长，仅使用前 24,000 个字符。").font(.caption).foregroundStyle(.orange) }
-                        Text(PIIScanner.scan(source.text).redacted).font(.callout).textSelection(.enabled)
-                    }
-                }
+    private var skippedSources: some View {
+        ForEach(browser.visibleTabs) { tab in
+            if let issue = model.skipped[tab.id] {
+                Label([tab.url?.host ?? "", issue].joined(separator: " · "), systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
             }
         }
     }
+
+    private var sourceDetails: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            skippedSources
+            ForEach(Array(model.snapshots.enumerated()), id: \.element.id) { index, source in
+                DisclosureGroup {
+                    if source.truncated { Text("此页面正文较长，仅使用前 24,000 个字符。").font(.caption).foregroundStyle(.orange) }
+                    if model.outputComplete && model.snapshots.count == 1 && !source.truncated {
+                        SourceAgeNote(source: source.text, answer: model.output)
+                    }
+                    Text(verbatim: PIIScanner.scan(source.text).redacted).font(.callout).textSelection(.enabled)
+                        .accessibilityIdentifier("assistant-source-text-\(index)")
+                    Button {
+                        browser.navigate(address: source.url.absoluteString)
+                        dismiss()
+                    } label: { Label(source.url.host ?? source.title, systemImage: "link") }
+                } label: {
+                    Label("[\(index + 1)] " + PIIScanner.scan(source.title).redacted, systemImage: "text.quote")
+                        .lineLimit(2)
+                }.accessibilityIdentifier("assistant-citation-\(index)")
+            }
+        }
+    }
+
     private var result: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(model.outputComplete ? "分析结果" : "尚未完成的回答").font(.headline)
+            Text(verbatim: PIIScanner.scan(model.resultGoal).redacted)
+                .lineLimit(1).font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("assistant-sent-question")
+            if !model.outputComplete { Text("尚未完成的回答").font(.headline) }
             Text(model.output).textSelection(.enabled).accessibilityIdentifier("assistant-output")
             Text(model.outputComplete ? (model.snapshots.isEmpty ? interfaceText("回答由 AI 生成，请核实重要信息。") : AegisLocalization.string("AI 生成内容，请结合下方原文核对。")) : AegisLocalization.string("当前内容尚未完成核对，不能保存为完成结果。"))
                 .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("assistant-output-status")
-            ForEach(Array(model.snapshots.enumerated()), id: \.element.id) { index, source in
-                Button {
-                    browser.navigate(address: source.url.absoluteString)
-                    dismiss()
-                } label: { Label("[\(index + 1)] \(source.title)", systemImage: "link") }
-            }
+            if !model.snapshots.isEmpty { sourceDetails }
             if model.outputComplete {
                 Button("加密保存研究结果") {
                     if browser.profile.isPrivate { confirmsPrivateSave = true } else { model.saveResult() }

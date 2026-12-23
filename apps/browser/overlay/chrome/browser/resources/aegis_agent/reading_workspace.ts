@@ -13,6 +13,7 @@ interface ReadingRecord {
 }
 interface ReadingState {
   method?: string; translated?: boolean; limited?: boolean;
+  reading?: Array<[string, string]>;
   aiBlocked?: 'forms'|'protected'|'length'|'settings';
   records?: ReadingRecord[]; revision?: string;
   tabsTruncated?: boolean;
@@ -267,7 +268,9 @@ export class ReadingWorkspace {
             'Closed. The model service may have received your request.',
             '已關閉翻譯，模型服務可能已收到請求。'));
         message.setAttribute('role', 'status');
-        document.querySelector('main')?.prepend(message);
+        message.className = 'translation-dismissed';
+        document.querySelector('.translation-dismissed')?.remove();
+        document.body.append(message);
         window.setTimeout(() => { message.remove(); }, 6500);
       }
     };
@@ -290,7 +293,9 @@ export class ReadingWorkspace {
       const host = node('p', new URL(record.url).host);
       host.className = 'help';
       heading.after(host);
+      const translatedTitle = title.textContent;
       const offerRestore = () => {
+        title.textContent = translatedTitle;
         status.textContent = packText('已在原网页显示译文。', 'The translation is on the page.', '已在原網頁顯示譯文。');
         const restore = node('button', packText('显示原文', 'Show original', '顯示原文'));
         restore.className = 'primary';
@@ -304,15 +309,57 @@ export class ReadingWorkspace {
             status.textContent = label('TextUnavailable');
           }
         };
+        const read = node('button', packText('阅读此页', 'Read this page', '閱讀此頁'));
+        read.onclick = async () => {
+          read.disabled = true;
+          try {
+            // 复用本次翻译的原文与译文。核对当前文档后只在本机切换，不改动网页或阅读库。
+            const {reading} = await this.pageCommand({op: 'read', id});
+            if (!read.isConnected) return;
+            if (!reading?.length) throw Error('tabs_changed');
+            const toggle = node('button');
+            const back = node('button', packText('返回翻译', 'Back to translation', '返回翻譯'));
+            const article = node('article');
+            article.dir = 'auto';
+            article.tabIndex = 0;
+            let original = false;
+            const renderText = () => {
+              const position = article.scrollTop / Math.max(1, article.scrollHeight - article.clientHeight);
+              toggle.textContent = original ? packText('查看译文', 'View translation', '查看譯文') :
+                  packText('查看原文', 'View original', '查看原文');
+              article.replaceChildren(...reading.map(pair => node('p', pair[original ? 0 : 1])));
+              article.scrollTop = position * (article.scrollHeight - article.clientHeight);
+            };
+            toggle.onclick = () => { original = !original; renderText(); };
+            back.onclick = () => { offerRestore(); };
+            title.textContent = read.textContent;
+            choices.replaceChildren(toggle, back, article);
+            status.textContent = '';
+            renderText();
+            article.focus();
+          } catch {
+            status.textContent = label('TextUnavailable');
+            read.disabled = false;
+          }
+        };
         const library = node('button', packText('打开阅读库', 'Open reading library', '開啟閱讀庫'));
         library.onclick = async () => {
           try {
-            await this.pageCommand({op: 'open_tool', tool: 'reading', id});
+            const input = document.querySelector<HTMLTextAreaElement>('#question-input');
+            const goal = document.querySelector<HTMLTextAreaElement>('#goal');
+            const keepDraft = Boolean(input?.value || goal?.value);
+            await this.pageCommand({op: 'open_tool', tool: 'reading', id, closeEmpty: !keepDraft});
+            if (keepDraft) {
+              card.remove();
+              const notice = document.getElementById('question-notice');
+              if (notice) notice.textContent = packText('已保留草稿，请重新选择来源。',
+                  'Draft saved. Select a source again.', '已保留草稿，請重新選擇來源。');
+            }
           } catch {
             status.textContent = label('Error');
           }
         };
-        choices.replaceChildren(restore, library);
+        choices.replaceChildren(restore, read, library);
         card.scrollIntoView({block: 'nearest'});
       };
       if (state.translated) { offerRestore(); return; }
@@ -333,6 +380,8 @@ export class ReadingWorkspace {
         return row;
       };
       const localDirection = field(direction);
+      localDirection.append(node('small', packText('在本机处理，不发送网页正文。',
+          'Processed on this device. No page text is sent.', '在本機處理，不傳送網頁正文。')));
       const modelTarget = field(target);
       const preview = node('p', record.text);
       preview.className = 'translation-preview';
@@ -414,12 +463,15 @@ export class ReadingWorkspace {
             return;
           }
           awaitingModel = method === 'model';
-          const translation = method === 'local' ?
+          let translation = method === 'local' ?
               await this.translateNodes(record.paragraphs, direction.value, status) :
               (await this.pageCommand({op: 'translate', id, language: target.value,
                 destination: state.destination, model: state.model})).draft?.translation;
           awaitingModel = false;
           if (!card.isConnected) return;
+          if (method === 'model' && target.value === 'zh-CN') {
+            translation = translation?.map((line, i) => clarifyChildAge(record.paragraphs.at(i) ?? '', line));
+          }
           await this.pageCommand({op: 'apply', id, translation});
           offerRestore();
         } catch (error) {

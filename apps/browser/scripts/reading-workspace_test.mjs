@@ -266,6 +266,7 @@ let preference = 'local';
 let googleError = '';
 let modelError = '';
 let translated = false;
+let pageChanged = false;
 let aiBlocked;
 const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire => {
   const request = JSON.parse(wire.replace(/^page:/, ''));
@@ -276,6 +277,11 @@ const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire 
   else assert.ok(wire.startsWith('page:'));
   if (request.op === 'apply') translated = true;
   if (request.op === 'restore') translated = false;
+  if (request.op === 'read') {
+    if (pageChanged) return {error: 'tabs_changed'};
+    assert.ok(translated);
+    return {result: JSON.stringify({reading: [[fixture.title, fixture.translation[0]]]})};
+  }
   return {result: JSON.stringify({method: preference, translated, draft: fixture,
     destination: 'http://127.0.0.1', model: 'fixture', aiBlocked, canTranslate: !aiBlocked})};
 }}});
@@ -362,6 +368,27 @@ assert.deepEqual(pageCalls.slice(-2).map(r => r.op), ['translate', 'apply']);
 assert.equal(pageCalls.at(-2).language, 'zh-TW');
 assert.equal(pageCalls.at(-1).id, fixture.id);
 assert.equal(pageCalls.at(-1).translation[0], fixture.translation[0]);
+const readStart = pageCalls.length;
+action('阅读此页').click();
+await flush();
+assert.equal(panel('article').textContent, fixture.translation[0]);
+action('查看原文').click();
+assert.equal(panel('article').textContent, fixture.title);
+assert.equal(panel('article img'), null, '原文不能被解析成网页标签');
+action('查看译文').click();
+assert.equal(panel('article').textContent, fixture.translation[0]);
+action('返回翻译').click();
+assert.deepEqual(pageCalls.slice(readStart), [{op: 'read', id: fixture.id}]);
+assert.ok(translated, '切换对照只应影响阅读区');
+pageChanged = true;
+action('阅读此页').click();
+await flush();
+assert.equal(panel('article'), null);
+assert.equal(action('阅读此页').disabled, false);
+pageChanged = false;
+action('打开阅读库').click();
+await flush();
+assert.deepEqual(pageCalls.at(-1), {op: 'open_tool', tool: 'reading', id: fixture.id, closeEmpty: true});
 // 即使翻译后更换默认方式，也要先提供还原，不能自动把译文交给其他服务。
 await chooseDefault('google');
 await page.showPageTranslation(true);
@@ -435,6 +462,20 @@ const sourceLines = childAgeCases.map(row => row[0]);
 const localResult = async direction => Array.from(await page.translateNodes(sourceLines, direction, el('view')));
 assert.deepEqual(await localResult('en-zh'), childAgeCases.map(row => row[2] ?? row[1]));
 assert.deepEqual(await localResult('fr-zh'), localReply.translations);
+// 模型翻译与本机翻译应遵循相同的数字和条件限制。
+action('显示原文').click();
+await flush();
+aiBlocked = undefined;
+await chooseDefault('model');
+fixture.paragraphs = sourceLines;
+fixture.text = sourceLines.join('\n');
+fixture.translation = localReply.translations;
+await page.showPageTranslation(true);
+panel('input[type="checkbox"]').click();
+action('确认发送并翻译').click();
+await flush();
+assert.equal(pageCalls.at(-1).op, 'apply');
+assert.deepEqual(pageCalls.at(-1).translation, childAgeCases.map(row => row[2] ?? row[1]));
 await page.showPageTranslation(false);
 assert.equal(document.getElementById('page-translation'), null);
 dom.window.close();

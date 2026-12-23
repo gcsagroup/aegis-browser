@@ -58,6 +58,10 @@ final class ModelConnection: ObservableObject {
         models = []
     }
 
+    var matchedSingleModel: Bool {
+        models.count == 1 && models.first == configuration.model
+    }
+
     func detect() {
         cancel()
         let id = UUID()
@@ -81,6 +85,7 @@ final class ModelConnection: ObservableObject {
                 self.models = names
                 if self.configuration.model.isEmpty, let first = names.first { self.configuration.model = first }
                 self.message = names.isEmpty ? interfaceText("未列出模型，请手动填写名称。")
+                    : self.matchedSingleModel ? interfaceText("已选择唯一可用的模型，请保存。")
                     : AegisLocalization.string("连接成功，请选择模型并保存。")
             case .failure(let error):
                 self.message = error.localizedDescription
@@ -183,12 +188,14 @@ struct ModelSettingsView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("model-filter")
                 }
-                ForEach(connection.models.filter { filter.isEmpty || $0.localizedStandardContains(filter) }, id: \.self) { name in
-                    Button { connection.update(\.model, name) } label: {
-                        HStack {
-                            Text(name)
-                            Spacer()
-                            if name == connection.configuration.model { Image(systemName: "checkmark").accessibilityHidden(true) }
+                if !connection.matchedSingleModel {
+                    ForEach(connection.models.filter { filter.isEmpty || $0.localizedStandardContains(filter) }, id: \.self) { name in
+                        Button { connection.update(\.model, name) } label: {
+                            HStack {
+                                Text(name)
+                                Spacer()
+                                if name == connection.configuration.model { Image(systemName: "checkmark").accessibilityHidden(true) }
+                            }
                         }
                     }
                 }
@@ -210,7 +217,7 @@ struct ModelSettingsView: View {
         }
         .localizedNavigationTitle("模型服务")
         .navigationBarTitleDisplayMode(.inline)
-        .guardSettingsDraft(connection.dirty)
+        .guardSettingsDraft(connection.dirty, editing: $editing)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存设置") {

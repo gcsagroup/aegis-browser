@@ -644,13 +644,11 @@ final class AegisUITests: XCTestCase {
         goal.tap(); goal.clearAndType("总结主要内容并引用来源 " + marker)
         let read = app.buttons["read-pages"]
         XCTAssertTrue(scrollUntilVisible(read, in: app)); read.tap()
-        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
-        try await assertFixtureRequests(marker, model: 0, download: 0)
-        let analyze = app.buttons["analyze-pages"]
-        XCTAssertTrue(scrollUntilVisible(analyze, in: app)); analyze.tap()
+        XCTAssertTrue(app.staticTexts["assistant-send-preview"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["private-model-send-notice"].waitForExistence(timeout: 5))
+        let analyze = app.buttons["analyze-pages"]
         try await assertFixtureRequests(marker, model: 0, download: 0)
-        app.navigationBars.buttons["取消"].tap()
+        app.buttons["assistant-edit"].tap()
         try await assertFixtureRequests(marker, model: 0, download: 0)
         XCTAssertTrue(scrollUntilVisible(analyze, in: app)); analyze.tap()
         let confirm = app.buttons["confirm-model-send"]
@@ -746,7 +744,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertEqual(preview.label, marker)
         XCTAssertTrue(app.buttons["confirm-model-send"].isHittable)
         attachScreenshot("无网页提问发送范围", app)
-        app.navigationBars.buttons["取消"].tap()
+        app.buttons["assistant-edit"].tap()
         try await assertFixtureRequests(marker, model: 0, download: 0)
         XCTAssertEqual(goal.value as? String, marker)
     }
@@ -872,19 +870,22 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(endpoint.waitForExistence(timeout: 5))
         endpoint.tap(); endpoint.clearAndType("http://127.0.0.1:8768/v1")
         app.buttons["detect-models"].tap()
-        XCTAssertTrue(app.buttons["aegis-simulator-fixture"].waitForExistence(timeout: 12))
-        let connected = app.staticTexts["连接成功，请选择模型并保存。"]
-        // iPad 表单是紧凑弹窗，新增模型行会把成功提示推到可视范围下方。
-        for _ in 0..<4 where !connected.exists {
-            (app.collectionViews.allElementsBoundByIndex.last ?? app).swipeUp()
-        }
-        XCTAssertTrue(connected.waitForExistence(timeout: 5))
+        let connected = app.staticTexts["model-status"]
+        XCTAssertTrue(connected.waitForExistence(timeout: 12))
+        XCTAssertEqual(connected.label, "已选择唯一可用的模型，请保存。")
+        XCTAssertFalse(app.buttons["aegis-simulator-fixture"].exists)
+        // iPad 紧凑弹窗可能需要先滚动到模型名称。
+        let chosen = app.textFields["model-name"]
+        XCTAssertTrue(scrollUntilVisible(chosen, in: app))
+        XCTAssertEqual(chosen.value as? String, "aegis-simulator-fixture")
         app.buttons["save-model"].tap()
         XCTAssertTrue(app.staticTexts["模型设置已保存。"].waitForExistence(timeout: 5))
         closeModelSettings(app)
         tapBrowserButton("agent-button", in: app)
         XCTAssertTrue(app.buttons["read-pages"].waitForExistence(timeout: 5))
         app.buttons["read-pages"].tap()
+        XCTAssertTrue(app.buttons["assistant-edit"].waitForExistence(timeout: 8))
+        app.buttons["assistant-edit"].tap()
         XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
         app.buttons["assistant-history"].tap()
         let pending = app.buttons["assistant-pending-return"]
@@ -906,6 +907,10 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(output.label.contains("[1]"))
         XCTAssertFalse(output.label.contains("10 个来源已交叉核对"))
         XCTAssertTrue(scrollUntilVisible(output, in: app))
+        XCTAssertFalse(app.buttons["analyze-pages"].exists)
+        XCTAssertFalse(app.textFields["assistant-goal"].exists)
+        XCTAssertTrue(app.buttons["assistant-follow-up"].exists)
+        XCTAssertTrue(app.buttons["assistant-new"].exists)
         attachScreenshot("真实页面与合成模型结果", app)
         let save = app.buttons["save-assistant-report"]
         XCTAssertTrue(scrollUntilVisible(save, in: app)); save.tap()
@@ -1610,9 +1615,7 @@ final class AegisUITests: XCTestCase {
         tapBrowserButton("agent-button", in: app)
         let read = app.buttons["read-pages"]
         XCTAssertTrue(read.waitForExistence(timeout: 5)); read.tap()
-        XCTAssertTrue(app.staticTexts["等待确认发送"].waitForExistence(timeout: 8))
-        let analyze = app.buttons["analyze-pages"]
-        XCTAssertTrue(scrollUntilVisible(analyze, in: app)); analyze.tap()
+        XCTAssertTrue(app.buttons["confirm-model-send"].waitForExistence(timeout: 8))
         app.buttons["confirm-model-send"].tap()
         let draft = app.staticTexts["assistant-output"]
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
@@ -1855,7 +1858,7 @@ final class AegisUITests: XCTestCase {
     }
 
     private func browserButtonPredicate(_ identifier: String) -> NSPredicate {
-        let labels = ["reading-library-button": ["阅读库"], "open-browser-settings": ["设置"],
+        let labels = ["reading-library-button": ["打开阅读库", "阅读库"], "open-browser-settings": ["设置"],
                       "agent-button": ["AI 助手"], "data-button": ["资料"], "downloads-button": ["下载"],
                       "profile-menu": ["普通", "私密"], "page-actions": ["页面操作"], "translate-page": ["翻译网页"],
                       "restore-page-translation": ["显示原文"], "toggle-bookmark": ["添加收藏", "移除收藏"]]
