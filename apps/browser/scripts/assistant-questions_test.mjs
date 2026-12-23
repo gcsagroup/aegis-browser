@@ -16,12 +16,13 @@ const bundle = ts.transpileModule(block, {
 }).outputText;
 const dom = await JSDOM.fromFile(join(base, 'agent.html'));
 const {document, Event} = dom.window;
-const sampleImage = document.createElement('img');
-sampleImage.alt = '网页标题';
+// 网页标题可含看似标签的文字，助手必须按浏览器返回的标题原样显示。
+const article = new JSDOM('<title>&lt;img src=x&gt;</title>', {url: 'https://example.com/'});
+const page = article.window.document;
 const el = id => document.getElementById('question-' + id);
 const snapshot = {
   agentEnabled: true, modelConfigured: true, modelName: '测试模型',
-  modelConnectionRevision: '1', activeTabId: 1, activeOrigin: 'https://example.com',
+  modelConnectionRevision: '1', activeTabId: 1, activeOrigin: page.location.origin,
   taskId: '',
 };
 const calls = [];
@@ -38,7 +39,7 @@ const handler = {
     calls.push(cmd);
     const reply = data => ({result: JSON.stringify(data)});
     if (cmd.op === 'source') return reply({
-      source: '文档', title: sampleImage.outerHTML, host: 'example.com',
+      source: '文档', title: page.title, host: page.location.hostname,
     });
     if (cmd.op === 'preview') return reply({
       id: '单次令牌', question: cmd.question, text: cmd.source ? '测试正文' : '',
@@ -72,7 +73,7 @@ assert.deepEqual(calls, [{op: 'preview', question: '只发送这个问题', sour
 assert.equal(el('body').textContent, '只发送这个问题');
 await click('back');
 await click('page');
-assert.equal(el('source').textContent, sampleImage.outerHTML + '\nexample.com');
+assert.deepEqual(el('source').textContent.split('\n'), [page.title, page.location.hostname]);
 assert.equal(el('source').querySelector('img'), null);
 await click('action');
 assert.match(el('body').textContent, /测试正文/);
@@ -135,5 +136,6 @@ assert.equal(document.getElementById('pause-button').closest('nav').hidden, true
 assert.equal(document.getElementById('timeline').closest('section').hidden, true);
 await click('advanced');
 assert.equal(calls.at(-1), '高级助手');
+article.window.close();
 dom.window.close();
 console.log('问答通过。默认只问、正文预览、来源和模型失效、单次发送、取消、继续提问、任务切换、设置跳转。');
