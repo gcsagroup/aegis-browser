@@ -28,6 +28,9 @@
 #include "base/strings/string_util.h"
 #include "base/json/json_reader.h"
 #include "ui/base/resource/resource_bundle.h"
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/question_panel.h"
+#endif
 #include "chrome/browser/aegis/aegis_profile_support.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -1239,9 +1242,10 @@ void AegisAgentUI::SetReadingHost(content::WebContents* contents,
 
 bool AegisAgentUIConfig::ShouldHandleURL(const GURL& url) {
   if (!aegis::assistant::IsAssistantMode()) return true;
-  // 新助手使用独立页面。共用的 WebUI 仅用于阅读与翻译设置。
+  // 独立助手仍接管高级功能。普通问答限定在独立路径，不开放任务页面。
   const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
-  return url == root.Resolve("?view=reading") ||
+  return (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")) ||
+         url == root.Resolve("?view=reading") ||
          url == root.Resolve("?settings=reading");
 }
 #endif
@@ -1328,10 +1332,12 @@ void AegisAgentUI::CreatePageHandler(
   // 导航提交时 Chromium 可能已替换初始控制器。只给原生阅读侧栏的
   // 当前顶层文档恢复宿主，普通标签页和设置中的嵌入页面没有这份引用。
   auto* contents = web_ui()->GetWebContents();
+  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
+  const auto& url = contents->GetLastCommittedURL();
   if (!embedder() &&
       web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
-      contents->GetLastCommittedURL() ==
-          GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=reading")) {
+      (url == root.Resolve("?view=reading") ||
+       (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")))) {
     auto* data = static_cast<ReadingHost*>(contents->GetUserData(kReadingHostKey));
     if (data && data->host) {
       set_embedder(data->host);

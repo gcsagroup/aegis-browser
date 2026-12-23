@@ -688,6 +688,31 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["saved-assistant-report"].waitForExistence(timeout: 5))
     }
 
+    func testStartMenuAndAssistantSourceSelection() {
+        let app = launchApp()
+        let search = app.buttons["start-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        for name in ["start-assistant", "start-reading", "start-data", "start-downloads"] {
+            XCTAssertTrue(app.buttons[name].exists, name)
+        }
+        search.tap()
+        let address = app.textFields["address-field"]
+        XCTAssertFalse((address.value as? String ?? "").contains("aegis://start"))
+        address.typeText("http://127.0.0.1:8768/article\n")
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
+        tapBrowserButton("agent-button", in: app)
+        let scope = app.segmentedControls["assistant-scope"]
+        XCTAssertTrue(scope.waitForExistence(timeout: 5))
+        XCTAssertTrue(scope.buttons["结合此页"].isSelected)
+        scope.buttons["只问问题"].tap()
+        XCTAssertTrue(app.staticTexts["assistant-question-only"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["read-pages"].exists)
+        scope.buttons["结合此页"].tap()
+        XCTAssertTrue(app.buttons["read-pages"].waitForExistence(timeout: 3))
+        app.buttons["assistant-tools"].tap()
+        XCTAssertTrue(app.buttons["browser-operations"].waitForExistence(timeout: 3))
+    }
+
     func testAssistantQuestionTemplateAndApprovalWithoutPage() async throws {
         let app = launchApp()
         configurePortableModel(app)
@@ -1833,7 +1858,7 @@ final class AegisUITests: XCTestCase {
         let labels = ["reading-library-button": ["阅读库"], "open-browser-settings": ["设置"],
                       "agent-button": ["AI 助手"], "data-button": ["资料"], "downloads-button": ["下载"],
                       "profile-menu": ["普通", "私密"], "page-actions": ["页面操作"], "translate-page": ["翻译网页"],
-                      "restore-page-translation": ["还原原文"], "toggle-bookmark": ["添加收藏", "移除收藏"]]
+                      "restore-page-translation": ["显示原文"], "toggle-bookmark": ["添加收藏", "移除收藏"]]
         guard let labels = labels[identifier] else { return NSPredicate(format: "identifier == %@", identifier) }
         return NSPredicate(format: "identifier == %@ OR label IN %@", identifier, labels)
     }
@@ -2038,7 +2063,6 @@ extension AegisUITests {
 
     func testPageTranslationInPlaceRestoresAndRemembersDefault() async throws {
         let app = launchApp()
-        configurePortableModel(app)
         let marker = "AEGISPRIVATE_" + UUID().uuidString
         let url = "http://127.0.0.1:8768/article?case=" + marker + "&variant=inline"
         navigate(app, to: url)
@@ -2046,8 +2070,19 @@ extension AegisUITests {
         XCTAssertTrue(original.waitForExistence(timeout: 12))
         tapBrowserButton("translate-page", in: app)
         app.buttons["AI 翻译"].firstMatch.tap()
+        let setup = app.buttons["page-configure-model"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        setup.tap()
+        let endpoint = app.textFields["model-endpoint"]
+        XCTAssertTrue(endpoint.waitForExistence(timeout: 5))
+        endpoint.tap(); endpoint.clearAndType("http://127.0.0.1:8768/v1")
+        let model = app.textFields["model-name"]
+        model.tap(); model.clearAndType("aegis-simulator-fixture")
+        app.buttons["save-model"].tap()
         let confirm = app.buttons["page-confirm-translation"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.segmentedControls["page-translation-method"].buttons["AI 翻译"].isSelected)
+        app.buttons["page-translation-expand"].tap()
         let preview = app.staticTexts["page-translation-payload"]
         XCTAssertTrue(preview.label.contains(marker))
         XCTAssertFalse(preview.label.contains("private form text"))
@@ -2105,7 +2140,8 @@ extension AegisUITests {
         XCTAssertTrue(app.staticTexts["page-translation-error"].label.contains("模拟器"))
         #endif
         picker.buttons["AI 翻译"].tap()
-        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertTrue(app.buttons["page-configure-model"].waitForExistence(timeout: 5))
+        XCTAssertFalse(confirm.exists)
         XCTAssertFalse(app.staticTexts["page-translation-error"].exists)
         picker.buttons["Google 翻译"].tap()
         let key = app.secureTextFields["translation-google-key"]
@@ -2308,7 +2344,8 @@ extension AegisUITests {
         navigate(app, to: "http://127.0.0.1:8768/article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].waitForExistence(timeout: 12))
         tapBrowserButton("agent-button", in: app)
-        XCTAssertTrue(scrollUntilVisible(app.buttons["browser-operations"], in: app))
+        app.buttons["assistant-tools"].tap()
+        XCTAssertTrue(app.buttons["browser-operations"].waitForExistence(timeout: 3))
         app.buttons["browser-operations"].tap()
         let goal = app.textFields["browser-operation-goal"].exists ? app.textFields["browser-operation-goal"] : app.textViews["browser-operation-goal"]
         XCTAssertTrue(scrollPortableControl(goal, in: app)); goal.tap(); goal.typeText("把选中的标签分组并保存工作区")
@@ -3162,7 +3199,8 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
                    last["classification"] as? String != "BROWSER_START_PAGE",
                    (last["visible_text_characters"] as? Int ?? 0) > 30 { break }
             } else {
-                last = ["classification": "NO_WEBVIEW"]
+                // 原生起始页会隐藏底层网页，不能把它记成浏览器没有加载视图。
+                last = ["classification": app.buttons["start-search"].exists ? "BROWSER_START_PAGE" : "NO_WEBVIEW"]
                 stable = 0; previous = ""
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
@@ -3197,7 +3235,7 @@ final class AegisRealWebsiteSmokeTests: XCTestCase {
            ["password", "email", "sign up", "密码", "注册"].contains(where: text.contains), !detected.contains("LOGIN") {
             detected.append("LOGIN")
         }
-        let startPage = text.contains("安心浏览，清楚掌控") && text.contains("网页摘要与研究")
+        let startPage = text.contains("安心浏览，清楚掌控") && (text.contains("aegis") || text.contains("网页摘要与研究"))
         let classification = startPage ? "BROWSER_START_PAGE" : detected.first.map { $0 + "_REQUIRES_MANUAL_REVIEW" } ??
             (text.count < 30 ? "BLANK_OR_INSUFFICIENT_CONTENT" : "CONTENT_PRESENT_NEEDS_VISUAL_REVIEW")
         return ["classification": classification, "signals": detected, "visible_text_characters": text.count,

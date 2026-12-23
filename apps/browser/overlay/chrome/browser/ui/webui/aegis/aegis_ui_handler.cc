@@ -23,6 +23,9 @@
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_download_prefs.h"
+#if !BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/aegis/question_panel.h"
+#endif
 #include "chrome/browser/aegis/aegis_service.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
 #if BUILDFLAG(IS_MAC)
@@ -1557,7 +1560,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
     status.Set("ok", false);
     status.Set("error", "Enable Browser Agent before opening it");
   } else {
-    side_panel->Show(SidePanelEntry::Id::kAegisAgent,
+    side_panel->Show(aegis::AssistantEntry(),
                      SidePanelOpenTrigger::kAegisAgent);
     status.Set("ok", true);
   }

@@ -85,6 +85,8 @@ class CandidateTests(unittest.TestCase):
         feature = rows['kAegisAgentBrowserTools']
         self.assertEqual(set(feature['testFiltersByPlatform']), {'mac-arm64', 'win-x64'})
         self.assertIn('tests/enhancements/android-interface.test.mjs', rows['kAegisAgent']['regressionScripts'])
+        self.assertIn('tests/enhancements/android-assistant-layout.test.mjs', rows['kAegisAgent']['regressionScripts'])
+        self.assertIn('scripts/assistant-questions_test.mjs', rows['kAegisAgent']['regressionScripts'])
         prefix = 'AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/'
         cases = [prefix + '0', prefix + '1']
         results = {case: [{'status': 'SUCCESS'}] for case in cases}
@@ -175,9 +177,12 @@ class CandidateTests(unittest.TestCase):
         mobile = by_id['android-page-translation']
         self.assertEqual(mobile['platforms'], ['android-arm64'])
         self.assertIn('tests/enhancements/android-interface.test.mjs', mobile['regressionScripts'])
+        self.assertIn('tests/enhancements/android-page-translation.test.mjs', mobile['regressionScripts'])
         self.assertIn('scripts/reading-workspace_test.mjs', by_id['desktop-page-translation']['regressionScripts'])
         self.assertNotIn('browser_tests', ci.build_targets('android', features))
-        browser = ['AegisAgentBrowserTest.ReadingPageTranslationStaysInDocument']
+        browser = ['AegisReadingTranslationTest.ParsesOnlyCompleteBatches',
+                   'AegisAgentBrowserTest.ReadingPageTranslationRequiresConfiguredModel',
+                   'AegisAgentBrowserTest.ReadingPageTranslationStaysInDocument']
         for test in ('ReadingTranslationOpensForSourceTab', 'PageContextMenuOffersOneTranslationEntry',
                      'InternalPageHasNoPageTranslationCommand'):
             browser.extend(f'ActionsAndLegacy/WebpageCaptureCommandBrowserTest.{test}/{i}' for i in (0, 1))

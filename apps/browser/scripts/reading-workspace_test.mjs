@@ -266,7 +266,7 @@ let preference = 'local';
 let googleError = '';
 let modelError = '';
 let translated = false;
-let sensitive = false;
+let aiBlocked;
 const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire => {
   const request = JSON.parse(wire.replace(/^page:/, ''));
   pageCalls.push(request);
@@ -277,7 +277,7 @@ const page = new exports.ReadingWorkspace({handler: {readingCommand: async wire 
   if (request.op === 'apply') translated = true;
   if (request.op === 'restore') translated = false;
   return {result: JSON.stringify({method: preference, translated, draft: fixture,
-    destination: 'http://127.0.0.1', model: 'fixture', canTranslate: !sensitive})};
+    destination: 'http://127.0.0.1', model: 'fixture', aiBlocked, canTranslate: !aiBlocked})};
 }}});
 await page.initializePageMethod();
 const pref = document.querySelector('select[aria-label="默认网页翻译方式"]');
@@ -295,6 +295,7 @@ const action = text => [...document.querySelectorAll('#page-translation button')
 // 新用户只预选本机，缺包时保留管理入口，不下载也不转交在线服务。
 const beforeDefault = localCalls.length;
 await page.showPageTranslation(true);
+assert.equal(panel('h2').textContent, '翻译网页');
 assert.equal(panel('select').value, 'local');
 assert.deepEqual(Array.from(panel('select').options, option => option.value), methods);
 assert.equal(localCalls.length, beforeDefault);
@@ -306,6 +307,9 @@ assert.equal(panel('a').href, 'chrome://settings/aegisReading');
 assert.equal(panel('a').hidden, false);
 assert.deepEqual(localCalls.slice(beforeDefault).map(request => request.op), ['translate']);
 assert.deepEqual(pageCalls.map(request => request.op), ['page_method', 'capture']);
+panel('a').click();
+await flush();
+assert.deepEqual(pageCalls.at(-1), {op: 'open_tool', tool: 'packs', id: fixture.id});
 // “每次询问”保留用户的选择，单次切换方式不会覆盖默认值。
 await chooseDefault('ask');
 await page.showPageTranslation(true);
@@ -325,30 +329,37 @@ assert.equal(dom.window.getComputedStyle(document.getElementById('page-translati
 assert.equal(dom.window.getComputedStyle(document.getElementById('task-view')).display,
     'none', '显示翻译卡不能恢复旧任务面板');
 assert.equal(panel('select').value, 'model');
-assert.equal(action('在原网页翻译').disabled, true);
+assert.equal(action('确认发送并翻译').disabled, true);
 const approve = panel('input[type="checkbox"]');
 approve.click();
-assert.equal(action('在原网页翻译').disabled, false);
+assert.equal(action('确认发送并翻译').disabled, false);
+assert.match(panel('.page-consent').textContent, /1 段正文发送给 fixture（http:\/\/127.0.0.1）/);
+const target = panel('select[aria-label="readingLanguage"]');
+target.value = 'zh-TW';
+event(target, 'change');
+assert.equal(approve.checked, false, '改变目标语言须重新确认');
 approve.click();
-assert.equal(action('在原网页翻译').disabled, true);
+approve.click();
+assert.equal(action('确认发送并翻译').disabled, true);
 assert.equal(pageCalls.some(r => r.op === 'translate'), false);
 // 返回结构不完整时不改写网页、不重发，允许重新确认后再试。
 modelError = 'translation_incomplete';
 const beforeInvalid = pageCalls.length;
 approve.click();
-action('在原网页翻译').click();
+action('确认发送并翻译').click();
 await flush();
 assert.deepEqual(pageCalls.slice(beforeInvalid).map(r => r.op), ['translate']);
 assert.equal(translated, false);
-assert.ok(document.querySelector('#page-translation').textContent.includes('未取得可用的模型译文'));
+assert.ok(document.querySelector('#page-translation').textContent.includes('未能读取完整译文，已保留原文'));
 assert.equal(approve.checked, false);
-assert.equal(action('在原网页翻译').disabled, true);
+assert.equal(action('确认发送并翻译').disabled, true);
 assert.equal(panel('select').disabled, false);
 modelError = '';
 approve.click();
-action('在原网页翻译').click();
+action('确认发送并翻译').click();
 await flush();
 assert.deepEqual(pageCalls.slice(-2).map(r => r.op), ['translate', 'apply']);
+assert.equal(pageCalls.at(-2).language, 'zh-TW');
 assert.equal(pageCalls.at(-1).id, fixture.id);
 assert.equal(pageCalls.at(-1).translation[0], fixture.translation[0]);
 // 即使翻译后更换默认方式，也要先提供还原，不能自动把译文交给其他服务。
@@ -377,10 +388,18 @@ action('打开 Google 翻译').click();
 await flush();
 assert.equal(pageCalls.at(-1).op, 'google');
 await chooseDefault('model');
-sensitive = true;
-await page.showPageTranslation(true);
-assert.equal(panel('label').hidden, true);
-assert.equal(action('在原网页翻译').disabled, true);
+for (const [reason, message] of [['forms', '含表单'], ['protected', '受保护'],
+                                  ['length', '过长'], ['settings', '配置模型']]) {
+  aiBlocked = reason;
+  await page.showPageTranslation(true);
+  assert.equal(panel('.page-consent').hidden, true);
+  assert.ok(panel('[role="status"]').textContent.includes(message));
+  assert.equal(panel('a[href="chrome://settings/aegisAi"]').hidden, reason !== 'settings');
+  assert.equal(action('确认发送并翻译').disabled, true);
+}
+panel('a[href="chrome://settings/aegisAi"]').click();
+await flush();
+assert.deepEqual(pageCalls.at(-1), {op: 'open_tool', tool: 'ai', id: fixture.id});
 await chooseDefault('local');
 localReply = {translations: ['original'], language: 'en'};
 await page.showPageTranslation(true);
@@ -390,6 +409,32 @@ await flush();
 assert.equal(pageCalls.at(-1).op, 'apply');
 assert.deepEqual(pageCalls.at(-1).translation, ['original']);
 assert.equal(pageCalls.filter(r => r.op === 'translate').length, 2);
+// 535 本机英译简中输出的原始行。只修正同一行的明确年龄上限。
+const fare = 'Tickets cost $18.50 per adult. Children under 12 enter free.';
+const ambiguous = '每张成人票价为18.50美元。 12岁以下儿童免费入场。';
+const childAgeCases = [
+  [fare, ambiguous, '每张成人票价为18.50美元。 未满12岁的儿童免费入场。'],
+  ['Tickets cost £8. Kids under 6 enter free.', '票价8英镑。6岁以下儿童免费。', '票价8英镑。未满6岁的儿童免费。'],
+  ['Tickets cost € 8,50. Kids under 6 enter free.', '票价8.50欧元。6岁以下儿童免费。', '票价8.50欧元。未满6岁的儿童免费。'],
+  ['Kids under 8 travel free.', '8 岁以下的孩子免费。', '未满8岁的孩子免费。'],
+  ['No children under 12 may enter.', ambiguous],
+  ['Children under 12 may not enter.', ambiguous],
+  ['Children under 12 enter free except on Sundays.', ambiguous],
+  ['Children under 12 and over 6 enter free.', ambiguous],
+  ['Children under 12 enter free. Kids under 8 travel free.', ambiguous],
+  ['Children under 12 months travel free.', ambiguous],
+  ['Tickets under 12 enter a lottery.', ambiguous],
+  [fare, '12岁以下儿童不得入场。'],
+  [fare, '11岁以下儿童免费入场。'],
+  [fare, '12岁及以下儿童免费入场。'],
+  [fare, '12岁以下儿童和 60 岁以上人士免费。'],
+  [fare, '12歲以下兒童免費。'],
+];
+localReply = {translations: childAgeCases.map(row => row[1])};
+const sourceLines = childAgeCases.map(row => row[0]);
+const localResult = async direction => Array.from(await page.translateNodes(sourceLines, direction, el('view')));
+assert.deepEqual(await localResult('en-zh'), childAgeCases.map(row => row[2] ?? row[1]));
+assert.deepEqual(await localResult('fr-zh'), localReply.translations);
 await page.showPageTranslation(false);
 assert.equal(document.getElementById('page-translation'), null);
 dom.window.close();

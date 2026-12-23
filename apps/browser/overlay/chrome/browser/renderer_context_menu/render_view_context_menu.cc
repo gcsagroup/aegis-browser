@@ -1437,7 +1437,7 @@ void RenderViewContextMenu::InitMenu() {
       }
       menu_model_.InsertItemAt(index.value_or(menu_model_.GetItemCount()),
           aegis::kTranslateInReading, base::UTF8ToUTF16(LocalizedAegisText(
-              "Translate this page…", "翻译此页…", "翻譯此頁…")));
+              "Translate page", "翻译网页", "翻譯網頁")));
     }
   }
 

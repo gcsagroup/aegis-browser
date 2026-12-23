@@ -174,6 +174,17 @@ async function mount(t, handler, hash = '', locale = 'zh-CN') {
   await idle();
   return {root, el, edit, events, flags, window};
 }
+test('独立助手初始化后仍区分高级操作与普通问答的模型连接', async t => {
+  for (const [locale, title] of [
+    ['zh-CN', '高级操作的模型服务'],
+    ['zh-TW', '進階操作的模型服務'],
+    ['en', 'Models for advanced actions'],
+  ]) {
+    const {el} = await mount(t, () => ({ok: true, state: modelFixture()}), '', locale);
+    assert.equal(el('models-title').textContent, title);
+  }
+});
+
 for (const [locale, failed, retry, connected, current, confirm] of [
   ['zh-CN', '读取失败', '重试', '本机助手服务已连接。', '当前默认', '下载并开启'],
   ['zh-TW', '無法連線', '重試', '本機助手服務已連線。', '目前預設', '下載並啟用'],

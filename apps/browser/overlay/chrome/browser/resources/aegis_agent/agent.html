@@ -23,6 +23,29 @@
       <p id="platform-note" class="help" hidden>$i18n{androidPlatformNote}</p>
       <section id="disabled-banner" class="notice" hidden></section>
 
+      <section id="question-view" hidden>
+        <div id="question-editor">
+          <p id="question-hint" class="help"></p>
+          <div class="source-buttons" role="group" aria-labelledby="question-hint">
+            <button id="question-plain" type="button"></button>
+            <button id="question-page" type="button"></button>
+          </div>
+          <p id="question-source" role="status"></p>
+          <label id="question-label" for="question-input"></label>
+          <textarea id="question-input" rows="4" maxlength="4096"></textarea>
+          <div id="question-suggestions"></div>
+        </div>
+        <div id="question-paper" hidden>
+          <h2 id="question-heading" tabindex="-1"></h2>
+          <div id="question-body" tabindex="0" dir="auto"></div>
+        </div>
+        <small id="question-recipient"></small>
+        <p id="question-notice" role="status"></p>
+        <button id="question-action" class="primary" type="button"></button>
+        <button id="question-back" type="button" hidden></button>
+      </section>
+      <button id="question-advanced" type="button" hidden></button>
+
       <details id="tool-drawer">
         <summary id="tool-label"></summary>
       <nav class="workspace-tabs" aria-label="$i18n{workspaceLabel}">
@@ -42,10 +65,20 @@
 
       <section id="reading-view" class="card" hidden aria-labelledby="reading-title">
         <h2 id="reading-title">$i18n{readingLibrary}</h2>
-        <p class="help">$i18n{readingHelp}</p>
+        <div class="reading-actions">
+          <button id="reading-capture" class="primary" type="button">$i18n{readingCapture}</button>
+          <button id="reading-file" type="button" hidden></button>
+        </div>
+        <div id="reading-pdf">
+          <label for="reading-page">$i18n{readingPage}</label>
+          <input id="reading-page" type="number" min="1" max="10000" value="1">
+        </div>
         <button id="reading-refresh" type="button">$i18n{readingRefresh}</button>
         <div id="reading-tabs" class="research-sources"></div>
-        <p class="help">$i18n{readingSelection}</p>
+        <details id="reading-manage" open>
+          <summary id="reading-tools"></summary>
+          <p class="help">$i18n{readingHelp}</p>
+          <p class="help">$i18n{readingSelection}</p>
         <label for="reading-group">$i18n{readingGroup}</label>
         <input id="reading-group" maxlength="128">
         <div class="reading-actions">
@@ -53,16 +86,18 @@
           <button id="reading-split" type="button">$i18n{readingSplit}</button>
           <button id="reading-restore" type="button">$i18n{readingRestore}</button>
         </div>
-        <label for="reading-page">$i18n{readingPage}</label>
-        <input id="reading-page" type="number" min="1" max="10000" value="1">
-        <button id="reading-capture" type="button">$i18n{readingCapture}</button>
+        </details>
         <p id="reading-status" role="status" aria-live="polite"></p>
         <div id="reading-draft"></div>
+        <h3 id="reading-recent" hidden></h3>
+        <details id="reading-filter" open>
+          <summary id="reading-filter-title"></summary>
         <label for="reading-search">$i18n{readingSearch}</label>
         <input id="reading-search" type="search">
         <label class="settings-row"><input id="reading-notes" type="checkbox" role="switch"><span id="reading-notes-label"></span></label>
         <small id="reading-found" role="status"></small>
         <label class="settings-row"><input id="reading-archived" type="checkbox" role="switch">$i18n{readingArchived}</label>
+        </details>
         <div id="reading-records"></div>
       </section>
 

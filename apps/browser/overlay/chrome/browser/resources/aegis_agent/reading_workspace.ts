@@ -13,9 +13,10 @@ interface ReadingRecord {
 }
 interface ReadingState {
   method?: string; translated?: boolean; limited?: boolean;
+  aiBlocked?: 'forms'|'protected'|'length'|'settings';
   records?: ReadingRecord[]; revision?: string;
   tabsTruncated?: boolean;
-  tabs?: Array<{id: number, title: string, url: string}>;
+  tabs?: Array<{id: number, title: string, url: string, current?: boolean, pdf?: boolean}>;
   draft?: ReadingRecord; canTranslate?: boolean;
   destination?: string; model?: string;
   minimEnabled?: boolean; phishlangEnabled?: boolean;
@@ -72,6 +73,20 @@ export function translationWarnings(source: string, translation: string): string
   }
   return warnings;
 }
+// 只在英译简中且年龄关系唯一时消除“以下”歧义。遇到范围、否定或数字不符保留译文。
+function clarifyChildAge(source: string, text: string): string {
+  const age = source.match(/(?:^|[.!?]\s+)(?:children|kids)\s+under\s+([1-9]\d?)(?=\s+(?:enter|travel|ride|stay|pay|receive|get|visit|eat|can|may|are)\b)/i);
+  if (!age || /\b(?:no|not|never|unless|except|without|exclude\w*|only|or|nor|between)\b|n['’]t\b/i.test(source) ||
+      /[不未禁非除無无限]|以下含|及以下/.test(text)) return text;
+  const numbers = source.replace(/[$£€¥]\s*\d+[.,]\d+|[$£€¥]\s*\d+/g, '').match(/\d+/g);
+  if (numbers?.length !== 1 || numbers[0] !== age[1] ||
+      text.match(/[岁歲]/g)?.length !== 1) return text;
+  const boundary = /(^|[。！？；，]\s*)([1-9]\d?)\s*岁\s*以下的?(?=儿童|孩子|孩童|小童)/u;
+  const match = text.match(boundary);
+  if (!match || match[2] !== age[1]) return text;
+  return text.replace(boundary, '$1未满$2岁的');
+}
+
 export class ReadingWorkspace {
   private records: ReadingRecord[] = [];
   private revision = '';
@@ -79,6 +94,8 @@ export class ReadingWorkspace {
   private busy = false;
   private destination = '';
   private model = '';
+  private current = 0;
+  private pdf = new Set<number>();
   private canTranslate = false;
   private local = new LocalAiClient();
   private localBusy = false;
@@ -89,6 +106,20 @@ export class ReadingWorkspace {
   private edits = new Map<string, Record<string, string>>();
   private localDirections = new Map<string, string>();
   constructor(private proxy: BrowserProxy) {
+    // 侧栏不能直接导航到内部页面。仅传递工具标识，地址由浏览器决定。
+    const tools: Record<string, string> = {
+      '#aegis-settings-link, #setup-action': 'ai', '#script-draft-link': 'scripts',
+      '#enhancement-link': 'enhancements', '#markdown-link': 'markdown',
+      '.reading-experiment-link': 'reading',
+    };
+    for (const [selector, tool] of Object.entries(tools)) {
+      for (const link of document.querySelectorAll<HTMLAnchorElement>(selector)) {
+        link.onclick = event => {
+          event.preventDefault();
+          void this.proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool}));
+        };
+      }
+    }
     this.packs = new LanguagePacks(element('language-packs'), routes => {
       for (const status of document.querySelectorAll<HTMLElement>('[data-missing-route]')) {
         if (routes.has(status.dataset['missingRoute'] || '')) {
@@ -98,6 +129,23 @@ export class ReadingWorkspace {
       }
     });
     void this.describeExperiments();
+    element('tools').textContent = packText('分屏与标签管理', 'Split view and tabs', '分割畫面與分頁管理');
+    element('filter-title').textContent = packText('搜索与筛选', 'Search and filter', '搜尋與篩選');
+    if (document.body.classList.contains('central-settings')) {
+      element<HTMLDetailsElement>('manage').open = false;
+      element<HTMLDetailsElement>('filter').open = false;
+      element('recent').hidden = false;
+      element('recent').textContent = packText('最近阅读', 'Recently read', '最近閱讀');
+      const file = element<HTMLButtonElement>('file');
+      file.hidden = false;
+      file.textContent = packText('打开文件', 'Open file', '開啟檔案');
+      file.onclick = async () => {
+        const response = await this.proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'file'}));
+        element('status').textContent = response.error ? label('Error') :
+            packText('打开后回到这里，刷新并选中该文件。', 'Return here after opening the file. Refresh and select it.',
+                     '開啟後回到這裡，重新整理並選取該檔案。');
+      };
+    }
     element('refresh').addEventListener('click', () => void this.refresh());
     element('search').addEventListener('input', () => this.renderRecords());
     element('archived').addEventListener('change', () => this.renderRecords());
@@ -195,7 +243,8 @@ export class ReadingWorkspace {
       const batch = await this.pageLocal.run({op: 'translate', direction, paragraphs},
           progress => { this.localProgress(status, progress); });
       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
-      result.push(...batch.translations);
+      result.push(...batch.translations.map((text, index) =>
+          direction === 'en-zh' ? clarifyChildAge(paragraphs.at(index) ?? '', text) : text));
     }
     return result;
   }
@@ -207,9 +256,21 @@ export class ReadingWorkspace {
     const card = node('section');
     card.className = 'card';
     card.id = 'page-translation';
-    const title = node('h2', packText('翻译此页', 'Translate this page', '翻譯此頁'));
+    const title = node('h2', packText('翻译网页', 'Translate page', '翻譯網頁'));
     const close = node('button', packText('关闭', 'Close', '關閉'));
-    close.onclick = () => { this.pageLocal.cancel(); card.remove(); };
+    let awaitingModel = false;
+    close.onclick = () => {
+      this.pageLocal.cancel();
+      card.remove();
+      if (awaitingModel) {
+        const message = node('p', packText('已关闭翻译，模型服务可能已收到请求。',
+            'Closed. The model service may have received your request.',
+            '已關閉翻譯，模型服務可能已收到請求。'));
+        message.setAttribute('role', 'status');
+        document.querySelector('main')?.prepend(message);
+        window.setTimeout(() => { message.remove(); }, 6500);
+      }
+    };
     const heading = node('div');
     heading.className = 'section-heading';
     heading.append(title, close);
@@ -232,6 +293,7 @@ export class ReadingWorkspace {
       const offerRestore = () => {
         status.textContent = packText('已在原网页显示译文。', 'The translation is on the page.', '已在原網頁顯示譯文。');
         const restore = node('button', packText('显示原文', 'Show original', '顯示原文'));
+        restore.className = 'primary';
         restore.onclick = async () => {
           restore.disabled = true;
           try {
@@ -242,7 +304,16 @@ export class ReadingWorkspace {
             status.textContent = label('TextUnavailable');
           }
         };
-        choices.replaceChildren(restore);
+        const library = node('button', packText('打开阅读库', 'Open reading library', '開啟閱讀庫'));
+        library.onclick = async () => {
+          try {
+            await this.pageCommand({op: 'open_tool', tool: 'reading', id});
+          } catch {
+            status.textContent = label('Error');
+          }
+        };
+        choices.replaceChildren(restore, library);
+        card.scrollIntoView({block: 'nearest'});
       };
       if (state.translated) { offerRestore(); return; }
       if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
@@ -256,31 +327,80 @@ export class ReadingWorkspace {
       for (const [value, text] of Object.entries({'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English'})) {
         const option = node('option', text); option.value = value; target.append(option);
       }
+      const field = (select: HTMLSelectElement) => {
+        const row = node('label', select.getAttribute('aria-label') || '');
+        row.append(select);
+        return row;
+      };
+      const localDirection = field(direction);
+      const modelTarget = field(target);
       const preview = node('p', record.text);
       preview.className = 'translation-preview';
-      const consent = node('label', label('Consent') + ' ' + state.destination + ' · ' + state.model);
+      const count = record.paragraphs.length;
+      const consent = node('label', packText(
+          `同意将以上 ${count} 段正文发送给 ${state.model}（${state.destination}）`,
+          `Send the ${count} text segments above to ${state.model} (${state.destination})`,
+          `同意將以上 ${count} 段正文傳送給 ${state.model}（${state.destination}）`));
+      consent.className = 'page-consent';
       const checked = node('input'); checked.type = 'checkbox'; consent.prepend(checked);
       const start = node('button');
+      start.className = 'primary';
       const cancel = node('button', label('Cancel'));
       cancel.onclick = () => { this.pageLocal.cancel(); };
       cancel.hidden = true;
       const settings = node('a', label('ManagePacks'));
       settings.href = 'chrome://settings/aegisReading';
       settings.target = '_blank';
+      settings.rel = 'noopener';
+      const configure = node('a', packText('打开 AI 与模型设置', 'Open AI and model settings', '開啟 AI 與模型設定'));
+      configure.href = 'chrome://settings/aegisAi';
+      configure.target = '_blank';
+      configure.rel = 'noopener';
+      const openSettings = (link: HTMLAnchorElement, tool: string) => {
+        link.onclick = async event => {
+          event.preventDefault();
+          try {
+            await this.pageCommand({op: 'open_tool', tool, id});
+          } catch {
+            status.textContent = label('TextUnavailable');
+          }
+        };
+      };
+      openSettings(settings, 'packs');
+      openSettings(configure, 'ai');
+      const explain = () => {
+        switch (state.aiBlocked) {
+          case 'forms':
+            return packText('此页含表单、输入框或嵌入内容，AI 翻译已暂停。未发送任何内容，可改用本机翻译。',
+                'This page contains a form, input or embedded frame. Nothing was sent. Try on-device translation.',
+                '此頁含表單、輸入框或嵌入內容，AI 翻譯已暫停。未傳送任何內容，可改用本機翻譯。');
+          case 'length':
+            return packText('正文过长，未发送给 AI。可改用本机翻译。', 'Too long to send to AI. Try on-device translation.',
+                '正文過長，未傳送給 AI。可改用本機翻譯。');
+          case 'settings':
+            return packText('请先启用 AI 并配置模型。尚未发送任何内容。', 'Enable AI and configure a model first. Nothing was sent.',
+                '請先啟用 AI 並設定模型。尚未傳送任何內容。');
+          default:
+            return packText('此页内容受保护，未发送给 AI。可改用本机翻译。', 'Protected content was not sent to AI. Try on-device translation.',
+                '此頁內容受保護，未傳送給 AI。可改用本機翻譯。');
+        }
+      };
       const render = () => {
         const method = picker.value;
         checked.checked = false;
-        direction.hidden = settings.hidden = method !== 'local';
-        target.hidden = preview.hidden = consent.hidden = method !== 'model' || !state.canTranslate;
-        start.hidden = !method;
+        localDirection.hidden = settings.hidden = method !== 'local';
+        modelTarget.hidden = preview.hidden = consent.hidden = method !== 'model' || !state.canTranslate;
+        configure.hidden = method !== 'model' || state.aiBlocked !== 'settings';
+        start.hidden = !method || (method === 'model' && !state.canTranslate);
         start.disabled = !method || method === 'model' || (method === 'local' && !direction.value);
         start.textContent = method === 'google' ? packText('打开 Google 翻译', 'Open Google Translate', '開啟 Google 翻譯') :
+            method === 'model' ? packText('确认发送并翻译', 'Confirm and translate', '確認傳送並翻譯') :
             packText('在原网页翻译', 'Translate in place', '在原網頁翻譯');
         status.textContent = !method ? packText('请选择翻译方式', 'Choose a method', '請選擇翻譯方式') :
-            method === 'model' && !state.canTranslate ? label('TranslationUnavailable') : '';
+            method === 'model' && !state.canTranslate ? explain() : '';
       };
       checked.onchange = () => { start.disabled = !checked.checked; };
-      picker.onchange = render;
+      picker.onchange = target.onchange = render;
       start.onclick = async () => {
         const method = picker.value;
         if (!method || (method === 'model' && (!checked.checked || !state.canTranslate))) return;
@@ -293,25 +413,28 @@ export class ReadingWorkspace {
             card.remove();
             return;
           }
+          awaitingModel = method === 'model';
           const translation = method === 'local' ?
               await this.translateNodes(record.paragraphs, direction.value, status) :
               (await this.pageCommand({op: 'translate', id, language: target.value,
                 destination: state.destination, model: state.model})).draft?.translation;
+          awaitingModel = false;
           if (!card.isConnected) return;
           await this.pageCommand({op: 'apply', id, translation});
           offerRestore();
         } catch (error) {
+          awaitingModel = false;
           picker.disabled = direction.disabled = target.disabled = checked.disabled = false;
           cancel.hidden = true;
           render();
           status.textContent = error instanceof Error && error.message === 'tabs_changed' ?
-              packText('网页已更改，请重新选择翻译此页。', 'The page changed. Start again.', '網頁已變更，請重新選擇翻譯此頁。') :
+              packText('网页已更改，请重新选择“翻译网页”。', 'The page changed. Start again.', '網頁已變更，請重新選擇「翻譯網頁」。') :
               error instanceof Error && error.message === 'translation_unchanged' ?
               packText('译文与原文相同，网页未改动。请检查目标语言或更换翻译方式。', 'The translation matches the original. Check the target language or try another method.', '譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。') :
               method === 'model' && error instanceof Error && error.message === 'translation_incomplete' ?
-              packText('未取得可用的模型译文，原网页未改动。请重试或改选其他翻译方式。',
+              packText('未能读取完整译文，已保留原文。请重试或改选其他翻译方式。',
                        'The model returned no usable translation. The page is unchanged. Try again or choose another method.',
-                       '未取得可用的模型譯文，原網頁未更動。請重試或改選其他翻譯方式。') :
+                       '未能讀取完整譯文，已保留原文。請重試或改選其他翻譯方式。') :
               error instanceof Error && error.message === 'google_translation_unconfigured' ?
               packText('当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或 AI 翻译。',
                        'Google Translate has no API key configured. Choose on-device translation or AI translation.',
@@ -323,7 +446,8 @@ export class ReadingWorkspace {
               method === 'local' ? this.localError(error) : label('TranslationUnavailable');
         }
       };
-      choices.append(picker, direction, settings, target, preview, consent, start, cancel);
+      choices.append(field(picker), localDirection, settings, modelTarget, preview, consent,
+                     configure, start, cancel);
       render();
       await this.packs.fillDirections(direction, record.text);
       if (picker.value === 'local') start.disabled = !direction.value;
@@ -385,6 +509,13 @@ export class ReadingWorkspace {
         count > 16 || !element<HTMLInputElement>('group').value.trim();
     element<HTMLButtonElement>('split').disabled = busy || count !== 2;
     element<HTMLButtonElement>('capture').disabled = busy || count !== 1;
+    if (document.body.classList.contains('central-settings')) {
+      const first = [...this.selected][0] || 0;
+      element('pdf').hidden = count !== 1 || !this.pdf.has(first);
+      element('capture').textContent = count === 1 && first === this.current ?
+          packText('从当前页开始', 'Read current page', '從目前網頁開始') :
+          packText('读取所选页', 'Read selected page', '讀取選取頁面');
+    }
     element<HTMLButtonElement>('restore').disabled = busy ||
         !element<HTMLInputElement>('group').value.trim();
     element<HTMLButtonElement>('refresh').disabled = busy;
@@ -448,6 +579,11 @@ export class ReadingWorkspace {
       }
       if (state.tabs) {
         this.selected.clear();
+        this.pdf.clear();
+        this.current = state.tabs.find(tab => tab.current)?.id || 0;
+        const desktop = document.body.classList.contains('central-settings');
+        const selected = desktop && !translationTab ?
+            this.current || (state.tabs[0]?.current === false ? state.tabs[0].id : 0) : 0;
         element('tabs').replaceChildren();
         if (state.tabsTruncated) {
           element('tabs').append(node('p', packText(
@@ -459,7 +595,8 @@ export class ReadingWorkspace {
           const row = node('label');
           const check = node('input');
           check.type = 'checkbox';
-          if (translationTab && tab.id === translationTab && /^https?:/.test(tab.url)) {
+          if (tab.pdf) this.pdf.add(tab.id);
+          if (tab.id === selected || (translationTab && tab.id === translationTab && /^https?:/.test(tab.url))) {
             check.checked = true;
             this.selected.add(tab.id);
           }
@@ -468,7 +605,13 @@ export class ReadingWorkspace {
             else this.selected.delete(tab.id);
             this.updateButtons();
           });
-          row.append(check, node('span', tab.title + '\n' + tab.url));
+          const text = node('span', tab.title + '\n' + tab.url);
+          if (desktop) {
+            const place = /^https?:/.test(tab.url) ? new URL(tab.url).host : 'PDF';
+            text.textContent = (tab.title || place) + '\n' + place;
+            text.title = tab.url;
+          }
+          row.append(check, text);
           element('tabs').append(row);
         }
       }
@@ -486,7 +629,7 @@ export class ReadingWorkspace {
         }
         element('draft').replaceChildren(this.editor(state.draft, true));
       }
-      element('status').textContent = label('Done');
+      element('status').textContent = request['op'] === 'list' ? '' : label('Done');
       return true;
     } catch {
       element('status').textContent = label('Error');

@@ -183,13 +183,13 @@
         </form>
         <p id="image-ocr-status" role="status"></p>
       </section>
-      <section class="privacy" aria-label="$i18n{privacyAiTitle}">
-        <h2>$i18n{privacyAiTitle}</h2>
+      <section class="privacy" aria-labelledby="privacy-ai-title">
+        <h2 id="privacy-ai-title">$i18n{privacyAiTitle}</h2>
         <p class="meta" id="privacy-meta">$i18n{privacyAiMeta}</p>
         <label class="row settings-row" id="summary-toggle">
           <span class="copy">
-            <span class="name">$i18n{privacyAiLabel}</span>
-            <span class="hint">$i18n{privacyAiHint}</span>
+            <span class="name" id="privacy-ai-label">$i18n{privacyAiLabel}</span>
+            <span class="hint" id="privacy-ai-hint">$i18n{privacyAiHint}</span>
           </span>
           <input id="privacy-ai" type="checkbox" role="switch">
         </label>

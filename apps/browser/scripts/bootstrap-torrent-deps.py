@@ -14,8 +14,8 @@ import urllib.request
 LIBTORRENT = 'libtorrent-rasterbar-2.1.1'
 BOOST = 'boost_1_89_0'
 PACKAGES = (
-    (LIBTORRENT + '.tar.gz', 'https://sourceforge.net/projects/libtorrent.mirror/files/'
-     'v2.1.1/libtorrent-rasterbar-2.1.1.tar.gz/download',
+    (LIBTORRENT + '.tar.gz', 'https://github.com/arvidn/libtorrent/releases/download/'
+     'v2.1.1/libtorrent-rasterbar-2.1.1.tar.gz',
      '0f163516ecef2e3331500266751de3098835a3c3ae0c2290448046c632bc0e93',
      LIBTORRENT, 'source'),
     (BOOST + '.tar.bz2', 'https://archives.boost.io/release/1.89.0/source/boost_1_89_0.tar.bz2',

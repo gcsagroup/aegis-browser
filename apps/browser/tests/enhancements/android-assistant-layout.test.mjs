@@ -1,0 +1,85 @@
+// Copyright 2026 GCSA
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {runInContext} from 'node:vm';
+import {JSDOM} from 'jsdom';
+import ts from 'typescript';
+import {patchedResources} from './patch-resources.mjs';
+
+const sheet = 'chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java';
+const reader = 'chrome/browser/resources/aegis_agent/reading_workspace.ts';
+const html = 'chrome/browser/resources/aegis_agent/agent.html';
+const layout = 'chrome/android/java/res/layout/';
+const ntp = layout + 'aegis_agent_ntp_card.xml';
+const compose = layout + 'aegis_agent_bottom_sheet.xml';
+const files = patchedResources('patches-android', [sheet, reader, html, ntp, compose],
+    'add-browser-agent-side-panel-and-entry-po.patch');
+
+test('Android 助手只提取可读正文，排除编辑区、按钮和禁用内容，含表单的网页整体拒绝', t => {
+  const dom = new JSDOM('<body><h1>博物馆</h1><p>周二开馆</p><button>忽略</button>' +
+      '<span hidden>忽略</span><section translate="no">忽略</section>' +
+      '<div contenteditable><p>忽略</p></div><textarea>忽略</textarea>' +
+      '<div aria-hidden="true">忽略</div>', {runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  w.Element.prototype.checkVisibility = () => true;
+  const code = files.get(sheet).split('private static final String EXCERPT =')[1]
+      .split('private static final class Question')[0];
+  const script = [...code.matchAll(/"(?:[^"\\]|\\.)*"/g)].map(x => JSON.parse(x[0])).join('');
+  const extract = () => runInContext(script, dom.getInternalVMContext(), {filename: sheet});
+  assert.equal(extract(), '博物馆\n周二开馆');
+  const paragraph = w.document.createElement('p');
+  paragraph.textContent = '包含不应发送的资料';
+  const password = w.document.createElement('input');
+  password.type = 'password';
+  for (const element of [w.document.createElement('form'), w.document.createElement('iframe'), password]) {
+    w.document.body.replaceChildren(paragraph, element);
+    assert.equal(extract(), '');
+  }
+  w.document.body.textContent = '中'.repeat(10000);
+  assert.equal(extract().length, 6000);
+});
+
+test('Android 阅读库展示来源不自动提取，切换当前页后只采集最新来源并保留分组与 PDF 工具', t => {
+  const dom = new JSDOM(files.get(html), {url: 'https://local.test/?view=reading',
+    runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  w.document.documentElement.lang = 'zh-CN';
+  const code = files.get(reader).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
+  const script = ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+  const Reader = runInContext(script + '\nReadingWorkspace;', dom.getInternalVMContext(), {filename: reader});
+  const calls = [];
+  const r = Object.assign(Object.create(Reader.prototype), {run: cmd => calls.push(cmd)});
+  const find = key => w.document.querySelector('#reading-' + key);
+  r.library();
+  assert.equal(find('library-actions').querySelector('button').disabled, true);
+  for (const id of [6, 3]) r.library({id, title: '<img src=x>页面' + id, url: 'https://example.test/'});
+  const actions = find('library-actions');
+  assert.equal(actions.querySelector('img'), null);
+  assert.equal(actions.querySelector('span').textContent, '<img src=x>页面3');
+  assert.equal(find('page').closest('details').open, false);
+  assert.equal(find('group').closest('details'), find('page').closest('details'));
+  assert.equal(find('search').closest('details'), null);
+  assert.equal(calls.length, 0);
+  const [read, open] = actions.querySelectorAll('button');
+  read.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tab, 3);
+  assert.equal(calls[0].op, 'capture');
+  open.click();
+  assert.equal(w.location.hash, '#open-file');
+  assert.equal(calls.length, 1);
+});
+
+test('Android 起始页常用入口、互斥范围、原任务入口、预览与确认控件保持独立', () => {
+  for (const [file, ids] of [
+    [ntp, ['ntp_continue', 'ntp_bookmarks', 'ntp_reading', 'ntp_ask']],
+    [compose, ['sheet_goal', 'question_only', 'sheet_current_page', 'more',
+      'review', 'cancel_review', 'sheet_start', 'sheet_open_center', 'full_workspace', 'script']],
+  ]) {
+    const xml = files.get(file);
+    for (const id of ids) assert.equal(xml.split('@+id/aegis_agent_' + id + '"').length, 2, id);
+  }
+  assert.match(files.get(compose), /<RadioGroup[\s\S]+question_only[\s\S]+sheet_current_page[\s\S]+<\/RadioGroup>/);
+});

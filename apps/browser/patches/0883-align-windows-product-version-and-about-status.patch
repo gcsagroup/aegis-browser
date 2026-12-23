@@ -1,0 +1,373 @@
+From 2f2ae951084e15f82a9438c57349de610ed6d999 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:05:15 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E6=96=87=E4=BB=B6=E5=B1=9E=E6=80=A7?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=20Aegis=20=E4=BA=A7=E5=93=81=E7=89=88?=
+ =?UTF-8?q?=E6=9C=AC=E5=B9=B6=E5=B0=86=E6=9B=B4=E6=96=B0=E7=8A=B6=E6=80=81?=
+ =?UTF-8?q?=E4=B8=8E=E9=87=8D=E8=AF=95=E5=B9=B6=E6=8E=92?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/BUILD.gn                               | 25 ++++-
+ chrome/app/aegis_version.rc.version           | 45 +++++++++
+ .../settings/about_page/about_page.css        | 25 ++++-
+ .../settings/about_page/about_page.html.ts    | 97 ++++++++++---------
+ .../settings/about_page/about_page.ts         |  5 +
+ chrome/installer/mini_installer/BUILD.gn      | 14 ++-
+ .../mini_installer_exe_version.rc.version     | 44 ---------
+ 7 files changed, 160 insertions(+), 95 deletions(-)
+ create mode 100644 chrome/app/aegis_version.rc.version
+ delete mode 100644 chrome/installer/mini_installer/mini_installer_exe_version.rc.version
+
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index fc8b6c5eb1a6f436352dfcaaf6cfd3f252b2d8a6..4953d6be9fef5ec05a701631d10c9b4ff7f1c433 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -1745,8 +1745,31 @@ group("dependencies") {
+ }
+ 
+ if (is_win) {
++  # 仅浏览器和分发安装器展示 Aegis 版本。文件版本、setup 和
++  # DLL 保留上游内核号，供安装目录定位、升级和回滚使用。
++  generated_file("aegis_product_version") {
++    _header = read_file("//chrome/browser/ui/webui/help/aegis_github_update.h",
++                        "list lines")
++    _version = filter_include(_header,
++                              [ "inline constexpr char kProductVersion[] = *" ])
++    assert(_version != [])
++    _fields = string_split(_version[0], "\"")
++    _product = _fields[1]
++    outputs = [ "$target_gen_dir/aegis_product.ver" ]
++    contents = [
++      "AEGIS_PRODUCT_VERSION=$_product",
++      "AEGIS_PRODUCT_VERSION_NUMERIC=" + string_replace(_product, ".", ","),
++    ]
++    output_conversion = "list lines"
++  }
++
+   process_version_rc_template("chrome_exe_version") {
+-    sources = [ "app/chrome_exe.ver" ]
++    sources = [
++      "$target_gen_dir/aegis_product.ver",
++      "app/chrome_exe.ver",
++    ]
++    deps = [ ":aegis_product_version" ]
++    template_file = "app/aegis_version.rc.version"
+     output = "$target_gen_dir/chrome_exe_version.rc"
+   }
+ 
+diff --git a/chrome/app/aegis_version.rc.version b/chrome/app/aegis_version.rc.version
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b2c9daf4f3c7454e2fdad62f08653e083e3cd54
+--- /dev/null
++++ b/chrome/app/aegis_version.rc.version
+@@ -0,0 +1,45 @@
++/////////////////////////////////////////////////////////////////////////////
++//
++// Version
++//
++
++// Use the ordinal 1 here, to avoid needing to #include a header file
++// to use the VS_VERSION_INFO macro. This header file changes with different
++// SDK versions which causes headaches building in some environments. The
++// VERSIONINFO resource will always be at index 1.
++1 VERSIONINFO
++ FILEVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
++ PRODUCTVERSION @AEGIS_PRODUCT_VERSION_NUMERIC@
++ FILEFLAGSMASK 0x17L
++#ifdef _DEBUG
++ FILEFLAGS 0x1L
++#else
++ FILEFLAGS 0x0L
++#endif
++ FILEOS 0x4L
++ FILETYPE 0x1L
++ FILESUBTYPE 0x0L
++BEGIN
++    BLOCK "StringFileInfo"
++    BEGIN
++        BLOCK "040904b0"
++        BEGIN
++            VALUE "CompanyName", "@COMPANY_FULLNAME@"
++            VALUE "FileDescription", "@PRODUCT_FULLNAME@"
++            VALUE "FileVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
++            VALUE "InternalName", "@INTERNAL_NAME@"
++            VALUE "LegalCopyright", "@COPYRIGHT@"
++            VALUE "OriginalFilename", "@ORIGINAL_FILENAME@"
++            VALUE "ProductName", "@PRODUCT_FULLNAME@"
++            VALUE "ProductVersion", "@AEGIS_PRODUCT_VERSION@"
++            VALUE "CompanyShortName", "@COMPANY_SHORTNAME@"
++            VALUE "ProductShortName", "@PRODUCT_SHORTNAME@"
++            VALUE "LastChange", "@LASTCHANGE@"
++            VALUE "Official Build", "@OFFICIAL_BUILD@"
++        END
++    END
++    BLOCK "VarFileInfo"
++    BEGIN
++        VALUE "Translation", 0x409, 1200
++    END
++END
+diff --git a/chrome/browser/resources/settings/about_page/about_page.css b/chrome/browser/resources/settings/about_page/about_page.css
+index 060aa32d4cf4a9b3d65da1073eb62720fee37d02..d5e7e38ec41b0e4391006a9a3a98ad0031059fd7 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.css
++++ b/chrome/browser/resources/settings/about_page/about_page.css
+@@ -40,9 +40,11 @@
+ }
+ 
+ .icon-container {
++  align-items: center;
++  display: flex;
++  justify-content: center;
+   margin-inline-end: var(--about-page-image-space);
+   min-width: 32px;  /* The width of the product-logo img. */
+-  text-align: center;
+ }
+ 
+ cr-icon[icon='cr:check-circle'] {
+@@ -62,12 +64,27 @@ cr-button {
+   white-space: nowrap;
+ }
+ 
++.aegis-update-status,
++.aegis-update-message,
+ .aegis-update-actions {
++  align-items: center;
+   display: flex;
++}
++
++.aegis-update-status,
++.aegis-update-actions {
+   flex-wrap: wrap;
+-  align-items: center;
+-  gap: 12px;
+-  margin-top: 12px;
++  gap: 8px 12px;
++}
++
++.aegis-update-message {
++  flex: 1 1 220px;
++  min-width: 0;
++}
++
++.aegis-update-actions {
++  margin-inline-start: calc(32px + var(--about-page-image-space));
++  margin-top: 8px;
+ }
+ 
+ .product-heading,
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+index 1a77305f6f8fbed1485f964fe040ed19772657e9..ff5b00d1a209042aa935b7a4a60be5618221b4a8 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -30,66 +30,73 @@ export function getHtml(this: SettingsAboutPageElement) {
+ <if expr="not _google_chrome and not _is_chrome_for_testing">
+       <div class="secondary">$i18n{aegisProductVersion}</div>
+ </if>
++      <div class="secondary">$i18n{aboutBrowserVersion}</div>
+ <if expr="not _google_chrome and not _is_chrome_for_testing">
+       <div class="secondary">$i18n{aboutProductDescription}</div>
+ </if>
+     </div>
+   </div>
+   <div class="cr-row two-line">
+-    <!-- Set the icon from the iconset (when it's obsolete/EOL and
+-      when update is done) or set the src (when it's updating). -->
+-<if expr="not is_chromeos">
+-    <div class="icon-container"
+-        ?hidden="${!this.shouldShowIcons_()}">
+-      <cr-icon id="updateStatusIcon"
+-          ?hidden="${this.shouldShowThrobber_()}"
+-          icon="${this.getUpdateStatusIcon_()}">
+-      </cr-icon>
+-      <img id="throbber" src="chrome://resources/images/throbber_small.svg"
+-          ?hidden="${!this.shouldShowThrobber_()}">
+-    </div>
+-</if>
+     <div class="flex cr-padded-text">
+ <if expr="not is_chromeos">
+-      <div id="updateStatusMessage" ?hidden="${!this.showUpdateStatus_}">
+-        <div role="alert" aria-live="polite"
+-            .innerHTML="${this.getUpdateStatusMessage_()}">
+-        </div>
++      <div class="aegis-update-status">
++        <div class="aegis-update-message">
++          <div class="icon-container" ?hidden="${!this.shouldShowIcons_()}"
++              aria-hidden="true">
++            <cr-icon id="updateStatusIcon"
++                ?hidden="${this.shouldShowThrobber_()}"
++                icon="${this.getUpdateStatusIcon_()}">
++            </cr-icon>
++            <img id="throbber" src="chrome://resources/images/throbber_small.svg"
++                ?hidden="${!this.shouldShowThrobber_()}">
++          </div>
++          <div>
++            <div id="updateStatusMessage" ?hidden="${!this.showUpdateStatus_}">
++              <div role="alert" aria-live="polite"
++                  .innerHTML="${this.getUpdateStatusMessage_()}">
++              </div>
+ <if expr="_google_chrome or _is_chrome_for_testing">
+-        <a ?hidden="${!this.shouldShowLearnMoreLink_()}" target="_blank"
+-            href="https://support.google.com/chrome?p=update_error"
+-            aria-label="$i18nPolymer{aboutLearnMoreUpdatingErrors}">
+-          $i18n{learnMore}
+-        </a>
+-</if>
+-      </div>
+-      <span id="deprecationWarning"
+-          ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
+-        $i18n{aboutObsoleteSystem}
++              <a ?hidden="${!this.shouldShowLearnMoreLink_()}" target="_blank"
++                  href="https://support.google.com/chrome?p=update_error"
++                  aria-label="$i18nPolymer{aboutLearnMoreUpdatingErrors}">
++                $i18n{learnMore}
++              </a>
++</if>
++            </div>
++            <span id="deprecationWarning"
++                ?hidden="${!this.obsoleteSystemInfo_.obsolete}">
++              $i18n{aboutObsoleteSystem}
+ <if expr="_google_chrome or _is_chrome_for_testing">
+-        <a href="$i18n{aboutObsoleteSystemURL}" target="_blank"
+-            aria-label="$i18nPolymer{aboutLearnMoreSystemRequirements}">
+-          $i18n{learnMore}
+-        </a>
++              <a href="$i18n{aboutObsoleteSystemURL}" target="_blank"
++                  aria-label="$i18nPolymer{aboutLearnMoreSystemRequirements}">
++                $i18n{learnMore}
++              </a>
+ </if>
+-      </span>
++            </span>
++          </div>
++        </div>
++<if expr="not _google_chrome and not _is_chrome_for_testing">
++        <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
++            ?disabled="${this.shouldShowThrobber_()}"
++            ?hidden="${this.shouldShowAegisUpdate_()}">
++          ${this.getAegisCheckLabel_()}
++        </cr-button>
++        <cr-button id="aegisShowUpdate" @click="${this.onAegisShowUpdateClick_}"
++            ?hidden="${!this.shouldShowAegisUpdate_()}">$i18n{aegisShowUpdate}</cr-button>
+ </if>
+-      <div class="secondary">$i18n{aboutBrowserVersion}</div>
+-<if expr="not _google_chrome and not _is_chrome_for_testing and not is_chromeos">
+-<if expr="not is_macosx">
+-      <div class="secondary">$i18n{aegisUpdateHint}</div>
+-      <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
+-        $i18n{aegisDownloadPageHint}
+       </div>
+-</if>
++<if expr="not _google_chrome and not _is_chrome_for_testing">
+       <div class="aegis-update-actions">
+-      <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
+-          ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
+-      <cr-button id="aegisShowUpdate" @click="${this.onAegisShowUpdateClick_}"
+-          ?hidden="${!this.shouldShowAegisUpdate_()}">$i18n{aegisShowUpdate}</cr-button>
+-      <a id="aegisReleases" href="https://github.com/gcsagroup/aegis-browser/releases"
+-          target="_blank" rel="noopener">$i18n{aegisReleases}</a>
++<if expr="not is_macosx">
++        <div class="secondary">$i18n{aegisUpdateHint}</div>
++        <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
++          $i18n{aegisDownloadPageHint}
++        </div>
++</if>
++        <a id="aegisReleases" href="https://github.com/gcsagroup/aegis-browser/releases"
++            target="_blank" rel="noopener">$i18n{aegisReleases}</a>
+       </div>
++</if>
+ </if>
+     </div>
+ <if expr="not is_chromeos">
+diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
+index c86d8f4b34462b7df6cf69f2c6df192eb3cda656..10380488a8b2284b714f08c8294d06b47308e947 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -237,6 +237,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
+     chrome.send('showAegisUpdate');
+   }
+ 
++  protected getAegisCheckLabel_(): string {
++    return this.currentUpdateStatusEvent_?.status === UpdateStatus.FAILED ?
++        this.i18n('retry') : this.i18n('aegisCheckUpdate');
++  }
++
+   protected onAegisCheckUpdateClick_() {
+     this.aboutBrowserProxy_.refreshUpdateStatus(true);
+   }
+diff --git a/chrome/installer/mini_installer/BUILD.gn b/chrome/installer/mini_installer/BUILD.gn
+index ac6fa9dd701a0610148c15d869ad54814cc84247..6294f47a453b28cca70a02bd1c2c780199d42d18 100644
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -118,7 +118,19 @@ source_set("lib") {
+ }
+ 
+ process_version_rc_template("version") {
+-  template_file = "mini_installer_exe_version.rc.version"
++  template_file = "//chrome/app/aegis_version.rc.version"
++  sources = [ "$root_gen_dir/chrome/aegis_product.ver" ]
++  deps = [ "//chrome:aegis_product_version" ]
++  extra_args = [
++    "-e",
++    "PRODUCT_FULLNAME=PRODUCT_INSTALLER_FULLNAME",
++    "-e",
++    "PRODUCT_SHORTNAME=PRODUCT_INSTALLER_SHORTNAME",
++    "-e",
++    "INTERNAL_NAME='mini_installer'",
++    "-e",
++    "ORIGINAL_FILENAME='mini_installer.exe'",
++  ]
+   output = "$root_out_dir/mini_installer_exe_version.rc"
+ }
+ 
+diff --git a/chrome/installer/mini_installer/mini_installer_exe_version.rc.version b/chrome/installer/mini_installer/mini_installer_exe_version.rc.version
+deleted file mode 100644
+index 2862d6b50a5506138e30cdd41e4890b427e70023..0000000000000000000000000000000000000000
+--- a/chrome/installer/mini_installer/mini_installer_exe_version.rc.version
++++ /dev/null
+@@ -1,44 +0,0 @@
+-/////////////////////////////////////////////////////////////////////////////
+-//
+-// Version
+-//
+-
+-// Use the ordinal 1 here, to avoid needing to #include a header file
+-// to use the VS_VERSION_INFO macro. This header file changes with different
+-// SDK versions which causes headaches building in some environments. The
+-// VERSIONINFO resource will always be at index 1.
+-1 VERSIONINFO
+- FILEVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+- PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+- FILEFLAGSMASK 0x17L
+-#ifdef _DEBUG
+- FILEFLAGS 0x1L
+-#else
+- FILEFLAGS 0x0L
+-#endif
+- FILEOS 0x4L
+- FILETYPE 0x1L
+- FILESUBTYPE 0x0L
+-BEGIN
+-    BLOCK "StringFileInfo"
+-    BEGIN
+-        BLOCK "040904b0"
+-        BEGIN
+-            VALUE "CompanyName", "@COMPANY_FULLNAME@"
+-            VALUE "FileDescription", "@PRODUCT_INSTALLER_FULLNAME@"
+-            VALUE "FileVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+-            VALUE "InternalName", "mini_installer"
+-            VALUE "LegalCopyright", "@COPYRIGHT@"
+-            VALUE "ProductName", "@PRODUCT_INSTALLER_FULLNAME@"
+-            VALUE "ProductVersion", "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+-            VALUE "CompanyShortName", "@COMPANY_SHORTNAME@"
+-            VALUE "ProductShortName", "@PRODUCT_INSTALLER_SHORTNAME@"
+-            VALUE "LastChange", "@LASTCHANGE@"
+-            VALUE "Official Build", "@OFFICIAL_BUILD@"
+-        END
+-    END
+-    BLOCK "VarFileInfo"
+-    BEGIN
+-        VALUE "Translation", 0x409, 1200
+-    END
+-END

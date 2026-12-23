@@ -4,7 +4,9 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
@@ -32,6 +34,10 @@ class AegisReadingWorkspace {
   ~AegisReadingWorkspace();
   void BindPage(content::WeakDocumentPtr document, const GURL& url);
   void Run(const std::string& request, Callback callback);
+  bool ResumeAfterSettings();
+  void Question(const std::string& request, Callback callback);
+  static std::optional<base::ListValue> ParseTranslation(
+      std::string_view output, size_t count);
   static bool ValidateRecords(const base::ListValue& records);
 
  private:
@@ -39,6 +45,12 @@ class AegisReadingWorkspace {
   void PageResult(Callback callback, base::Value value);
   bool inline_page_ = false;
   bool page_captured_ = false;
+  std::string question_source_;
+  std::string pending_question_;
+  std::string preview_id_;
+  uint64_t preview_model_revision_ = 0;
+  void PrepareQuestion(Callback callback, std::string result, std::string error);
+  std::string resume_method_;
   void Load(base::DictValue request, Callback callback,
             scoped_refptr<os_crypt_async::Encryptor> encryptor);
   void Dispatch(base::DictValue request, Callback callback,

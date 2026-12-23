@@ -434,6 +434,9 @@
     <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
   </div></template>
 <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
+  <div class="frame-box"><iframe class="legacy-frame" src$="[[aiUrl_]]" title="$i18n{aegisAiTitle}"></iframe>
+    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+  </div>
   <template is="dom-if" if="[[assistantRuntime_]]">
   <section aria-labelledby="assistant-models-title">
     <div class="settings-section-head">
@@ -498,11 +501,6 @@
     </dialog>
   </section>
   </details>
-  </template>
-  <template is="dom-if" if="[[!assistantRuntime_]]">
-    <div class="frame-box"><iframe class="legacy-frame" src$="[[aiUrl_]]" title="$i18n{aegisAiTitle}"></iframe>
-    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
-  </div>
   </template>
   <template is="dom-if" if="[[agentAvailable_]]">
     <div class="frame-box"><iframe class="agent-frame" src$="[[agentUrl_]]" title="$i18n{aegisAgentSettingsTitle}"></iframe>

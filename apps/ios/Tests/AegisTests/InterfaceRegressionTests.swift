@@ -327,6 +327,40 @@ final class InterfaceRegressionTests: XCTestCase {
         XCTAssertEqual(tasks.records.count, 1)
     }
 
+    func testQuestionOnlyRevokesTheReadPreviewAndKeepsDraft() async throws {
+        let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { session.closeWindow() }
+        let storeURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+        let tasks = AssistantTaskStore(url: storeURL, key: SymmetricKey(size: .bits256))
+        let settings = BrowserSettings()
+        let tab = session.newTab()
+        tab.adoptPolicyMainFrameNavigationForTests(url: URL(string: "https://example.test/visit")!)
+        tab.commitPendingMainFrameForTests()
+        tab.stop()
+        let model = PageAssistantModel(lifetime: AssistantOperationLifetime(applicationIsActive: { true }),
+            credential: { _ in "" }, readPage: { tab, _ in
+                PageSnapshot(id: tab.id, navigationEpoch: tab.navigationEpoch, url: tab.url!,
+                             title: "Title", text: "Page-only details", capturedAt: Date(), truncated: false)
+            })
+        model.attach(browser: session, settings: settings, tasks: tasks)
+        model.goal = "保留这条问题"
+        model.readPages()
+        let read = try XCTUnwrap(model.lifetime.operation)
+        await read.value
+        model.requestConsent()
+        XCTAssertTrue(try XCTUnwrap(model.consent).preview.contains("Page-only details"))
+        model.clearSelection()
+        XCTAssertNil(model.consent)
+        XCTAssertTrue(model.snapshots.isEmpty && model.selected.isEmpty)
+        model.requestConsent()
+        let preview = try XCTUnwrap(model.consent)
+        XCTAssertEqual(preview.goal, "保留这条问题")
+        XCTAssertTrue(preview.sources.isEmpty)
+        XCTAssertFalse(preview.preview.contains("Page-only details"))
+        XCTAssertTrue(tasks.records.isEmpty)
+    }
+
     func testMixedSourcesSkipSensitiveAndSixthSelectionPreservesAnswer() async throws {
         let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
         defer { session.closeWindow() }

@@ -51,10 +51,12 @@ let researchTabs: ResearchTab[] = [];
 const selectedResearchTabs = new Set<number>();
 const launchParameters = new URLSearchParams(window.location.search);
 const legacyTaskPanel = loadTimeData.getBoolean('legacyTaskPanel');
+const questionPanel = !legacyTaskPanel && window === window.top &&
+    !loadTimeData.getBoolean('isAndroid') && launchParameters.get('view') === 'questions';
 const settingsSection = launchParameters.get('settings') === 'experiments' ? 'experiments' :
     launchParameters.get('settings') === 'reading' ? 'reading' :
     launchParameters.get('settings') === '1' ? 'ai' :
-    !legacyTaskPanel &&
+    !legacyTaskPanel && !questionPanel &&
         launchParameters.get('view') !== 'reading' ? 'ai' : '';
 const settingsMode = settingsSection !== '';
 const launchRequest = settingsMode || !legacyTaskPanel ? {goal: '', autoStart: false} : consumeLaunchRequest();
@@ -220,6 +222,248 @@ function humanStatus(next: TaskSnapshot): string {
   return loadTimeData.getString('statusFailed');
 }
 
+// 独立问答不建立任务，不执行工具。页面和模型变更会同时作废预览及其回调。
+let questions: ReturnType<typeof initializeQuestions>|null = null;
+
+function initializeQuestions(separate = false) {
+  const view = element('question-view');
+  const button = (id: string) => element<HTMLButtonElement>('question-' + id);
+  const input = element<HTMLTextAreaElement>('question-input');
+  const plain = button('plain'), page = button('page'), action = button('action');
+  const back = button('back'), advanced = button('advanced');
+  const source = element('question-source'), notice = element('question-notice');
+  const paper = element('question-paper'), heading = element('question-heading');
+  const body = element('question-body'), recipient = element('question-recipient');
+  const t = packText;
+  let generation = 0, stamp = '', sourceId = '', previewId = '', invocation = '';
+  let previousTask = '', taskMode = Boolean(launchGoal), configure = false;
+  let stage: 'draft'|'source'|'reading'|'review'|'sending'|'answer' = 'draft';
+  const title = t('想了解什么？', 'What would you like to know?', '想瞭解什麼？');
+  const changed = t('页面或模型已更改，请重新选择来源并预览。',
+      'The page or model changed. Select a source and preview again.',
+      '網頁或模型已變更，請重新選擇來源並預覽。');
+  const stopped = t('已停止等待，模型服务可能已收到请求。',
+      'Stopped waiting. The service may have received your request.',
+      '已停止等候，模型服務可能已收到請求。');
+  plain.textContent = t('只问问题', 'Question only', '只問問題');
+  page.textContent = t('结合此页', 'Use this page', '結合此頁');
+  element('question-label').textContent = t('我的问题', 'Your question', '我的問題');
+  input.placeholder = t('例如，如何规划半天的行程？', 'How can I plan a half-day trip?', '例如，如何規劃半天的行程？');
+  element('question-hint').textContent = t('选好来源，发送前可核对内容。',
+      'Choose a source. Review before sending.', '選好來源，傳送前可核對內容。');
+  const suggestions = element('question-suggestions');
+  for (const text of [t('概括重点', 'Summarize', '概括重點'),
+                      t('提取时间和费用', 'Find dates and costs', '找出時間和費用'),
+                      t('列出注意事项', 'List caveats', '列出注意事項')]) {
+    const item = document.createElement('button');
+    item.textContent = text;
+    item.onclick = () => {
+      input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
+      input.focus();
+      paint();
+    };
+    suggestions.append(item);
+  }
+
+  function paint() {
+    const draft = stage === 'draft';
+    const waiting = stage === 'reading' || stage === 'sending' || stage === 'source';
+    const modelName = snapshot?.agentEnabled && snapshot.modelConfigured && !configure ?
+        snapshot.modelName : null;
+    const ready = modelName !== null;
+    element('question-editor').hidden = !draft && stage !== 'source';
+    plain.setAttribute('aria-pressed', String(!sourceId && stage !== 'source'));
+    page.setAttribute('aria-pressed', String(!!sourceId || stage === 'source'));
+    page.disabled = stage === 'source' || !snapshot?.agentEnabled;
+    if (!sourceId) source.textContent = stage === 'source' ?
+        t('正在核对网页…', 'Checking page…', '正在核對網頁…') :
+        t('仅使用你的问题，不读取网页。', 'No page content will be read.', '只使用你的問題，不讀取網頁。');
+    paper.hidden = draft || stage === 'source' || stage === 'reading';
+    suggestions.hidden = !sourceId;
+    if (draft) {
+      recipient.textContent = !ready ?
+          t('可先起草，不会自动发送。', 'Draft now. Nothing sends automatically.', '可先起草，不會自動傳送。') :
+          modelName + ' · ' + (sourceId ?
+              t('问题和预览正文', 'Question and previewed text', '問題和預覽正文') :
+              t('仅问题', 'Question only', '只含問題'));
+    }
+    action.disabled = waiting || (draft && ready && !input.value.trim());
+    action.textContent = stage === 'review' ? t('确认发送', 'Confirm and send', '確認傳送') :
+        stage === 'answer' ? t('继续提问', 'Ask another question', '繼續提問') :
+        stage === 'sending' ? t('正在回答…', 'Waiting for reply…', '正在回答…') :
+        waiting ? t('正在准备…', 'Preparing…', '正在準備…') :
+        !snapshot?.agentEnabled ? t('启用助手', 'Enable assistant', '啟用助手') :
+        !ready ? t('配置模型', 'Configure model', '設定模型') :
+        sourceId ? t('预览问题和正文', 'Preview question and text', '預覽問題和正文') :
+                   t('预览问题', 'Preview question', '預覽問題');
+    back.hidden = draft;
+    back.textContent = stage === 'sending' ? t('停止等待', 'Stop waiting', '停止等候') :
+        waiting ? t('取消', 'Cancel', '取消') : t('返回编辑', 'Back to edit', '返回編輯');
+  }
+
+  function reset(reason = '') {
+    ++generation;
+    void proxy.handler.readingCommand('question:cancel');
+    sourceId = previewId = '';
+    stage = 'draft';
+    body.textContent = '';
+    notice.textContent = reason;
+    paint();
+  }
+
+  async function request(op: 'source'|'preview'|'send') {
+    const ticket = ++generation;
+    stage = op === 'source' ? 'source' : op === 'preview' ? 'reading' : 'sending';
+    notice.textContent = '';
+    paint();
+    try {
+      const payload = op === 'source' ? {op, tab: snapshot?.activeTabId} :
+          op === 'preview' ? {op, source: sourceId, question: input.value.trim()} :
+                             {op, id: previewId};
+      const reply = await proxy.handler.readingCommand('question:' + JSON.stringify(payload));
+      if (generation !== ticket) return;
+      if (reply.error) throw Error(reply.error);
+      const data = JSON.parse(reply.result) as {
+        source: string, title: string, host: string, id: string, question: string,
+        text?: string, model: string, destination: string, answer: string,
+      };
+      if (op === 'source') {
+        sourceId = data.source;
+        source.textContent = data.title + '\n' + data.host;
+        stage = 'draft';
+      } else if (op === 'preview') {
+        previewId = data.id;
+        stage = 'review';
+        heading.textContent = t('确认发送内容', 'Review before sending', '確認傳送內容');
+        recipient.textContent = data.model + ' · ' + data.destination;
+        body.textContent = data.question;
+        if (data.text) {
+          const count = data.text.split(/\n+/).filter(line => line.trim()).length;
+          body.textContent += '\n\n' + source.textContent + '\n' +
+              t('提取的正文 · ' + count + ' 段', 'Extracted text · ' + count + ' sections',
+                '擷取的正文 · ' + count + ' 段') + '\n' + data.text;
+        }
+      } else {
+        previewId = '';
+        stage = 'answer';
+        heading.textContent = t('回答', 'Answer', '回答');
+        recipient.textContent = sourceId ? source.textContent : plain.textContent;
+        body.textContent = data.answer;
+      }
+      paint();
+      if (op !== 'source') {
+        body.scrollTop = 0;
+        heading.focus();
+      }
+    } catch (e) {
+      if (generation !== ticket) return;
+      const error = e instanceof Error ? e.message : '';
+      configure = error === 'model_settings';
+      reset(configure ? t('请检查 AI 权限和默认模型连接。', 'Check AI permissions and the default model.',
+                          '請檢查 AI 權限和預設模型連線。') :
+          error === 'tabs_changed' && op !== 'source' ? changed :
+          op === 'send' ? t('未收到可用回复。请重新预览后再试。',
+              'No answer received. Preview again to retry.', '未收到可用回覆。請重新預覽後再試。') :
+          error === 'invalid_question' ? t('请精简问题后重试。', 'Please shorten your question.', '請精簡問題後重試。') :
+          t('无法安全读取此页，请换一个普通网页，或只问问题。',
+              'Cannot safely read this page. Choose a regular page or ask without it.',
+              '無法安全讀取此頁，請改選一般網頁，或只問問題。'));
+    }
+  }
+
+  plain.onclick = () => { reset(); };
+  page.onclick = () => { reset(); void request('source'); };
+  input.oninput = () => { notice.textContent = ''; paint(); };
+  back.onclick = () => {
+    const reselect = Boolean(sourceId);
+    reset(stage === 'sending' ? stopped : '');
+    if (reselect && !notice.textContent) void request('source');
+    input.focus();
+  };
+  action.onclick = () => {
+    if (stage === 'answer') {
+      input.value = '';
+      reset();
+      input.focus();
+    } else if (stage === 'review') {
+      void request('send');
+    } else if (stage === 'draft') {
+      if (!snapshot?.agentEnabled || !snapshot.modelConfigured || configure) {
+        void proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'ai'}));
+      } else if (input.value.trim()) {
+        void request('preview');
+      }
+    }
+  };
+  if (separate) {
+    // Windows 安装包的任务与工作流由独立助手处理，不复用问答正文或授权。
+    element('tool-drawer').hidden = true;
+    // 独立问答不会启动任务渲染器，初始模板的控制栏和时间线也不能露出。
+    for (const group of document.querySelectorAll<HTMLElement>('.controls, .activity-card')) {
+      group.hidden = true;
+    }
+    const reading = document.createElement('button');
+    reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
+    reading.onclick = () => {
+      reset();
+      void proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'reading'}));
+    };
+    advanced.after(reading);
+  }
+  advanced.onclick = () => {
+    if (separate) {
+      reset();
+      void proxy.handler.readingCommand('question:advanced');
+      return;
+    }
+    taskMode = !taskMode;
+    renderView();
+    (taskMode ? element('goal') : input).focus();
+  };
+  return {
+    suspend() {
+      if (stage !== 'draft' || sourceId) reset(stage === 'sending' ? stopped : '');
+    },
+    render() {
+      const task = activeView === 'task';
+      if (snapshot) {
+        if (!separate && snapshot.taskId && snapshot.taskId !== previousTask) taskMode = true;
+        previousTask = snapshot.taskId;
+        const next = JSON.stringify([snapshot.activeTabId, snapshot.activeOrigin,
+          snapshot.modelConnectionRevision, snapshot.agentEnabled, snapshot.modelConfigured]);
+        if (stamp && stamp !== next) {
+          configure = false;
+          reset(stage === 'sending' ? stopped : sourceId || previewId ? changed : '');
+        }
+        stamp = next;
+        // 网页主动唤起时只预选来源并展示草稿，正文仍需用户主动预览。
+        if (snapshot.invocationContext && invocation !== snapshot.invocationContext &&
+            !taskMode && task && !input.value && stage === 'draft') {
+          invocation = snapshot.invocationContext;
+          input.value = snapshot.suggestedGoal;
+          if (snapshot.agentEnabled) void request('source');
+        }
+      }
+      if (!task || taskMode) this.suspend();
+      const header = element('title').closest('header');
+      if (header) header.hidden = !task;
+      view.hidden = !task || taskMode;
+      advanced.hidden = !task;
+      advanced.textContent = taskMode ? t('返回问答', 'Back to questions', '返回問答') :
+          t('高级操作 · 任务与工作流', 'Advanced · Tasks and workflows', '進階操作 · 任務與工作流程');
+      document.body.classList.toggle('asking', !view.hidden);
+      if (!view.hidden) {
+        element('title').textContent = title;
+        element('tool-label').textContent = t('更多工具', 'More tools', '更多工具');
+        paint();
+      } else if (task) {
+        element('title').textContent = snapshot?.taskId ?
+            t('当前任务', 'Current task', '目前任務') : t('新任务', 'New task', '新任務');
+      }
+    },
+  };
+}
+
 function renderView() {
   const taskView = element('task-view');
   element('tool-label').textContent = activeView === 'task' ?
@@ -245,6 +489,7 @@ function renderView() {
   automationButton.disabled = busy;
   element('target-card').hidden = !taskSelected ||
       !(snapshot?.activeOrigin && refersToCurrentPage(element<HTMLTextAreaElement>('goal').value));
+  questions?.render();
 }
 
 function researchMessage(error: string): string {
@@ -2522,7 +2767,10 @@ try {
   const reading = new ReadingWorkspace(proxy);
   if (settingsSection === 'reading') void reading.initializePageMethod();
   proxy.callbackRouter.onPageTranslation.addListener(
-      (active: boolean) => void reading.showPageTranslation(active));
+      (active: boolean) => {
+        if (active) questions?.suspend();
+        void reading.showPageTranslation(active);
+      });
   if (loadTimeData.getBoolean('isAndroid')) {
     initializeMobileAgentSettings(() => reading.refresh(), () => {
       activeView = 'reading'; renderView();
@@ -2535,8 +2783,15 @@ try {
   document.body.classList.remove('initializing');
   const readingOnly = !settingsMode && launchParameters.get('view') === 'reading';
   const readingPanel = readingOnly && window === window.top && !loadTimeData.getBoolean('isAndroid');
+  if (!readingOnly && !settingsMode && !loadTimeData.getBoolean('isAndroid')) {
+    questions = initializeQuestions(questionPanel);
+  }
   if (readingOnly) {
     document.body.classList.add('reading-workspace-only');
+    if (window !== window.top && !loadTimeData.getBoolean('isAndroid')) {
+      element('reading-title').textContent =
+          packText('阅读来源', 'Reading sources', '閱讀來源');
+    }
     activeView = 'reading'; renderView();
     if (readingPanel) {
       // 翻译只依赖当前文档的授权，不等待旧任务面板的快照或初始化。
@@ -2555,10 +2810,18 @@ try {
     void reading.refresh();
   });
   if (!readingPanel) {
-    proxy.callbackRouter.onSnapshotChanged.addListener(render);
+    const show = (next: TaskSnapshot) => {
+      if (!questionPanel) {
+        render(next);
+        return;
+      }
+      snapshot = next;
+      renderView();
+    };
+    proxy.callbackRouter.onSnapshotChanged.addListener(show);
     proxy.handler.getSnapshot().then(({snapshot: initial}) => {
       main.inert = false; element('startup-state').hidden = true;
-      render(initial);
+      show(initial);
       if (settingsSection === 'ai' && location.hash === '#api-key') {
         focusDefaultKey();
       }
@@ -2567,7 +2830,8 @@ try {
         // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
         if (window === window.top && activeView === 'task' &&
             document.hasFocus() && document.activeElement === document.body) {
-          element('goal').focus({preventScroll: true});
+          element(element('question-view').hidden ? 'goal' : 'question-input')
+              .focus({preventScroll: true});
         }
       }
       // 只有已消费的一次性原生启动请求才创建新任务。

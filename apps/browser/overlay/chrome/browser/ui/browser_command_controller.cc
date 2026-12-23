@@ -4,6 +4,7 @@
 
 #include "chrome/browser/ui/browser_command_controller.h"
 #include "chrome/browser/aegis/webpage_capture.h"
+#include "chrome/browser/aegis/question_panel.h"
 
 #include <stddef.h>
 
@@ -1377,11 +1378,11 @@ void BrowserCommandController::HandleCommandWithDisposition(
     case IDC_AEGIS_ENHANCEMENTS:
     case IDC_AEGIS_MARKDOWN:
       if (IsAegisProfileSupported(profile()))
-        ShowSingletonTab(browser_, GURL(id == IDC_AEGIS_ENHANCEMENTS ? "chrome://settings/aegisEnhancements" : "chrome://settings/aegisReading"));
+        ShowSingletonTab(browser_, GURL(id == IDC_AEGIS_ENHANCEMENTS ? "chrome://settings/aegisEnhancements" : "chrome://aegis/?workspace=reading"));
       break;
     case IDC_SHOW_AEGIS_AGENT:
       SidePanelUI::From(browser_)->Show(
-          SidePanelEntryId::kAegisAgent, SidePanelOpenTrigger::kAegisAgent);
+          aegis::AssistantEntry(), SidePanelOpenTrigger::kAegisAgent);
       break;
     case IDC_EDIT_SEARCH_ENGINES:
       ShowSearchEngineSettings(webui::GetBrowserForOpeningWebUi(browser_));

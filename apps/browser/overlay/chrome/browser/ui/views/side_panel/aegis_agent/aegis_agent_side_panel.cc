@@ -11,6 +11,7 @@
 #include "base/functional/callback_helpers.h"
 #include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_profile_support.h"
+#include "chrome/browser/aegis/question_panel.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/side_panel/side_panel_entry.h"
@@ -44,7 +45,7 @@ std::unique_ptr<views::View> CreateWorkspaceView(BrowserWindowInterface* browser
           url, browser->GetProfile(), IDS_PRODUCT_NAME, /*esc_closes_ui=*/false));
 #if BUILDFLAG(IS_WIN)
   // 阅读页有独立的加载提示，先显示容器，避免隐藏窗口等待页面就绪。
-  if (url.query() == "view=reading") {
+  if (url.query() == "view=reading" || url.query() == "view=questions") {
     auto* wrapper = view->contents_wrapper();
     AegisAgentUI::SetReadingHost(wrapper->web_contents(), wrapper->GetWeakPtr());
     view->ShowUI();
@@ -87,7 +88,8 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
         SidePanelEntry::Key(SidePanelEntry::Id::kAegisReading),
         base::BindRepeating(&CreateWorkspaceView, base::Unretained(browser),
                             GURL(chrome::kChromeUIUntrustedAegisAgentURL)
-                                .Resolve("?view=reading")),
+                                .Resolve(aegis::UseQuestionPanel() ? "?view=questions"
+                                                                   : "?view=reading")),
         base::NullCallback());
     reading->set_should_show_ephemerally_in_toolbar(false);
     registry->Register(std::move(reading));

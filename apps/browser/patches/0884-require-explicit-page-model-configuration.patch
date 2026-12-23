@@ -1,0 +1,114 @@
+From f7edbc6c5cf9c6059b4071ed915afc942038b927 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:09:51 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=BD=91=E9=A1=B5=E5=8F=91=E9=80=81=E5=89=8D?=
+ =?UTF-8?q?=E6=A3=80=E6=9F=A5=E6=98=8E=E7=A1=AE=E4=BF=9D=E5=AD=98=E7=9A=84?=
+ =?UTF-8?q?=E6=A8=A1=E5=9E=8B=E9=85=8D=E7=BD=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/agent/aegis_agent_browsertest.cc    | 25 +++++++++++++++
+ .../ui/webui/aegis_agent/reading_workspace.cc | 31 ++++++++++++++++---
+ 2 files changed, 51 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 04b2d76780e04f38984d1580834cc92bac6d8695..b2b4aa32be025392b2f496e6d9cf92ed479d5b0d 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -6400,6 +6400,31 @@ TEST(AegisReadingTranslationTest, ParsesOnlyCompleteBatches) {
+   EXPECT_FALSE(parse(std::string(65536, ' ') + "[\"译文\"]", 1));
+ }
+ 
++IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest,
++                       ReadingPageTranslationRequiresConfiguredModel) {
++  ASSERT_TRUE(embedded_test_server()->Start());
++  const GURL url = embedded_test_server()->GetURL("/title1.html");
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), url));
++  auto* source = browser()->tab_strip_model()->GetActiveWebContents();
++  ASSERT_TRUE(content::ExecJs(source, "document.body.textContent='Harbor Museum'"));
++  auto* prefs = browser()->GetProfile()->GetPrefs();
++  prefs->ClearPref(aegis::prefs::kModelName);
++  prefs->ClearPref(aegis::prefs::kModelBaseUrl);
++  prefs->ClearPref(aegis::prefs::kModelProvider);
++  AegisReadingWorkspace workspace(browser()->GetProfile(), browser());
++  workspace.BindPage(source->GetPrimaryMainFrame()->GetWeakDocumentPtr(), url);
++  base::test::TestFuture<std::string, std::string> done;
++  workspace.Run(R"({"op":"capture"})", done.GetCallback());
++  ASSERT_TRUE(done.Get<1>().empty());
++  auto state = base::JSONReader::ReadDict(done.Get<0>(), base::JSON_PARSE_RFC);
++  ASSERT_TRUE(state);
++  EXPECT_FALSE(state->FindBool("canTranslate").value_or(true));
++  ASSERT_TRUE(state->FindString("aiBlocked"));
++  EXPECT_EQ(*state->FindString("aiBlocked"), "settings");
++  EXPECT_FALSE(state->contains("destination"));
++  EXPECT_FALSE(state->contains("model"));
++}
++
+ IN_PROC_BROWSER_TEST_F(AegisAgentBrowserTest, ReadingPageTranslationStaysInDocument) {
+   ASSERT_TRUE(embedded_test_server()->Start());
+   const GURL url = embedded_test_server()->GetURL("/title1.html");
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 37a4151cfc5429e667a7b8caf5272a9ca995ffd1..38da6a04c9cd3184285d82e0ed5839219fb92767 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -27,6 +27,7 @@
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/common/aegis/pref_names.h"
+ #include "chrome/common/chrome_isolated_world_ids.h"
+ #include "components/content_extraction/content/browser/inner_text.h"
+ #include "components/os_crypt/async/browser/os_crypt_async.h"
+@@ -63,6 +64,29 @@ std::string Revision(std::string_view value) {
+   return base::HexEncode(crypto::SHA256HashString(value));
+ }
+ 
++// 默认提供商有内置示例地址和模型名。只有明确保存的连接才能用于发送网页。
++bool PageModelConfigured(PrefService* prefs, aegis::AegisService* core) {
++  if (!core || !core->IsPrivacyAiEnabled()) {
++    return false;
++  }
++  for (const char* name : {aegis::prefs::kModelProvider,
++                           aegis::prefs::kModelBaseUrl,
++                           aegis::prefs::kModelName}) {
++    const auto* pref = prefs->FindPreference(name);
++    if (!pref || !pref->HasUserSetting() || prefs->GetString(name).empty()) {
++      return false;
++    }
++  }
++  const auto& id = prefs->GetString(aegis::prefs::kModelProvider);
++  const auto provider = aegis::ParseModelProvider(id);
++  const auto url = core->ResolveModelBaseUrl(
++      id, prefs->GetString(aegis::prefs::kModelBaseUrl));
++  return provider && url &&
++         aegis::IsValidModelName(*provider, prefs->GetString(aegis::prefs::kModelName)) &&
++         (*url != aegis::DefaultModelBaseUrl(*provider) ||
++          core->HasModelApiKey(id, *url));
++}
++
+ bool AllowedUrl(const GURL& url) {
+   return url.is_valid() && (url.SchemeIsHTTPOrHTTPS() || url.SchemeIsFile()) &&
+          !url.has_username() && !url.has_password() && url.spec().size() <= 8192;
+@@ -353,11 +377,7 @@ void AegisReadingWorkspace::PageResult(Callback callback, base::Value value) {
+       state.Set("aiBlocked", "protected");
+     } else if (text.size() > kMaxText || paragraphs->size() > 128) {
+       state.Set("aiBlocked", "length");
+-    } else if (!core || !core->IsPrivacyAiEnabled() ||
+-               core->ConfiguredModelName().empty() ||
+-               !core->ModelApiKeyForBrowserAgent(
+-                   profile_, core->ConfiguredModelProvider(),
+-                   core->ConfiguredModelBaseUrl())) {
++    } else if (!PageModelConfigured(profile_->GetPrefs(), core)) {
+       state.Set("aiBlocked", "settings");
+     } else {
+       model_allowed_ = true;
+@@ -922,6 +942,7 @@ void AegisReadingWorkspace::Translate(const base::DictValue& request,
+   auto* core = aegis::AegisServiceFactory::GetForProfile(profile_);
+   const std::string target = Field(request, "language");
+   if (!core || !core->IsPrivacyAiEnabled() || !model_allowed_ || draft_.empty() ||
++      (inline_page_ && !PageModelConfigured(profile_->GetPrefs(), core)) ||
+       Field(request, "id") != Field(draft_, "id") ||
+       !SourceCurrent() ||
+       base::TimeTicks::Now() - captured_at_ > base::Minutes(5) ||

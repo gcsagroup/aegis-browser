@@ -215,7 +215,7 @@ public struct ModelClient: Sendable {
             url = base.appendingPathComponent("chat/completions")
             payload = ["model": configuration.model, "stream": streaming,
                        "messages": [["role": "system", "content": instruction], ["role": "user", "content": scan.redacted]]]
-            // 只对脚本入口明确要求的数字回环 Qwen 请求关闭思考。
+            // 仅在调用方明确要求时，关闭数字回环地址上 Qwen 模型的思考输出。
             if disableLocalQwenThinking, ["127.0.0.1", "::1", "[::1]"].contains(base.host ?? ""),
                configuration.model.range(of: #"(?:^|[/_-])qwen(?:[0-9_-]|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
                 payload["chat_template_kwargs"] = ["enable_thinking": false]

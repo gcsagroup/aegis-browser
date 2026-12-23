@@ -88,7 +88,8 @@ final class ModelConnection: ObservableObject {
         }
     }
 
-    func save(in settings: BrowserSettings) {
+    @discardableResult
+    func save(in settings: BrowserSettings) -> Bool {
         do {
             _ = try configuration.validatedURL()
             guard !configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -100,7 +101,11 @@ final class ModelConnection: ObservableObject {
             key = ""
             hasSavedKey = !credential(configuration).isEmpty
             message = AegisLocalization.string("模型设置已保存。")
-        } catch { message = error.localizedDescription }
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
     }
 
     func removeKey() {
@@ -115,6 +120,7 @@ final class ModelConnection: ObservableObject {
 }
 
 struct ModelSettingsView: View {
+    var onSaved: (() -> Void)?
     @EnvironmentObject private var settings: BrowserSettings
     @Environment(\.locale) private var locale
     @StateObject private var connection = ModelConnection()
@@ -207,8 +213,10 @@ struct ModelSettingsView: View {
         .guardSettingsDraft(connection.dirty)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存设置") { editing = false; connection.save(in: settings) }
-                    .disabled(connection.busy).accessibilityIdentifier("save-model")
+                Button("保存设置") {
+                    editing = false
+                    if connection.save(in: settings) { onSaved?() }
+                }.disabled(connection.busy).accessibilityIdentifier("save-model")
             }
         }
         .alert(interfaceText("清除已保存的密钥"), isPresented: $clearing) {

@@ -2272,165 +2272,62 @@ void AppMenuModel::Build() {
     }
   }
 
+  const std::string menu_locale = g_browser_process->GetApplicationLocale();
   AddSeparator(ui::NORMAL_SEPARATOR);
-
-#if !BUILDFLAG(IS_CHROMEOS)
-  sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
-      this, browser()->GetProfile(),
-      BrowserWindow::FromBrowser(browser())->GetColorProvider()));
-  auto* const profile_submenu_model =
-      static_cast<ProfileSubMenuModel*>(sub_menus_.back().get());
-  AddSubMenu(kProfileMenuPlaceholder, profile_submenu_model->profile_name(),
-             profile_submenu_model);
-  SetIconForCommandId(kProfileMenuPlaceholder,
-                      profile_submenu_model->avatar_image_model());
-  SetElementIdentifierAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
-                         kProfileMenuItem);
-  SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
-                      profile_submenu_model->accessible_name());
-  AddSeparator(ui::SPACING_SEPARATOR);
-#endif
+  AddTitle(menu_locale == "zh-TW" ? u"目前網頁"
+           : menu_locale.starts_with("zh") ? u"当前页面"
+                                            : u"Current page");
 
   if (aegis::features::IsAgentPanelEnabled() &&
       IsAegisProfileSupported(browser_->GetProfile())) {
     AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
                                      IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
-    AddSeparator(ui::SPACING_SEPARATOR);
   }
 
-  if (!browser_->GetProfile()->IsGuestSession()) {
-    sub_menus_.push_back(
-        std::make_unique<PasswordsAndAutofillSubMenuModel>(this));
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kPasswordsAndAutofillMenuPlaceholder,
-        IDS_PASSWORDS_AND_AUTOFILL_MENU, sub_menus_.back().get(),
-        features::IsRoundedIconsEnabled()
-            ? vector_icons::kPasswordManagerIcon
-            : vector_icons::kPasswordManagerOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kPasswordsAndAutofillMenuPlaceholder).value(),
-        kPasswordAndAutofillMenuItem);
+  if (aegis::CanTranslateInReading(
+          browser_->GetTabStripModel()->GetActiveWebContents())) {
+    AddItemWithIcon(
+        aegis::kTranslateInReading,
+        menu_locale == "zh-TW" ? u"翻譯網頁"
+        : menu_locale.starts_with("zh") ? u"翻译网页" : u"Translate page",
+        ui::ImageModel::FromVectorIcon(omnibox::kTranslateIcon,
+                                       ui::kColorMenuIcon,
+                                       ui::SimpleMenuModel::kDefaultIconSize));
   }
-
-  if (!browser_->GetProfile()->IsOffTheRecord()) {
-    auto recent_tabs_sub_menu =
-        std::make_unique<RecentTabsSubMenuModel>(provider_, browser_);
-    recent_tabs_sub_menu->RegisterLogMenuMetricsCallback(base::BindRepeating(
-        &AppMenuModel::LogMenuMetrics, base::Unretained(this)));
-    sub_menus_.push_back(std::move(recent_tabs_sub_menu));
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kRecentTabsMenuPlaceholder, IDS_HISTORY_MENU,
-        sub_menus_.back().get(),
-        features::IsRoundedIconsEnabled() ? kHistoryIcon : kHistoryOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kRecentTabsMenuPlaceholder).value(),
-        kHistoryMenuItem);
-
-    if (base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu)) {
-      sub_menus_.push_back(std::make_unique<OtherDeviceTabsSubMenuModel>(
-          browser_, base::BindRepeating(&AppMenuModel::LogMenuMetrics,
-                                        base::Unretained(this))));
-      AddSubMenuWithStringIdAndVectorIcon(
-          this, kOtherDeviceTabsMenuPlaceholder, IDS_OTHER_DEVICE_TABS_MENU,
-          sub_menus_.back().get(),
-          features::IsRoundedIconsEnabled() ? vector_icons::kDevicesIcon
-                                            : vector_icons::kDevicesOldIcon);
-      SetElementIdentifierAt(
-          GetIndexOfCommandId(kOtherDeviceTabsMenuPlaceholder).value(),
-          kOtherDeviceTabsMenuItem);
-    }
-  }
-  AddItemWithStringIdAndVectorIcon(
-      this, IDC_SHOW_DOWNLOADS, IDS_SHOW_DOWNLOADS,
-      features::IsRoundedIconsEnabled() ? kDownloadIcon : kDownloadMenuOldIcon);
-  SetElementIdentifierAt(GetIndexOfCommandId(IDC_SHOW_DOWNLOADS).value(),
-                         kDownloadsMenuItem);
-  if (!browser_->GetProfile()->IsGuestSession()) {
-    bookmark_sub_menu_model_ =
-        std::make_unique<BookmarkSubMenuModel>(this, browser_);
-
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kBookmarksMenuPlaceholder, IDS_BOOKMARKS_AND_LISTS_MENU,
-        bookmark_sub_menu_model_.get(),
-        features::IsRoundedIconsEnabled() ? kStarIcon
-                                          : kBookmarksListsMenuOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kBookmarksMenuPlaceholder).value(),
-        kBookmarksMenuItem);
-  }
-
-  if (browser_->GetProfile()->IsRegularProfile()) {
-    auto saved_tab_groups_model = std::make_unique<ui::SimpleMenuModel>(this);
-    sub_menus_.push_back(std::move(saved_tab_groups_model));
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kSavedTabGroupsMenuPlaceholder, IDS_SAVED_TAB_GROUPS_MENU,
-        sub_menus_.back().get(),
-        features::IsRoundedIconsEnabled() ? kGridViewIcon
-                                          : kSavedTabGroupBarEverythingOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kSavedTabGroupsMenuPlaceholder).value(),
-        kTabGroupsMenuItem);
-  }
-
-  // Extensions and Skills sub menu.
-  auto* skills_and_extensions_action = actions::ActionManager::Get().FindAction(
-      kActionSkillsAndExtensionsSubmenu,
-      BrowserActions::From(browser_)->root_action_item());
-  if (skills_and_extensions_action &&
-      skills_and_extensions_action->GetVisible()) {
-    sub_menus_.push_back(std::make_unique<SkillsAndExtensionsMenuModel>(this));
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kSkillsAndExtensionsMenuPlaceholder,
-        IDS_EXTENSIONS_AND_SKILLS_MENU, sub_menus_.back().get(),
-        features::IsRoundedIconsEnabled()
-            ? vector_icons::kChromeExtensionIcon
-            : vector_icons::kExtensionChromeRefreshOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kSkillsAndExtensionsMenuPlaceholder).value(),
-        kSkillsAndExtensionsMenuItem);
-    SetIsNewFeatureAt(
-        GetIndexOfCommandId(kSkillsAndExtensionsMenuPlaceholder).value(),
-        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
-            features::kSkillsAndExtensionsAppMenu));
-  } else if (ArePromotionsEnabled() &&
-             base::FeatureList::IsEnabled(
-                 features::kExtensionsCollapseMainMenu) &&
-             !extensions::ui_util::HasManageableExtensions(
-                 browser_->GetProfile())) {
-    AddItemWithStringIdAndVectorIcon(
-        this, IDC_FIND_EXTENSIONS, IDS_FIND_EXTENSIONS,
-        features::IsRoundedIconsEnabled()
-            ? vector_icons::kChromeExtensionIcon
-            : vector_icons::kExtensionChromeRefreshOldIcon);
-    SetElementIdentifierAt(GetIndexOfCommandId(IDC_FIND_EXTENSIONS).value(),
-                           ExtensionsMenuModel::kVisitChromeWebStoreMenuItem);
-  } else {
-    sub_menus_.push_back(std::make_unique<ExtensionsMenuModel>(this, browser_));
-    AddSubMenuWithStringIdAndVectorIcon(
-        this, kExtensionsSubmenuPlaceholder, IDS_EXTENSIONS_SUBMENU,
-        sub_menus_.back().get(),
-        features::IsRoundedIconsEnabled()
-            ? vector_icons::kChromeExtensionIcon
-            : vector_icons::kExtensionChromeRefreshOldIcon);
-    SetElementIdentifierAt(
-        GetIndexOfCommandId(kExtensionsSubmenuPlaceholder).value(),
-        kExtensionsMenuItem);
-  }
-
-  AddItemWithStringIdAndVectorIcon(
-      this, IDC_CLEAR_BROWSING_DATA, IDS_CLEAR_BROWSING_DATA,
-      features::IsRoundedIconsEnabled() ? kDeleteIcon
-                                        : kTrashCanRefreshOldIcon);
-  SetElementIdentifierAt(GetIndexOfCommandId(IDC_CLEAR_BROWSING_DATA).value(),
-                         kClearBrowsingDataMenuItem);
-
-  AddSeparator(ui::NORMAL_SEPARATOR);
-  CreateZoomMenu();
-  AddSeparator(ui::NORMAL_SEPARATOR);
 
   AddItemWithStringIdAndVectorIcon(
       this, IDC_PRINT, IDS_PRINT,
       features::IsRoundedIconsEnabled() ? kPrintIcon : kPrintMenuOldIcon);
+
+  sub_menus_.push_back(
+      std::make_unique<SaveAndShareSubMenuModel>(this, browser_));
+  int string_id = media_router::MediaRouterEnabled(browser()->GetProfile())
+                      ? IDS_CAST_SAVE_AND_SHARE_MENU
+                      : IDS_SAVE_AND_SHARE_MENU;
+  AddSubMenuWithStringIdAndVectorIcon(
+      this, kSaveAndShareMenuPlaceholder, string_id, sub_menus_.back().get(),
+      features::IsRoundedIconsEnabled() ? kFileSaveIcon
+                                        : kFileSaveChromeRefreshOldIcon);
+  SetElementIdentifierAt(
+      GetIndexOfCommandId(kSaveAndShareMenuPlaceholder).value(),
+      kSaveAndShareMenuItem);
+
+#if BUILDFLAG(IS_CHROMEOS)
+  // Always show this option if we're in tablet mode on Chrome OS.
+  if (display::Screen::Get()->InTabletMode()) {
+    AddItemWithStringIdAndVectorIcon(
+        this, IDC_TOGGLE_REQUEST_TABLET_SITE, IDS_TOGGLE_REQUEST_TABLET_SITE,
+        chrome::IsRequestingTabletSite(browser_)
+            ? features::IsRoundedIconsEnabled()
+                  ? kMobileCheckIcon
+                  : kRequestMobileSiteCheckedOldIcon
+        : features::IsRoundedIconsEnabled()
+            ? kMobileIcon
+            : kRequestMobileSiteUncheckedOldIcon);
+  }
+#endif
+
+  CreateFindAndEditSubMenu();
 
   if (glic::GlicEnabling::IsEnabledForProfile(browser_->GetProfile())) {
     AddItemWithStringIdAndVectorIcon(this, IDC_OPEN_GLIC,
@@ -2520,43 +2417,170 @@ void AppMenuModel::Build() {
     }
   }
 
-  if (aegis::CanTranslateInReading(
-          browser_->GetTabStripModel()->GetActiveWebContents())) {
-    const std::string locale = g_browser_process->GetApplicationLocale();
-    AddItem(aegis::kTranslateInReading,
-            locale == "zh-TW" ? u"翻譯此頁…"
-            : locale.starts_with("zh") ? u"翻译此页…"
-                                       : u"Translate this page…");
-  }
-  CreateFindAndEditSubMenu();
+  CreateZoomMenu();
 
-  sub_menus_.push_back(
-      std::make_unique<SaveAndShareSubMenuModel>(this, browser_));
-  int string_id = media_router::MediaRouterEnabled(browser()->GetProfile())
-                      ? IDS_CAST_SAVE_AND_SHARE_MENU
-                      : IDS_SAVE_AND_SHARE_MENU;
-  AddSubMenuWithStringIdAndVectorIcon(
-      this, kSaveAndShareMenuPlaceholder, string_id, sub_menus_.back().get(),
-      features::IsRoundedIconsEnabled() ? kFileSaveIcon
-                                        : kFileSaveChromeRefreshOldIcon);
-  SetElementIdentifierAt(
-      GetIndexOfCommandId(kSaveAndShareMenuPlaceholder).value(),
-      kSaveAndShareMenuItem);
+  AddSeparator(ui::NORMAL_SEPARATOR);
+  AddTitle(menu_locale == "zh-TW" ? u"我的內容"
+           : menu_locale.starts_with("zh") ? u"我的内容"
+                                            : u"My content");
 
-#if BUILDFLAG(IS_CHROMEOS)
-  // Always show this option if we're in tablet mode on Chrome OS.
-  if (display::Screen::Get()->InTabletMode()) {
-    AddItemWithStringIdAndVectorIcon(
-        this, IDC_TOGGLE_REQUEST_TABLET_SITE, IDS_TOGGLE_REQUEST_TABLET_SITE,
-        chrome::IsRequestingTabletSite(browser_)
-            ? features::IsRoundedIconsEnabled()
-                  ? kMobileCheckIcon
-                  : kRequestMobileSiteCheckedOldIcon
-        : features::IsRoundedIconsEnabled()
-            ? kMobileIcon
-            : kRequestMobileSiteUncheckedOldIcon);
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    auto recent_tabs_sub_menu =
+        std::make_unique<RecentTabsSubMenuModel>(provider_, browser_);
+    recent_tabs_sub_menu->RegisterLogMenuMetricsCallback(base::BindRepeating(
+        &AppMenuModel::LogMenuMetrics, base::Unretained(this)));
+    sub_menus_.push_back(std::move(recent_tabs_sub_menu));
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kRecentTabsMenuPlaceholder, IDS_HISTORY_MENU,
+        sub_menus_.back().get(),
+        features::IsRoundedIconsEnabled() ? kHistoryIcon : kHistoryOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kRecentTabsMenuPlaceholder).value(),
+        kHistoryMenuItem);
+
+    if (base::FeatureList::IsEnabled(syncer::kCrossDeviceTabsInAppMenu)) {
+      sub_menus_.push_back(std::make_unique<OtherDeviceTabsSubMenuModel>(
+          browser_, base::BindRepeating(&AppMenuModel::LogMenuMetrics,
+                                        base::Unretained(this))));
+      AddSubMenuWithStringIdAndVectorIcon(
+          this, kOtherDeviceTabsMenuPlaceholder, IDS_OTHER_DEVICE_TABS_MENU,
+          sub_menus_.back().get(),
+          features::IsRoundedIconsEnabled() ? vector_icons::kDevicesIcon
+                                            : vector_icons::kDevicesOldIcon);
+      SetElementIdentifierAt(
+          GetIndexOfCommandId(kOtherDeviceTabsMenuPlaceholder).value(),
+          kOtherDeviceTabsMenuItem);
+    }
   }
+  AddItemWithStringIdAndVectorIcon(
+      this, IDC_SHOW_DOWNLOADS, IDS_SHOW_DOWNLOADS,
+      features::IsRoundedIconsEnabled() ? kDownloadIcon : kDownloadMenuOldIcon);
+  SetElementIdentifierAt(GetIndexOfCommandId(IDC_SHOW_DOWNLOADS).value(),
+                         kDownloadsMenuItem);
+  if (!browser_->GetProfile()->IsGuestSession()) {
+    bookmark_sub_menu_model_ =
+        std::make_unique<BookmarkSubMenuModel>(this, browser_);
+
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kBookmarksMenuPlaceholder, IDS_BOOKMARKS_AND_LISTS_MENU,
+        bookmark_sub_menu_model_.get(),
+        features::IsRoundedIconsEnabled() ? kStarIcon
+                                          : kBookmarksListsMenuOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kBookmarksMenuPlaceholder).value(),
+        kBookmarksMenuItem);
+  }
+
+  if (IsAegisProfileSupported(browser_->GetProfile())) {
+    AddItemWithIcon(
+        IDC_AEGIS_MARKDOWN,
+        menu_locale == "zh-TW" ? u"閱讀庫"
+        : menu_locale.starts_with("zh") ? u"阅读库" : u"Reading library",
+        ui::ImageModel::FromVectorIcon(
+            features::IsRoundedIconsEnabled() ? kMenuBookIcon
+                                               : kMenuBookChromeRefreshOldIcon,
+            ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
+  }
+
+  if (browser_->GetProfile()->IsRegularProfile()) {
+    auto saved_tab_groups_model = std::make_unique<ui::SimpleMenuModel>(this);
+    sub_menus_.push_back(std::move(saved_tab_groups_model));
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kSavedTabGroupsMenuPlaceholder, IDS_SAVED_TAB_GROUPS_MENU,
+        sub_menus_.back().get(),
+        features::IsRoundedIconsEnabled() ? kGridViewIcon
+                                          : kSavedTabGroupBarEverythingOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kSavedTabGroupsMenuPlaceholder).value(),
+        kTabGroupsMenuItem);
+  }
+
+  if (!browser_->GetProfile()->IsGuestSession()) {
+    sub_menus_.push_back(
+        std::make_unique<PasswordsAndAutofillSubMenuModel>(this));
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kPasswordsAndAutofillMenuPlaceholder,
+        IDS_PASSWORDS_AND_AUTOFILL_MENU, sub_menus_.back().get(),
+        features::IsRoundedIconsEnabled()
+            ? vector_icons::kPasswordManagerIcon
+            : vector_icons::kPasswordManagerOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kPasswordsAndAutofillMenuPlaceholder).value(),
+        kPasswordAndAutofillMenuItem);
+  }
+
+  AddSeparator(ui::NORMAL_SEPARATOR);
+  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器設定"
+           : menu_locale.starts_with("zh") ? u"浏览器设置"
+                                            : u"Browser settings");
+
+#if !BUILDFLAG(IS_CHROMEOS)
+  sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
+      this, browser()->GetProfile(),
+      BrowserWindow::FromBrowser(browser())->GetColorProvider()));
+  auto* const profile_submenu_model =
+      static_cast<ProfileSubMenuModel*>(sub_menus_.back().get());
+  AddSubMenu(kProfileMenuPlaceholder, profile_submenu_model->profile_name(),
+             profile_submenu_model);
+  SetIconForCommandId(kProfileMenuPlaceholder,
+                      profile_submenu_model->avatar_image_model());
+  SetElementIdentifierAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
+                         kProfileMenuItem);
+  SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
+                      profile_submenu_model->accessible_name());
 #endif
+
+  // Extensions and Skills sub menu.
+  auto* skills_and_extensions_action = actions::ActionManager::Get().FindAction(
+      kActionSkillsAndExtensionsSubmenu,
+      BrowserActions::From(browser_)->root_action_item());
+  if (skills_and_extensions_action &&
+      skills_and_extensions_action->GetVisible()) {
+    sub_menus_.push_back(std::make_unique<SkillsAndExtensionsMenuModel>(this));
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kSkillsAndExtensionsMenuPlaceholder,
+        IDS_EXTENSIONS_AND_SKILLS_MENU, sub_menus_.back().get(),
+        features::IsRoundedIconsEnabled()
+            ? vector_icons::kChromeExtensionIcon
+            : vector_icons::kExtensionChromeRefreshOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kSkillsAndExtensionsMenuPlaceholder).value(),
+        kSkillsAndExtensionsMenuItem);
+    SetIsNewFeatureAt(
+        GetIndexOfCommandId(kSkillsAndExtensionsMenuPlaceholder).value(),
+        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
+            features::kSkillsAndExtensionsAppMenu));
+  } else if (ArePromotionsEnabled() &&
+             base::FeatureList::IsEnabled(
+                 features::kExtensionsCollapseMainMenu) &&
+             !extensions::ui_util::HasManageableExtensions(
+                 browser_->GetProfile())) {
+    AddItemWithStringIdAndVectorIcon(
+        this, IDC_FIND_EXTENSIONS, IDS_FIND_EXTENSIONS,
+        features::IsRoundedIconsEnabled()
+            ? vector_icons::kChromeExtensionIcon
+            : vector_icons::kExtensionChromeRefreshOldIcon);
+    SetElementIdentifierAt(GetIndexOfCommandId(IDC_FIND_EXTENSIONS).value(),
+                           ExtensionsMenuModel::kVisitChromeWebStoreMenuItem);
+  } else {
+    sub_menus_.push_back(std::make_unique<ExtensionsMenuModel>(this, browser_));
+    AddSubMenuWithStringIdAndVectorIcon(
+        this, kExtensionsSubmenuPlaceholder, IDS_EXTENSIONS_SUBMENU,
+        sub_menus_.back().get(),
+        features::IsRoundedIconsEnabled()
+            ? vector_icons::kChromeExtensionIcon
+            : vector_icons::kExtensionChromeRefreshOldIcon);
+    SetElementIdentifierAt(
+        GetIndexOfCommandId(kExtensionsSubmenuPlaceholder).value(),
+        kExtensionsMenuItem);
+  }
+
+  AddItemWithStringIdAndVectorIcon(
+      this, IDC_CLEAR_BROWSING_DATA, IDS_CLEAR_BROWSING_DATA,
+      features::IsRoundedIconsEnabled() ? kDeleteIcon
+                                        : kTrashCanRefreshOldIcon);
+  SetElementIdentifierAt(GetIndexOfCommandId(IDC_CLEAR_BROWSING_DATA).value(),
+                         kClearBrowsingDataMenuItem);
 
   sub_menus_.push_back(std::make_unique<ToolsMenuModel>(this, browser_));
   AddSubMenuWithStringIdAndVectorIcon(
@@ -2567,7 +2591,6 @@ void AppMenuModel::Build() {
   SetElementIdentifierAt(GetIndexOfCommandId(kMoreToolsMenuPlaceholder).value(),
                          kMoreToolsMenuItem);
 
-  AddSeparator(ui::NORMAL_SEPARATOR);
 // The help submenu is only displayed on official Chrome builds. As the
 // 'About' item has been moved to this submenu, it's reinstated here for
 // Chromium builds.
@@ -2597,10 +2620,6 @@ void AppMenuModel::Build() {
   AddItemWithStringIdAndVectorIcon(
       this, IDC_OPTIONS, IDS_SETTINGS,
       features::IsRoundedIconsEnabled() ? kSettingsIcon : kSettingsMenuOldIcon);
-  if (IsAegisProfileSupported(browser_->GetProfile())) {
-    const std::string locale = g_browser_process->GetApplicationLocale();
-    AddItem(IDC_AEGIS_MARKDOWN, locale.starts_with("zh") ? (locale == "zh-TW" ? u"閱讀庫" : u"阅读库") : u"Reading library");
-  }
 
   if (browser_defaults::kShowExitMenuItem) {
     AddItemWithStringIdAndVectorIcon(

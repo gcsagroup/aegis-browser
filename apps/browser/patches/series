@@ -879,3 +879,16 @@
 0879-bound-windows-assistant-startup-by-read-progress.patch
 0880-unify-page-translation-entry-and-prefer-local.patch
 0881-keep-windows-directory-configuration-noninteractive.patch
+0882-clarify-desktop-page-translation-and-reading-menu.patch
+0883-align-windows-product-version-and-about-status.patch
+0884-require-explicit-page-model-configuration.patch
+0885-open-fixed-tools-from-the-desktop-reading-panel.patch
+0886-clarify-local-child-age-and-open-library-directly.patch
+0887-open-reading-workspace-from-desktop-action.patch
+0888-add-preview-first-desktop-questions-and-reading-entry.patch
+0889-organize-desktop-menu-and-new-tab-quick-actions.patch
+0890-polish-desktop-questions-and-align-webui-lint.patch
+0891-route-bundled-windows-questions-and-verify-new-tab-origin.patch
+0892-clarify-question-source-changes-and-reading-heading.patch
+0893-hide-empty-task-controls-in-bundled-questions.patch
+0894-validate-question-and-translation-controls.patch

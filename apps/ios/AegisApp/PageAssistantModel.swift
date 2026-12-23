@@ -171,6 +171,11 @@ final class PageAssistantModel: ObservableObject {
 
     func removePendingSources() {
         guard awaitingConfirmation else { return }
+        clearSelection()
+    }
+
+    func clearSelection() {
+        guard !busy, !selected.isEmpty else { return }
         revoke(clearSources: true)
         selected = []
     }
