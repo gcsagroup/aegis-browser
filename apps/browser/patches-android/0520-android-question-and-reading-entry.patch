@@ -1,3 +1,37 @@
+From 6b7498d048cd0d2a3f58afbfb5c4187b0f642498 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:13:42 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20509=20=E8=B0=83=E6=95=B4=E9=97=AE?=
+ =?UTF-8?q?=E7=AD=94=E3=80=81=E9=98=85=E8=AF=BB=E3=80=81=E8=B5=B7=E5=A7=8B?=
+ =?UTF-8?q?=E9=A1=B5=E5=92=8C=E4=B8=BB=E8=8F=9C=E5=8D=95=E5=B9=B6=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=E5=BA=95=E9=83=A8=E6=93=8D=E4=BD=9C=E6=A0=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../res/layout/aegis_agent_bottom_sheet.xml   |  58 +++-
+ .../java/res/layout/aegis_agent_ntp_card.xml  |  91 +++---
+ chrome/android/java/res/values/ids.xml        |   4 +
+ .../chrome/browser/ChromeTabbedActivity.java  |   6 +
+ .../AegisAgentBottomSheetCoordinator.java     | 262 +++++++++++++++---
+ .../chrome/browser/ntp/NewTabPage.java        |  44 ++-
+ .../browser/settings/AegisSettings.java       |  18 ++
+ .../settings/AegisSettingsCatalog.java        |   4 +-
+ .../TabbedAppMenuPropertiesDelegate.java      |  64 +++--
+ .../aegis/agent/aegis_agent_service.cc        | 114 +++++++-
+ .../EnhancedSafeBrowsingPromoCoordinator.java |   3 +-
+ .../EducationalTipModuleTwoCellView.java      |   2 +-
+ .../browser/resources/aegis_agent/agent.css   |  26 ++
+ .../aegis_agent/reading_workspace.ts          |  40 ++-
+ .../browser/omnibox/LocationBarMediator.java  |  12 +-
+ .../chrome/browser/omnibox/UrlBar.java        |  20 ++
+ .../browser/omnibox/UrlBarCoordinator.java    |  15 +-
+ .../toolbar/ToolbarPositionController.java    |   5 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc |   1 +
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ 20 files changed, 667 insertions(+), 126 deletions(-)
+
 diff --git a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
 index f200d603771df7c7f1bdd182f9486dc742a73083..4c4f3d3b80965cf997d3d8ec959523775abdcf1f 100644
 --- a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml

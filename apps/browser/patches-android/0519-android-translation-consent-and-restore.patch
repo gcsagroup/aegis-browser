@@ -1,3 +1,25 @@
+From ffef8508e3f89f77f3bfa6f6066401cc4792c458 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:13:40 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20503=20=E6=98=8E=E7=A1=AE=E7=BF=BB?=
+ =?UTF-8?q?=E8=AF=91=E6=8E=88=E6=9D=83=E5=B9=B6=E6=81=A2=E5=A4=8D=E5=8E=9F?=
+ =?UTF-8?q?=E6=96=87?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/settings/AegisSettings.java       |  92 ++++++++++++++-
+ .../settings/AegisSettingsCatalog.java        |  37 ++++--
+ .../TabbedAppMenuPropertiesDelegate.java      |  29 +++--
+ .../browser/resources/aegis_agent/agent.css   |  29 +++--
+ .../resources/aegis_agent/mobile_settings.ts  |   9 +-
+ .../aegis_agent/reading_workspace.ts          |  59 +++++++++-
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |  19 +++
+ .../ui/webui/aegis_agent/reading_workspace.cc | 108 +++++++++++++++---
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ 9 files changed, 323 insertions(+), 63 deletions(-)
+
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
 index 6725de1dc402211c2ac51319cd93670daf195e44..ed58d3fefc27026e43df07f7a9a2e3bc39d6deb3 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
@@ -632,7 +654,7 @@ index 759d479f10c7d84ccc501e652102a7c3b14b3cb2..2f020b630f72910bd46dab18781b9b1d
 +    if (!core->IsPrivacyAiEnabled()) {
 +      Reply(std::move(callback), {}, "translation_privacy");
 +      return;
-     }
++    }
 +    // 默认云服务有预填地址和模型名，不能把它们当作已完成配置。
 +    // 自建端点沿用现有的可选密钥策略，同样支持本机免密服务。
 +    const auto provider = aegis::ParseModelProvider(core->ConfiguredModelProvider());
@@ -642,7 +664,7 @@ index 759d479f10c7d84ccc501e652102a7c3b14b3cb2..2f020b630f72910bd46dab18781b9b1d
 +         !core->HasModelApiKey(core->ConfiguredModelProvider(), destination))) {
 +      Reply(std::move(callback), {}, "translation_setup");
 +      return;
-+    }
+     }
 +  }
 +  state.Set("canTranslate", model_allowed_);
 +  if (core) {
