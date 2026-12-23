@@ -402,7 +402,7 @@ function initializeQuestions(separate = false) {
     if (keepPage) void request('source');
     input.focus();
   }
-  fresh.onclick = () => nextQuestion(false);
+  fresh.onclick = () => { nextQuestion(false); };
   plain.onclick = () => { reset(); };
   page.onclick = () => { reset(); void request('source'); };
   input.oninput = () => { notice.textContent = ''; paint(); };

@@ -1,6 +1,6 @@
-From 8069b318722da16c747e7d20cb74ae549dab9412 Mon Sep 17 00:00:00 2001
+From d1b77b3686ecfe30c82a5cdc01d7563f0c187f95 Mon Sep 17 00:00:00 2001
 From: GCSA Aegis <builds@users.noreply.github.com>
-Date: Wed, 23 Dec 2026 20:07:29 +0800
+Date: Wed, 23 Dec 2026 21:00:37 +0800
 Subject: [PATCH] =?UTF-8?q?=E7=BB=9F=E4=B8=80=E9=97=AE=E7=AD=94=E9=A2=84?=
  =?UTF-8?q?=E8=A7=88=E3=80=81=E7=BB=AD=E9=97=AE=E5=92=8C=E8=AF=91=E5=90=8E?=
  =?UTF-8?q?=E5=AF=B9=E7=85=A7=E9=98=85=E8=AF=BB=EF=BC=8C=E6=9E=84=E5=BB=BA?=
@@ -207,7 +207,7 @@ index 7a193a6800d0a459bf260beee28b416e78c04138..fc56911b4194373bcea54f6a61a7ef1b
        <details id="tool-drawer">
          <summary id="tool-label"></summary>
 diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
-index 6780cb48151495c0a2a2e86cce5883c668e3564c..65a5b364f3ddb600b58c3c255a2322a9d21590a0 100644
+index 6780cb48151495c0a2a2e86cce5883c668e3564c..93a5ea9540944d13444d6d745ca305bbe0fe4686 100644
 --- a/chrome/browser/resources/aegis_agent/agent.ts
 +++ b/chrome/browser/resources/aegis_agent/agent.ts
 @@ -231,6 +231,10 @@ function initializeQuestions(separate = false) {
@@ -339,7 +339,7 @@ index 6780cb48151495c0a2a2e86cce5883c668e3564c..65a5b364f3ddb600b58c3c255a2322a9
 +    if (keepPage) void request('source');
 +    input.focus();
 +  }
-+  fresh.onclick = () => nextQuestion(false);
++  fresh.onclick = () => { nextQuestion(false); };
    plain.onclick = () => { reset(); };
    page.onclick = () => { reset(); void request('source'); };
    input.oninput = () => { notice.textContent = ''; paint(); };
