@@ -1367,11 +1367,42 @@ body.central-settings {
 
 #page-translation .translation-preview {
   margin: 0;
-  max-height: min(20vh, 8em);
+  max-height: max(144px, calc(100dvh - 480px));
   overflow: auto;
   white-space: pre-wrap;
   border-inline-start: 2px solid var(--line);
   padding-inline-start: 10px;
+}
+
+#page-translation small {
+  display: block;
+  margin-block-start: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#page-translation article {
+  max-height: max(180px, calc(100dvh - 285px));
+  overflow: auto;
+  font-size: 16px;
+  line-height: 1.75;
+  user-select: text;
+}
+
+#page-translation article p + p {
+  margin-block-start: .85em;
+}
+
+.translation-dismissed {
+  position: fixed;
+  inset: auto 12px 12px;
+  padding: 10px 14px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  z-index: 2;
 }
 
 #page-translation [hidden] { display: none !important; }
@@ -1379,7 +1410,7 @@ body.central-settings {
 /* 问答、任务和翻译共享一个侧栏，始终只给当前步骤一个主操作。 */
 body.central-settings main:has(> #page-translation) > :not(#page-translation),
 body.asking :is(#task-view, #target-card, .hero .status),
-body.asking:has(#question-paper:not([hidden])) .hero,
+body.asking:has(#question-paper:not([hidden])) :is(.hero, #question-tools, #tool-drawer),
 #question-notice:empty,
 #reading-status:empty {
   display: none !important;
@@ -1449,8 +1480,32 @@ body.asking .hero h1 {
   color: var(--text);
 }
 
-#question-body {
-  max-height: 43vh;
+#question-asked {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+#question-excerpt {
+  white-space: pre-wrap;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+#question-citation {
+  cursor: pointer;
+  color: var(--primary);
+}
+
+#question-body.expanded {
+  max-height: none;
+}
+
+#question-body,
+#question-excerpt {
+  max-height: max(160px, calc(100dvh - 300px));
   overflow-y: auto;
   user-select: text;
 }
@@ -1459,10 +1514,6 @@ body.asking .hero h1 {
   font: inherit;
   min-height: 106px;
   resize: vertical;
-}
-
-#question-view .primary {
-  min-height: 44px;
 }
 
 #question-suggestions {
@@ -1478,7 +1529,25 @@ body.asking .hero h1 {
   border-radius: 20px;
 }
 
-#question-advanced {
+#question-tools,
+#question-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#question-tools button,
+#question-actions button {
+  flex: 1 1 110px;
+  min-height: 40px;
+}
+
+#question-actions .primary {
+  min-height: 44px;
+}
+
+#question-tools button,
+#question-expand {
   color: var(--primary);
   background: transparent;
 }
@@ -1492,6 +1561,7 @@ body.asking #tool-drawer {
 }
 
 #question-recipient {
+  font-size: 13px;
   color: var(--muted);
 }
 

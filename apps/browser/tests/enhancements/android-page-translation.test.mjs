@@ -142,3 +142,49 @@ test('Android 在原页消除单一儿童年龄歧义，兼顾简繁，保留金
   const long = output + 'x'.repeat(65536 - Buffer.byteLength(JSON.stringify([output])));
   assert.equal(translated(article, long) === long, true);
 });
+
+test('Android 阅读使用当前译文对应的原段落，控件和后来变动的正文不可混入', t => {
+  const dom = new JSDOM('<h1>Title</h1><p>Open</p><button>Saved</button><input value="secret">',
+    {url: 'https://example.invalid/', runScripts: 'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.TextEncoder = TextEncoder;
+  w.Element.prototype.checkVisibility = () => true;
+  const code = files.get(core).split('kPageText[] = R"js(')[1].split(')js";')[0];
+  const capture = runInContext(code, dom.getInternalVMContext(), {filename: core});
+  assert.deepEqual([...capture('qa')], ['Title', 'Open']);
+  const page = w.aegisPageTranslation;
+  assert.equal(page.reading(), null);
+  assert.equal(page.apply('qa', ['标题', '开放'], 'zh-CN'), true);
+  assert.deepEqual([...page.reading().original], ['Title', 'Open']);
+  assert.deepEqual([...page.reading().translated], ['标题', '开放']);
+  w.document.querySelector('p').textContent = '内容刚更新';
+  assert.equal(page.reading(), null);
+  page.restore();
+  assert.equal(w.document.querySelector('p').textContent, '内容刚更新');
+});
+
+test('Android 阅读时可切回原文再看译文，保留引文和批注，不再请求翻译', t => {
+  const {w, workspace, sent, draft} = open(t);
+  w.document.documentElement.lang = 'zh-CN';
+  delete w.document.body.dataset.pageTranslation;
+  const direction = w.document.createElement('select');
+  direction.id = 'reading-direction';
+  w.document.body.append(direction);
+  const record = {id: 'id1', kind: 'web', url: 'https://example.invalid/', title: '活动',
+    text: 'Open', paragraphs: ['Open'], note: '', quote: 'Open', group: '', translation: ['开放']};
+  draft.append(workspace.editor(record, true));
+  const change = draft.querySelector('button');
+  const note = draft.querySelector('#reading-draft-note');
+  note.value = '下次再看';
+  assert.equal(change.textContent, '查看原文');
+  assert.equal(draft.querySelector('pre:not([hidden])').textContent, '开放');
+  change.click();
+  assert.equal(change.textContent, '查看译文');
+  assert.equal(draft.querySelector('.reading-original').hidden, false);
+  assert.equal(draft.querySelector('mark').textContent, 'Open');
+  change.click();
+  assert.equal(draft.querySelector('.reading-original').hidden, true);
+  assert.equal(note.value, '下次再看');
+  assert.deepEqual(sent, []);
+});

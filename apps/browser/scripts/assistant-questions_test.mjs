@@ -30,6 +30,7 @@ const snapshot = {
 const calls = [];
 let finish;
 let expired = false;
+let protectedPage = false;
 const handler = {
   async readingCommand(wire) {
     if (wire === 'question:cancel') return {};
@@ -40,6 +41,8 @@ const handler = {
     const cmd = JSON.parse(wire.replace(/^question:/, ''));
     calls.push(cmd);
     const reply = data => ({result: JSON.stringify(data)});
+    if (cmd.op === 'choose') return {};
+    if (cmd.op === 'source' && protectedPage) return {error: 'tabs_changed'};
     if (cmd.op === 'source') return reply({
       source: '文档', title: page.title, host: page.location.hostname,
     });
@@ -105,9 +108,46 @@ await click('action');
 finish();
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(el('body').textContent, '测试回复');
+assert.equal(el('action').textContent, '新问题');
+assert.equal(el('new').hidden, true);
+assert.equal(el('evidence').hidden, true);
 await click('action');
 assert.equal(el('input').value, '');
 assert.equal(el('action').disabled, true);
+// 回答里的来源和问题可核对，续问只重新选择当前页，不能转发上一轮内容或复用许可。
+await click('page');
+for (const question of ['第一问', '第二问']) {
+  el('input').value = question;
+  el('input').dispatchEvent(new Event('input'));
+  assert.equal(el('action').textContent, '预览发送内容');
+  await click('action');
+  assert.deepEqual(calls.at(-1), {op: 'preview', question, source: '文档'});
+  assert.equal(el('action').textContent, '确认发送');
+  await click('action');
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el('asked').textContent, question);
+  assert.equal(el('editor').hidden, true);
+  assert.equal(el('evidence').hidden, false);
+  assert.equal(el('excerpt').textContent, '测试正文');
+  assert.equal(el('action').textContent, '继续问此页');
+  assert.equal(el('new').hidden, false);
+  const count = calls.length;
+  await click(question === '第一问' ? 'action' : 'new');
+  assert.equal(el('input').value, '');
+  assert.equal(el('excerpt').textContent, '');
+  assert.equal(el('action').disabled, true);
+  assert.equal(el('page').getAttribute('aria-pressed'), String(question === '第一问'));
+  assert.deepEqual(calls.slice(count), question === '第一问' ? [{op: 'source', tab: snapshot.activeTabId}] : []);
+}
+protectedPage = true;
+el('input').value = '保留草稿';
+await click('page');
+assert.equal(el('choose').hidden, false);
+await click('choose');
+assert.deepEqual(calls.at(-1), {op: 'choose'});
+assert.equal(el('input').value, '保留草稿');
+protectedPage = false;
 expired = true;
 el('input').value = '旧网页上的问题';
 el('input').dispatchEvent(new Event('input'));
@@ -136,8 +176,10 @@ assert.equal(el('view').hidden, false);
 assert.equal(document.getElementById('tool-drawer').hidden, true);
 assert.equal(document.getElementById('pause-button').closest('nav').hidden, true);
 assert.equal(document.getElementById('timeline').closest('section').hidden, true);
+await click('reading');
+assert.deepEqual(calls.at(-1), {op: 'open_tool', tool: 'reading', closeEmpty: false});
 await click('advanced');
 assert.equal(calls.at(-1), '高级助手');
 article.window.close();
 dom.window.close();
-console.log('问答通过。默认只问、正文预览、来源和模型失效、单次发送、取消、继续提问、任务切换、设置跳转。');
+console.log('问答通过。单次预览与发送、来源和模型失效、原文引用、续问和新问题、标签选择、阅读库与高级操作。');

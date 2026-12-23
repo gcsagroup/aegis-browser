@@ -231,6 +231,10 @@ function initializeQuestions(separate = false) {
   const input = element<HTMLTextAreaElement>('question-input');
   const plain = button('plain'), page = button('page'), action = button('action');
   const back = button('back'), advanced = button('advanced');
+  const fresh = button('new'), reading = button('reading'), choose = button('choose');
+  const asked = element('question-asked'), expand = button('expand');
+  const evidence = element<HTMLDetailsElement>('question-evidence');
+  const excerpt = element('question-excerpt');
   const source = element('question-source'), notice = element('question-notice');
   const paper = element('question-paper'), heading = element('question-heading');
   const body = element('question-body'), recipient = element('question-recipient');
@@ -249,8 +253,10 @@ function initializeQuestions(separate = false) {
   page.textContent = t('结合此页', 'Use this page', '結合此頁');
   element('question-label').textContent = t('我的问题', 'Your question', '我的問題');
   input.placeholder = t('例如，如何规划半天的行程？', 'How can I plan a half-day trip?', '例如，如何規劃半天的行程？');
-  element('question-hint').textContent = t('选好来源，发送前可核对内容。',
-      'Choose a source. Review before sending.', '選好來源，傳送前可核對內容。');
+  element('question-sources').setAttribute('aria-label', t('来源', 'Source', '來源'));
+  fresh.textContent = t('新问题', 'New question', '新問題');
+  choose.textContent = t('选择普通网页', 'Choose a web page', '選擇一般網頁');
+  element('question-citation').textContent = t('查看引用原文', 'View source text', '查看引用原文');
   const suggestions = element('question-suggestions');
   for (const text of [t('概括重点', 'Summarize', '概括重點'),
                       t('提取时间和费用', 'Find dates and costs', '找出時間和費用'),
@@ -276,26 +282,27 @@ function initializeQuestions(separate = false) {
     page.setAttribute('aria-pressed', String(!!sourceId || stage === 'source'));
     page.disabled = stage === 'source' || !snapshot?.agentEnabled;
     if (!sourceId) source.textContent = stage === 'source' ?
-        t('正在核对网页…', 'Checking page…', '正在核對網頁…') :
-        t('仅使用你的问题，不读取网页。', 'No page content will be read.', '只使用你的問題，不讀取網頁。');
+        t('正在核对网页…', 'Checking page…', '正在核對網頁…') : '';
+    source.hidden = !source.textContent;
+    fresh.hidden = stage !== 'answer' || !sourceId;
+    asked.hidden = stage !== 'answer';
+    evidence.hidden = asked.hidden || !excerpt.textContent;
     paper.hidden = draft || stage === 'source' || stage === 'reading';
     suggestions.hidden = !sourceId;
     if (draft) {
       recipient.textContent = !ready ?
           t('可先起草，不会自动发送。', 'Draft now. Nothing sends automatically.', '可先起草，不會自動傳送。') :
-          modelName + ' · ' + (sourceId ?
-              t('问题和预览正文', 'Question and previewed text', '問題和預覽正文') :
-              t('仅问题', 'Question only', '只含問題'));
+          t('模型 · ', 'Model · ', '模型 · ') + modelName;
     }
     action.disabled = waiting || (draft && ready && !input.value.trim());
     action.textContent = stage === 'review' ? t('确认发送', 'Confirm and send', '確認傳送') :
-        stage === 'answer' ? t('继续提问', 'Ask another question', '繼續提問') :
+        stage === 'answer' ? (sourceId ?
+            t('继续问此页', 'Ask about this page again', '繼續問此頁') : fresh.textContent) :
         stage === 'sending' ? t('正在回答…', 'Waiting for reply…', '正在回答…') :
         waiting ? t('正在准备…', 'Preparing…', '正在準備…') :
         !snapshot?.agentEnabled ? t('启用助手', 'Enable assistant', '啟用助手') :
         !ready ? t('配置模型', 'Configure model', '設定模型') :
-        sourceId ? t('预览问题和正文', 'Preview question and text', '預覽問題和正文') :
-                   t('预览问题', 'Preview question', '預覽問題');
+        t('预览发送内容', 'Preview message', '預覽傳送內容');
     back.hidden = draft;
     back.textContent = stage === 'sending' ? t('停止等待', 'Stop waiting', '停止等候') :
         waiting ? t('取消', 'Cancel', '取消') : t('返回编辑', 'Back to edit', '返回編輯');
@@ -306,7 +313,10 @@ function initializeQuestions(separate = false) {
     void proxy.handler.readingCommand('question:cancel');
     sourceId = previewId = '';
     stage = 'draft';
-    body.textContent = '';
+    body.textContent = excerpt.textContent = asked.textContent = '';
+    evidence.open = false;
+    choose.hidden = expand.hidden = true;
+    body.classList.remove('expanded');
     notice.textContent = reason;
     paint();
   }
@@ -336,9 +346,12 @@ function initializeQuestions(separate = false) {
         stage = 'review';
         heading.textContent = t('确认发送内容', 'Review before sending', '確認傳送內容');
         recipient.textContent = data.model + ' · ' + data.destination;
-        body.textContent = data.question;
+        asked.textContent = body.textContent = data.question;
+        excerpt.textContent = data.text || '';
         if (data.text) {
           const count = data.text.split(/\n+/).filter(line => line.trim()).length;
+          expand.textContent = t('展开全部 ' + count + ' 段', 'Show all ' + count + ' sections',
+                                 '展開全部 ' + count + ' 段');
           body.textContent += '\n\n' + source.textContent + '\n' +
               t('提取的正文 · ' + count + ' 段', 'Extracted text · ' + count + ' sections',
                 '擷取的正文 · ' + count + ' 段') + '\n' + data.text;
@@ -348,11 +361,14 @@ function initializeQuestions(separate = false) {
         stage = 'answer';
         heading.textContent = t('回答', 'Answer', '回答');
         recipient.textContent = sourceId ? source.textContent : plain.textContent;
+        expand.hidden = true;
+        body.classList.remove('expanded');
         body.textContent = data.answer;
       }
       paint();
       if (op !== 'source') {
         body.scrollTop = 0;
+        expand.hidden = stage !== 'review' || !sourceId || body.scrollHeight <= body.clientHeight;
         heading.focus();
       }
     } catch (e) {
@@ -365,12 +381,28 @@ function initializeQuestions(separate = false) {
           op === 'send' ? t('未收到可用回复。请重新预览后再试。',
               'No answer received. Preview again to retry.', '未收到可用回覆。請重新預覽後再試。') :
           error === 'invalid_question' ? t('请精简问题后重试。', 'Please shorten your question.', '請精簡問題後重試。') :
-          t('无法安全读取此页，请换一个普通网页，或只问问题。',
-              'Cannot safely read this page. Choose a regular page or ask without it.',
-              '無法安全讀取此頁，請改選一般網頁，或只問問題。'));
+          t('当前页是内置页或受保护的网页，无法读取。请选择普通网页，或只问问题。',
+              'This internal or protected page cannot be read. Choose a web page or ask without it.',
+              '目前是內建或受保護的網頁，無法讀取。請選擇一般網頁，或只問問題。'));
+      choose.hidden = op !== 'source' || configure;
     }
   }
 
+  choose.onclick = () => {
+    void proxy.handler.readingCommand('question:' + JSON.stringify({op: 'choose'}));
+  };
+  expand.onclick = () => {
+    expand.hidden = true;
+    body.classList.add('expanded');
+    body.focus();
+  };
+  function nextQuestion(keepPage: boolean) {
+    input.value = '';
+    reset();
+    if (keepPage) void request('source');
+    input.focus();
+  }
+  fresh.onclick = () => nextQuestion(false);
   plain.onclick = () => { reset(); };
   page.onclick = () => { reset(); void request('source'); };
   input.oninput = () => { notice.textContent = ''; paint(); };
@@ -382,9 +414,8 @@ function initializeQuestions(separate = false) {
   };
   action.onclick = () => {
     if (stage === 'answer') {
-      input.value = '';
-      reset();
-      input.focus();
+      // 只重新核对来源，不复用上次的正文、回答或发送许可。
+      nextQuestion(Boolean(sourceId));
     } else if (stage === 'review') {
       void request('send');
     } else if (stage === 'draft') {
@@ -402,14 +433,14 @@ function initializeQuestions(separate = false) {
     for (const group of document.querySelectorAll<HTMLElement>('.controls, .activity-card')) {
       group.hidden = true;
     }
-    const reading = document.createElement('button');
-    reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
-    reading.onclick = () => {
-      reset();
-      void proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'reading'}));
-    };
-    advanced.after(reading);
   }
+  reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
+  reading.onclick = () => {
+    reset();
+    void proxy.handler.readingCommand(JSON.stringify({
+      op: 'open_tool', tool: 'reading', closeEmpty: !input.value && !snapshot?.taskId,
+    }));
+  };
   advanced.onclick = () => {
     if (separate) {
       reset();
@@ -448,9 +479,11 @@ function initializeQuestions(separate = false) {
       const header = element('title').closest('header');
       if (header) header.hidden = !task;
       view.hidden = !task || taskMode;
-      advanced.hidden = !task;
+      element('question-tools').hidden = !task;
+      reading.hidden = taskMode;
       advanced.textContent = taskMode ? t('返回问答', 'Back to questions', '返回問答') :
-          t('高级操作 · 任务与工作流', 'Advanced · Tasks and workflows', '進階操作 · 任務與工作流程');
+          t('高级操作', 'Advanced', '進階操作');
+      advanced.title = taskMode ? '' : t('任务与工作流', 'Tasks and workflows', '任務與工作流程');
       document.body.classList.toggle('asking', !view.hidden);
       if (!view.hidden) {
         element('title').textContent = title;

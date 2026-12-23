@@ -230,6 +230,35 @@ final class InterfaceRegressionTests: XCTestCase {
         XCTAssertTrue(connection.dirty)
     }
 
+    func testAgeNoteRequiresMatchingUnambiguousSource() {
+        let source = "Tickets cost $18.50 per adult. Children under 12 enter free."
+        let answer = "原文 under 12。12 岁以下儿童免票，11 岁符合，刚满 12 岁和 13 岁不符合。"
+        XCTAssertEqual(AgeBoundary.checked(source: source, answer: answer), .exclusive(12))
+        XCTAssertEqual(AgeBoundary.checked(source: "Visitors 9 and under enter free.", answer: "9 岁及以下免票。"), .inclusive(9))
+        XCTAssertNil(AgeBoundary.checked(source: source, answer: "未满 13 岁免费。"))
+        XCTAssertNil(AgeBoundary.checked(source: source, answer: "under 12 意思是未满 13 岁。"))
+        XCTAssertNil(AgeBoundary.checked(source: source, answer: "周一咖啡馆不营业。"))
+        for ambiguous in ["Children under 12 do not enter free.", "Children under 12 enter free except on Fridays.",
+                          source + " Not valid on Sunday.", source + " Children under 8 ride free.",
+                          source + " Ages 12–16 pay half.", "Tickets under 12 dollars are available."] {
+            XCTAssertNil(AgeBoundary.checked(source: ambiguous, answer: answer), ambiguous)
+        }
+    }
+
+    func testOneModelIsSelectedOnceAndManualEntrySurvivesDetection() async throws {
+        let connection = ModelConnection(credential: { _ in "" }) { _, _ in ["available"] }
+        connection.load(ModelConfiguration(endpoint: "https://one.test/v1"))
+        connection.detect()
+        await connection.operation?.value
+        XCTAssertTrue(connection.matchedSingleModel)
+        XCTAssertEqual(connection.configuration.model, "available")
+        connection.update(\.model, "manual")
+        connection.detect()
+        await connection.operation?.value
+        XCTAssertFalse(connection.matchedSingleModel)
+        XCTAssertEqual(connection.configuration.model, "manual")
+    }
+
     func testEmptyModelListLeavesManualChoiceEditable() async throws {
         let connection = ModelConnection(credential: { _ in "" }) { _, _ in [] }
         connection.load(ModelConfiguration(endpoint: "https://one.test/v1"))
@@ -325,6 +354,71 @@ final class InterfaceRegressionTests: XCTestCase {
         model.send()
         XCTAssertEqual(count, 1)
         XCTAssertEqual(tasks.records.count, 1)
+    }
+
+    func testSinglePreviewAndFreshQuestionNeverForwardHistory() async throws {
+        let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { session.closeWindow() }
+        let storeURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: storeURL) }
+        let tasks = AssistantTaskStore(url: storeURL, key: SymmetricKey(size: .bits256))
+        let settings = BrowserSettings()
+        let tab = session.newTab()
+        tab.adoptPolicyMainFrameNavigationForTests(url: URL(string: "https://example.test/visit")!)
+        tab.commitPendingMainFrameForTests()
+        tab.stop()
+        let original = "Under 12 enter free except on Sundays. 12 and under do not pay on Fridays. Adult $18.50."
+        let answer = "未满 12 岁免票，周日除外。周五包括 12 岁。成人 $18.50。[1]"
+        var count = 0
+        let model = PageAssistantModel(lifetime: AssistantOperationLifetime(applicationIsActive: { true }),
+            credential: { _ in "" }, readPage: { tab, _ in
+                PageSnapshot(id: tab.id, navigationEpoch: tab.navigationEpoch, url: tab.url!,
+                             title: "Tickets", text: original, capturedAt: Date(), truncated: false)
+            }, stream: { _, _, _, sources, _, _ in
+                count += 1
+                XCTAssertTrue(sources.first?.contains(original) == true)
+                return answer
+            })
+        model.attach(browser: session, settings: settings, tasks: tasks)
+        model.goal = "第一个问题 user@example.com"
+        model.readPages(thenPreview: true)
+        await model.lifetime.operation?.value
+        let proposal = try XCTUnwrap(model.consent)
+        XCTAssertFalse(proposal.preview.contains("user@example.com"))
+        XCTAssertTrue(proposal.preview.contains(original))
+        let client = ModelClient(configuration: ModelConfiguration(endpoint: "https://model.test/v1", model: "test"), key: "")
+        let request = try client.completionRequest(goal: proposal.goal, sources: proposal.sourceTexts, language: "zh-Hans")
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        let messages = try XCTUnwrap(payload["messages"] as? [[String: String]])
+        XCTAssertEqual(messages.last?["content"], proposal.preview)
+        XCTAssertTrue(messages.first?["content"]?.contains("N and under") == true)
+        XCTAssertTrue(messages.first?["content"]?.contains("不符合免票条件不代表适用成人票价") == true)
+        model.dismissConsent()
+        model.send()
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(model.goal, "第一个问题 user@example.com")
+        model.requestConsent()
+        model.send()
+        model.send()
+        await model.lifetime.operation?.value
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(model.output, answer)
+        model.beginQuestion(keepingSources: true)
+        XCTAssertEqual(model.selected, [tab.id])
+        XCTAssertTrue(model.goal.isEmpty && model.output.isEmpty && model.snapshots.isEmpty)
+        XCTAssertEqual(model.previousAnswer, answer)
+        model.goal = "第二个问题"
+        model.readPages(thenPreview: true)
+        await model.lifetime.operation?.value
+        let next = try XCTUnwrap(model.consent)
+        XCTAssertFalse(next.preview.contains(answer) || next.preview.contains("第一个问题"))
+        XCTAssertTrue(next.preview.contains("第二个问题") && next.preview.contains(original))
+        model.send()
+        await model.lifetime.operation?.value
+        model.beginQuestion(keepingSources: false)
+        XCTAssertTrue(model.selected.isEmpty && model.goal.isEmpty && model.previousAnswer.isEmpty)
+        XCTAssertNil(model.consent)
+        XCTAssertEqual(count, 2)
     }
 
     func testQuestionOnlyRevokesTheReadPreviewAndKeepsDraft() async throws {

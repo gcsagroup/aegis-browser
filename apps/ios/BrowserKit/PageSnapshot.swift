@@ -41,6 +41,11 @@ extension BrowserTab {
 }
 
 extension PageSnapshot {
+    // 问答、阅读与原页翻译共用控件和隐藏区域的排除规则。
+    static let excludedElements = "script,style,template,noscript,iframe,object,canvas,svg,math,form,input,textarea,select,option,button," +
+        "[contenteditable],[role=textbox i],[role=searchbox i],[role=combobox i],[role=button i],[role=toolbar i],[role=navigation i]," +
+        "[translate=no i],.notranslate,[hidden],[inert],[aria-hidden=true i]"
+
     /// 从固定文档读取可见文本，拒绝登录、支付及验证码页面。
     @MainActor
     public static func visibleDOM(in webView: WKWebView, at expectedURL: URL) async throws
@@ -50,17 +55,17 @@ extension PageSnapshot {
         let script = """
         const expected = expectedURL;
         if (location.href !== expected) return {changed: true};
-        if (document.querySelector('input[type=password],input[autocomplete="cc-number"],input[autocomplete="one-time-code"]')) return {sensitive: true};
+        if (document.querySelector('input[type=password],input[autocomplete~="cc-number" i],input[autocomplete~="one-time-code" i]')) return {sensitive: true};
         const root = document.querySelector('main,article') || document.body;
         const pieces = [];
         let length = 0;
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
             acceptNode(node) {
                 const parent = node.parentElement;
-                if (!parent || parent.closest('script,style,noscript,input,textarea,select,[contenteditable],nav,footer,[hidden],[aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
+                if (!parent || parent.isContentEditable || parent.closest('\(excludedElements),nav,footer,aside,[role=banner i],[role=contentinfo i],body>header')) return NodeFilter.FILTER_REJECT;
                 for (let element = parent; element; element = element.parentElement) {
                     const style = getComputedStyle(element);
-                    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return NodeFilter.FILTER_REJECT;
+                    if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0' || style.contentVisibility === 'hidden') return NodeFilter.FILTER_REJECT;
                 }
                 return NodeFilter.FILTER_ACCEPT;
             }

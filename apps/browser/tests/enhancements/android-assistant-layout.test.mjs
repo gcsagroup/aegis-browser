@@ -83,3 +83,66 @@ test('Android 起始页常用入口、互斥范围、原任务入口、预览与
   }
   assert.match(files.get(compose), /<RadioGroup[\s\S]+question_only[\s\S]+sheet_current_page[\s\S]+<\/RadioGroup>/);
 });
+
+test('Android 从提问进入配置，未保存的服务地址可继续编辑或明确放弃，且不提交问题', async t => {
+  const base = 'chrome/browser/resources/aegis/';
+  const resources = patchedResources('patches-android', [base + 'aegis.ts', base + 'aegis.html'],
+      '-add-chrome-aegis-WebUI-and-module-prefs.patch');
+  const dom = new JSDOM(resources.get(base + 'aegis.html'), {
+    url: 'https://local.test/?native=1&composer=1#ai', runScripts: 'outside-only',
+  });
+  const w = dom.window;
+  t.after(() => w.close());
+  w.document.documentElement.lang = 'zh-CN';
+  w.getRequiredElement = id => w.document.getElementById(id);
+  const sent = [];
+  w.sendWithPromise = name => sent.push(name);
+  w.HTMLDialogElement.prototype.showModal = function() { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function() { this.dispatchEvent(new w.Event('close')); };
+  const code = resources.get(base + 'aegis.ts').split("document.addEventListener('DOMContentLoaded'")[0]
+      .replace(/^import .*;$/gm, '');
+  const script = ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+  const initial = {modelProvider: 'openai', modelBaseUrl: 'https://example.invalid/v1',
+    modelName: 'suggestion', browserAgentModelConfigured: false, browserAgentEnabled: true};
+  runInContext(script + '\napplyModelStatus(' + JSON.stringify(initial) + '); bindModelControls();',
+      dom.getInternalVMContext());
+  const find = id => w.document.getElementById('model-' + id);
+  assert.equal(find('custom').value, '');
+  assert.equal(find('save').textContent, '保存并返回提问');
+  find('endpoint').value = 'https://draft.invalid/v1';
+  find('endpoint').dispatchEvent(new w.Event('input'));
+  const pop = new Promise(resolve => w.addEventListener('popstate', resolve, {once: true}));
+  w.history.back();
+  await pop;
+  assert.equal(find('keep').textContent, '继续编辑');
+  find('keep').click();
+  assert.equal(find('endpoint').value, 'https://draft.invalid/v1');
+  find('cancel').click();
+  assert.equal(find('drop').textContent, '放弃更改');
+  find('drop').click();
+  assert.equal(find('endpoint').value, initial.modelBaseUrl);
+  assert.equal(w.document.title, 'AegisQuestionReady');
+  assert.deepEqual(sent, []);
+});
+
+test('Android 翻译后阅读此页仅采集一次当前来源，刷新阅读库不再次读取', async t => {
+  const dom = new JSDOM(files.get(html), {url: 'https://local.test/?view=reading#read-page',
+    runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  const code = files.get(reader).replace(/^import .*;$/gm, '').replace(/^export /gm, '');
+  const script = ts.transpileModule(code, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+  const Reader = runInContext(script + '\nReadingWorkspace;', dom.getInternalVMContext(), {filename: reader});
+  const calls = [];
+  const r = Object.assign(Object.create(Reader.prototype), {run: cmd => {
+    calls.push(cmd.op + ':' + (cmd.tab ?? ''));
+    return true;
+  }});
+  r.library({id: 7, title: '博物馆', url: 'https://example.invalid/'});
+  await r.refresh();
+  assert.equal(w.location.hash, '');
+  assert.deepEqual(calls, ['list:', 'capture:7']);
+  r.library();
+  await r.refresh();
+  assert.deepEqual(calls, ['list:', 'capture:7', 'list:']);
+});

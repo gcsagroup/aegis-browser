@@ -114,6 +114,8 @@ final class PageAssistantModel: ObservableObject {
     @Published private(set) var consent: Consent?
     @Published private(set) var taskID: UUID?
     private(set) var resultGoal = ""
+    // 仅供继续提问时在屏幕上对照，不加入下一次授权或请求。
+    @Published private(set) var previousAnswer = ""
     let lifetime: AssistantOperationLifetime
     private weak var browser: BrowserSession?
     private weak var settings: BrowserSettings?
@@ -220,7 +222,20 @@ final class PageAssistantModel: ObservableObject {
         }
     }
 
-    func readPages() {
+    func beginQuestion(keepingSources: Bool) {
+        guard outputComplete, !busy else { return }
+        let answer = output
+        let sourceIDs = Set(snapshots.map(\.id))
+        revoke(clearSources: true)
+        selected = keepingSources ? sourceIDs : []
+        previousAnswer = keepingSources ? answer : ""
+        goal = ""
+        previousDraft = nil
+        generatedDraft = nil
+        draftAfterTemplate = nil
+    }
+
+    func readPages(thenPreview: Bool = false) {
         guard let browser, !browser.isWindowClosed else { return }
         revoke(clearSources: true)
         let profile = browser.profile, lifetimeToken = lifetime.generation, token = generation
@@ -262,6 +277,7 @@ final class PageAssistantModel: ObservableObject {
                 snapshots = values; identities = captured; busy = false; status = "等待确认发送"
                 lifetime.operation = nil
                 observeDocuments(captured)
+                if thenPreview { requestConsent() }
             } catch {
                 guard active(token, profile: profile, lifetimeToken: lifetimeToken) else {
                     revokeIfCurrent(token)
@@ -318,6 +334,7 @@ final class PageAssistantModel: ObservableObject {
         let key = credential(approved.configuration)
         taskID = nil // A new operation must never interrupt a prior completed record.
         busy = true; error = nil; output = ""; outputComplete = false; status = "正在连接模型服务"
+        previousAnswer = ""
         resultGoal = approved.goal
         lifetime.operation = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -367,6 +384,7 @@ final class PageAssistantModel: ObservableObject {
         if busy { outputComplete = false; status = "已暂停，可重新运行" }
         busy = false
         if clearSources {
+            previousAnswer = ""; resultGoal = ""
             skipped = [:]; snapshots = []; identities = []; output = ""; outputComplete = false; error = nil
             documentObservers.removeAll()
             if !wasBusy { status = "准备中" }

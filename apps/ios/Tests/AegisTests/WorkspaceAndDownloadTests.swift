@@ -37,11 +37,19 @@ final class WorkspaceAndDownloadTests: XCTestCase {
         defer { window.isHidden = true }
         tab.load(URL(string: "http://127.0.0.1:8768/article")!)
         try await waitUntil { tab.url?.path == "/article" && !tab.isLoading }
-        _ = try await tab.webView.evaluateJavaScript("document.querySelector('main').insertAdjacentHTML('beforeend', '<p style=display:none>HIDDEN_SENTINEL</p><input value=FORM_SENTINEL>')")
+        _ = try await tab.webView.evaluateJavaScript("""
+            document.querySelector('main').insertAdjacentHTML('beforeend',
+                '<p style=display:none>HIDDEN_SENTINEL</p><input value=FORM_SENTINEL>' +
+                '<form>CONTROL_MARK</form><div role=button>CONTROL_MARK</div><button>CONTROL_MARK</button>' +
+                '<header translate=no>CONTROL_MARK</header><small class=notranslate>CONTROL_MARK</small>' +
+                '<div role=toolbar>CONTROL_MARK</div><p>Children under 12 enter free.</p>')
+        """)
         let snapshot = try await tab.snapshot()
         XCTAssertTrue(snapshot.text.contains("12 公顷"))
         XCTAssertFalse(snapshot.text.contains("HIDDEN_SENTINEL"))
         XCTAssertFalse(snapshot.text.contains("FORM_SENTINEL"))
+        XCTAssertFalse(snapshot.text.contains("CONTROL_MARK"))
+        XCTAssertTrue(snapshot.text.contains("Children under 12 enter free."))
         tab.stop()
     }
 
@@ -74,14 +82,20 @@ final class WorkspaceAndDownloadTests: XCTestCase {
         let page = try await tab.pageTranslation()
         try await tab.checkPageTranslation(page)
         let output = page.segments.map { "<b>" + $0 + "</b>" }
-        try await tab.checkPageTranslation(page, applying: output)
+        try await tab.checkPageTranslation(page, applying: output, language: "English")
         XCTAssertTrue(tab.hasPageTranslation)
+        let record = try await tab.translatedReading()
+        XCTAssertEqual(record.text, page.segments.joined(separator: "\n"))
+        XCTAssertEqual(record.translation, output.joined(separator: "\n"))
+        XCTAssertEqual(record.translationLanguage, "English")
         let inert = try await view.evaluateJavaScript("""
             document.querySelector('h1').textContent === '<b>城市绿地观察</b>' && !document.querySelector('b') &&
             window.originalLink === document.querySelector('a') && !window.restorePage && !window.pageDraft
         """)
         XCTAssertTrue(inert as? Bool == true)
         _ = try await view.evaluateJavaScript("document.querySelector('p').firstChild.data = '新鲜内容'")
+        do { _ = try await tab.translatedReading(); XCTFail("正文已变化，不应返回过期译文") }
+        catch { XCTAssertTrue(error is PageSnapshotError) }
         try await tab.restorePageTranslation()
         let restored = try await view.evaluateJavaScript("""
             document.querySelector('h1').textContent === '城市绿地观察' &&
