@@ -12,6 +12,7 @@ on:
       - 'apps/browser/overlay/components/aegis_access/**'
       - 'apps/browser/overlay/chrome/browser/aegis/access/**'
       - 'apps/browser/patches/**'
+      - 'apps/browser/patches-android/**'
       - 'apps/browser/scripts/aegis-access-gn-wiring_test.sh'
       - 'apps/browser/scripts/access-rule-store-contract_test.sh'
       - 'apps/browser/scripts/test-aegis-access-native.sh'
@@ -27,6 +28,7 @@ on:
       - 'apps/browser/overlay/components/aegis_access/**'
       - 'apps/browser/overlay/chrome/browser/aegis/access/**'
       - 'apps/browser/patches/**'
+      - 'apps/browser/patches-android/**'
       - 'apps/browser/scripts/aegis-access-gn-wiring_test.sh'
       - 'apps/browser/scripts/access-rule-store-contract_test.sh'
       - 'apps/browser/scripts/test-aegis-access-native.sh'
@@ -48,7 +50,7 @@ jobs:
     # 首次使用可信的自托管节点，重跑改用独立的托管 Mac，避免重复命中故障节点。
     runs-on: >-
       ${{ github.run_attempt == '1' && vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY != '' && github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "macOS", "ARM64", "aegis-test"]') || 'macos-15' }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out tested source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -72,3 +74,55 @@ jobs:
         run: bash apps/browser/scripts/aegis-access-gn-wiring_test.sh
       - name: Run AccessRuleStore contract regression explicitly
         run: bash apps/browser/scripts/access-rule-store-contract_test.sh
+      - name: Ensure CMake and Ninja are installed
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+          : "${GITHUB_PATH:?GITHUB_PATH is required}"
+          for candidate in /opt/homebrew/bin /usr/local/bin; do
+            if [[ -d "$candidate" ]]; then
+              export PATH="$candidate:$PATH"
+              printf '%s\n' "$candidate" >> "$GITHUB_PATH"
+            fi
+          done
+          source scripts/ci/curl-direct-then-proxy.sh
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v ctest >/dev/null 2>&1; then
+            cmake_ver="3.31.6"
+            cmake_name="cmake-${cmake_ver}-macos-universal"
+            cmake_archive="${RUNNER_TEMP}/${cmake_name}.tar.gz"
+            cmake_sha256="330b9514f5112e5ed4fb08b8b05803b776fd9b539a6ae12927d14dcc0ee2ba8d"
+            curl_ci_download "$cmake_archive" "https://github.com/Kitware/CMake/releases/download/v${cmake_ver}/${cmake_name}.tar.gz"
+            printf '%s  %s\n' "$cmake_sha256" "$cmake_archive" | shasum -a 256 --check --status
+            tar -xzf "$cmake_archive" -C "$RUNNER_TEMP"
+            cmake_bin="${RUNNER_TEMP}/${cmake_name}/CMake.app/Contents/bin"
+            "$cmake_bin/cmake" --version
+            printf '%s\n' "$cmake_bin" >> "$GITHUB_PATH"
+          fi
+          if ! command -v ninja >/dev/null 2>&1; then
+            ninja_ver="1.12.1"
+            ninja_archive="${RUNNER_TEMP}/ninja-mac.zip"
+            ninja_sha256="89a287444b5b3e98f88a945afa50ce937b8ffd1dcc59c555ad9b1baf855298c9"
+            curl_ci_download "$ninja_archive" "https://github.com/ninja-build/ninja/releases/download/v${ninja_ver}/ninja-mac.zip"
+            printf '%s  %s\n' "$ninja_sha256" "$ninja_archive" | shasum -a 256 --check --status
+            ninja_bin="${RUNNER_TEMP}/ninja-bin"
+            mkdir -p "$ninja_bin"
+            unzip -q -o "$ninja_archive" -d "$ninja_bin"
+            chmod +x "$ninja_bin/ninja"
+            "$ninja_bin/ninja" --version
+            printf '%s\n' "$ninja_bin" >> "$GITHUB_PATH"
+          fi
+      - name: Configure, build, and run CTest on macOS arm64
+        working-directory: apps/browser/access-cmake
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf out/macos-arm64
+          trap 'rm -rf out/macos-arm64' EXIT
+          cmake --version
+          ninja --version
+          python3 --version
+          cmake --preset macos-arm64 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build out/macos-arm64 --parallel 4
+          ctest --test-dir out/macos-arm64 -V --no-tests=error
