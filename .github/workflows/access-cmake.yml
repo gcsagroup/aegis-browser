@@ -1,0 +1,98 @@
+name: Access CMake Tests
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    branches:
+      - main
+      - develop
+    paths:
+      - '.github/workflows/access-cmake.yml'
+      - 'apps/browser/overlay/components/aegis_access/**'
+      - 'apps/browser/access-cmake/**'
+      - 'apps/browser/patches/**'
+      - 'apps/browser/patches-android/**'
+      - 'fixtures/access/share-links/**'
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - '.github/workflows/access-cmake.yml'
+      - 'apps/browser/overlay/components/aegis_access/**'
+      - 'apps/browser/access-cmake/**'
+      - 'apps/browser/patches/**'
+      - 'apps/browser/patches-android/**'
+      - 'fixtures/access/share-links/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cmake-android:
+    name: cmake-android
+    if: ${{ (github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false') && (github.repository != 'quinn521/aegis-browser' || github.event_name == 'workflow_dispatch' || github.base_ref == 'develop' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: 3.11.9
+      - name: Build API 26 CMake contracts for arm64-v8a and x86_64
+        working-directory: apps/browser/access-cmake
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_NDK_LATEST_HOME"
+          export ANDROID_NDK_HOME="$ndk"
+          cat "$ndk/source.properties"
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+          cmake --version
+          if ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install --no-install-recommends -y ninja-build
+          fi
+          ninja --version
+          python3 --version
+          for preset in android-arm64 android-x64; do
+            cmake --preset "$preset" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+            cmake --build "out/$preset" --parallel 4
+            for bin in \
+              aegis_access_native_test \
+              access_options_capability_test \
+              access_link_portal_contract_test \
+              access_account_node_scheduler_test \
+              access_website_acceleration_mode_test \
+              access_automatic_rule_engine_test \
+              access_android_loopback_lease_test
+            do
+              file "out/$preset/$bin"
+            done
+          done
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run registered Android x86_64 CTest suite on API 36 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none
+          script: ctest --test-dir apps/browser/access-cmake/out/android-x64 -V --no-tests=error
