@@ -171,7 +171,17 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '执行不完整'):
             ci.gesture_cases({'all_tests': [case], 'per_iteration_data': [{}]}, ['*'])
 
-    def test_translation_and_windows_entries_require_each_native_case(self):
+    def test_mac_transport_and_site_proxy_targets_are_platform_specific(self):
+        features = ci.contract.load(ci.BROWSER)[0]['features']
+        dedicated = {'p01_transport_unittests', 'access_site_proxy_session_unittests',
+                     'access_site_proxy_bubble_unittests'}
+        mac = ci.build_targets('mac', features)
+        self.assertTrue(dedicated <= set(mac))
+        self.assertEqual(mac.count('access_service_coordinator_unittests'), 1)
+        for platform in ('windows', 'android'):
+            self.assertTrue(dedicated.isdisjoint(ci.build_targets(platform, features)))
+
+    def test_translation_and_platform_entries_require_each_native_suite(self):
         features = ci.contract.load(ci.BROWSER)[0]['features']
         by_id = {row['id']: row for row in features}
         mobile = by_id['android-page-translation']
@@ -191,6 +201,11 @@ class CandidateTests(unittest.TestCase):
                  'MiniInstallerTest.WorkDirTemp', 'SetupUnpackArchiveTest.Unpack',
                  'MiniInstallerConfigurationTest.AegisInteractiveInstall']
         cases = {'browser_tests': browser, 'setup_unittests': setup,
+                 'p01_transport_unittests': ['CoreTlsTest.InvalidSocketCannotStartHandshake'],
+                 'access_service_coordinator_unittests': ['AccessSiteProxyProductTest.Enable',
+                                                         'AccessRetryNavigationProductTest.Retry'],
+                 'access_site_proxy_session_unittests': ['AccessSiteProxySessionTest.Disable'],
+                 'access_site_proxy_bubble_unittests': ['AccessSiteProxyBubbleModelTest.Show'],
                  'installer_util_unittests': ['LzmaUtilTest.OpenArchiveTest', 'WorkItemListTest.ExecutionSuccess']}
 
         def emit(argv, cwd, log, source, minimum):
@@ -204,14 +219,25 @@ class CandidateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run', side_effect=emit):
             root = Path(tmp)
             report = ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
-            self.assertEqual(set(report), {'desktop-page-translation'})
+            self.assertEqual(set(report), {'desktop-page-translation', 'p01-two-hop-tls',
+                                           'mac-access-site-proxy-session'})
             self.assertEqual(report['desktop-page-translation']['cases'], sorted(browser))
+            self.assertEqual(report['p01-two-hop-tls']['executed'], 1)
+            self.assertEqual(report['mac-access-site-proxy-session']['executed'], 4)
+            # 会话和弹窗都有结果，也不能漏掉失败后的重试导航。
+            coordinator = cases['access_service_coordinator_unittests']
+            retry = coordinator.pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
+            coordinator.append(retry)
             # 缺少一种菜单模式时，其余用例通过也不够。
             missing = browser.pop()
             with self.assertRaisesRegex(ValueError, '未命中'):
                 ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
             browser.extend([missing, 'AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime'])
             report = ci.run_desktop_entry_tests(features, 'windows', root, root, root, 0)
+            self.assertNotIn('p01-two-hop-tls', report)
+            self.assertNotIn('mac-access-site-proxy-session', report)
             self.assertEqual(report['kAegisLegacyTaskPanel']['cases'], browser[-1:])
             self.assertIn(setup[-1], report['windows-installer-progress']['cases'])
             # 另一个配置测试仍命中通配符，不能替代目录配置用例。

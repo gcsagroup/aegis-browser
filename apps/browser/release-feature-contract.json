@@ -546,6 +546,9 @@
       "testFilters": [
         "CoreTlsTest.*"
       ],
+      "nativeTargets": [
+        "p01_transport_unittests"
+      ],
       "nativeAcceptance": "在同一候选的 mac-arm64 输出构建并运行 //chrome/browser/aegis/proxy:p01_transport_unittests。覆盖证书协商、双握手、断开和超时。"
     },
     {
@@ -600,6 +603,11 @@
         "AccessRetryNavigationProductTest.*",
         "AccessSiteProxySessionTest.*",
         "AccessSiteProxyBubbleModelTest.*"
+      ],
+      "nativeTargets": [
+        "access_service_coordinator_unittests",
+        "access_site_proxy_session_unittests",
+        "access_site_proxy_bubble_unittests"
       ],
       "additionalChecks": "按docs/plans/macos-access-phase1-evidence-NOTES.md完成同候选开启、加载、故障、恢复、关闭五步实操；不能把直连成功当成代理成功。Android保持其原独立实现。 开启代理成功后原网址重载一次；开启失败、手动停止、导航改变时不得误重载。"
     },

@@ -95,6 +95,8 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 
 ## 真实验收接口
 
+Mac 候选会串行运行双跳 TLS、本站代理和重试导航、会话状态及弹窗模型的原生测试。每个测试程序都要执行用例，功能清单中的每组过滤器都要命中。结果及各程序的摘要记录在 `desktopEntryTests` 的 `p01-two-hop-tls` 和 `mac-access-site-proxy-session` 下。仍需在同一候选上实测开启、加载、故障、恢复和关闭本站代理，核对失败时不会回退直连。
+
 桌面候选会串行执行 `unit_tests` 的 `AssistantConversationTest.*` 和 `AssistantCaptureTest.*`，把用例与摘要记入 `assistantTests`。任一组未命中、漏跑、跳过、重试或失败都会阻止通过。Android 沿用移动端助手验收。
 
 Mac 和 Windows 的验收程序还要从 `--baseline` 读取 `desktop-assistant-workpage`。核对本次安装包与安装路径后，将 `AEGIS_TEST_PLAYWRIGHT_EXECUTABLE` 指向隔离安装的浏览器可执行文件。在同一产品提交的 `apps/assistant` 目录按项目锁定的依赖构建测试，再运行以下命令。
