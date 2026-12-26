@@ -1,0 +1,175 @@
+From 36ebe891267df729af6a024513f4072e520e1df5 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 20:04:15 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E9=A6=96=E5=90=AF=E5=90=8E=E4=B8=8D?=
+ =?UTF-8?q?=E5=86=8D=E6=8E=A8=E8=8D=90=E8=AE=BE=E5=A4=87=E8=B4=A6=E5=8F=B7?=
+ =?UTF-8?q?=E6=88=96=E9=87=8D=E5=A4=8D=E8=AF=A2=E9=97=AE=E5=8E=86=E5=8F=B2?=
+ =?UTF-8?q?=E5=90=8C=E6=AD=A5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../firstrun/FirstRunFlowSequencer.java       |  4 ++
+ .../browser/ntp/NewTabPageCoordinator.java    | 39 +------------------
+ .../FullscreenSigninViewBinder.java           |  3 ++
+ 3 files changed, 9 insertions(+), 37 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+index ab8867784e9752763620496bbabdf5cb38633aca..5a18e171cc5534507953f59eb14e3b759eaeb36a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+@@ -40,6 +40,7 @@ import org.chromium.chrome.browser.profiles.ProfileProvider;
+ import org.chromium.chrome.browser.search_engines.SearchEnginePromoType;
+ import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+ import org.chromium.chrome.browser.signin.services.SigninPreferencesManager;
++import org.chromium.chrome.browser.ui.signin.ForcedSigninController;
+ import org.chromium.chrome.browser.ui.signin.history_sync.HistorySyncHelper;
+ import org.chromium.components.crash.CrashKeyIndex;
+ import org.chromium.components.crash.CrashKeys;
+@@ -71,6 +72,9 @@ public abstract class FirstRunFlowSequencer {
+         }
+ 
+         boolean shouldShowHistorySyncOptIn(boolean isChild) {
++            // 普通首启的历史同步由 Link 账号页单独授权。即使设备已有 Google 身份，
++            // 也不能在登录或跳过之后再进入另一套同步确认；保留强制策略和家长监管流程。
++            if (!isChild && !ForcedSigninController.isForcedSigninPolicyEnabled()) return false;
+             assert mProfileSupplier.get() != null;
+             Profile profile = mProfileSupplier.get().getOriginalProfile();
+             HistorySyncHelper historySyncHelper = HistorySyncHelper.getForProfile(profile);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+index ad5f7f31d9e56846740b90d82ff684dd96c95bd2..68a8edffb43c73e7bc49e424d325024552e941fc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+@@ -45,7 +45,6 @@ import org.chromium.chrome.browser.back_press.BackPressManager;
+ import org.chromium.chrome.browser.composeplate.ComposeplateCoordinator;
+ import org.chromium.chrome.browser.composeplate.ComposeplateMetricsUtils;
+ import org.chromium.chrome.browser.composeplate.ComposeplateUtils;
+-import org.chromium.chrome.browser.device_lock.DeviceLockActivityLauncherImpl;
+ import org.chromium.chrome.browser.feed.FeedStreamViewResizerUtils;
+ import org.chromium.chrome.browser.feed.FeedSurfaceScrollDelegate;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -79,7 +78,6 @@ import org.chromium.chrome.browser.omnibox.fusebox.InputStateUtils;
+ import org.chromium.chrome.browser.omnibox.status.StatusProperties.StatusIconResource;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.setup_list.SetupListManager;
+-import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherImpl;
+ import org.chromium.chrome.browser.suggestions.tile.MostVisitedTilesCoordinator;
+ import org.chromium.chrome.browser.suggestions.tile.TileGroup;
+ import org.chromium.chrome.browser.tab.Tab;
+@@ -100,7 +98,6 @@ import org.chromium.chrome.browser.ui.side_ui.SideUiCoordinator.UiUpdateRequest;
+ import org.chromium.chrome.browser.ui.side_ui.SideUiCoordinator.UiUpdateRequest.UpdateReason;
+ import org.chromium.chrome.browser.ui.side_ui.SideUiObserver;
+ import org.chromium.chrome.browser.ui.side_ui.SideUiStateProvider;
+-import org.chromium.chrome.browser.ui.signin.signin_promo.NtpSigninPromoCoordinator;
+ import org.chromium.chrome.browser.url_constants.UrlConstantResolver;
+ import org.chromium.chrome.browser.url_constants.UrlConstantResolverFactory;
+ import org.chromium.chrome.browser.util.BrowserUiUtils;
+@@ -153,9 +150,7 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+             ObservableSuppliers.createNullable();
+     private final WindowAndroid mWindowAndroid;
+     private final Profile mProfile;
+-    private final ActivityResultTracker mActivityResultTracker;
+     private final BottomSheetController mBottomSheetController;
+-    private final ModalDialogManager mModalDialogManager;
+     private final SnackbarManager mSnackbarManager;
+     private final boolean mIsLff;
+     private final Supplier<Integer> mTabStripHeightSupplier;
+@@ -262,7 +257,6 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+ 
+     private int mTopInset;
+     private @Nullable OnLayoutChangeListener mOnLayoutChangeListener;
+-    private @Nullable NtpSigninPromoCoordinator mSigninPromoCoordinator;
+ 
+     private @TriState int mIsWhiteBackgroundOnSearchBoxApplied;
+     private @TriState int mIsWhiteBackgroundOnComposeplateApplied;
+@@ -319,9 +313,8 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+         mHomeSurfaceTracker = homeSurfaceTracker;
+         mProfile = profile;
+         mWindowAndroid = windowAndroid;
+-        mActivityResultTracker = activityResultTracker;
++        // 保持上游构造接口兼容，不再为设备账号推荐持有活动结果和弹窗管理器。
+         mBottomSheetController = bottomSheetController;
+-        mModalDialogManager = modalDialogManager;
+         mSnackbarManager = snackbarManager;
+         mIsLff = isLff;
+         mTabStripHeightSupplier = tabStripHeightSupplier;
+@@ -495,9 +488,7 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+ 
+         updateActionButtonVisibility();
+         initializeLayoutChangeListener();
+-        if (!OmniboxCapabilities.isDesktopPlatform()) {
+-            initializeSigninPromoCoordinator();
+-        }
++        // 首启登录或跳过后，账号入口统一保留在 Aegis Link 头像，避免另行推荐设备账号。
+ 
+         // Initialize Searchbox observers
+         mSearchEngineNameObserver = this::onSearchBoxHintTextChanged;
+@@ -864,23 +855,6 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+         mMostVisitedTilesCoordinator.updateMvtVisibility();
+     }
+ 
+-    private void initializeSigninPromoCoordinator() {
+-        ViewStub signinPromoViewContainerStub =
+-                mNewTabPageLayout.findViewById(R.id.signin_promo_view_container_stub);
+-        mSigninPromoCoordinator =
+-                new NtpSigninPromoCoordinator(
+-                        mWindowAndroid,
+-                        mActivity,
+-                        mProfile,
+-                        mActivityResultTracker,
+-                        SigninAndHistorySyncActivityLauncherImpl.get(),
+-                        mBottomSheetController,
+-                        mModalDialogManager,
+-                        mSnackbarManager,
+-                        DeviceLockActivityLauncherImpl.get(),
+-                        signinPromoViewContainerStub);
+-    }
+-
+     /** Updates the search box when the parent view's scroll position is changed. */
+     void updateSearchBoxOnScroll() {
+         if (mDisableUrlFocusChangeAnimations || mNtpSearchBox == null) return;
+@@ -1723,11 +1697,6 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+             mAiModeButtonIconSupplierObserver = null;
+         }
+ 
+-        if (mSigninPromoCoordinator != null) {
+-            mSigninPromoCoordinator.destroy();
+-            mSigninPromoCoordinator = null;
+-        }
+-
+         mModel.set(NewTabPageLayoutProperties.ON_LAYOUT_CHANGE_LISTENER, null);
+         mOnLayoutChangeListener = null;
+ 
+@@ -1853,10 +1822,6 @@ public class NewTabPageCoordinator implements ModuleDelegateHost {
+             }
+         }
+ 
+-        if (mSigninPromoCoordinator != null) {
+-            mSigninPromoCoordinator.setLateralMargins(getStartMargin());
+-        }
+-
+         mContextMenuStartPosition = null;
+     }
+ 
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
+index b46db8f91e89cee30f8dee883f8f5abc2c6be01a..5c2dadcf3a227265b8ad4363b941968b0d75a7f9 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
+@@ -6,6 +6,7 @@ package org.chromium.chrome.browser.ui.signin.fullscreen_signin;
+ 
+ import android.animation.Animator.AnimatorListener;
+ import android.graphics.drawable.Drawable;
++import android.text.Layout;
+ import android.text.method.LinkMovementMethod;
+ import android.transition.AutoTransition;
+ import android.transition.ChangeBounds;
+@@ -194,6 +195,8 @@ class FullscreenSigninViewBinder {
+         // 门户没有本地账号行。横竖屏切换和异步重绑均使用同一份首启模型。
+         String login = model.get(FullscreenSigninProperties.LINK_BUTTON_STRING);
+         if (login != null) {
++            // 窄屏上平衡两行说明，避免中文末尾只剩单字和标点。
++            view.getSubtitle().setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
+             view.getContinueButtonView().setText(login);
+             return;
+         }

@@ -1,4 +1,4 @@
-"""按同一构建输出的资源编号，核对成品的文档、同步、脚本及下载设置资源。"""
+"""核对成品的文档、同步、脚本及下载设置资源，并检查 Android 构建树中的应用图标。"""
 
 import argparse
 import gzip
@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources/aegis/file_viewer"
@@ -88,7 +89,13 @@ def android_resources(product=False):
                 yield path.relative_to(base).as_posix(), path
 
         if product:
-            names = ("account_bookmark_sync.js", "account_version.js", "account_proxy.js", "proxy.js")
+            # 自动同步由独立隐藏文档加载，不能只核对可见的账号卡片和手动比较脚本。
+            names = (
+                "account.html", "account_background.js", "account_auto.js",
+                "account_mobile_base.js", "account_merge.js", "account_local.js",
+                "account_bookmarks.js", "account_switches.js", "account_bookmark_sync.js",
+                "account_version.js", "account_proxy.js", "proxy.js",
+            )
             patterns = [f"diff --git a/{prefix}{name} ".encode() for name in names]
             changes = []
             for entry in series:
@@ -136,6 +143,46 @@ def android_pak(package):
         if len(entries) != 1:
             raise SystemExit("Android 成品缺少唯一的 resources.pak。")
         return archive.read(entries[0])
+
+
+def verify_android_icons(src):
+    """检查已重放的 Android 构建树，避免圆形入口或冷启动主题单独回退到上游图标。"""
+    java = src / "chrome/android/java"
+    android = "{http://schemas.android.com/apk/res/android}"
+    # 只比较图层引用。资源编号和 APK 内的文件名会在打包优化时改变。
+    for name in ("ic_launcher", "ic_launcher_round"):
+        icon = ElementTree.parse(java / f"res_base/drawable/{name}.xml").getroot()
+        layers = {item.tag: item.get(android + "drawable") for item in icon}
+        if icon.tag != "adaptive-icon" or layers != {
+            "background": "@mipmap/layered_app_icon_background",
+            "foreground": "@mipmap/layered_app_icon_foreground",
+            "monochrome": "@drawable/themed_app_icon",
+        }:
+            raise SystemExit(f"Android 自适应图标图层不一致：{name}")
+
+    brand = java / "res_chromium_base"
+    foreground = ElementTree.parse(brand / "mipmap-nodpi/layered_app_icon_foreground.xml").getroot()
+    if (foreground.tag != "inset" or foreground.get(android + "drawable") != "@mipmap/layered_app_icon"
+            or foreground.get(android + "inset") != "14%"):
+        raise SystemExit("Android 启动图标未使用正式图稿或安全区不一致。")
+
+    # 普通入口与已打开标签页使用不同主题，两者都应交给系统应用遮罩。
+    styles = ElementTree.parse(java / "res/values/styles.xml")
+    for theme in ("LauncherTheme", "Base.Theme.Chromium.TabbedMode"):
+        item = styles.find(f"./style[@name='{theme}']/item[@name='android:windowSplashScreenAnimatedIcon']")
+        if item is None or item.text != "@drawable/ic_launcher":
+            raise SystemExit(f"Android 启动画面未使用应用图标：{theme}")
+
+    # 登录动效与默认图标叠放。首帧不能遮住图标，登录时下层还会切换为账号头像。
+    animation = src / "components/browser_ui/styles/android/java/res_chromium/raw/signin_spin.json"
+    layers = json.loads(animation.read_text(encoding="utf-8"))["layers"]
+    def transparent_at_start(layer):
+        opacity = layer.get("ks", {}).get("o", {}).get("k")
+        return opacity == 0 or (isinstance(opacity, list) and opacity
+                                and isinstance(opacity[0], dict) and opacity[0].get("s") == [0])
+
+    if not layers or not all(transparent_at_start(layer) for layer in layers):
+        raise SystemExit("Android 登录动画首帧遮挡了应用图标。")
 
 
 def verify_android_torrent(package, out):
@@ -189,6 +236,7 @@ def main():
     from grit.format.data_pack import ReadDataPackFromString
     if android:
         if args.product:
+            verify_android_icons(args.src)
             verify_android_torrent(args.package, args.out)
         if args.product and args.package.suffix == ".apk":
             check_apk(args.package, args.src)

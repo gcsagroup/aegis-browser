@@ -1892,9 +1892,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "普通模式可勾选收藏、历史、阅读链接和普通自动填充地址。隐私设置只同步“请勿跟踪”，由用户选方向。阅读只追加无查询参数和片段的新链接。应用、扩展与主题尚未接入。",
-            "en": "Regular profiles can select bookmarks, history, reading links and local autofill addresses. Do Not Track is the only shared preference and requires a direction. Reading lists only add new URLs without queries or fragments. Apps, extensions and themes are missing.",
-            "zh-TW": "一般模式可勾選書籤、歷史、閱讀連結和一般自動填入地址。隱私設定只同步「不要追蹤」，由使用者指定方向。閱讀只加入不含查詢參數或片段的新連結。應用程式、擴充功能與佈景主題尚未接入。"
+            "zh-CN": "普通模式登录 Aegis Link 后，可按账号开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步，也可手动选择。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
+            "en": "After signing in to Aegis Link in a regular profile, enable encrypted two-way sync per account for bookmark folders, history, reading list, local autofill addresses and Do Not Track, or select items manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
+            "zh-TW": "一般模式登入 Aegis Link 後，可依帳號開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步，也可手動選擇。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
           },
           "source": [
             "apps/browser/release-feature-contract.json",
@@ -1904,10 +1904,13 @@
             "apps/browser/tests/enhancements/link-loopback-fixture.mjs",
             "apps/browser/patches-android/0432-android-link-session.patch",
             "apps/browser/patches-android/0433-android-selected-personal-data.patch",
-            "apps/browser/patches-android/0439-android-link-import-receipts.patch"
+            "apps/browser/patches-android/0439-android-link-import-receipts.patch",
+            "apps/browser/patches-android/0523-android-link-account-sync.patch",
+            "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",
           "evidence": [
+            "docs/acceptance/android-link-sync.zh-CN.md",
             "docs/audit/v11-platform-acceptance-2026-12-14.zh-CN.md"
           ]
         },
@@ -3110,9 +3113,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "普通模式可勾选收藏、历史、阅读链接和普通自动填充地址。隐私设置只同步“请勿跟踪”，由用户选方向。阅读只追加无查询参数和片段的新链接。应用、扩展与主题尚未接入。",
-            "en": "Regular profiles can select bookmarks, history, reading links and local autofill addresses. Do Not Track is the only shared preference and requires a direction. Reading lists only add new URLs without queries or fragments. Apps, extensions and themes are missing.",
-            "zh-TW": "一般模式可勾選書籤、歷史、閱讀連結和一般自動填入地址。隱私設定只同步「不要追蹤」，由使用者指定方向。閱讀只加入不含查詢參數或片段的新連結。應用程式、擴充功能與佈景主題尚未接入。"
+            "zh-CN": "普通模式登录 Aegis Link 后，可按账号开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步，也可手动选择。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
+            "en": "After signing in to Aegis Link in a regular profile, enable encrypted two-way sync per account for bookmark folders, history, reading list, local autofill addresses and Do Not Track, or select items manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
+            "zh-TW": "一般模式登入 Aegis Link 後，可依帳號開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步，也可手動選擇。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
           },
           "source": [
             "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
@@ -3125,10 +3128,13 @@
             "apps/browser/tests/enhancements/link-loopback-fixture.mjs",
             "apps/browser/patches-android/0432-android-link-session.patch",
             "apps/browser/patches-android/0433-android-selected-personal-data.patch",
-            "apps/browser/patches-android/0439-android-link-import-receipts.patch"
+            "apps/browser/patches-android/0439-android-link-import-receipts.patch",
+            "apps/browser/patches-android/0523-android-link-account-sync.patch",
+            "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",
           "evidence": [
+            "docs/acceptance/android-link-sync.zh-CN.md",
             "docs/audit/v11-platform-acceptance-2026-12-14.zh-CN.md"
           ]
         },

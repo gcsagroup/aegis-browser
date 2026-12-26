@@ -521,3 +521,11 @@
 0520-android-question-and-reading-entry.patch
 0521-android-assistant-setup-and-reading.patch
 0522-android-context-and-reading-controls.patch
+0523-android-link-account-sync.patch
+0524-android-unified-app-icons.patch
+0525-android-link-avatar.patch
+0526-android-link-avatar-navigation.patch
+0527-android-link-first-run.patch
+0528-android-link-first-run-promos.patch
+0529-android-link-welcome-and-lan.patch
+0530-android-link-development-entry.patch

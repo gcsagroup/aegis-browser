@@ -1,7 +1,8 @@
-"""覆盖旧资源包、压缩资源、编号漂移和内核不匹配。"""
+"""覆盖 Android 图标回退、旧资源包、压缩资源、编号漂移和内核不匹配。"""
 
 import gzip
 import importlib.util
+import json
 import plistlib
 import re
 import tempfile
@@ -60,6 +61,48 @@ class ProductResourceTests(unittest.TestCase):
         self.payload[self.ids["account_proxy.js"]] = gzip.compress(b"old")
         with self.assertRaisesRegex(SystemExit, "account_proxy.js"):
             resources.verify(self.header, self.payload, android=True, product=True)
+
+    def test_android_launcher_variants_and_first_frame(self):
+        # 仅看应用列表会漏掉圆形桌面、恢复标签和欢迎页动效。各入口须能独立阻止回退。
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory)
+            java = src / "chrome/android/java"
+            ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+            icon = (f'<adaptive-icon {ns}>'
+                    '<background android:drawable="@mipmap/layered_app_icon_background"/>'
+                    '<foreground android:drawable="@mipmap/layered_app_icon_foreground"/>'
+                    '<monochrome android:drawable="@drawable/themed_app_icon"/></adaptive-icon>')
+            normal = java / "res_base/drawable/ic_launcher.xml"
+            circle = normal.with_name("ic_launcher_round.xml")
+            foreground = java / "res_chromium_base/mipmap-nodpi/layered_app_icon_foreground.xml"
+            themes = java / "res/values/styles.xml"
+            motion = src / "components/browser_ui/styles/android/java/res_chromium/raw/signin_spin.json"
+            styles = "".join(
+                f'<style name="{name}"><item name="android:windowSplashScreenAnimatedIcon">'
+                '@drawable/ic_launcher</item></style>'
+                for name in ("LauncherTheme", "Base.Theme.Chromium.TabbedMode"))
+            files = {
+                normal: icon, circle: icon,
+                foreground: f'<inset {ns} android:drawable="@mipmap/layered_app_icon" android:inset="14%"/>',
+                themes: f'<resources>{styles}</resources>',
+                motion: json.dumps({"layers": [{"ks": {"o": {"k": [{"s": [0]}]}}}]}),
+            }
+            for file, content in files.items():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(content)
+            resources.verify_android_icons(src)
+            for file, wrong in (
+                (normal, icon.replace("themed_app_icon", "old_mask")),
+                (circle, icon.replace("layered_app_icon_foreground", "legacy")),
+                (foreground, files[foreground].replace("14%", "0%")),
+                (themes, files[themes].replace("Base.Theme.Chromium.TabbedMode", "OldTheme")),
+                (motion, files[motion].replace("[0]", "[100]")),
+            ):
+                with self.subTest(file=file):
+                    file.write_text(wrong)
+                    with self.assertRaises(SystemExit):
+                        resources.verify_android_icons(src)
+                    file.write_text(files[file])
 
     def test_android_torrent_library_and_notices(self):
         with tempfile.TemporaryDirectory() as directory:

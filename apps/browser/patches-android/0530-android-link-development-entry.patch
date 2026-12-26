@@ -1,0 +1,191 @@
+From b199e6a0071a7010d82f1e805df613aed676aa3f Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 21:14:33 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E8=AF=86=E5=88=AB=E5=8E=9F=E7=94=9F?=
+ =?UTF-8?q?=E5=8F=91=E8=B5=B7=E7=9A=84=E5=BC=80=E5=8F=91=E9=97=A8=E6=88=B7?=
+ =?UTF-8?q?=E5=AF=BC=E8=88=AA=E5=B9=B6=E4=BF=9D=E7=95=99=E5=A4=96=E9=83=A8?=
+ =?UTF-8?q?=E9=A3=8E=E9=99=A9=E6=8B=A6=E6=88=AA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  2 +
+ .../aegis/aegis_phish_navigation_throttle.cc  | 19 ++++++++++
+ .../ui/webui/aegis/link_browser_login.cc      | 38 ++++++++++++++++---
+ .../ui/webui/aegis/link_browser_login.h       |  3 ++
+ .../ui/webui/aegis/link_environment.py        |  4 +-
+ 5 files changed, 59 insertions(+), 7 deletions(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 8236c8c1001ab340af5389e0770db54fd20b97ec..26d99c5fd65414b45dcb59d234e0abe4a4068970 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -322,6 +322,8 @@ source_set("aegis") {
+       "//chrome/android:chrome_jni_headers",
+       "//chrome/browser/aegis/access:access_network_context_transport",
+       "//chrome/browser/ui/webui/aegis:link_account_core",
++      # 只查询原生发起的开发门户导航，网页不能声明该身份。
++      "//chrome/browser/ui/webui/aegis:link_browser_login",
+     ]
+   }
+   if (is_mac) {
+diff --git a/chrome/browser/aegis/aegis_phish_navigation_throttle.cc b/chrome/browser/aegis/aegis_phish_navigation_throttle.cc
+index 2a0ca5c5e39a055f2779e18313dadce25167c765..d97417d86d70a8422a0c34a14918dae123e59488 100644
+--- a/chrome/browser/aegis/aegis_phish_navigation_throttle.cc
++++ b/chrome/browser/aegis/aegis_phish_navigation_throttle.cc
+@@ -3,12 +3,14 @@
+ 
+ #include "chrome/browser/aegis/aegis_phish_navigation_throttle.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <string>
+ #include <utility>
+ 
+ #include "base/logging.h"
++#include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_phish_blocking_page.h"
+ #include "chrome/browser/aegis/aegis_phish_controller_client.h"
+ #include "chrome/browser/aegis/aegis_phish_tab_helper.h"
+@@ -23,6 +25,10 @@
+ #include "net/base/net_errors.h"
+ #include "url/gurl.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#endif
++
+ namespace aegis {
+ 
+ AegisPhishNavigationThrottle::AegisPhishNavigationThrottle(
+@@ -96,6 +102,19 @@ AegisPhishNavigationThrottle::MaybeIntercept() {
+     return content::NavigationThrottle::PROCEED;
+   }
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // 固定开发门户的 IP、HTTP 和登录路径是构建时已知的特征。仅在这一次原生
++  // 导航且没有其他风险时消除误判。内置黑名单、威胁情报和页面检测仍优先拦截。
++  if (link::IsDevelopmentPortalEntry(*handle) &&
++      !assessment->reasons.empty() &&
++      std::ranges::all_of(assessment->reasons, [](const PhishReason& reason) {
++        return reason.code == "insecure_http" || reason.code == "ip_hostname" ||
++               reason.code == "credential_path";
++      })) {
++    return content::NavigationThrottle::PROCEED;
++  }
++#endif
++
+   LOG(INFO) << "AegisPhishNavigationThrottle: blocking score="
+             << assessment->score;
+   return ShowInterstitial(url, *assessment);
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index cbdb53ace533d1057e3bbf2e207a1ebc17807b9f..7148bb6a8314e4428b75ea8cbabf5e557850b925 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -105,10 +105,11 @@ class LoginReturn : public content::WebContentsObserver,
+     login.should_replace_current_entry = state_ == BrowserLoginState::kRecovery;
+     state_ = BrowserLoginState::kInProgress;
+     login.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
+-    auto navigation = web_contents()->GetController().LoadURLWithParams(login);
+-    if (navigation) {
+-      entry_navigation_id_ = navigation->GetNavigationId();
+-    } else {
++    // 起始导航检查可在 LoadURLWithParams 返回前执行，先标记，再由 DidStartNavigation
++    // 绑定具体请求。即便其他标签加载完全相同的网址也不能获得这个标记。
++    entry_navigation_id_ = kAwaitingEntry;
++    if (!web_contents()->GetController().LoadURLWithParams(login)) {
++      entry_navigation_id_ = 0;
+       state_ = BrowserLoginState::kInactive;
+       if (welcome_) {
+         std::move(welcome_).Run(false);
+@@ -117,9 +118,13 @@ class LoginReturn : public content::WebContentsObserver,
+   }
+   // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
+   void DidStartNavigation(content::NavigationHandle* nav) override {
+-    if (nav->IsInPrimaryMainFrame() && request_) {
+-      request_.reset();
++    if (!nav->IsInPrimaryMainFrame()) {
++      return;
+     }
++    if (entry_navigation_id_ == kAwaitingEntry) {
++      entry_navigation_id_ = nav->GetNavigationId();
++    }
++    request_.reset();
+   }
+   void DidFinishNavigation(content::NavigationHandle* nav) override {
+     if (!nav->IsInPrimaryMainFrame()) {
+@@ -184,6 +189,11 @@ class LoginReturn : public content::WebContentsObserver,
+     Verify(url);
+   }
+ 
++  bool IsEntry(int64_t id) const {
++    return state_ == BrowserLoginState::kInProgress && id > 0 &&
++           id == entry_navigation_id_;
++  }
++
+   bool Matches(const GURL& form) const {
+     // 登录与注册共用门户表单，只有原生发起且同源的这两个凭据表单由客户端管理。
+     return submitted_here_ && IsPortalForm(form);
+@@ -310,6 +320,7 @@ class LoginReturn : public content::WebContentsObserver,
+       : content::WebContentsObserver(tab),
+         content::WebContentsUserData<LoginReturn>(*tab) {}
+   BrowserLoginState state_ = BrowserLoginState::kInactive;
++  static constexpr int64_t kAwaitingEntry = -1;
+   int64_t entry_navigation_id_ = 0;
+   bool submitted_here_ = false;
+   bool completed_ = false;
+@@ -328,6 +339,21 @@ void BeginBrowserLogin(content::WebContents* tab) {
+   LoginReturn::CreateForWebContents(tab);
+   LoginReturn::FromWebContents(tab)->Begin();
+ }
++bool IsDevelopmentPortalEntry(content::NavigationHandle& navigation) {
++#if AEGIS_LINK_ANDROID_DEV_LAN
++  // IP 已在构建时限制为私有网段，完整比较端口、路径和片段，禁止携带查询参数。
++  if (!navigation.IsInPrimaryMainFrame() || navigation.IsRendererInitiated() ||
++      navigation.WasServerRedirect() || navigation.IsHistory() ||
++      navigation.GetURL() != Portal().Resolve(kEntry)) {
++    return false;
++  }
++  auto* login = LoginReturn::FromWebContents(navigation.GetWebContents());
++  return login && login->IsEntry(navigation.GetNavigationId());
++#else
++  return false;
++#endif
++}
++
+ bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form) {
+   auto* login = LoginReturn::FromWebContents(tab);
+   return login && login->Matches(form);
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.h b/chrome/browser/ui/webui/aegis/link_browser_login.h
+index d2f9bc20861512577626bb61b05c20ede9312c34..9d61f06e1d8139227421b4274b3f49bfb1acd2cf 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.h
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.h
+@@ -3,11 +3,14 @@
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_BROWSER_LOGIN_H_
+ class GURL;
+ namespace content {
++class NavigationHandle;
+ class WebContents;
+ }
+ namespace aegis::link {
+ // 打开固定门户，成功回执留在前台，由原生窗口核验会话后直接完成登录。
+ void BeginBrowserLogin(content::WebContents* tab);
++// 仅标识本机开发包从原生按钮发起的首次导航，不授权后续请求或网页跳转。
++bool IsDevelopmentPortalEntry(content::NavigationHandle& navigation);
+ // 密码管理器在展示保存或更新提示前用此函数核对本次凭据的来源。
+ bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form);
+ // 后台核验失败后，原生恢复页重试成功时消费一次性返回标记。
+diff --git a/chrome/browser/ui/webui/aegis/link_environment.py b/chrome/browser/ui/webui/aegis/link_environment.py
+index 16c80a1aeb95e34f7b9b24519fbf0f2c3d317699..b8c9503b7dc169900427ecfb5f1c0f39e7e5a8ba 100644
+--- a/chrome/browser/ui/webui/aegis/link_environment.py
++++ b/chrome/browser/ui/webui/aegis/link_environment.py
+@@ -45,4 +45,6 @@ if __name__ == "__main__":
+     args.output.parent.mkdir(parents=True, exist_ok=True)
+     args.output.write_text(
+         "// 由构建配置生成，浏览器运行时固定使用此来源。\n"
+-        f'#define AEGIS_LINK_PORTAL_ORIGIN "{origin}"\n', encoding="utf-8")
++        f'#define AEGIS_LINK_PORTAL_ORIGIN "{origin}"\n'
++        f'#define AEGIS_LINK_ANDROID_DEV_LAN {int(args.environment == "development")}\n',
++        encoding="utf-8")

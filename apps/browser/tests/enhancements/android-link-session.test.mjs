@@ -1,14 +1,18 @@
-// 用 APK 的账号页资源和可控的单请求原生桥复现跨过套餐刷新时刻的确认操作。
+// 用 APK 的账号页资源和可控的单请求原生桥验证登录交互、会话变化与同步确认。
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {JSDOM} from 'jsdom';
+import ts from 'typescript';
 import {patchedResources} from './patch-resources.mjs';
 
-const files = ['account_version', 'account_bookmark_sync', 'account_proxy', 'proxy']
+const files = ['account_version', 'account_bookmark_sync', 'account_proxy', 'account_switches', 'proxy']
     .map(name => 'chrome/browser/resources/aegis/' + name + '.js');
-const sources = patchedResources('patches-android', files, '-backflow-android-access-options-and-account.patch');
+const html = 'chrome/browser/resources/aegis/aegis.html';
+const settings = 'chrome/browser/resources/aegis/mobile_settings.ts';
+const sources = patchedResources('patches-android', [...files, html, settings],
+    '-Aegis-add-chrome-aegis-WebUI-and-module-prefs.patch');
 const script = files.map(file => sources.get(file).replace(/^import .*;$/gm, '').replace(/^export /gm, '')).join('\n');
 
 async function fixture(t) {
@@ -155,3 +159,67 @@ for (const action of ['退出登录', '隐藏页面', '离开分区']) {
     assert.ok(panel.hidden || !panel.isConnected);
   });
 }
+
+// 从原生头像和设置共用的详情地址挂载真实页面。模拟门户不可用和登录请求被拒，
+// 只观察发往原生桥的动作，不使用设备账号，也不访问外部服务。
+test('Android 头像进入 Link 详情，未登录时由用户发起登录，失败后可以重试', async t => {
+  const {window: w} = new JSDOM(sources.get(html), {
+    url: 'https://aegis.test/?native=1#account', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const controller = new w.AbortController();
+  t.after(() => {
+    controller.abort();
+    w.close();
+  });
+  w.document.documentElement.lang = 'zh-CN';
+  Object.assign(w, {URL, TextEncoder, TextDecoder, exports: {}});
+  w.eval(ts.transpileModule(sources.get(settings), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+  }).outputText);
+  w.eval(script + '\nglobalThis.init = initializeProxy;');
+  const calls = [];
+  const first = Promise.withResolvers();
+  // 只推进失败后立即安排的会话核验，不等待周期轮询。
+  let recheck;
+  w.setTimeout = (fn, delay) => { if (delay === 0) recheck = fn; return 1; };
+  w.sendWithPromise = async (bridge, action) => {
+    // 同页网络面板独立查询本机模式，和账号登录无关。
+    if (bridge === 'aegisLinkAccount' && action === 'websiteAcceleration') {
+      return {mode: 'manual', status: 'ready'};
+    }
+    calls.push([bridge, action]);
+    if (action === 'session') {
+      if (calls.length === 1) throw 'unavailable';
+      throw 'signin';
+    }
+    if (action === 'login') return calls.length === 2 ? first.promise : true;
+    throw Error('意外的原生操作 ' + action);
+  };
+  const root = w.document.querySelector('#account-quota-settings');
+  let ready;
+  w.exports.initializeMobileSettings(async () => {}, {
+    accountQuotaAvailable: true,
+    onAccountActiveChange(active) {
+      if (active) ready = w.init(root, controller.signal);
+    },
+  });
+  await ready;
+  const login = root.querySelector('#login');
+  assert.equal(login.closest('[hidden]'), null);
+  assert.equal(login.textContent, '登录 Aegis Link');
+  assert.doesNotMatch(root.textContent, /Google/);
+  assert.deepEqual(calls, [['aegisLinkAccount', 'session']]);
+  login.click();
+  login.click();
+  assert.equal(login.disabled, true);
+  assert.deepEqual(calls.slice(1), [['aegisLinkAccount', 'login']]);
+
+  first.reject('unavailable');
+  await setImmediate();
+  assert.equal(typeof recheck, 'function');
+  await recheck();
+  assert.equal(login.closest('[hidden]'), null);
+  assert.equal(login.disabled, false);
+  login.click();
+  assert.deepEqual(calls.slice(2), [['aegisLinkAccount', 'session'], ['aegisLinkAccount', 'login']]);
+});

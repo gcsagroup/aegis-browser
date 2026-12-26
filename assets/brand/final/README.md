@@ -36,6 +36,12 @@ The shared full-bleed iOS and iPadOS master is:
 
 This file is a `1024 × 1024`, 8-bit RGB square master with no alpha channel and fully opaque corners.
 
+## Android app icons
+
+The [Android patch series](../../../apps/browser/patches-android/series) supplies the icons. Standard and round launchers and the system splash screen on Android 12 and later share the same adaptive icon. Its foreground uses the full-bleed `layered_app_icon` artwork at five densities. A 14% inset on each side of the 108 dp layer keeps the shield and all three nodes inside the safe area. The system tints the monochrome shield for themed icons and notifications.
+
+After changing the artwork, install over the previous version and check the app drawer, cold start, welcome screen and Recents. The first frame of the sign-in animation must be transparent so the app icon or account picture remains visible. Internal pages use the transparent shield as their default favicon. Websites retain their own icons.
+
 ## Using the assets on macOS
 
 ### Xcode Asset Catalog

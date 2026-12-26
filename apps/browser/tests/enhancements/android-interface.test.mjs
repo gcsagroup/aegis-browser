@@ -8,9 +8,18 @@ import {patchedResources} from './patch-resources.mjs';
 
 const java = 'chrome/android/java/src/org/chromium/chrome/browser/';
 const catalogPath = java + 'settings/AegisSettingsCatalog.java';
+const detailPath = java + 'settings/AegisSettings.java';
+const welcomePath = java + 'signin/AegisWelcomeLogin.java';
+const welcomePage = java + 'signin/AegisWelcomePage.java';
+const welcomeLayout = 'chrome/browser/ui/android/signin/java/res/layout/aegis_welcome.xml';
+const browserLoginPath = 'chrome/browser/ui/webui/aegis/link_browser_login.cc';
+const avatarPath = 'chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/' +
+    'toolbar/signin_button/AegisLinkAvatar.java';
 const downloadsPath = java + 'download/AegisTorrentActivity.java';
 const settingsPath = 'chrome/browser/resources/aegis/mobile_settings.ts';
-const files = patchedResources('patches-android', [catalogPath, settingsPath, downloadsPath],
+const files = patchedResources('patches-android',
+    [catalogPath, settingsPath, downloadsPath, avatarPath, detailPath, welcomePath, browserLoginPath,
+      welcomePage, welcomeLayout],
     '-unify-mobile-settings-and-handle-unloaded-tabs-252.patch');
 const source = readFileSync(new URL('../../patches-android/0445-android-unified-settings-and-assistant.patch',
     import.meta.url), 'utf8');
@@ -37,6 +46,111 @@ test('Android 原生目录与原生搜索共用九类路由，私密网页不能
   assert.match(catalog, /密钥,密鑰,金鑰,API key/);
   assert.match(catalog, /OCR,图片识字,圖片識字/);
   assert.match(catalog, /setKeywords\(item\[4\]/);
+});
+
+test('浏览器头像只订阅 Link 资料，旧的登录搜索结果也指向同一账号页', () => {
+  // 还原最终补丁，防止只改了设置标题，实际账号入口仍读取设备身份或跳转到旧的登录项。
+  const catalog = files.get(catalogPath);
+  const avatar = files.get(avatarPath);
+  assert.match(catalog, /\{"account", "Aegis Link 账号与同步", "Aegis Link account and sync"/);
+  assert.doesNotMatch(catalog, /"sign_in google_services/);
+  assert.match(catalog, /MainSettings\.PREF_SIGN_IN\.equals\(key\)\) return open\(context, "account"\)/);
+  assert.match(avatar, /profile\.isOffTheRecord\(\)[\s\S]*?return;[\s\S]*?UserPrefs\.get\(profile\)/);
+  assert.match(avatar, /!tab\.isOffTheRecord\(\)/);
+  for (const [key, pref] of [['EMAIL', 'email'], ['DISPLAY_NAME', 'display_name']]) {
+    assert.ok(avatar.includes(key + ' = "aegis.link.' + pref + '"'));
+    assert.ok(avatar.includes('mRegistrar.addObserver(' + key + ','));
+  }
+  assert.match(avatar, /if \(email\.isEmpty\(\)\) \{\s*publish\(""\);\s*return;/);
+  assert.match(avatar, /mRegistrar\.destroy\(\)/);
+  assert.doesNotMatch(avatar, /IdentityServicesProvider|AccountPickerBottomSheet|SigninManager/);
+});
+
+test('首次安装沿用桌面三语选择，设备身份变化、跳过和策略限制均不能发起 Link 登录', () => {
+  // Chromium 自带的首启类仅以增量补丁交付。逐项比对桌面文案，并检查首启委托和策略分支。
+  const patch = readFileSync(new URL(
+      '../../patches-android/0527-android-link-first-run.patch', import.meta.url), 'utf8');
+  const changes = patch.split(/\r?\n/).filter(line => /^\+[^+]/.test(line))
+      .map(line => line.slice(1)).join('\n').replace(/"\s*\+\s*"/g, '');
+  const desktop = readFileSync(new URL(
+      '../../overlay/chrome/browser/resources/aegis/account.js', import.meta.url), 'utf8');
+  for (const key of ['welcomeTitle', 'intro', 'welcomeLogin', 'skip', 'offline']) {
+    const variants = desktop.split(key + ': [')[1].split(']')[0].match(/"[^"]+"/g);
+    assert.equal(variants.length, 3);
+    for (const variant of variants) assert.ok(changes.includes(variant), variant);
+  }
+  assert.match(changes, /if \(!\(delegate instanceof AegisWelcome\)\)/);
+  assert.match(changes, /getChildAccountStatusSupplier[\s\S]*isForcedSigninPolicyEnabled[\s\S]*showAegisWelcome/);
+  assert.match(changes, /!mConfig.shouldDisableSignin && UserPrefs.get\(profile\).getBoolean\(Pref.SIGNIN_ALLOWED\)/);
+  assert.match(changes, /getFooterString\(!mAllowMetricsAndCrashUploading\)/);
+  assert.match(changes, /mDelegate.acceptTermsOfService\(mAllowMetricsAndCrashUploading\);\s+mWelcome.openAegisLink\(\);/);
+  assert.match(changes, /if \(mWelcome != null\) \{\s*mDelegate.advanceToNextPage\(\);\s*return;/);
+  assert.doesNotMatch(changes, /createAddAccountIntent|mDelegate.addAccount\(|getPrimaryAccountInfo\(/);
+});
+
+test('首启重排保留原始图标与条款，登录工具栏返回不依赖网页内容', () => {
+  // 核对队列重放后的原生布局，保证宽屏、禁用登录和来源展示都由宿主处理。
+  const layout = files.get(welcomeLayout);
+  const page = files.get(welcomePage);
+  const host = files.get(welcomePath);
+  assert.match(layout, /android:id="@\+id\/fre_icon"[^>]*android:scaleType="fitCenter"[^>]*android:src="@drawable\/fre_product_logo"/);
+  assert.match(layout, /@layout\/fullscreen_signin_bottom_group_view/);
+  assert.match(layout, /@\+id\/signin_fre_footer/);
+  // 冷启动的等待画面已经使用完整插画和标题，状态未确认前不能出现可操作账号控件。
+  assert.match(page, /void bindWaiting[\s\S]*styleBody\(view\);[\s\S]*title.setText\(welcome\);/);
+  assert.match(page, /if \(child != title\) child.setVisibility\(View.GONE\);/);
+  const initial = readFileSync(new URL(
+      '../../patches-android/0529-android-link-welcome-and-lan.patch', import.meta.url), 'utf8');
+  assert.match(initial, /WelcomeState.WAITING\) \{[\s\S]*page.bindWaiting\(welcome, getWelcomeText\(\).title\(\)\)/);
+  assert.match(initial, /mWelcomeState != WelcomeState.LINK \|\| !isResumed\(\)/);
+  // 原生过渡只用于受管的居中布局，不要把普通欢迎页的图标从整幅插画中单独移走。
+  assert.match(initial, /state == WelcomeState.MANAGED && mFragmentView.isLaidOut\(\) && useCenteredLayout\(\)[\s\S]*TransitionManager.beginDelayedTransition[\s\S]*R.transition.fullscreen_signin_transition/);
+  assert.doesNotMatch(initial, /^diff --git .*\.(?:png|webp|svg)$/m);
+  assert.match(page, /wide \? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL/);
+  assert.match(page, /if \(canLogin\) \{\s*addBenefits\(options\);/);
+  assert.match(host, /back.setImageResource\(R.drawable.btn_back\);/);
+  assert.match(host, /back.setOnClickListener\(v -> cancel.run\(\)\);/);
+  assert.match(host, /loadProgressChanged\(float progress\)/);
+  assert.match(host, /if \(!handle.hasCommitted\(\)\) return;\s*mOrigin.setText\(handle.getUrl\(\).getOrigin\(\).getSpec\(\)\)/);
+  assert.doesNotMatch(host, /android.R.string.cancel|new Button\(|getTitle\(\)|localhost/);
+});
+
+test('登录或跳过后不会再显示独立的 Google 账号推荐卡和第二次同步提示', () => {
+  // 新标签页会独立装配账号推荐卡，仅修改欢迎页或临时抑制推荐无法覆盖冷启动。
+  const patch = readFileSync(new URL(
+      '../../patches-android/0528-android-link-first-run-promos.patch', import.meta.url), 'utf8');
+  assert.match(patch, /^-\s+initializeSigninPromoCoordinator\(\);/m);
+  assert.match(patch, /^-\s+new NtpSigninPromoCoordinator\(/m);
+  assert.doesNotMatch(patch, /^\+.*(?:NtpSigninPromoCoordinator|initializeSigninPromoCoordinator)/m);
+  assert.match(patch, /!isChild && !ForcedSigninController.isForcedSigninPolicyEnabled\(\)\) return false;/);
+});
+
+test('首启登录只能由临时普通窗口发起，拒绝回执、取消及销毁后不推进首启', () => {
+  // 成功地址仅触发核验。只有当前门户的 session 被接受才能向首启回报成功。
+  const login = files.get(browserLoginPath);
+  const host = files.get(welcomePath);
+  assert.match(login, /JNI_AegisWelcomeLogin_Start[\s\S]*IsOffTheRecord\(\)[\s\S]*IsInitialNavigation\(\)/);
+  assert.match(login, /\/login\/browser#aegis-native/);
+  assert.match(login, /PortalRequest\("\/api\/v1\/auth\/session"\)/);
+  assert.match(login, /GetLastCommittedURL\(\) != receipt[\s\S]*AcceptSession\(profile, \*data\)[\s\S]*RequestBackgroundSync\(profile\);\s*std::move\(welcome_\).Run\(true\)/);
+  assert.equal(login.match(/std::move\(welcome_\).Run\(true\)/g).length, 1);
+  assert.match(login, /void ShowRecovery\(\)[\s\S]*std::move\(welcome_\).Run\(false\);\s*return;/);
+  assert.match(host, /handleOnBackPressed\(\) \{\s*cancel.run\(\);/);
+  assert.match(host, /if \(!mDestroyed\) mResult.onResult\(verified\);/);
+  assert.match(host, /mBack.remove\(\);[\s\S]*mWebView.destroy\(\);\s*mContents.destroy\(\);/);
+  assert.doesNotMatch(host, /reportResult\(true\)|getLastCommittedUrl|AccountManager|loadUrl\(/);
+});
+
+test('冷启动恢复新标签页时刷新头像，登录完成后返回原生入口', () => {
+  // 工具栏样式可能晚于原生标签就绪。只在登录回到固定详情后结束页面内返回，
+  // 门户注册和验证码等中间页面仍能按原有历史逐步退回。
+  const fix = readFileSync(new URL(
+      '../../patches-android/0526-android-link-avatar-navigation.patch', import.meta.url), 'utf8');
+  assert.match(fix, /notifyNtpStartedLoading\(\);[\s\S]*?mToolbar\.updateButtonVisibility\(\);/);
+  assert.match(fix, /isNtpVisualState\(mVisualState\) \|\| super\.isShowingNtp\(\)/);
+  const back = files.get(detailPath).split('private void updateBackState()')[1].split('@Override')[0];
+  assert.match(back, /!mDetailTitle\.isEmpty\(\) && "chrome:\/\/aegis\/#account"\.equals\(url\.getSpec\(\)\)/);
+  assert.match(back, /mCanGoBack\.set\(false\);\s+return;[\s\S]*getNavigationController\(\)\.canGoBack\(\)/);
 });
 
 test('设置原生详情单标题和返回，账号请求只在账号或网络页激活，搜索可定位原模型表单', t => {
@@ -176,6 +290,30 @@ test('Android 原生账号、网络、额度各自保留定位，传给 Link 的
     assert.deepEqual(requests, [[true, 'https://aegis.test/#account']]);
     assert.equal(w.document.querySelector('main').dataset.detail, route);
   }
+});
+
+test('原生登录回流只恢复一次原分区和单标题，直接打开账号页仍显示完整导航', t => {
+  const dom = new JSDOM('<html lang="zh-CN"><body></body></html>',
+      {url: 'https://aegis.test/?native=1#network', runScripts: 'outside-only'});
+  const w = dom.window;
+  t.after(() => w.close());
+  evaluate(w, files.get(settingsPath));
+  // 门户回执在同一标签重建设置页，URL 已被原生限制在 #account。
+  function loadPage() {
+    w.document.body.innerHTML = '<main><header class="page-header"><h1></h1><p class="subtitle"></p></header>' +
+        '<section id="account-quota-settings"><button id="login"></button>' +
+        '<div id="websiteAcceleration"></div></section></main>';
+    w.exports.initializeMobileSettings(async () => {}, {accountQuotaAvailable: true});
+    assert.equal(w.location.href, 'https://aegis.test/#account');
+    return w.document.querySelector('main');
+  }
+  loadPage().querySelector('#login').click();
+  const back = loadPage();
+  assert.equal(back.dataset.detail, 'network');
+  assert.equal(back.querySelector('header').hidden, true);
+  const regular = loadPage();
+  assert.equal(regular.dataset.detail, 'account');
+  assert.equal(regular.querySelector('header').hidden, false);
 });
 
 const followup = readFileSync(new URL('../../patches-android/0447-android-settings-task-and-source-review.patch',
@@ -361,7 +499,8 @@ test('Android 监控暂停时完成、恢复后再删除，以当前监控状态
 
 test('Android 首个原生启动任务允许处理焦点，正常完成与超时共用恢复路径', () => {
   const root = new URL('../../patches-android/', import.meta.url);
-  const queue = readFileSync(new URL('series', root), 'utf8').trim().split('\n');
+  // Windows 检出也按 Linux 构建时的补丁文件名匹配。
+  const queue = readFileSync(new URL('series', root), 'utf8').trim().split(/\r?\n/);
   const changes = queue.filter(name => name.endsWith('-startup-focus.patch'))
       .map(name => readFileSync(new URL(name, root), 'utf8')).join('\n');
   const hunks = changes.split('\n@@');

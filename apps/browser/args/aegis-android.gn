@@ -34,10 +34,12 @@ chrome_public_manifest_package = "com.gcsa.aegis"
 android_channel = "dev"
 aegis_android_access_product_channel = "debug"
 
-# 部署正式门户时沿用桌面构建配置；本地开发使用可通过 adb reverse 接入的门户。
+# 正式门户优先。安卓开发包在生成构建图时注入局域网来源，不把个人网卡地址写入仓库。
 if (getenv("AEGIS_LINK_PRODUCTION_PORTAL") != "") {
   aegis_link_environment = "production"
   aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")
+} else {
+  aegis_link_portal = getenv("AEGIS_LINK_ANDROID_DEV_PORTAL")
 }
 
 # Android 与桌面保持一致，不加载 Chromium 的测试 Field Trial 配置。

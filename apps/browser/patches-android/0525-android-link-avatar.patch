@@ -1,0 +1,1693 @@
+From dd0d0a1a2447bf15db10d746ff4370a40f7a0d6a Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 18:33:47 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=B5=8F=E8=A7=88=E5=99=A8=E5=A4=B4?=
+ =?UTF-8?q?=E5=83=8F=E5=92=8C=E8=AE=BE=E7=BD=AE=E7=BB=9F=E4=B8=80=E4=BD=BF?=
+ =?UTF-8?q?=E7=94=A8=20Aegis=20Link?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../android/java/res/xml/main_preferences.xml |   4 +-
+ .../settings/AegisSettingsCatalog.java        |   6 +-
+ .../chrome/browser/settings/MainSettings.java | 111 +---
+ .../browser/toolbar/ToolbarManager.java       |  12 +-
+ .../ui/AdaptiveToolbarUiCoordinator.java      |  18 +-
+ .../chrome/browser/ui/RootUiCoordinator.java  |   4 +-
+ .../SigninButtonCoordinatorTest.java          | 356 ++----------
+ chrome/browser/ui/android/toolbar/BUILD.gn    |   1 +
+ .../signin_button/AegisLinkAvatar.java        | 146 +++++
+ .../SigninButtonCoordinator.java              |  14 +-
+ .../signin_button/SigninButtonMediator.java   | 524 +-----------------
+ 11 files changed, 242 insertions(+), 954 deletions(-)
+ create mode 100644 chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
+
+diff --git a/chrome/android/java/res/xml/main_preferences.xml b/chrome/android/java/res/xml/main_preferences.xml
+index ee047cee0c2069d1a2dd97d1c00d075cc04d3a28..14007394d179a89ccd9f186cbaa32ad81e821f60 100644
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -19,9 +19,7 @@ found in the LICENSE file.
+         android:key="account_and_google_services_section"
+         android:order="1"
+         android:title="@string/prefs_section_account_and_google_services"/>
+-    <org.chromium.chrome.browser.sync.settings.SignInPreference
+-        android:key="sign_in"
+-        android:order="2"/>
++    <!-- 浏览器账号由 AegisSettingsCatalog 提供。Google 服务是独立的功能设置。 -->
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="google_services"
+         android:order="4"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 279d24a3e38bc678a3597d97754ba842336d3a40..6c88e916139032046cacf5936f4661314c9526d1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -40,7 +40,7 @@ public final class AegisSettingsCatalog {
+     static final String DETAIL_TITLE = "aegis_detail_title";
+ 
+     private static final String[][] SECTIONS = {
+-        {"账号与同步", "Account and sync", "帳號與同步", "sign_in google_services autofill_and_passwords"},
++        {"账号与同步", "Account and sync", "帳號與同步", "google_services autofill_and_passwords"},
+         {"浏览与外观", "Browsing and appearance", "瀏覽與外觀",
+                 "search_engine address_bar default_browser tabs homepage notifications appearance on_startup accessibility languages"},
+         {"隐私与网站权限", "Privacy and site permissions", "隱私與網站權限", "privacy safety_hub content_settings"},
+@@ -56,7 +56,7 @@ public final class AegisSettingsCatalog {
+     private static final String[][][] ITEMS = {
+         {
+             {"account", "Aegis Link 账号与同步", "Aegis Link account and sync", "Aegis Link 帳號與同步",
+-                    "账号,账户,帳號,同步,login,书签,書籤,bookmarks"},
++                    "账号,账户,帳號,同步,登录,登入,头像,頭像,login,sign in,profile,avatar,书签,書籤,bookmarks"},
+         }, {}, {
+             {"privacy", "网站防护与过滤规则", "Site protection and filters", "網站防護與過濾規則",
+                     "防护,防護,filter,隐私,隱私,拦截,攔截,跟踪,追蹤"},
+@@ -389,6 +389,8 @@ public final class AegisSettingsCatalog {
+     }
+ 
+     static boolean fromSearch(Context context, String key) {
++        // 升级后旧搜索索引中仍可能留有 sign_in，不再进入设备账号流程。
++        if (MainSettings.PREF_SIGN_IN.equals(key)) return open(context, "account");
+         return key.startsWith(TARGET) && open(context, key.substring(TARGET.length()));
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index f9c1ab070d612ea3a4191f435408a5866a01b083..fcdf5f58c46ee5ad50823cd073a6d3ac0ca31732 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -12,7 +12,6 @@ import android.content.Intent;
+ import android.content.SharedPreferences;
+ import android.content.pm.PackageManager;
+ import android.content.res.Configuration;
+-import android.content.res.Resources;
+ import android.graphics.drawable.Drawable;
+ import android.os.Bundle;
+ import android.os.Handler;
+@@ -29,13 +28,11 @@ import androidx.preference.PreferenceScreen;
+ import androidx.preference.PreferenceViewHolder;
+ import androidx.recyclerview.widget.RecyclerView.LayoutManager;
+ 
+-import org.chromium.base.CallbackController;
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.DeviceInfo;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+-import org.chromium.base.supplier.OneshotSupplierImpl;
+ import org.chromium.base.supplier.SettableMonotonicObservableSupplier;
+ import org.chromium.base.supplier.SupplierUtils;
+ import org.chromium.base.task.PostTask;
+@@ -46,7 +43,6 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.appearance.settings.AppearanceSettingsFragment;
+ import org.chromium.chrome.browser.autofill.settings.SettingsNavigationHelper;
+-import org.chromium.chrome.browser.device_lock.DeviceLockActivityLauncherImpl;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.glic.GlicEnabling;
+@@ -59,21 +55,15 @@ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.safety_hub.SafetyHubMetricUtils;
+ import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
+ import org.chromium.chrome.browser.settings.search.ChromeBaseSearchIndexProvider;
+-import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherImpl;
+ import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+-import org.chromium.chrome.browser.signin.services.ProfileDataCache;
+ import org.chromium.chrome.browser.signin.services.SigninManager;
+-import org.chromium.chrome.browser.subscription_eligibility.SubscriptionEligibilityServiceFactory;
+ import org.chromium.chrome.browser.sync.SyncServiceFactory;
+-import org.chromium.chrome.browser.sync.settings.ManageSyncSettings;
+-import org.chromium.chrome.browser.sync.settings.SignInPreference;
+ import org.chromium.chrome.browser.toolbar.settings.AddressBarPreference;
+ import org.chromium.chrome.browser.tracing.settings.DeveloperSettings;
+ import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+ import org.chromium.chrome.browser.ui.default_browser_promo.DefaultBrowserPromoUtils;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.chrome.browser.ui.settings_promo_card.SettingsPromoCardPreference;
+-import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncCoordinator;
+ import org.chromium.chrome.browser.ui.signin.SignOutCoordinator;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+ import org.chromium.components.browser_ui.settings.ChromeBasePreference;
+@@ -84,11 +74,7 @@ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.widget.containment.SectionIdProvider;
+ import org.chromium.components.search_engines.TemplateUrl;
+ import org.chromium.components.search_engines.TemplateUrlService;
+-import org.chromium.components.signin.AccountManagerFacade;
+-import org.chromium.components.signin.AccountManagerFacadeProvider;
+-import org.chromium.components.signin.SigninFeatureMap;
+ import org.chromium.components.signin.identitymanager.IdentityManager;
+-import org.chromium.components.signin.metrics.SigninAccessPoint;
+ import org.chromium.components.sync.SyncService;
+ import org.chromium.ui.base.ActivityResultTracker;
+ import org.chromium.ui.base.DeviceFormFactor;
+@@ -114,7 +100,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+                 HomepageManager.HomepageStateListener,
+                 SectionIdProvider,
+                 SettingsCustomTabLauncher.SettingsCustomTabLauncherClient {
+-    private final CallbackController mCallbackController = new CallbackController();
+     public static final String PREF_SEARCH_HEADER = "settings_search_header";
+     public static final String PREF_SETTINGS_PROMO_CARD = "settings_promo_card";
+     public static final String PREF_ACCOUNT_AND_GOOGLE_SERVICES_SECTION =
+@@ -167,11 +152,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+ 
+     private @Nullable MultiColumnSettings mMultiColumnSettings;
+     private @Nullable SelectionDecoration mSelectionDecoration;
+-    private Supplier<@Nullable WindowAndroid> mWindowAndroidSupplier;
+-    private ActivityResultTracker mActivityResultTracker;
+-    private Supplier<@Nullable BottomSheetController> mBottomSheetControllerSupplier;
+     private Supplier<@Nullable SnackbarManager> mSnackbarManagerSupplier;
+-    private @Nullable BottomSheetSigninAndHistorySyncCoordinator mSigninCoordinator;
+ 
+     private final List<Observer> mObserverList = new ArrayList<>();
+ 
+@@ -187,7 +168,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         setHasOptionsMenu(true);
+     }
+ 
+-    /** Sets dependencies required for the activityless sign-in flow. */
++    /** 兼容设置宿主的依赖注入接口，只保留页面仍使用的弹窗和提示依赖。 */
+     @Initializer
+     public void setDependencies(
+             MonotonicObservableSupplier<ModalDialogManager> modalDialogManagerSupplier,
+@@ -196,9 +177,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             Supplier<@Nullable BottomSheetController> bottomSheetControllerSupplier,
+             Supplier<@Nullable SnackbarManager> snackbarManagerSupplier) {
+         mModalDialogManagerSupplier = modalDialogManagerSupplier;
+-        mWindowAndroidSupplier = windowAndroidSupplier;
+-        mActivityResultTracker = activityResultTracker;
+-        mBottomSheetControllerSupplier = bottomSheetControllerSupplier;
+         mSnackbarManagerSupplier = snackbarManagerSupplier;
+     }
+ 
+@@ -328,7 +306,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+     public void onDestroy() {
+         super.onDestroy();
+         setMultiColumnSettings(null, null);
+-        mCallbackController.destroy();
+         if (sSkipPreferencesForTesting) return;
+ 
+         SigninManager signinManager = IdentityServicesProvider.get().getSigninManager(getProfile());
+@@ -336,10 +313,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         if (signinManager.isSigninSupported(/* requireUpdatedPlayServices= */ false)) {
+             signinManager.removeSignInStateObserver(this);
+         }
+-        if (mSigninCoordinator != null) {
+-            mSigninCoordinator.destroy();
+-            mSigninCoordinator = null;
+-        }
+     }
+ 
+     @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
+@@ -449,28 +422,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         mManagedPreferenceDelegate = createManagedPreferenceDelegate();
+ 
+         SettingsUtils.addPreferencesFromResource(this, R.xml.main_preferences);
+-        Profile profile = getProfile();
+-        IdentityManager identityManager =
+-                IdentityServicesProvider.get().getIdentityManager(profile);
+-        assert identityManager != null;
+-        ProfileDataCache profileDataCache;
+-        if (SigninFeatureMap.getInstance().isAiTierRingInSettingsEnabled()) {
+-            Resources resources = getResources();
+-            profileDataCache =
+-                    ProfileDataCache.createWithAiTierRing(
+-                            getContext(),
+-                            identityManager,
+-                            SubscriptionEligibilityServiceFactory.getForProfile(profile),
+-                            SyncServiceFactory.getForProfile(profile),
+-                            resources.getDimensionPixelSize(
+-                                    R.dimen.user_picture_size_with_ai_tier_ring),
+-                            resources.getDimensionPixelSize(R.dimen.ai_tier_ring_thickness_large));
+-        } else {
+-            profileDataCache =
+-                    ProfileDataCache.createWithDefaultImageSize(getContext(), identityManager);
+-        }
+-        AccountManagerFacade accountManagerFacade = AccountManagerFacadeProvider.getInstance();
+-
+         if (ChromeFeatureList.isEnabled(ChromeFeatureList.DEFAULT_BROWSER_PROMO_ANDROID2)) {
+             SettingsPromoCardPreference settingsPromoCardPreference =
+                     findPreference(PREF_SETTINGS_PROMO_CARD);
+@@ -478,42 +429,7 @@ public class MainSettings extends ChromeBaseSettingsFragment
+                     TrackerFactory.getTrackerForProfile(getProfile()));
+         }
+ 
+-        OneshotSupplierImpl<BottomSheetSigninAndHistorySyncCoordinator> signinCoordinatorSupplier =
+-                new OneshotSupplierImpl<>();
+-        SignInPreference signInPreference = findPreference(PREF_SIGN_IN);
+-        if (SigninFeatureMap.getInstance().isActivitylessSigninAllEntryPointEnabled()) {
+-            // TODO(crbug.com/495349057): update this to use the new sign-in coordinator API with
+-            // suppliers.
+-            SupplierUtils.waitForAll(
+-                    mCallbackController.makeCancelable(
+-                            () -> {
+-                                OneshotSupplierImpl<Profile> profileSupplier =
+-                                        new OneshotSupplierImpl<>();
+-                                profileSupplier.set(getProfile());
+-                                var l = SigninAndHistorySyncActivityLauncherImpl.get();
+-                                mSigninCoordinator =
+-                                        l
+-                                                .createBottomSheetSigninCoordinatorAndObserveAddAccountResult(
+-                                                        SupplierUtils.asNonNull(
+-                                                                        mWindowAndroidSupplier)
+-                                                                .get(),
+-                                                        getActivity(),
+-                                                        mActivityResultTracker,
+-                                                        signInPreference,
+-                                                        DeviceLockActivityLauncherImpl.get(),
+-                                                        profileSupplier,
+-                                                        SupplierUtils.asNonNull(
+-                                                                mBottomSheetControllerSupplier),
+-                                                        SupplierUtils.asNonNull(
+-                                                                mModalDialogManagerSupplier),
+-                                                        mSnackbarManagerSupplier,
+-                                                        SigninAccessPoint.SETTINGS);
+-                                signinCoordinatorSupplier.set(mSigninCoordinator);
+-                            }),
+-                    mWindowAndroidSupplier);
+-        }
+-        signInPreference.initialize(
+-                getProfile(), profileDataCache, accountManagerFacade, signinCoordinatorSupplier);
++        // Google 服务保留自己的偏好项，不再为浏览器账号创建 Google 登录协调器。
+         ChromeBasePreference googleServicePreference = findPreference(PREF_GOOGLE_SERVICES);
+         googleServicePreference.setViewId(R.id.account_management_google_services_row);
+ 
+@@ -743,12 +659,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+             promoCardPreference.updatePreferences();
+         }
+ 
+-        if (shouldShowSignInPref(getProfile())) {
+-            addPreferenceIfAbsent(PREF_SIGN_IN);
+-        } else {
+-            removePreferenceIfPresent(PREF_SIGN_IN);
+-        }
+-
+         updateSearchEnginePreference();
+         updateAutofillPreferences();
+         updateAddressBarPreference();
+@@ -790,12 +700,6 @@ public class MainSettings extends ChromeBaseSettingsFragment
+         return true;
+     }
+ 
+-    private static boolean shouldShowSignInPref(Profile profile) {
+-        SigninManager signinManager = IdentityServicesProvider.get().getSigninManager(profile);
+-        assumeNonNull(signinManager);
+-        return signinManager.isSigninSupported(/* requireUpdatedPlayServices= */ false);
+-    }
+-
+     private static boolean shouldShowDefaultBrowserSetting() {
+         return ChromeFeatureList.sDefaultBrowserPromoEntryPoint.isEnabled();
+     }
+@@ -1097,15 +1001,8 @@ public class MainSettings extends ChromeBaseSettingsFragment
+                     if (!shouldShowSafetyHubPref()) {
+                         indexData.removeEntry(getUniqueId(PREF_SAFETY_HUB));
+                     }
+-                    if (!shouldShowSignInPref(profile) || !SignInPreference.isSignedIn(profile)) {
+-                        indexData.removeEntry(getUniqueId(PREF_SIGN_IN));
+-                    } else {
+-                        indexData.updateEntryForKey(
+-                                getPrefFragmentName(),
+-                                PREF_SIGN_IN,
+-                                R.string.prefs_section_account_and_google_services,
+-                                ManageSyncSettings.class.getName());
+-                    }
++                    // 搜索只发布目录中的 Aegis Link 账号入口，避免旧详情覆盖它。
++                    indexData.removeEntry(getUniqueId(PREF_SIGN_IN));
+                     if (!shouldShowDeveloperSettings()) {
+                         indexData.removeEntry(getUniqueId(PREF_DEVELOPER));
+                     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+index 0b15654b7d8ca0333e633293d7a4e2f2140d927c..8b50672d0920a4ea5af47fe56000e6e8f7913f2a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -163,6 +163,7 @@ import org.chromium.chrome.browser.share.ShareDelegate;
+ import org.chromium.chrome.browser.share.send_tab_to_self.SendTabToSelfAndroidBridge;
+ import org.chromium.chrome.browser.share.send_tab_to_self.SendTabToSelfCoordinator;
+ import org.chromium.chrome.browser.share.send_tab_to_self.ShareEntryPoint;
++import org.chromium.chrome.browser.settings.AegisSettingsCatalog;
+ import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherImpl;
+ import org.chromium.chrome.browser.tab.SadTab;
+ import org.chromium.chrome.browser.tab.Tab;
+@@ -2336,7 +2337,7 @@ public class ToolbarManager
+                         mBottomSheetController,
+                         mModalDialogManagerSupplier.get(),
+                         snackbarManager,
+-                        this::endFuseboxInput,
++                        this::openAegisLink,
+                         mDownloadButtonStateSupplier,
+                         this::onDownloadButtonClicked,
+                         suppressTabStripAtStart,
+@@ -3679,6 +3680,15 @@ public class ToolbarManager
+         assumeNonNull(mLocationBar.getOmniboxStub()).beginInput(input);
+     }
+ 
++    /** 两种工具栏共用原生账号详情。点击时复核当前标签，避免切到隐私页后打开普通资料。 */
++    public void openAegisLink() {
++        if (mIsDestroyed || mActivity.isFinishing() || mActivity.isDestroyed()) return;
++        Tab tab = mActivityTabProvider.get();
++        if (tab == null || tab.isDestroyed() || tab.isOffTheRecord()) return;
++        endFuseboxInput();
++        AegisSettingsCatalog.open(mActivity, "account");
++    }
++
+     /** End the current fusebox input session. */
+     @Override
+     public void endFuseboxInput() {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
+index 93f5acf3ef699fb5edc894c8310459242a148651..d6480595388d5924b4d33e441f01fb14f198cbc7 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
+@@ -30,7 +30,6 @@ import org.chromium.chrome.browser.commerce.CommerceBottomSheetContentProvider;
+ import org.chromium.chrome.browser.commerce.ShoppingServiceFactory;
+ import org.chromium.chrome.browser.commerce.coupons.DiscountsBottomSheetContentCoordinator;
+ import org.chromium.chrome.browser.commerce.coupons.DiscountsButtonController;
+-import org.chromium.chrome.browser.identity_disc.IdentityDiscController;
+ import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcher;
+ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
+ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionIntentHandler.VoiceInteractionSource;
+@@ -58,6 +57,7 @@ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarButtonVariant
+ import org.chromium.chrome.browser.toolbar.adaptive.TranslateToolbarButtonController;
+ import org.chromium.chrome.browser.translate.TranslateUtils;
+ import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataProvider;
++import org.chromium.chrome.browser.toolbar.signin_button.AegisLinkAvatar;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+ import org.chromium.components.browser_ui.device_lock.DeviceLockActivityLauncher;
+@@ -272,18 +272,10 @@ public class AdaptiveToolbarUiCoordinator {
+         if (SigninFeatureMap.sSigninLevelUpButton.isEnabled()) {
+             mButtonDataProviders = List.of(adaptiveToolbarButtonController);
+         } else {
+-            IdentityDiscController identityDiscController =
+-                    new IdentityDiscController(
+-                            mActivity,
+-                            windowAndroid,
+-                            activityResultTracker,
+-                            deviceLockActivityLauncher,
+-                            profileSupplier,
+-                            bottomSheetController,
+-                            mModalDialogManagerSupplier.get(),
+-                            snackbarManagerSupplier.get(),
+-                            onSigninTapped);
+-            mButtonDataProviders = List.of(identityDiscController, adaptiveToolbarButtonController);
++            // 旧版可选按钮和新版固定头像共用账号状态与点击入口。
++            mButtonDataProviders = List.of(
++                    new AegisLinkAvatar(mActivity, profileSupplier, onSigninTapped),
++                    adaptiveToolbarButtonController);
+         }
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+index 9d4918a9b467134be8afc622858871c0821d0a21..8b4c92000bcd7697a3f66a0431783f01f91938f4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -2186,9 +2186,7 @@ public class RootUiCoordinator
+                     /* onShareRunnable= */ () -> {
+                         assertNonNull(mToolbarManager).endFuseboxInput();
+                     },
+-                    /* onSigninTapped= */ () -> {
+-                        assertNonNull(mToolbarManager).endFuseboxInput();
+-                    },
++                    /* onSigninTapped= */ () -> assertNonNull(mToolbarManager).openAegisLink(),
+                     mWindowAndroid,
+                     mActivityResultTracker,
+                     assertNonNull(mDeviceLockActivityLauncherSupplier.get()),
+diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinatorTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinatorTest.java
+index eabefd98578a85b9bd99cd00efdd667c04ec5c28..f4ee57438ca4923b40c447068d85a4c4aa38db07 100644
+--- a/chrome/android/javatests/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinatorTest.java
++++ b/chrome/android/javatests/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinatorTest.java
+@@ -5,7 +5,6 @@
+ package org.chromium.chrome.browser.toolbar.signin_button;
+ 
+ import static androidx.test.espresso.Espresso.onView;
+-import static androidx.test.espresso.Espresso.pressBack;
+ import static androidx.test.espresso.action.ViewActions.click;
+ import static androidx.test.espresso.assertion.ViewAssertions.doesNotExist;
+ import static androidx.test.espresso.assertion.ViewAssertions.matches;
+@@ -13,15 +12,12 @@ import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+ import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
+ import static androidx.test.espresso.matcher.ViewMatchers.withContentDescription;
+ import static androidx.test.espresso.matcher.ViewMatchers.withId;
+-import static androidx.test.espresso.matcher.ViewMatchers.withText;
+ 
+ import static org.hamcrest.Matchers.allOf;
+ import static org.hamcrest.Matchers.not;
+ import static org.junit.Assert.assertEquals;
+-import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotEquals;
+ import static org.junit.Assert.assertNotNull;
+-import static org.junit.Assert.assertTrue;
+ 
+ import android.app.Activity;
+ import android.content.res.ColorStateList;
+@@ -34,21 +30,16 @@ import org.junit.Rule;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ 
+-import org.chromium.base.DeviceInfo;
+ import org.chromium.base.ThreadUtils;
+ import org.chromium.base.test.util.Batch;
+-import org.chromium.base.test.util.DisabledTest;
+ import org.chromium.base.test.util.Features.DisableFeatures;
+ import org.chromium.base.test.util.Features.EnableFeatures;
+-import org.chromium.base.test.util.RequiresRestart;
+ import org.chromium.base.test.util.Restriction;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+ import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
+-import org.chromium.chrome.browser.settings.MainSettings;
+-import org.chromium.chrome.browser.sync.FakeSyncServiceImpl;
+-import org.chromium.chrome.browser.sync.SyncServiceFactory;
++import org.chromium.chrome.browser.settings.AegisSettings;
+ import org.chromium.chrome.browser.tabmodel.IncognitoTabHostUtils;
+ import org.chromium.chrome.browser.ui.desktop_windowing.AppHeaderUtils;
+ import org.chromium.chrome.test.ChromeJUnit4ClassRunner;
+@@ -57,12 +48,9 @@ import org.chromium.chrome.test.transit.ChromeTransitTestRules;
+ import org.chromium.chrome.test.transit.ntp.IncognitoNewTabPageStation;
+ import org.chromium.chrome.test.transit.ntp.RegularNewTabPageStation;
+ import org.chromium.chrome.test.transit.page.WebPageStation;
+-import org.chromium.chrome.test.transit.signin.SignedOutAccountMenuFacility;
+-import org.chromium.chrome.test.util.ChromeTabUtils;
+ import org.chromium.chrome.test.util.OmniboxTestUtils;
+ import org.chromium.chrome.test.util.SettingsTestUtils;
+ import org.chromium.chrome.test.util.browser.signin.SigninTestRule;
+-import org.chromium.components.embedder_support.util.UrlConstants;
+ import org.chromium.components.prefs.PrefService;
+ import org.chromium.components.signin.SigninFeatures;
+ import org.chromium.components.signin.test.util.TestAccounts;
+@@ -70,10 +58,9 @@ import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.ui.base.DeviceFormFactor;
+ import org.chromium.ui.listmenu.ListMenuButton;
+ import org.chromium.ui.modaldialog.DialogDismissalCause;
+-import org.chromium.ui.test.util.GmsCoreVersionRestriction;
+ import org.chromium.ui.test.util.ViewUtils;
+ 
+-/** Integration tests for {@link SigninButtonCoordinator}. */
++/** 验证浏览器头像只展示 Link 身份，不跟随设备登录、同步错误或账号菜单实验。 */
+ @RunWith(ChromeJUnit4ClassRunner.class)
+ @Batch(Batch.PER_CLASS)
+ @EnableFeatures({SigninFeatures.SIGNIN_LEVEL_UP_BUTTON, SigninFeatures.PROFILE_DISC_ON_ALL_PAGES})
+@@ -88,15 +75,10 @@ public class SigninButtonCoordinatorTest {
+     public final AutoResetCtaTransitTestRule mActivityTestRule =
+             ChromeTransitTestRules.fastAutoResetCtaActivityRule();
+ 
+-    private FakeSyncServiceImpl mFakeSyncServiceImpl;
+-
+     private RegularNewTabPageStation mPage;
+ 
+-    private String mContentDescriptionWithNameAndEmail;
+-
+     @After
+     public void tearDown() {
+-        mFakeSyncServiceImpl = null;
+         ThreadUtils.runOnUiThreadBlocking(
+                 () -> {
+                     if (mActivityTestRule.getActivity() != null) {
+@@ -105,6 +87,8 @@ public class SigninButtonCoordinatorTest {
+                     PrefService prefService =
+                             UserPrefs.get(ProfileManager.getLastUsedRegularProfile());
+                     prefService.clearPref(Pref.SIGNIN_ALLOWED);
++                    prefService.clearPref("aegis.link.email");
++                    prefService.clearPref("aegis.link.display_name");
+                     IncognitoTabHostUtils.closeAllIncognitoTabs();
+                     if (mActivityTestRule.getActivity() != null) {
+                         var modalDialogManager =
+@@ -137,8 +121,7 @@ public class SigninButtonCoordinatorTest {
+                 allOf(
+                         withId(R.id.avatar_button),
+                         isDisplayed(),
+-                        withContentDescription(
+-                                R.string.accessibility_toolbar_btn_signed_out_identity_disc)));
++                        withContentDescription("Aegis Link")));
+ 
+         setSigninAllowed(true);
+ 
+@@ -148,183 +131,31 @@ public class SigninButtonCoordinatorTest {
+ 
+     @Test
+     @MediumTest
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSignIn_ShowsPersonalizedIdentityDisc() {
+-        startActivityOnNtp();
+-
+-        // Initially shows sign-in button.
+-        verifySignedOutButtonVisible();
+-
+-        mSigninTestRule.addAccountThenSignin(TestAccounts.ACCOUNT1);
+-
+-        // Avatar should update to a personalized disc with a name and email in its description.
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
+-    }
+-
+-    @Test
+-    @MediumTest
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSignIn_ShowsPersonalizedIdentityDiscNonDisplayableEmail() {
++    public void testLinkIdentityChangesWithoutDeviceSignin() {
+         startActivityOnNtp();
+-
+-        // Initially shows sign-in button.
++        // 仅有姓名不代表已登录。清除邮箱后即使姓名尚未清理也须恢复占位图。
++        setLink("aegis.link.display_name", "River");
+         verifySignedOutButtonVisible();
+-
+-        mSigninTestRule.addAccount(TestAccounts.CHILD_ACCOUNT_NON_DISPLAYABLE_EMAIL);
+-        mSigninTestRule.waitForSignin(TestAccounts.CHILD_ACCOUNT_NON_DISPLAYABLE_EMAIL);
+-
+-        // Avatar should update to a personalized disc with a name in its description.
+-        String expectedDescription =
+-                mActivityTestRule
+-                        .getActivity()
+-                        .getString(
+-                                R.string.accessibility_toolbar_btn_identity_disc_with_name,
+-                                TestAccounts.CHILD_ACCOUNT_NON_DISPLAYABLE_EMAIL.getFullName());
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(expectedDescription)));
+-    }
+-
+-    @Test
+-    @MediumTest
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSignIn_ShowsPersonalizedIdentityDiscNoName() {
+-        startActivityOnNtp();
+-
+-        // Initially shows sign-in button.
+-        verifySignedOutButtonVisible();
+-
+-        mSigninTestRule.addAccount(TestAccounts.CHILD_ACCOUNT_NON_DISPLAYABLE_EMAIL_AND_NO_NAME);
+-        mSigninTestRule.waitForSignin(TestAccounts.CHILD_ACCOUNT_NON_DISPLAYABLE_EMAIL_AND_NO_NAME);
+-
+-        // Avatar should update to a personalized disc with the fallback name in its description.
+-        String expectedDescription =
+-                mActivityTestRule
+-                        .getActivity()
+-                        .getString(
+-                                R.string.accessibility_toolbar_btn_identity_disc_with_name,
+-                                mActivityTestRule
+-                                        .getActivity()
+-                                        .getString(R.string.default_google_account_username));
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(expectedDescription)));
+-    }
+-
+-    @Test
+-    @MediumTest
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSignOut_ShowsSigninTextButton() {
+-        startActivityOnNtp();
+-
+-        mSigninTestRule.addAccountThenSignin(TestAccounts.ACCOUNT1);
+-
+-        // Initially shows the user's avatar with a personalized description.
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
+-
+-        mSigninTestRule.signOut();
+-
+-        // Should update to the sign-in button.
++        setLink("aegis.link.email", "private@example.test");
++        checkLink("River");
++        setLink("aegis.link.display_name", "");
++        checkLink("private");
++        setLink("aegis.link.email", "second@example.test");
++        checkLink("second");
++        setLink("aegis.link.display_name", "Cloud");
++        setLink("aegis.link.email", "");
+         verifySignedOutButtonVisible();
+     }
+ 
+-    @Test
+-    @MediumTest
+-    @RequiresRestart("Injects mock SyncService before the Activity launches")
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSigninButtonWithErrorBadge() {
++    private void setLink(String key, String value) {
+         ThreadUtils.runOnUiThreadBlocking(
+-                () -> {
+-                    mFakeSyncServiceImpl = new FakeSyncServiceImpl();
+-                    SyncServiceFactory.setInstanceForTesting(mFakeSyncServiceImpl);
+-                });
+-        mActivityTestRule.recreateActivity();
+-        startActivityOnNtp();
+-
+-        // Test initial state with no error.
+-        mSigninTestRule.addAccountThenSignin(TestAccounts.ACCOUNT1);
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
+-
+-        // Test transition to error.
+-        mFakeSyncServiceImpl.setRequiresClientUpgrade(true);
+-
+-        String expectedErrorContentDescription =
+-                mActivityTestRule
+-                        .getActivity()
+-                        .getString(
+-                                R.string
+-                                        .accessibility_toolbar_btn_identity_disc_error_with_name_and_email,
+-                                TestAccounts.ACCOUNT1.getFullName(),
+-                                TestAccounts.ACCOUNT1.getEmail());
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(expectedErrorContentDescription)));
+-
+-        // Test transition to signed in state with error resolved.
+-        mFakeSyncServiceImpl.setRequiresClientUpgrade(false);
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
++                () -> UserPrefs.get(ProfileManager.getLastUsedRegularProfile()).setString(key, value));
+     }
+ 
+-    @Test
+-    @MediumTest
+-    @RequiresRestart("Injects null SyncService before the Activity launches")
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    public void testSigninButtonWithNullSyncService() {
+-        ThreadUtils.runOnUiThreadBlocking(
+-                () -> {
+-                    SyncServiceFactory.setInstanceForTesting(null);
+-                });
+-        mActivityTestRule.recreateActivity();
+-        startActivityOnNtp();
+-
+-        mSigninTestRule.addAccountThenSignin(TestAccounts.ACCOUNT1);
+-
+-        // Avatar should update to a personalized disc with a name and email in its description.
++    private void checkLink(String name) {
+         ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
++                allOf(withId(R.id.avatar_button), isDisplayed(),
++                        withContentDescription("Aegis Link · " + name)));
+     }
+ 
+     @Test
+@@ -405,69 +236,32 @@ public class SigninButtonCoordinatorTest {
+         incognitoNtp.signinButtonElement.checkAbsent();
+     }
+ 
+-    @Test
+-    @MediumTest
+-    // TODO(crbug.com/551756560): Once SIGNIN_BUTTON_PROFILE_MENU is launched, restrict
+-    // this test by form factor instead of disabling the flag.
+-    @DisableFeatures(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU)
+-    public void testClickSigninButton_SignedOut() {
+-        startActivityOnNtp();
+-
+-        mPage.signinButtonElement.checkPresent();
+-
+-        // Clicking the sign-in button should lead to the sign-in bottom sheet.
+-        onView(withId(R.id.signin_button)).perform(click());
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.account_picker_header_title),
+-                        withText(R.string.signin_account_picker_bottom_sheet_title)));
+-        pressBack();
++    private Activity openLink() {
++        return SettingsTestUtils.waitForSettingsFragment(
++                () -> onView(withId(R.id.avatar_button)).perform(click()), AegisSettings.class);
+     }
+ 
+     @Test
+     @MediumTest
+-    // TODO(crbug.com/551756560): Once SIGNIN_BUTTON_PROFILE_MENU is launched, restrict
+-    // this test by form factor instead of disabling the flag.
+-    @DisableFeatures(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU)
+-    public void testClickSigninButton_SignedOut_SigninDisabled() {
++    public void testClickOpensLinkWithDeviceSigninDisabled() {
+         startActivityOnNtp();
+-
+         setSigninAllowed(false);
+-        mPage.signinButtonElement.checkPresent();
+-
+-        // Clicking the avatar should lead to the settings screen when signin is disabled.
+-        Activity settingsHost =
+-                SettingsTestUtils.waitForSettingsFragment(
+-                        () -> onView(withId(R.id.signin_button)).perform(click()),
+-                        MainSettings.class);
+-        SettingsTestUtils.closeSettings(settingsHost);
++        verifySignedOutButtonVisible();
++        SettingsTestUtils.closeSettings(openLink());
+     }
+ 
+     @Test
+     @MediumTest
+-    // Specifies the test to run only with the GMS Core version greater than or equal to 24w15 which
+-    // is the min version that supports split stores UPM backend, to avoid
+-    // UserActionableError.NEEDS_UPM_BACKEND_UPGRADE.
+-    @Restriction(GmsCoreVersionRestriction.RESTRICTION_TYPE_VERSION_GE_24W15)
+-    // TODO(crbug.com/551756560): Once SIGNIN_BUTTON_PROFILE_MENU is launched, restrict
+-    // this test by form factor instead of disabling the flag.
+-    @DisableFeatures(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU)
+-    public void testClickSigninButton_SignedIn() {
++    @EnableFeatures(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU)
++    public void testDeviceAccountCannotReplaceLink() {
+         startActivityOnNtp();
+-
++        // 设备已有账号或开启 Google 菜单实验时也只显示浏览器自己的登录入口。
+         mSigninTestRule.addAccountThenSignin(TestAccounts.ACCOUNT1);
+-        ViewUtils.waitForVisibleView(
+-                allOf(
+-                        withId(R.id.avatar_button),
+-                        isDisplayed(),
+-                        withContentDescription(mContentDescriptionWithNameAndEmail)));
+-
+-        // Clicking the signed-in avatar should lead to the settings screen.
+-        Activity settingsHost =
+-                SettingsTestUtils.waitForSettingsFragment(
+-                        () -> onView(withId(R.id.signin_button)).perform(click()),
+-                        MainSettings.class);
+-        SettingsTestUtils.closeSettings(settingsHost);
++        verifySignedOutButtonVisible();
++        SettingsTestUtils.closeSettings(openLink());
++        setLink("aegis.link.email", "local@example.test");
++        checkLink("local");
++        SettingsTestUtils.closeSettings(openLink());
+     }
+ 
+     @Test
+@@ -486,22 +280,9 @@ public class SigninButtonCoordinatorTest {
+         // Signin button should still be visible on tablet.
+         mPage.signinButtonElement.checkPresent();
+ 
+-        if (SigninButtonMediator.isAccountMenuEnabled()) {
+-            // Clicking the sign-in button opens the account menu.
+-            SignedOutAccountMenuFacility accountMenu = mPage.openSignedOutAccountMenu();
+-
+-            // The URL bar should lose focus.
+-            omniboxTestUtils.checkFocus(false);
+-
+-            // Close the account menu so it doesn't leak into the next test in the batch.
+-            accountMenu.dismissViaBack();
+-        } else {
+-            // Clicking the sign-in button starts the sign-in flow, which tearDown() dismisses.
+-            onView(withId(R.id.signin_button)).perform(click());
+-
+-            // The URL bar should lose focus.
+-            omniboxTestUtils.checkFocus(false);
+-        }
++        Activity settings = openLink();
++        omniboxTestUtils.checkFocus(false);
++        SettingsTestUtils.closeSettings(settings);
+     }
+ 
+     @Test
+@@ -583,56 +364,6 @@ public class SigninButtonCoordinatorTest {
+                 });
+     }
+ 
+-    @Test
+-    @MediumTest
+-    @Restriction(DeviceFormFactor.DESKTOP)
+-    @EnableFeatures(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU)
+-    public void testClickSigninButton_DesktopOpensAccountMenu() {
+-        DeviceInfo.setIsDesktopForTesting(true);
+-        startActivityOnNtp();
+-
+-        AppHeaderUtils.setAppInDesktopWindowForTesting(true);
+-        mPage.signinButtonElement.checkPresent();
+-
+-        ListMenuButton avatarButton =
+-                mActivityTestRule.getActivity().findViewById(R.id.avatar_button);
+-        assertFalse(avatarButton.isPressed());
+-
+-        // Clicking the sign-in button opens the account menu popup.
+-        SignedOutAccountMenuFacility accountMenu = mPage.openSignedOutAccountMenu();
+-        assertTrue(avatarButton.isPressed());
+-
+-        accountMenu.dismissViaBack();
+-    }
+-
+-    @Test
+-    @MediumTest
+-    @Restriction(DeviceFormFactor.DESKTOP)
+-    @EnableFeatures({
+-        SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU,
+-        SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU_REFINEMENTS
+-    })
+-    @DisabledTest(message = "https://crbug.com/584456702")
+-    public void testClickSigninButton_managedAccount_opensManagementPage() {
+-        DeviceInfo.setIsDesktopForTesting(true);
+-        startActivityOnNtp();
+-
+-        AppHeaderUtils.setAppInDesktopWindowForTesting(true);
+-        mSigninTestRule.addAccountThenSignin(TestAccounts.MANAGED_ACCOUNT);
+-
+-        ViewUtils.waitForVisibleView(withId(R.id.signin_button));
+-
+-        onView(withId(R.id.signin_button)).perform(click());
+-
+-        ViewUtils.waitForVisibleView(withId(R.id.account_menu_container));
+-        ViewUtils.waitForVisibleView(withId(R.id.account_menu_managed_header));
+-
+-        onView(withId(R.id.account_menu_managed_header)).perform(click());
+-
+-        ChromeTabUtils.waitForTabPageLoaded(
+-                mActivityTestRule.getActivityTab(), UrlConstants.MANAGEMENT_URL);
+-    }
+-
+     @Test
+     @MediumTest
+     @Restriction(DeviceFormFactor.PHONE)
+@@ -671,14 +402,6 @@ public class SigninButtonCoordinatorTest {
+ 
+     private void startActivityOnNtp() {
+         mPage = mActivityTestRule.startOnNtp();
+-        mContentDescriptionWithNameAndEmail =
+-                mActivityTestRule
+-                        .getActivity()
+-                        .getString(
+-                                R.string
+-                                        .accessibility_toolbar_btn_identity_disc_with_name_and_email,
+-                                TestAccounts.ACCOUNT1.getFullName(),
+-                                TestAccounts.ACCOUNT1.getEmail());
+     }
+ 
+     private void verifySignedOutButtonVisible() {
+@@ -686,8 +409,7 @@ public class SigninButtonCoordinatorTest {
+                 allOf(
+                         withId(R.id.avatar_button),
+                         isDisplayed(),
+-                        withContentDescription(
+-                                R.string.accessibility_toolbar_btn_signed_out_identity_disc)));
++                        withContentDescription("Aegis Link")));
+     }
+ 
+     private Rect getAvatarButtonHitRect() {
+diff --git a/chrome/browser/ui/android/toolbar/BUILD.gn b/chrome/browser/ui/android/toolbar/BUILD.gn
+index 363cfea029f741d55a5158f9e305fc03dea3e462..cba157055d65eab3ba68d0756e7cc7d94aa2ede7 100644
+--- a/chrome/browser/ui/android/toolbar/BUILD.gn
++++ b/chrome/browser/ui/android/toolbar/BUILD.gn
+@@ -195,6 +195,7 @@ android_library("core_java") {
+     "java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarHeaderPreference.java",
+     "java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java",
+     "java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarSettingsFragment.java",
++    "java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java",
+     "java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java",
+     "java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonProperties.java",
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b4f3910b89736b009bba7af0f7e304e3a7555db
+--- /dev/null
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
+@@ -0,0 +1,146 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.toolbar.signin_button;
++
++import android.content.Context;
++import android.graphics.drawable.BitmapDrawable;
++import android.graphics.drawable.Drawable;
++
++import androidx.core.content.ContextCompat;
++
++import org.chromium.base.Callback;
++import org.chromium.base.ObserverList;
++import org.chromium.base.supplier.MonotonicObservableSupplier;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.toolbar.R;
++import org.chromium.chrome.browser.toolbar.optional_button.ButtonData;
++import org.chromium.chrome.browser.toolbar.optional_button.ButtonData.ButtonSpec;
++import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataImpl;
++import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataProvider;
++import org.chromium.components.browser_ui.widget.RoundedIconGenerator;
++import org.chromium.components.embedder_support.util.UrlUtilities;
++import org.chromium.components.prefs.PrefChangeRegistrar;
++import org.chromium.components.prefs.PrefService;
++import org.chromium.components.user_prefs.UserPrefs;
++
++/** 两种工具栏共用的浏览器账号头像。展示缓存只用于绘制，授权和登录状态由 Link 页面复核。 */
++@NullMarked
++public final class AegisLinkAvatar implements ButtonDataProvider {
++    // 与 chrome/common/aegis/link_account.h 一致，绝不读取系统 Google 账号或同步错误。
++    private static final String EMAIL = "aegis.link.email";
++    private static final String DISPLAY_NAME = "aegis.link.display_name";
++
++    private final Context mContext;
++    private final MonotonicObservableSupplier<Profile> mProfiles;
++    private final Callback<Profile> mProfileChanged = this::bind;
++    private final ObserverList<ButtonDataObserver> mObservers = new ObserverList<>();
++    private final Runnable mOpenAccount;
++    private final ButtonDataImpl mData;
++    private @Nullable PrefChangeRegistrar mRegistrar;
++
++    /** 只接受宿主提供的固定账号入口，组件本身不构造登录网址或传递凭据。 */
++    public AegisLinkAvatar(
++            Context context, MonotonicObservableSupplier<Profile> profiles, Runnable openAccount) {
++        mContext = context;
++        mProfiles = profiles;
++        mOpenAccount = openAccount;
++        mData = new ButtonDataImpl(false, true, makeSpec(""));
++        mProfiles.addSyncObserverAndPostIfNonNull(mProfileChanged);
++    }
++
++    private ButtonSpec makeSpec(String name) {
++        boolean anonymous = name.isEmpty();
++        Drawable icon;
++        if (anonymous) {
++            icon = ContextCompat.getDrawable(mContext, R.drawable.ic_account_circle_24dp);
++        } else {
++            int size = mContext.getResources().getDimensionPixelSize(R.dimen.toolbar_identity_disc_size);
++            RoundedIconGenerator generator =
++                    new RoundedIconGenerator(size, size, size / 2, 0xff185abc, size * 0.56f);
++            icon = new BitmapDrawable(mContext.getResources(), generator.generateIconForText(name));
++        }
++        return new ButtonSpec.Builder(icon, anonymous ? "Aegis Link" : "Aegis Link · " + name, anonymous)
++                .setOnClickListener(ignored -> {
++                    if (mRegistrar != null) mOpenAccount.run();
++                })
++                .setIdentityDiscConfig(/* isIdentityDisc= */ true, /* hasAiTierRing= */ false)
++                .build();
++    }
++
++    private void bind(Profile profile) {
++        // 先断开旧资料，隐私资料绝不回退到其原始 Profile。
++        detach();
++        if (profile.isOffTheRecord()) {
++            publish("");
++            return;
++        }
++        PrefService prefs = UserPrefs.get(profile);
++        mRegistrar = new PrefChangeRegistrar(prefs);
++        mRegistrar.addObserver(EMAIL, () -> refresh(prefs));
++        mRegistrar.addObserver(DISPLAY_NAME, () -> refresh(prefs));
++        refresh(prefs);
++    }
++
++    private void refresh(PrefService prefs) {
++        String email = prefs.getString(EMAIL).trim();
++        if (email.isEmpty()) {
++            publish("");
++            return;
++        }
++        String name = prefs.getString(DISPLAY_NAME).trim();
++        int at = email.indexOf('@');
++        publish(name.isEmpty() ? (at < 0 ? email : email.substring(0, at)) : name);
++    }
++
++    private void publish(String name) {
++        mData.setButtonSpec(makeSpec(name));
++        for (ButtonDataObserver observer : mObservers) {
++            // 可选按钮缓存上次显示的图标，先撤回再请求重绘，换号时不能沿用上一张头像。
++            observer.buttonDataChanged(false);
++            if (mRegistrar != null) observer.buttonDataChanged(true);
++        }
++    }
++
++    /** 固定头像由布局自身决定可见性，只读取当前的图标、说明与点击动作。 */
++    ButtonSpec current() {
++        return mData.getButtonSpec();
++    }
++
++    /** 旧工具栏只在普通新标签页显示可选头像。 */
++    @Override
++    public ButtonData get(@Nullable Tab tab) {
++        mData.setCanShow(mRegistrar != null && tab != null && !tab.isOffTheRecord()
++                && UrlUtilities.isNtpUrl(tab.getUrl()));
++        return mData;
++    }
++
++    /** 注册工具栏对头像变化的监听。 */
++    @Override
++    public void addObserver(ButtonDataObserver observer) {
++        mObservers.addObserver(observer);
++    }
++
++    /** 解绑已离开的工具栏，避免后续登录回流刷新旧窗口。 */
++    @Override
++    public void removeObserver(ButtonDataObserver observer) {
++        mObservers.removeObserver(observer);
++    }
++
++    private void detach() {
++        if (mRegistrar != null) {
++            mRegistrar.destroy();
++            mRegistrar = null;
++        }
++    }
++
++    /** 宿主销毁时注销资料和偏好观察，旧按钮持有的点击动作也随之失效。 */
++    @Override
++    public void destroy() {
++        mProfiles.removeObserver(mProfileChanged);
++        detach();
++        mObservers.clear();
++    }
++}
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
+index 2e9e3a2d8b13ae7749012d928ef65a126b17ef4e..50ae9727ce88e72f5a962d373b8e5210457d95d5 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonCoordinator.java
+@@ -50,6 +50,7 @@ public class SigninButtonCoordinator extends ToolbarChildButton implements UrlFo
+     private boolean mUrlHasFocus;
+     private boolean mShowOnAllPages;
+ 
++    /** 保留 Chromium 工具栏构造接口，浏览器头像只接收 Link 导航回调，不启动设备登录。 */
+     public SigninButtonCoordinator(
+             Context context,
+             WindowAndroid windowAndroid,
+@@ -76,18 +77,7 @@ public class SigninButtonCoordinator extends ToolbarChildButton implements UrlFo
+         mModel = new PropertyModel.Builder(SigninButtonProperties.ALL_KEYS).build();
+         mMediator =
+                 new SigninButtonMediator(
+-                        context,
+-                        windowAndroid,
+-                        mModel,
+-                        profileSupplier,
+-                        signinAndHistorySyncActivityLauncher,
+-                        activityResultTracker,
+-                        deviceLockActivityLauncher,
+-                        bottomSheetController,
+-                        modalDialogManager,
+-                        snackbarManager,
+-                        themeColorProvider,
+-                        onSigninTapped);
++                        context, mModel, profileSupplier, themeColorProvider, onSigninTapped);
+ 
+         // Defers setting the view and binding the model until the button needs to be shown.
+         mViewStub = viewStub;
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+index 29466eb14c3abdd72133634644158733d9afc50c..8b316de07e8a44a5f36e118b5851e0ebf8eb9e17 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/SigninButtonMediator.java
+@@ -4,242 +4,69 @@
+ 
+ package org.chromium.chrome.browser.toolbar.signin_button;
+ 
+-import static org.chromium.build.NullUtil.assertNonNull;
+-import static org.chromium.build.NullUtil.assumeNonNull;
+-
+ import android.content.Context;
+-import android.content.Intent;
+ import android.content.res.ColorStateList;
+-import android.graphics.drawable.Drawable;
+-import android.graphics.drawable.InsetDrawable;
+-import android.view.View;
+ 
+-import org.chromium.base.Callback;
+-import org.chromium.base.DeviceInfo;
+-import org.chromium.base.metrics.RecordUserAction;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+-import org.chromium.base.supplier.OneshotSupplierImpl;
+-import org.chromium.base.supplier.SupplierUtils;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+-import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.profiles.Profile;
+-import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+-import org.chromium.chrome.browser.signin.services.BadgeConfig;
+-import org.chromium.chrome.browser.signin.services.DisplayableProfileData;
+-import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+-import org.chromium.chrome.browser.signin.services.ProfileDataCache;
+-import org.chromium.chrome.browser.signin.services.SigninManager;
+-import org.chromium.chrome.browser.signin.services.SigninManager.SignInStateObserver;
+-import org.chromium.chrome.browser.subscription_eligibility.SubscriptionEligibilityService;
+-import org.chromium.chrome.browser.subscription_eligibility.SubscriptionEligibilityServiceFactory;
+-import org.chromium.chrome.browser.sync.SyncServiceFactory;
+ import org.chromium.chrome.browser.theme.ThemeColorProvider;
+ import org.chromium.chrome.browser.theme.ThemeColorProvider.TintObserver;
+-import org.chromium.chrome.browser.toolbar.R;
+-import org.chromium.chrome.browser.toolbar.account_menu.AccountMenuCoordinator;
+-import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+-import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncConfig;
+-import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncConfig.NoAccountSigninMode;
+-import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncConfig.WithAccountSigninMode;
+-import org.chromium.chrome.browser.ui.signin.BottomSheetSigninAndHistorySyncCoordinator;
+-import org.chromium.chrome.browser.ui.signin.SigninAndHistorySyncActivityLauncher;
+-import org.chromium.chrome.browser.ui.signin.SigninSurveyController;
+-import org.chromium.chrome.browser.ui.signin.SigninSurveyController.SigninSurveyType;
+-import org.chromium.chrome.browser.ui.signin.SigninUtils;
+-import org.chromium.chrome.browser.ui.signin.account_picker.AccountPickerBottomSheetStrings;
+-import org.chromium.chrome.browser.ui.signin.history_sync.HistorySyncConfig;
++import org.chromium.chrome.browser.toolbar.optional_button.ButtonData.ButtonSpec;
+ import org.chromium.chrome.browser.ui.theme.BrandedColorScheme;
+-import org.chromium.chrome.browser.util.BrowserUiUtils;
+-import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+-import org.chromium.components.browser_ui.device_lock.DeviceLockActivityLauncher;
+-import org.chromium.components.browser_ui.settings.SettingsNavigation;
+-import org.chromium.components.feature_engagement.EventConstants;
+-import org.chromium.components.feature_engagement.Tracker;
+-import org.chromium.components.signin.SigninFeatureMap;
+-import org.chromium.components.signin.SigninFeatures;
+-import org.chromium.components.signin.base.AccountInfo;
+-import org.chromium.components.signin.identitymanager.IdentityManager;
+-import org.chromium.components.signin.identitymanager.PrimaryAccountChangeEvent;
+-import org.chromium.components.signin.metrics.SigninAccessPoint;
+-import org.chromium.components.sync.SyncService;
+-import org.chromium.components.sync.SyncService.SyncStateChangedListener;
+-import org.chromium.components.sync.UserActionableError;
+-import org.chromium.google_apis.gaia.CoreAccountId;
+-import org.chromium.ui.base.ActivityResultTracker;
+-import org.chromium.ui.base.WindowAndroid;
+-import org.chromium.ui.listmenu.ListMenuButton;
+-import org.chromium.ui.modaldialog.ModalDialogManager;
+ import org.chromium.ui.modelutil.PropertyModel;
+ 
+ import java.util.Objects;
+ 
+-/**
+- * The mediator for a signin button on the NTP toolbar. Listens for sign in state changes and drives
+- * corresponding changes to the property model values which back the SigninButton view
+- */
++/** 固定工具栏只绑定 Link 头像和窗口样式，账号来源、点击动作与旧工具栏共用。 */
+ @NullMarked
+-final class SigninButtonMediator
+-        implements ProfileDataCache.Observer,
+-                IdentityManager.Observer,
+-                SyncStateChangedListener,
+-                SignInStateObserver,
+-                BottomSheetSigninAndHistorySyncCoordinator.Delegate,
+-                TintObserver {
+-    // TODO(crbug.com/475816843): Make this non-static and non-final when re-introducing the sign-in
+-    // text button.
+-    private static final boolean SHOW_AVATAR_WHEN_SIGNED_OUT = true;
+-
+-    private final Context mContext;
++final class SigninButtonMediator implements TintObserver {
+     private final PropertyModel mModel;
+-    private final MonotonicObservableSupplier<Profile> mProfileSupplier;
+-    private final Callback<Profile> mProfileSupplierObserver = this::setProfile;
+-    private final WindowAndroid mWindowAndroid;
+-    private final ActivityResultTracker mActivityResultTracker;
+-    private final DeviceLockActivityLauncher mDeviceLockActivityLauncher;
+-    private final BottomSheetController mBottomSheetController;
+-    private final ModalDialogManager mModalDialogManager;
+-    private final SnackbarManager mSnackbarManager;
+     private final ThemeColorProvider mThemeColorProvider;
+-    private final SigninAndHistorySyncActivityLauncher mSigninAndHistorySyncActivityLauncher;
+-    private final Runnable mOnSigninTapped;
+-
+-    private @Nullable Profile mProfile;
+-    private @Nullable BottomSheetSigninAndHistorySyncCoordinator mSigninCoordinator;
+-    private @Nullable SigninManager mSigninManager;
+-    private @Nullable AccountMenuCoordinator mAccountMenuCoordinator;
+-
+-    // We observe IdentityManager to receive primary account state change notifications.
+-    private @Nullable IdentityManager mIdentityManager;
+-
+-    // ProfileDataCache facilitates retrieving the profile picture.
+-    private @Nullable ProfileDataCache mProfileDataCache;
+-
+-    // SyncService is observed to update mIdentityError.
+-    private @Nullable SyncService mSyncService;
+-
+-    private @UserActionableError int mIdentityError = UserActionableError.NONE;
+-
+-    private @Nullable ColorStateList mActivityFocusTint;
+-
++    private final AegisLinkAvatar mAvatar;
+     private boolean mHasSpaceToShow = true;
+-
+     private boolean mShouldShowOnPage;
+ 
+-    /**
+-     * @param context The {@link Context} to retrieve resources.
+-     * @param windowAndroid The {@link WindowAndroid} for the current window.
+-     * @param model The {@link PropertyModel} for the sign-in button.
+-     * @param profileSupplier The supplier of the current profile.
+-     * @param signinAndHistorySyncActivityLauncher The {@link SigninAndHistorySyncActivityLauncher}
+-     *     to launch sign-in and history sync activity.
+-     * @param activityResultTracker The {@link ActivityResultTracker} for launching new activities
+-     *     and watching for their result.
+-     * @param deviceLockActivityLauncher The launcher for the device lock challenge.
+-     * @param bottomSheetController The {@link BottomSheetController} to show the sign-in bottom
+-     *     sheet.
+-     * @param modalDialogManager The {@link ModalDialogManager} to manage the dialog.
+-     * @param snackbarManager The {@link SnackbarManager} to show sign-in/sign-out snackbars.
+-     * @param themeColorProvider The {@link ThemeColorProvider} to get toolbar tint changes.
+-     * @param onSigninTapped Runnable to be called when the sign-in button is tapped.
+-     */
+-    public SigninButtonMediator(
++    SigninButtonMediator(
+             Context context,
+-            WindowAndroid windowAndroid,
+             PropertyModel model,
+             MonotonicObservableSupplier<Profile> profileSupplier,
+-            SigninAndHistorySyncActivityLauncher signinAndHistorySyncActivityLauncher,
+-            ActivityResultTracker activityResultTracker,
+-            DeviceLockActivityLauncher deviceLockActivityLauncher,
+-            BottomSheetController bottomSheetController,
+-            ModalDialogManager modalDialogManager,
+-            SnackbarManager snackbarManager,
+             ThemeColorProvider themeColorProvider,
+-            Runnable onSigninTapped) {
+-        mContext = context;
++            Runnable openAccount) {
+         mModel = model;
+-        mProfileSupplier = profileSupplier;
+-        mProfileSupplier.addSyncObserverAndPostIfNonNull(mProfileSupplierObserver);
+-        mWindowAndroid = windowAndroid;
+-        mActivityResultTracker = activityResultTracker;
+-        mDeviceLockActivityLauncher = deviceLockActivityLauncher;
+-        mModalDialogManager = modalDialogManager;
+-        mSnackbarManager = snackbarManager;
+-        mBottomSheetController = bottomSheetController;
+-        mSigninAndHistorySyncActivityLauncher = signinAndHistorySyncActivityLauncher;
+         mThemeColorProvider = themeColorProvider;
+-        mOnSigninTapped = onSigninTapped;
+-        mActivityFocusTint = mThemeColorProvider.getActivityFocusTint();
++        mAvatar = new AegisLinkAvatar(context, profileSupplier, openAccount);
++        mAvatar.addObserver(ignored -> updateAvatar());
+         mThemeColorProvider.addTintObserver(this);
+-        mModel.set(
+-                SigninButtonProperties.IS_ENABLED,
+-                Objects.equals(mThemeColorProvider.getTint(), mActivityFocusTint));
+-    }
+-
+-    /**
+-     * {@link SyncStateChangedListener} implementation which updates the signin button in case a
+-     * profile badge is needed due to an identity error.
+-     */
+-    @Override
+-    public void syncStateChanged() {
+-        updateButtonState();
+-    }
+-
+-    /**
+-     * {@link SignInStateObserver} implementation which updates the signin button when signin
+-     * allowed state changes.
+-     */
+-    @Override
+-    public void onSignInAllowedChanged() {
+-        updateButtonState();
++        mModel.set(SigninButtonProperties.USE_SIGNIN_TEXT_BUTTON, false);
++        mModel.set(SigninButtonProperties.IS_ENABLED,
++                Objects.equals(themeColorProvider.getTint(), themeColorProvider.getActivityFocusTint()));
++        updateAvatar();
+     }
+ 
+-    /**
+-     * {@link IdentityManager.Observer} implementation which updates the signin button when primary
+-     * account changes.
+-     */
+-    @Override
+-    public void onPrimaryAccountChanged(PrimaryAccountChangeEvent eventDetails) {
+-        switch (eventDetails.getEventTypeFor()) {
+-            case PrimaryAccountChangeEvent.Type.SET:
+-                updateButtonState();
+-                break;
+-            case PrimaryAccountChangeEvent.Type.CLEARED:
+-                mIdentityError = UserActionableError.NONE;
+-                updateButtonState();
+-                break;
+-            case PrimaryAccountChangeEvent.Type.NONE:
+-                break;
+-        }
++    private void updateAvatar() {
++        ButtonSpec spec = mAvatar.current();
++        mModel.set(SigninButtonProperties.BUTTON_AVATAR, spec.getDrawable());
++        mModel.set(SigninButtonProperties.AVATAR_CONTENT_DESCRIPTION, spec.getContentDescription());
++        mModel.set(SigninButtonProperties.ON_CLICK, spec.getOnClickListener());
++        updateTint(mThemeColorProvider.getActivityFocusTint());
+     }
+ 
+-    /**
+-     * {@link ProfileDataCache.Observer} implementation which updates the image on the toolbar
+-     * button once the profile image becomes available.
+-     */
+-    @Override
+-    public void onProfileDataUpdated(DisplayableProfileData profileData) {
+-        String primaryEmail =
+-                AccountInfo.getEmailFrom(assumeNonNull(mIdentityManager).getPrimaryAccountInfo());
+-        if (profileData.getAccountEmail().equals(primaryEmail)) {
+-            updateButtonState();
+-        }
++    private void updateTint(@Nullable ColorStateList tint) {
++        // 窗口配色只作用于占位图。已登录时保留头像底色和姓名首字。
++        mModel.set(SigninButtonProperties.AVATAR_TINT,
++                mAvatar.current().getSupportsTinting() ? tint : null);
+     }
+ 
++    /** 失焦的窗口沿用原工具栏禁用逻辑。 */
+     @Override
+     public void onTintChanged(
+             @Nullable ColorStateList tint,
+             @Nullable ColorStateList activityFocusTint,
+             @BrandedColorScheme int brandedColorScheme) {
+-        // If activityFocusTint is different from tint, the toolbar thinks we are inactive.
+-        boolean isWindowActive = Objects.equals(tint, activityFocusTint);
+-        mModel.set(SigninButtonProperties.IS_ENABLED, isWindowActive);
+-
+-        // The avatar icon tint needs to be manually set.
+-        mActivityFocusTint = activityFocusTint;
+-        if (mProfile != null && !mProfile.isOffTheRecord()) {
+-            updateButtonState();
+-        }
++        mModel.set(SigninButtonProperties.IS_ENABLED, Objects.equals(tint, activityFocusTint));
++        updateTint(activityFocusTint);
+     }
+ 
+     boolean hasSpaceToShow() {
+@@ -254,309 +81,14 @@ final class SigninButtonMediator
+ 
+     void updateButtonVisibility(boolean shouldShowOnPage) {
+         mShouldShowOnPage = shouldShowOnPage;
+-
+-        // INFLATE_BUTTON is true as long as the button should exist on the current page.
++        // 页面决定是否需要创建视图，横向空间只决定当前是否可见。
+         mModel.set(SigninButtonProperties.SHOULD_SHOW_ON_PAGE, mShouldShowOnPage);
+-
+-        // SHOW_BUTTON depends on both page state and available space.
+         mModel.set(SigninButtonProperties.IS_VISIBLE, mShouldShowOnPage && mHasSpaceToShow);
+     }
+ 
+-    private void updateButtonState() {
+-        if (mProfile == null || mProfile.isOffTheRecord()) {
+-            assert !mModel.get(SigninButtonProperties.IS_VISIBLE);
+-            return;
+-        }
+-
+-        mIdentityError =
+-                mSyncService == null
+-                        ? UserActionableError.NONE
+-                        : mSyncService.getUserActionableError();
+-
+-        @Nullable AccountInfo accountInfo = assumeNonNull(mIdentityManager).getPrimaryAccountInfo();
+-        if (accountInfo != null) {
+-            assumeNonNull(mProfileDataCache)
+-                    .setBadge(
+-                            accountInfo.getId(),
+-                            mIdentityError == UserActionableError.NONE
+-                                    ? null
+-                                    : BadgeConfig.create(R.drawable.ic_error_badge_16dp)
+-                                            .withToolbarIdentityDiscConfig()
+-                                            .build(mContext));
+-        }
+-
+-        @Nullable CoreAccountId id = AccountInfo.getIdFrom(accountInfo);
+-        DisplayableProfileData profileData =
+-                id == null ? null : assumeNonNull(mProfileDataCache).getById(id);
+-        setButton(profileData);
+-    }
+-
+-    private void setButton(@Nullable DisplayableProfileData profileData) {
+-        boolean showSigninText =
+-                profileData == null
+-                        && assumeNonNull(mSigninManager).isSigninAllowed()
+-                        && !SHOW_AVATAR_WHEN_SIGNED_OUT;
+-
+-        if (!showSigninText) {
+-            Drawable avatar = profileData != null ? profileData.getImage() : getPlaceholderImage();
+-            if (profileData != null) {
+-                avatar = maybeApplyErrorBadgeInset(avatar);
+-            }
+-
+-            mModel.set(SigninButtonProperties.BUTTON_AVATAR, avatar);
+-            mModel.set(
+-                    SigninButtonProperties.AVATAR_TINT,
+-                    profileData != null ? null : mActivityFocusTint);
+-            mModel.set(
+-                    SigninButtonProperties.AVATAR_CONTENT_DESCRIPTION,
+-                    SigninUtils.getContentDescriptionForIdentityDisc(
+-                            mContext, profileData, mIdentityError));
+-        }
+-
+-        mModel.set(SigninButtonProperties.USE_SIGNIN_TEXT_BUTTON, showSigninText);
+-        mModel.set(SigninButtonProperties.ON_CLICK, this::onClick);
+-    }
+-
+-    /**
+-     * Triggered by mProfileSupplierObserver when profile is changed in mProfileSupplier.
+-     * mIdentityManager is updated with the profile, or set to null if profile is off-the-record.
+-     */
+-    private void setProfile(@Nullable Profile profile) {
+-        mProfile = profile;
+-        resetProfileDataCache();
+-        if (mAccountMenuCoordinator != null) {
+-            mAccountMenuCoordinator.destroy();
+-            mAccountMenuCoordinator = null;
+-        }
+-        if (mIdentityManager != null) {
+-            mIdentityManager.removeObserver(this);
+-            mIdentityManager = null;
+-        }
+-        if (mSigninManager != null) {
+-            mSigninManager.removeSignInStateObserver(this);
+-            mSigninManager = null;
+-        }
+-        if (mSyncService != null) {
+-            mSyncService.removeSyncStateChangedListener(this);
+-            mSyncService = null;
+-        }
+-        if (mSigninCoordinator != null) {
+-            mSigninCoordinator.destroy();
+-            mSigninCoordinator = null;
+-        }
+-        if (profile == null || profile.isOffTheRecord()) {
+-            return;
+-        }
+-        mIdentityManager = IdentityServicesProvider.get().getIdentityManager(profile);
+-        assumeNonNull(mIdentityManager).addObserver(this);
+-        mSigninManager = IdentityServicesProvider.get().getSigninManager(profile);
+-        assumeNonNull(mSigninManager).addSignInStateObserver(this);
+-
+-        if (SigninFeatureMap.isEnabled(SigninFeatures.ENABLE_AI_SUBSCRIPTION_AVATAR_RING)) {
+-            SubscriptionEligibilityService subscriptionEligibilityService =
+-                    SubscriptionEligibilityServiceFactory.getForProfile(profile);
+-
+-            int aiTierRingThicknessPx =
+-                    mContext.getResources()
+-                            .getDimensionPixelSize(R.dimen.ai_tier_ring_thickness_small);
+-            int aiTierImageSizePx =
+-                    mContext.getResources()
+-                            .getDimensionPixelSize(R.dimen.toolbar_identity_disc_size_with_ring);
+-            mProfileDataCache =
+-                    ProfileDataCache.createWithAiTierRing(
+-                            mContext,
+-                            mIdentityManager,
+-                            subscriptionEligibilityService,
+-                            // TODO(crbug.com/578866423): Pass the SyncService and let the
+-                            // cache handle the error badge too.
+-                            // No SyncService: on an identity error, updateButtonState() sets a
+-                            // badge on the avatar, and the cache never draws the ring on a
+-                            // badged avatar.
+-                            /* syncService= */ null,
+-                            aiTierImageSizePx,
+-                            aiTierRingThicknessPx);
+-        } else {
+-            mProfileDataCache =
+-                    ProfileDataCache.create(
+-                            mContext, mIdentityManager, R.dimen.toolbar_identity_disc_size);
+-        }
+-        mProfileDataCache.addObserver(this);
+-        mSyncService = SyncServiceFactory.getForProfile(profile);
+-        if (mSyncService != null) {
+-            mSyncService.addSyncStateChangedListener(this);
+-        }
+-        if (SigninFeatureMap.getInstance().isActivitylessSigninAllEntryPointEnabled()) {
+-            initializeSigninCoordinator();
+-        }
+-        updateButtonState();
+-    }
+-
+-    private void onClick(View view) {
+-        if (mProfile == null || mProfile.isOffTheRecord()) {
+-            return;
+-        }
+-
+-        mOnSigninTapped.run();
+-        recordSigninButtonUsed(mProfile);
+-
+-        // TODO(crbug.com/551756560): Use a delegate pattern to handle form-factor-based behavior
+-        // instead of branching here.
+-        if (isAccountMenuEnabled()) {
+-            if (mAccountMenuCoordinator == null) {
+-                mAccountMenuCoordinator =
+-                        new AccountMenuCoordinator(
+-                                mContext,
+-                                mProfile,
+-                                mWindowAndroid,
+-                                mSigninCoordinator,
+-                                mSigninAndHistorySyncActivityLauncher);
+-            }
+-            mAccountMenuCoordinator.show((ListMenuButton) view);
+-            return;
+-        }
+-
+-        startSigninFlow();
+-    }
+-
+-    /** Whether taps on the button open the account menu instead of starting the sign-in flow. */
+-    static boolean isAccountMenuEnabled() {
+-        return DeviceInfo.isDesktop()
+-                && SigninFeatureMap.isEnabled(SigninFeatures.SIGNIN_BUTTON_PROFILE_MENU);
+-    }
+-
+-    /**
+-     * Returns the access point for the shared sign-in coordinator, which is created eagerly before
+-     * the surface that starts the flow is known. When the account menu is enabled the menu is that
+-     * surface, so the flow is attributed to {@link
+-     * SigninAccessPoint#ACCOUNT_MENU_SIGNED_OUT_STATE}; otherwise the button starts the flow
+-     * itself.
+-     */
+-    private @SigninAccessPoint int getSigninAccessPoint() {
+-        return isAccountMenuEnabled()
+-                ? SigninAccessPoint.ACCOUNT_MENU_SIGNED_OUT_STATE
+-                : SigninAccessPoint.NTP_SIGNED_OUT_ICON;
+-    }
+-
+-    private void startSigninFlow() {
+-        if (mProfile == null || mProfile.isOffTheRecord()) {
+-            return;
+-        }
+-
+-        Profile originalProfile = mProfile.getOriginalProfile();
+-        if (assumeNonNull(mSigninManager).isSigninAllowed()) {
+-            String title = mContext.getString(R.string.signin_account_picker_bottom_sheet_title);
+-            String subtitle =
+-                    mContext.getString(
+-                            R.string.signin_account_picker_bottom_sheet_benefits_subtitle);
+-            AccountPickerBottomSheetStrings bottomSheetStrings =
+-                    new AccountPickerBottomSheetStrings.Builder(title)
+-                            .setSubtitleString(subtitle)
+-                            .build();
+-            BottomSheetSigninAndHistorySyncConfig config =
+-                    new BottomSheetSigninAndHistorySyncConfig.Builder(
+-                                    bottomSheetStrings,
+-                                    NoAccountSigninMode.BOTTOM_SHEET,
+-                                    WithAccountSigninMode.DEFAULT_ACCOUNT_BOTTOM_SHEET,
+-                                    HistorySyncConfig.OptInMode.OPTIONAL,
+-                                    mContext.getString(R.string.history_sync_title),
+-                                    mContext.getString(R.string.history_sync_subtitle))
+-                            .signinSurveyType(SigninSurveyType.NTP_SIGNIN_BUTTON)
+-                            .build();
+-            if (SigninFeatureMap.getInstance().isActivitylessSigninAllEntryPointEnabled()) {
+-                assumeNonNull(mSigninCoordinator).startSigninFlow(config);
+-            } else {
+-                @Nullable Intent intent =
+-                        mSigninAndHistorySyncActivityLauncher
+-                                .createBottomSheetSigninIntentOrShowError(
+-                                        mContext,
+-                                        originalProfile,
+-                                        config,
+-                                        SigninAccessPoint.NTP_SIGNED_OUT_ICON);
+-                if (intent != null) {
+-                    mContext.startActivity(intent);
+-                }
+-            }
+-        } else {
+-            SettingsNavigation settingsNavigation =
+-                    SettingsNavigationFactory.createSettingsNavigation();
+-            settingsNavigation.startSettings(mContext);
+-            SigninSurveyController.registerTrigger(
+-                    originalProfile, SigninSurveyType.NTP_ACCOUNT_AVATAR_TAP);
+-        }
+-    }
+-
+-    /**
+-     * Records SigninButton usage with feature engagement tracker. This signal can be used to decide
+-     * whether to show in-product help. We also record the clicking actions on the profile icon in
+-     * histograms.
+-     */
+-    private void recordSigninButtonUsed(Profile profile) {
+-        BrowserUiUtils.recordIdentityDiscClicked(true);
+-        Tracker tracker = TrackerFactory.getTrackerForProfile(profile);
+-        tracker.notifyEvent(EventConstants.IDENTITY_DISC_USED);
+-        RecordUserAction.record("MobileToolbarIdentityDiscTap");
+-    }
+-
+-    private void initializeSigninCoordinator() {
+-        if (mSigninCoordinator == null) {
+-            OneshotSupplierImpl<Profile> profileSupplier = new OneshotSupplierImpl<>();
+-            profileSupplier.set(assumeNonNull(mProfile));
+-
+-            mSigninCoordinator =
+-                    mSigninAndHistorySyncActivityLauncher
+-                            .createBottomSheetSigninCoordinatorAndObserveAddAccountResult(
+-                                    mWindowAndroid,
+-                                    assertNonNull(mWindowAndroid.getActivity().get()),
+-                                    mActivityResultTracker,
+-                                    this,
+-                                    mDeviceLockActivityLauncher,
+-                                    profileSupplier,
+-                                    () -> mBottomSheetController,
+-                                    SupplierUtils.of(mModalDialogManager),
+-                                    SupplierUtils.of(mSnackbarManager),
+-                                    getSigninAccessPoint());
+-        }
+-    }
+-
+-    private void resetProfileDataCache() {
+-        if (mProfileDataCache != null) {
+-            mProfileDataCache.removeObserver(this);
+-            mProfileDataCache = null;
+-        }
+-    }
+-
+-    /** Call to tear down dependencies. */
++    /** 由固定工具栏持有头像组件，销毁时一并释放其原生观察者。 */
+     public void destroy() {
+-        setProfile(null);
+-        mProfileSupplier.removeObserver(mProfileSupplierObserver);
++        mAvatar.destroy();
+         mThemeColorProvider.removeTintObserver(this);
+     }
+-
+-    // TODO(crbug.com/522145863): Remove when AI tier is launched.
+-    private Drawable maybeApplyErrorBadgeInset(Drawable avatar) {
+-        if (mIdentityError == UserActionableError.NONE
+-                || SigninFeatureMap.isEnabled(SigninFeatures.ENABLE_AI_SUBSCRIPTION_AVATAR_RING)) {
+-            return avatar;
+-        }
+-
+-        // The error badge makes the avatar bigger by adding to the bottom and right. Since the
+-        // button is centered, this pushes it up and left. Adding an inset makes it symmetric again.
+-        int badgePositionX =
+-                mContext.getResources()
+-                        .getDimensionPixelSize(R.dimen.toolbar_identity_disc_badge_position_x);
+-        int badgeSize =
+-                mContext.getResources()
+-                        .getDimensionPixelSize(R.dimen.toolbar_identity_disc_badge_size);
+-        int avatarSize =
+-                mContext.getResources().getDimensionPixelSize(R.dimen.toolbar_identity_disc_size);
+-        int insetPx = badgePositionX + badgeSize - avatarSize;
+-        if (insetPx <= 0) {
+-            return avatar;
+-        }
+-        return new InsetDrawable(avatar, /* insetLeft= */ insetPx, /* insetTop= */ insetPx, 0, 0);
+-    }
+-
+-    private Drawable getPlaceholderImage() {
+-        return assumeNonNull(mProfileDataCache).getPlaceholderImage();
+-    }
+ }

@@ -1,0 +1,91 @@
+From ca6a30e0eccd7b9245d51f3aec676e5d02a84b50 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 19:01:11 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=81=A2=E5=A4=8D=E6=96=B0=E6=A0=87?=
+ =?UTF-8?q?=E7=AD=BE=E9=A1=B5=E5=A4=B4=E5=83=8F=E5=B9=B6=E5=9C=A8=E7=99=BB?=
+ =?UTF-8?q?=E5=BD=95=E5=AE=8C=E6=88=90=E5=90=8E=E8=BF=94=E5=9B=9E=E5=8E=9F?=
+ =?UTF-8?q?=E5=85=A5=E5=8F=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chrome/browser/settings/AegisSettings.java       |  6 ++++++
+ .../chrome/browser/toolbar/ToolbarManager.java       |  2 ++
+ .../chrome/browser/toolbar/top/ToolbarPhone.java     | 12 ++++++------
+ 3 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 30c95a493d215133d3bef679dccc73c96b56a8dc..3cd566fc8f7a69429e100e578b6fc064ffb30822 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -585,6 +585,12 @@ public final class AegisSettings extends Fragment
+         if (!"chrome-untrusted://aegis-agent/?view=reading".equals(url.getSpec())) {
+             mReadingDirty = false;
+         }
++        // 原生账号详情是登录流程的返回终点。门户内仍可逐页返回，回到固定账号地址后
++        // 交给设置宿主退回头像或目录，避免重新进入已经完成的登录表单。
++        if (!mDetailTitle.isEmpty() && "chrome://aegis/#account".equals(url.getSpec())) {
++            mCanGoBack.set(false);
++            return;
++        }
+         mCanGoBack.set(mReadingDirty || (mDetailTitle.isEmpty() ? !url.isEmpty() && !isHome
+                 : mWebContents.getNavigationController().canGoBack()));
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+index 8b50672d0920a4ea5af47fe56000e6e8f7913f2a..d3bce38ca3600b69253dfcd20586c7150f3773ca 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -3907,6 +3907,8 @@ public class ToolbarManager
+             assert omniboxStub != null;
+             ntp.setOmniboxStub(omniboxStub);
+             mLocationBarModel.notifyNtpStartedLoading();
++            // 恢复标签时可能只收到内容就绪回调，没有切换标签或改变工具栏颜色。
++            mToolbar.updateButtonVisibility();
+         }
+ 
+         checkIfNtpShowingWithNoPendingLoad();
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index 0cce915cc01c7eeb83a2e0e6b907754da6b3b6ed..ead6996781c1f11ef6c4dc763991d0840e8865e1 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -3192,12 +3192,12 @@ public class ToolbarPhone extends ToolbarLayout
+     }
+ 
+     /**
+-     * Uses the toolbar's visual state, rather than the tab URL, so the signin button and the
+-     * optional button change visibility together when navigating to or from the NTP.
++     * 冷启动恢复时原生新标签页可能早于工具栏样式就绪。两种头像布局还要检查实际标签，
++     * 避免等到手动新建标签才首次显示。隐私和输入焦点仍由按钮控制器拦截。
+      */
+     @Override
+     boolean isShowingNtp() {
+-        return isNtpVisualState(mVisualState);
++        return isNtpVisualState(mVisualState) || super.isShowingNtp();
+     }
+ 
+     /** Checks if the given visual state represents a New Tab Page. */
+@@ -3610,7 +3610,7 @@ public class ToolbarPhone extends ToolbarLayout
+ 
+         // 网址和主要按钮共用一行。窄屏普通页隐藏自动推荐的助手及重复的新建标签，
+         // 保留用户手选的助手、网页操作和新标签页入口。两种工具栏布局用同一规则。
+-        if (!isNtpVisualState(mVisualState)
++        if (!isShowingNtp()
+                 && getResources().getConfiguration().screenWidthDp < 450
+                 && buttonData != null
+                 && buttonData.getButtonSpec() != null) {
+@@ -3877,12 +3877,12 @@ public class ToolbarPhone extends ToolbarLayout
+     }
+ 
+     private boolean shouldShowOptionalButtonInLocationBar() {
+-        boolean isNtp = isNtpVisualState(mVisualState);
++        boolean isNtp = isShowingNtp();
+         return !isNtp && mIsToolbarUiRefactorEnabled;
+     }
+ 
+     private boolean shouldShowOptionalButtonInToolbar(@Nullable ButtonData buttonData) {
+-        boolean isNtp = isNtpVisualState(mVisualState);
++        boolean isNtp = isShowingNtp();
+         boolean isSignInLevelUp = SigninFeatureMap.sSigninLevelUpButton.isEnabled();
+         if (mIsToolbarUiRefactorEnabled) {
+             // New IA: Only show the button on the NTP for the identity disk if needed.
