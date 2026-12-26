@@ -1,0 +1,209 @@
+From c8d624146048a503058cb9eb0b44f28dd10399d3 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 22:21:46 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=89=E5=8D=93=E5=8E=9F=E7=94=9F=E6=A0=B8?=
+ =?UTF-8?q?=E9=AA=8C=E5=90=8E=E5=88=9D=E5=A7=8B=E5=8C=96=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=E9=80=89=E6=8B=A9=E5=B9=B6=E7=BB=9F=E4=B8=80=E8=B4=A6=E5=8F=B7?=
+ =?UTF-8?q?=E9=A1=B5=E6=A0=87=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/settings/AegisSettings.java       | 14 +++++-
+ .../settings/AegisSettingsCatalog.java        | 10 +++++
+ .../browser/signin/AegisWelcomePage.java      | 10 ++---
+ .../ui/webui/aegis/link_background_sync.cc    | 45 ++++++++++++++++---
+ .../ui/webui/aegis/link_background_sync.h     |  3 ++
+ .../ui/webui/aegis/link_browser_login.cc      |  4 ++
+ 6 files changed, 75 insertions(+), 11 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 3cd566fc8f7a69429e100e578b6fc064ffb30822..8e037a1505f771094080d1d1847a61d1a0e26958 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -134,6 +134,7 @@ public final class AegisSettings extends Fragment
+                     @Override
+                     public void didFinishNavigationInPrimaryMainFrame(NavigationHandle handle) {
+                         GURL target = handle.getUrl();
++                        if (handle.hasCommitted() && isResumed()) updatePageTitle();
+                         if (handle.hasCommitted() && handle.isSameDocument() && handle.hasUserGesture()
+                                 && isResumed() && activity.hasWindowFocus()
+                                 && "chrome-untrusted://aegis-agent/?view=reading#open-file"
+@@ -638,10 +639,21 @@ public final class AegisSettings extends Fragment
+         return super.onOptionsItemSelected(item);
+     }
+ 
++    // 从设置首页进入账号或门户回跳时可能没有详情参数。只识别内置地址，
++    // 不让第三方登录页通过文档标题改写原生工具栏。
++    private void updatePageTitle() {
++        String title = mDetailTitle;
++        if (title.isEmpty() && mWebContents != null
++                && "chrome://aegis/#account".equals(mWebContents.getLastCommittedUrl().getSpec())) {
++            title = AegisSettingsCatalog.accountTitle(requireContext());
++        }
++        requireActivity().setTitle(title.isEmpty() ? "GCSA Aegis" : title);
++    }
++
+     @Override
+     public void onResume() {
+         super.onResume();
+-        requireActivity().setTitle(mDetailTitle.isEmpty() ? "GCSA Aegis" : mDetailTitle);
++        updatePageTitle();
+         if (mWebContents != null) mWebContents.updateWebContentsVisibility(Visibility.VISIBLE);
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 6c88e916139032046cacf5936f4661314c9526d1..f4aa06a650a3ac85841e5863c8cf3a62a5fdc462 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -394,6 +394,16 @@ public final class AegisSettingsCatalog {
+         return key.startsWith(TARGET) && open(context, key.substring(TARGET.length()));
+     }
+ 
++    // 与头像和原生目录共用同一翻译，路由只从内置清单读取。
++    static String accountTitle(Context context) {
++        for (String[][] group : ITEMS) {
++            for (String[] item : group) {
++                if ("account".equals(item[0])) return item[language(context) + 1];
++            }
++        }
++        return "Aegis Link";
++    }
++
+     static void detail(Context context, String url, String title) {
+         Bundle args = new Bundle();
+         args.putString(AegisSettings.EXTRA_INITIAL_URL, url);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+index 4d7feb91827dfed9e0c22c521441af20dd1484e2..3171e7c40ad6ccfbd7e7dd1a5b0f0cb4cf74047d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+@@ -115,21 +115,21 @@ final class AegisWelcomePage {
+     }
+ 
+     private void addBenefits(LinearLayout options) {
+-        // 安卓默认不替用户开启类别，不沿用桌面端已经打开同步的提示。
++        // 登录前说明默认范围，重新登录沿用用户在此设备上的选择。
+         switch (AegisSettingsCatalog.language(mContext)) {
+             case 0 -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步内容在本机加密后上传。");
+-                benefit(options, R.drawable.ic_tune_24dp, "按需开启", "登录后，选择在此设备上同步的内容。");
++                benefit(options, R.drawable.ic_tune_24dp, "默认同步", "新账号默认同步书签、历史记录、阅读清单、地址和“请勿跟踪”设置，可随时调整。");
+             }
+             case 2 -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步內容在本機加密後上傳。");
+-                benefit(options, R.drawable.ic_tune_24dp, "自訂同步", "登入後，選擇要在此裝置同步的內容。");
++                benefit(options, R.drawable.ic_tune_24dp, "預設同步", "新帳號預設同步書籤、瀏覽記錄、閱讀清單、地址和「不要追蹤」設定，可隨時調整。");
+             }
+             default -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "Encrypted sync",
+                         "Your data is encrypted before it leaves this device.");
+-                benefit(options, R.drawable.ic_tune_24dp, "You’re in control",
+-                        "Choose what to sync after you sign in.");
++                benefit(options, R.drawable.ic_tune_24dp, "Sync by default",
++                        "New accounts sync bookmarks, history, reading list, addresses and Do Not Track. Change this anytime.");
+             }
+         }
+     }
+diff --git a/chrome/browser/ui/webui/aegis/link_background_sync.cc b/chrome/browser/ui/webui/aegis/link_background_sync.cc
+index 9f174ae5e9622ac7742fc2e759d04cfe5ea04216..ecddf5d3070424dfdd13615a8d240aaf5f0662aa 100644
+--- a/chrome/browser/ui/webui/aegis/link_background_sync.cc
++++ b/chrome/browser/ui/webui/aegis/link_background_sync.cc
+@@ -37,6 +37,13 @@ std::string Owner(Profile* profile) {
+   return owner ? *owner : std::string();
+ }
+ 
++// 普通资料中的开关按门户来源与账号隔离，不能以可变的邮箱作为键。
++std::string SelectionKey(const std::string& account) {
++  if (account.empty()) return {};
++  const auto origin = url::Origin::Create(GURL(AEGIS_LINK_PORTAL_ORIGIN));
++  return base::HexEncode(crypto::hash::Sha256(origin.Serialize() + "\n" + account));
++}
++
+ bool Enabled(Profile* profile) {
+   return std::ranges::any_of(kKinds, [profile](auto kind) {
+     return SyncKindEnabled(profile, kind);
+@@ -137,14 +144,17 @@ std::string SyncEpoch(Profile* profile) {
+ 
+ void BindSyncAccount(Profile* profile, const std::string& account) {
+   if (!profile->GetPrefs()->FindPreference(kMobileSync)) return;
+-  const auto origin = url::Origin::Create(GURL(AEGIS_LINK_PORTAL_ORIGIN));
+-  const std::string owner = account.empty() ? std::string() :
+-      base::HexEncode(crypto::hash::Sha256(origin.Serialize() + "\n" + account));
+-  if (Owner(profile) == owner && (owner.empty() || !SyncEpoch(profile).empty()))
++  const std::string owner = SelectionKey(account);
++  const std::string previous = Owner(profile);
++  if (previous == owner && (owner.empty() || !SyncEpoch(profile).empty()))
+     return;
+   {
+     ScopedDictPrefUpdate state(profile->GetPrefs(), kMobileSync);
+-    // 首次明确授权可以合并现有数据。此后切换账号或重新登录均需隔离未关联的条目。
++    // 旧版从未动过开关时没有选择字典。退出或换号时保留其关闭状态，
++    // 防止重新登录被误判为新账号。是否允许合并本机条目仍由 firstLink 独立决定。
++    if (!previous.empty() && !state->Find(previous)) {
++      state->Set(previous, base::DictValue());
++    }
+     const bool first = state->empty() && !owner.empty();
+     state->Set("firstLink", first);
+     state->Set("owner", owner);
+@@ -155,6 +165,31 @@ void BindSyncAccount(Profile* profile, const std::string& account) {
+   profile->GetPrefs()->CommitPendingWrite();
+ }
+ 
++void InitializeSyncDefaultsAfterLogin(Profile* profile,
++                                      const std::string& account) {
++  if (!profile->IsRegularProfile() || profile->IsOffTheRecord() ||
++      !profile->GetPrefs()->FindPreference(kMobileSync)) {
++    return;
++  }
++  const auto owner = SelectionKey(account);
++  // 只有明确登录并核验成功的当前账号可以建立默认选择。空字典、部分选择
++  // 和损坏的旧记录都不能推断为首次使用，也不能由后台会话刷新补开类别。
++  if (owner.empty() || Owner(profile) != owner || SyncEpoch(profile).empty() ||
++      State(profile).Find(owner)) {
++    return;
++  }
++  base::DictValue selection;
++  for (auto kind : kKinds) {
++    selection.Set(kind, true);
++  }
++  {
++    ScopedDictPrefUpdate state(profile->GetPrefs(), kMobileSync);
++    state->Set(owner, std::move(selection));
++  }
++  // 两个登录入口在完成回流时都会调度同步。先提交整组选项，避免冷启动只恢复一部分。
++  profile->GetPrefs()->CommitPendingWrite();
++}
++
+ bool SyncKindEnabled(Profile* profile, std::string_view kind) {
+   const auto owner = Owner(profile);
+   const auto* kinds = State(profile).FindDict(owner);
+diff --git a/chrome/browser/ui/webui/aegis/link_background_sync.h b/chrome/browser/ui/webui/aegis/link_background_sync.h
+index d91e20579e610f42276c0e1cc5de22ceb9feae4a..5e1cb2f89d7e834d9adb495684929526df53ad3b 100644
+--- a/chrome/browser/ui/webui/aegis/link_background_sync.h
++++ b/chrome/browser/ui/webui/aegis/link_background_sync.h
+@@ -17,6 +17,9 @@ namespace aegis::link {
+ void StartBackgroundSync(Profile* profile);
+ // 仅由原生会话核验调用。退出或换号使旧代次和未完成的任务立即失效。
+ void BindSyncAccount(Profile* profile, const std::string& account);
++// 只在原生登录回执核验后初始化新账号，已保存的选择（包括全部关闭）始终优先。
++void InitializeSyncDefaultsAfterLogin(Profile* profile,
++                                      const std::string& account);
+ // 只向已核验账号返回本机选择，不包含其他账号或密钥。
+ base::DictValue SyncState(Profile* profile);
+ // 登录代次随换号和退出更新，供异步回执核对。
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 7148bb6a8314e4428b75ea8cbabf5e557850b925..27aa58e90f89150cb578ae6f7213a9f5ca360a75 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -299,6 +299,10 @@ class LoginReturn : public content::WebContentsObserver,
+                     : std::nullopt;
+     const auto* data = json ? json->FindDict("data") : nullptr;
+     if (data && aegis::link::AcceptSession(profile, *data)) {
++      // 欢迎页和账号详情共用登录回执。普通网页登录和后台会话刷新不改变同步范围。
++      if (const auto* id = data->FindStringByDottedPath("principal.id")) {
++        aegis::link::InitializeSyncDefaultsAfterLogin(profile, *id);
++      }
+       if (welcome_) {
+         // 只有同一次导航的会话核验成功才继续首启；同步仍遵循当前账号的选择。
+         aegis::link::RequestBackgroundSync(profile);

@@ -1892,9 +1892,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "普通模式登录 Aegis Link 后，可按账号开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步，也可手动选择。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
-            "en": "After signing in to Aegis Link in a regular profile, enable encrypted two-way sync per account for bookmark folders, history, reading list, local autofill addresses and Do Not Track, or select items manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
-            "zh-TW": "一般模式登入 Aegis Link 後，可依帳號開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步，也可手動選擇。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
+            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择，可逐项调整或手动同步。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
+            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category can be adjusted or synced manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
+            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇，可逐項調整或手動同步。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
           },
           "source": [
             "apps/browser/release-feature-contract.json",
@@ -1906,6 +1906,8 @@
             "apps/browser/patches-android/0433-android-selected-personal-data.patch",
             "apps/browser/patches-android/0439-android-link-import-receipts.patch",
             "apps/browser/patches-android/0523-android-link-account-sync.patch",
+            "apps/browser/patches-android/0531-android-link-default-sync-and-title.patch",
+            "apps/browser/patches-android/0532-android-link-account-layout.patch",
             "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",
@@ -3113,9 +3115,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "普通模式登录 Aegis Link 后，可按账号开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步，也可手动选择。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
-            "en": "After signing in to Aegis Link in a regular profile, enable encrypted two-way sync per account for bookmark folders, history, reading list, local autofill addresses and Do Not Track, or select items manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
-            "zh-TW": "一般模式登入 Aegis Link 後，可依帳號開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步，也可手動選擇。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
+            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择，可逐项调整或手动同步。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
+            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category can be adjusted or synced manually. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
+            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇，可逐項調整或手動同步。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
           },
           "source": [
             "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
@@ -3130,6 +3132,8 @@
             "apps/browser/patches-android/0433-android-selected-personal-data.patch",
             "apps/browser/patches-android/0439-android-link-import-receipts.patch",
             "apps/browser/patches-android/0523-android-link-account-sync.patch",
+            "apps/browser/patches-android/0531-android-link-default-sync-and-title.patch",
+            "apps/browser/patches-android/0532-android-link-account-layout.patch",
             "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",

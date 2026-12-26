@@ -11,7 +11,20 @@ import {patchedResources} from './patch-resources.mjs';
 const root = 'chrome/browser/resources/aegis/';
 const names = ['auto', 'mobile_base', 'merge', 'bookmarks', 'local', 'version', 'bookmark_sync', 'switches'];
 const paths = names.map(name => root + 'account_' + name + '.js');
+const scheduler = 'chrome/browser/ui/webui/aegis/link_background_sync.cc';
+paths.push(scheduler);
 const files = patchedResources('patches-android', paths, '0425-android-link-bookmarks.patch');
+
+test('五项默认值只在原生登录核验成功后写入，已保存的空选择与部分选择不能被补开', () => {
+  // 覆盖授权来源和旧版本迁移边界，不能通过刷新后台会话或页面展示授权上传。
+  const source = files.get(scheduler);
+  const defaults = source.split('void InitializeSyncDefaultsAfterLogin(')[1].split('bool SyncKindEnabled(')[0];
+  assert.match(source, /kKinds\[\] = \{\s*"bookmark_tree", "history_tabs", "reading_list", "addresses", "settings"\};/);
+  assert.match(source, /!previous.empty\(\) && !state->Find\(previous\)[\s\S]*state->Set\(previous, base::DictValue\(\)\)/);
+  assert.match(defaults, /owner.empty\(\) \|\| Owner\(profile\) != owner \|\| SyncEpoch\(profile\).empty\(\) \|\|\s+State\(profile\).Find\(owner\)\) \{\s+return;/);
+  assert.match(defaults, /for \(auto kind : kKinds\) \{\s+selection.Set\(kind, true\);[\s\S]*state->Set\(owner, std::move\(selection\)\);[\s\S]*CommitPendingWrite\(\)/);
+  assert.equal(source.match(/InitializeSyncDefaultsAfterLogin\(/g).length, 1);
+});
 const urls = new Map();
 // 所有相对导入都解析到同一批重放结果，防止测试混用宿主机旧资源。
 function moduleURL(name) {

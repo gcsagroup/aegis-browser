@@ -134,6 +134,9 @@ test('首启登录只能由临时普通窗口发起，拒绝回执、取消及�
   assert.match(login, /PortalRequest\("\/api\/v1\/auth\/session"\)/);
   assert.match(login, /GetLastCommittedURL\(\) != receipt[\s\S]*AcceptSession\(profile, \*data\)[\s\S]*RequestBackgroundSync\(profile\);\s*std::move\(welcome_\).Run\(true\)/);
   assert.equal(login.match(/std::move\(welcome_\).Run\(true\)/g).length, 1);
+  // 首启和头像共用一次已验证的回执。仅展示门户不能初始化同步开关。
+  assert.match(login, /AcceptSession\(profile, \*data\)\) \{[\s\S]*InitializeSyncDefaultsAfterLogin\(profile, \*id\);[\s\S]*if \(welcome_\)/);
+  assert.equal(login.match(/InitializeSyncDefaultsAfterLogin\(/g).length, 1);
   assert.match(login, /void ShowRecovery\(\)[\s\S]*std::move\(welcome_\).Run\(false\);\s*return;/);
   assert.match(host, /handleOnBackPressed\(\) \{\s*cancel.run\(\);/);
   assert.match(host, /if \(!mDestroyed\) mResult.onResult\(verified\);/);
@@ -292,7 +295,7 @@ test('Android 原生账号、网络、额度各自保留定位，传给 Link 的
   }
 });
 
-test('原生登录回流只恢复一次原分区和单标题，直接打开账号页仍显示完整导航', t => {
+test('原生登录只恢复一次分区，直接进入和登录回流都只有一个标题和返回入口', t => {
   const dom = new JSDOM('<html lang="zh-CN"><body></body></html>',
       {url: 'https://aegis.test/?native=1#network', runScripts: 'outside-only'});
   const w = dom.window;
@@ -313,7 +316,12 @@ test('原生登录回流只恢复一次原分区和单标题，直接打开账�
   assert.equal(back.querySelector('header').hidden, true);
   const regular = loadPage();
   assert.equal(regular.dataset.detail, 'account');
-  assert.equal(regular.querySelector('header').hidden, false);
+  assert.equal(regular.querySelector('header').hidden, true);
+  assert.equal(regular.querySelector('.mobile-settings-back').hidden, true);
+  // 直接打开没有详情参数，标题必须来自原生目录，不读取第三方页面的标题。
+  const detail = files.get(detailPath);
+  assert.match(detail, /"chrome:\/\/aegis\/#account".equals\(mWebContents.getLastCommittedUrl\(\).getSpec\(\)\)[\s\S]*AegisSettingsCatalog.accountTitle/);
+  assert.match(detail, /handle.hasCommitted\(\) && isResumed\(\)\) updatePageTitle\(\)/);
 });
 
 const followup = readFileSync(new URL('../../patches-android/0447-android-settings-task-and-source-review.patch',
