@@ -29,6 +29,15 @@ if ($LinkDevices) {
 }
 if ($ProductionVaultPackage -and $VaultPackage) { throw '不能同时选择本机和正式门户。' }
 if ($Preview -and ($VaultPackage -or $ProductionVaultPackage)) { throw '验收包仅构建，不启动预览资料。' }
+$detectedPortal = $null
+if (!$VaultPackage -and !$ProductionVaultPackage -and !$env:AEGIS_LINK_DEV_PORTAL -and !$env:AEGIS_LINK_ANDROID_DEV_PORTAL) {
+    # 只从本机已启动的中继确认地址，不猜测多网卡优先级。子进程结束后不改用户环境。
+    $relays = @(Get-NetTCPConnection -LocalPort 5276 -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.LocalAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } |
+        Select-Object -ExpandProperty LocalAddress -Unique)
+    if ($relays.Count -ne 1) { throw '请先启动局域网开发门户，或显式设置 AEGIS_LINK_DEV_PORTAL。' }
+    $detectedPortal = "http://$($relays[0]):5276"
+}
 if (-not $ChromiumRoot) {
     $marker = Join-Path $PSScriptRoot 'apps/browser/.chromium-root'
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
@@ -45,11 +54,12 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 # 工具链脚本会替换 PATH、TEMP 等进程变量。放在独立 PowerShell 中运行，
 # 让浏览器继承构建环境，同时使调用者的终端在脚本退出后继续使用原环境。
 $worker = {
-    param($project, $checkout, $python, $jobs, $mode, $profileMode)
+    param($project, $checkout, $python, $jobs, $mode, $profileMode, $detectedPortal)
     $ErrorActionPreference = 'Stop'
     $environmentScript = Join-Path (Split-Path -Parent $checkout) 'tools/build-env.ps1'
     if (Test-Path -LiteralPath $environmentScript -PathType Leaf) { . $environmentScript }
     $env:CHROMIUM_ROOT = $checkout
+    if ($detectedPortal) { $env:AEGIS_LINK_DEV_PORTAL = $detectedPortal }
     $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
     $env:PYTHONUTF8 = '1'
     $arguments = @('-B', (Join-Path $project 'scripts/dev/windows_browser.py'), $checkout, '--jobs', $jobs)
@@ -75,5 +85,5 @@ $shell = if ($PSVersionTable.PSEdition -eq 'Core') {
 }
 $mode = if ($CheckOnly) { 'check' } else { 'run' }
 $profileMode = if ($ProductionVaultPackage) { 'production-vault-package' } elseif ($VaultPackage) { 'vault-package' } elseif ($Preview) { 'preview' } else { 'development' }
-& $shell -NoLogo -NoProfile -NonInteractive -Command $worker -Args $PSScriptRoot,$checkout,$python,$Jobs,$mode,$profileMode
+& $shell -NoLogo -NoProfile -NonInteractive -Command $worker -Args $PSScriptRoot,$checkout,$python,$Jobs,$mode,$profileMode,$detectedPortal
 exit $LASTEXITCODE

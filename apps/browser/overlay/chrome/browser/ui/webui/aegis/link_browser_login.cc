@@ -9,6 +9,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/strings/string_split.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_session.h"
@@ -103,19 +104,28 @@ class LoginReturn : public content::WebContentsObserver,
     login.should_replace_current_entry = state_ == BrowserLoginState::kRecovery;
     state_ = BrowserLoginState::kInProgress;
     login.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
-    auto navigation = web_contents()->GetController().LoadURLWithParams(login);
-    if (navigation) {
-      entry_navigation_id_ = navigation->GetNavigationId();
-    } else {
+    // 导航检查可能早于 LoadURLWithParams 返回。与 Android 一样，先在本标签等待
+    // 主框架起始事件，再绑定具体导航。等待标记本身不能授权任何请求。
+    entry_navigation_id_ = kAwaitingEntry;
+    if (!web_contents()->GetController().LoadURLWithParams(login)) {
+      entry_navigation_id_ = 0;
       state_ = BrowserLoginState::kInactive;
     }
   }
   BrowserLoginState state() const { return state_; }
+  bool IsEntry(int64_t id) const {
+    return state_ == BrowserLoginState::kInProgress && id > 0 &&
+           id == entry_navigation_id_;
+  }
   // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
   void DidStartNavigation(content::NavigationHandle* nav) override {
-    if (nav->IsInPrimaryMainFrame() && request_) {
-      request_.reset();
+    if (!nav->IsInPrimaryMainFrame()) {
+      return;
     }
+    if (entry_navigation_id_ == kAwaitingEntry) {
+      entry_navigation_id_ = nav->GetNavigationId();
+    }
+    request_.reset();
   }
   void DidFinishNavigation(content::NavigationHandle* nav) override {
     if (!nav->IsInPrimaryMainFrame()) {
@@ -292,6 +302,7 @@ class LoginReturn : public content::WebContentsObserver,
       : content::WebContentsObserver(tab),
         content::WebContentsUserData<LoginReturn>(*tab) {}
   BrowserLoginState state_ = BrowserLoginState::kInactive;
+  static constexpr int64_t kAwaitingEntry = -1;
   int64_t entry_navigation_id_ = 0;
   bool submitted_here_ = false;
   bool completed_ = false;
@@ -308,6 +319,21 @@ namespace aegis::link {
 void BeginBrowserLogin(content::WebContents* tab) {
   LoginReturn::CreateForWebContents(tab);
   LoginReturn::FromWebContents(tab)->Begin();
+}
+
+bool IsDevelopmentPortalEntry(content::NavigationHandle& navigation) {
+#if AEGIS_LINK_DEV_RELAY && BUILDFLAG(IS_WIN)
+  // 只接受本机开发包预置的完整目标及本次原生操作的导航编号。
+  if (!navigation.IsInPrimaryMainFrame() || navigation.IsRendererInitiated() ||
+      navigation.WasServerRedirect() || navigation.IsHistory() ||
+      navigation.GetURL() != Portal().Resolve(kEntry)) {
+    return false;
+  }
+  auto* login = LoginReturn::FromWebContents(navigation.GetWebContents());
+  return login && login->IsEntry(navigation.GetNavigationId());
+#else
+  return false;
+#endif
 }
 BrowserLoginState GetBrowserLoginState(content::WebContents* tab) {
   auto* login = LoginReturn::FromWebContents(tab);

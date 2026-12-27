@@ -172,6 +172,89 @@ test("首次默认同步八类，历史关闭后保留选择，损坏配置不�
   assert.deepEqual(syncKinds(recovered), ["history_tabs"]);
 });
 
+test("本机开发中继迁移五个集合，沿用选择和原像，云端只写局域网来源", async (t) => {
+  // 旧标识只参与已认证数据的本地迁移，关闭项不能因登录地址改变而恢复。
+  mockStorage(t);
+  const previousSyncOrigin = "http://localhost:5276";
+  const origin = "http://192.168.1.10:5276";
+  const id = "development";
+  const original = await bindAccount({origin: previousSyncOrigin, id});
+  toggleKind(original, "apps", false);
+  const current = await bindAccount({origin, id, previousSyncOrigin});
+  assert.equal(current.epoch, original.epoch);
+  assert.equal(syncKinds(current).includes("apps"), false);
+  const master = await newKey();
+  const collections = {
+    bookmark_tree: {bar: [], other: [], mobile: []},
+    history_tabs: {visits: {}}, reading_list: {}, addresses: {},
+    settings: {enable_do_not_track: true},
+  };
+  for (const [kind, value] of Object.entries(collections)) {
+    const binding = site => JSON.stringify(["aegis-link-v1", site, id, kind]);
+    const old = binding(previousSyncOrigin);
+    let envelope = await seal(value, master, old), version = 7;
+    const store = {
+      read(key) {
+        assert.equal(key, old);
+        return {epoch: current.epoch, ids: [], value, version};
+      },
+      save(key) { assert.equal(key, old); },
+    };
+    async function call(action, input) {
+      if (action === "profile") {
+        assert.equal(input.value, undefined);
+        return value;
+      }
+      if (action === "read") return {envelope, version};
+      assert.equal(action, "write");
+      assert.equal(input.change.expected_version, version);
+      envelope = input.change.envelope;
+      return {version: ++version};
+    }
+    // 未明确配置迁移时，另一来源的信封即使账号相同也必须拒绝。
+    await assert.rejects(synchronize(call, {...current, previousSyncOrigin: undefined}, kind, master, store), /invalid/);
+    assert.equal(version, 7);
+    await synchronize(call, current, kind, master, store);
+    assert.deepEqual((await unseal(envelope, master, binding(origin))).value, value);
+    await synchronize(call, current, kind, master, store);
+    assert.equal(version, 8);
+    envelope = await seal(value, master, JSON.stringify(["aegis-link-v1", previousSyncOrigin, "other", kind]));
+    await assert.rejects(synchronize(call, current, kind, master, store), /invalid/);
+    assert.equal(version, 8);
+  }
+});
+
+// 旧账号的私有值与当前账号不同，迁移只允许改写当前云端副本的来源，不能上传旧账号偏好。
+test("局域网升级保留私有设置，并让安卓能读取原云端设置", async (t) => {
+  mockStorage(t);
+  const user = await bindAccount({
+    origin: "http://192.168.1.10:5276",
+    previousSyncOrigin: "http://localhost:5276",
+    id: "development",
+  });
+  const master = await newKey();
+  const cloud = { enable_do_not_track: true };
+  const binding = (site) => JSON.stringify(["aegis-link-v1", site, user.id, "settings"]);
+  const envelope = await seal(cloud, master, binding(user.previousSyncOrigin));
+  let change;
+  async function call(action, input) {
+    if (action === "profile") {
+      assert.equal(input.value, undefined);
+      return { enable_do_not_track: false };
+    }
+    if (action === "read") return { envelope, version: 4 };
+    assert.equal(action, "write");
+    change = input.change;
+    return { version: 5 };
+  }
+  await synchronize(call, user, "settings", master, {
+    read: () => ({ epoch: user.epoch, ids: ["settings"] }),
+    save: () => assert.fail("私有设置仍须隔离"),
+  });
+  assert.equal(change.expected_version, 4);
+  assert.deepEqual((await unseal(change.envelope, master, binding(user.origin))).value, cloud);
+});
+
 // 清理了开关但仍留有加密基线时，本机书签的归属无法确认。
 test("仅剩数据库时不授予首次自动合并权限", async (t) => {
   mockStorage(t, [{ name: "aegis-sync-base" }]);

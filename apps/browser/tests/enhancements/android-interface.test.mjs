@@ -62,6 +62,9 @@ test('浏览器头像只订阅 Link 资料，旧的登录搜索结果也指向�
     assert.ok(avatar.includes('mRegistrar.addObserver(' + key + ','));
   }
   assert.match(avatar, /if \(email\.isEmpty\(\)\) \{\s*publish\(""\);\s*return;/);
+  // 登录后仍使用同一账号图标。姓名保留在读屏文本中，不能另画首字母。
+  assert.match(avatar, /R\.drawable\.ic_account_circle_24dp/);
+  assert.doesNotMatch(avatar, /RoundedIconGenerator|generateIconForText|BitmapDrawable/);
   assert.match(avatar, /mRegistrar\.destroy\(\)/);
   assert.doesNotMatch(avatar, /IdentityServicesProvider|AccountPickerBottomSheet|SigninManager/);
 });

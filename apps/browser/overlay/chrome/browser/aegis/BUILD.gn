@@ -359,6 +359,8 @@ source_set("aegis") {
     ]
     deps += [
       "//chrome/browser/aegis/access:access_private_files_win",
+      # 依赖原生登录导航编号，普通网页无法声明开发入口。
+      "//chrome/browser/ui/webui/aegis:link_browser_login",
       "//components/constrained_window",
       "//sandbox/policy",
       "//ui/base",

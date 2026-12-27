@@ -6,14 +6,7 @@ import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {JSDOM} from 'jsdom';
 import {importAccountKey, seal, unseal} from '../../overlay/chrome/browser/resources/aegis/account_crypto.js';
-import {patchedResources} from './patch-resources.mjs';
-
-const root = 'chrome/browser/resources/aegis/';
-const names = ['auto', 'mobile_base', 'merge', 'bookmarks', 'local', 'version', 'bookmark_sync', 'switches'];
-const paths = names.map(name => root + 'account_' + name + '.js');
-const scheduler = 'chrome/browser/ui/webui/aegis/link_background_sync.cc';
-paths.push(scheduler);
-const files = patchedResources('patches-android', paths, '0425-android-link-bookmarks.patch');
+import {crypt, files, root, runSync, scheduler} from './android-link-resources.mjs';
 
 test('五项默认值只在原生登录核验成功后写入，已保存的空选择与部分选择不能被补开', () => {
   // 覆盖授权来源和旧版本迁移边界，不能通过刷新后台会话或页面展示授权上传。
@@ -25,18 +18,6 @@ test('五项默认值只在原生登录核验成功后写入，已保存的空�
   assert.match(defaults, /for \(auto kind : kKinds\) \{\s+selection.Set\(kind, true\);[\s\S]*state->Set\(owner, std::move\(selection\)\);[\s\S]*CommitPendingWrite\(\)/);
   assert.equal(source.match(/InitializeSyncDefaultsAfterLogin\(/g).length, 1);
 });
-const urls = new Map();
-// 所有相对导入都解析到同一批重放结果，防止测试混用宿主机旧资源。
-function moduleURL(name) {
-  if (!urls.has(name)) {
-    const source = files.get(root + name).replace(/from "\.\/([^"]+)"/g, (_, child) =>
-      'from "' + moduleURL(child) + '"');
-    urls.set(name, 'data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-  }
-  return urls.get(name);
-}
-const {runSync} = await import(moduleURL('account_auto.js'));
-const {crypt} = await import(moduleURL('account_bookmark_sync.js'));
 const tree = mobile => ({bar: [], other: [], mobile});
 const bookmark = title => ({id: randomUUID(), title, url: 'https://' + title + '.example/'});
 const row = (title, read = false) => ({title, read});

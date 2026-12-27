@@ -27,7 +27,7 @@ export function readSelection(saved) {
 }
 
 const activeKey = "sync-profile-active";
-const identity = (u) => JSON.stringify([u.origin, u.id]);
+const identity = (u) => JSON.stringify([u.profileOrigin ?? u.origin, u.id]);
 const selectionKey = (u) => "sync-profile-types:" + identity(u);
 
 // 损坏的关联标记不能授权同步，下一次经原生验证后重新划定本机资料边界。
@@ -51,6 +51,12 @@ export function activeAccount() {
 // 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并已开启的类别。
 // 退出后各账号的开关仍在，即使关联标记丢失或换站点，也不能当作首次登录。
 export async function bindAccount(user) {
+  // Windows 本机中继仅复用此账号已存在的选择和本地基线，避免升级后重开已关闭项。
+  // 新资料一律按实际站点隔离。旧标识只由原生开发构建提供，不用于发请求。
+  if (user.previousSyncOrigin && localStorage.getItem(selectionKey(user)) === null) {
+    const prior = {...user, profileOrigin: user.previousSyncOrigin};
+    if (localStorage.getItem(selectionKey(prior)) !== null) user = prior;
+  }
   const active = activeAccount();
   if (active?.account === identity(user))
     return {
@@ -63,7 +69,7 @@ export async function bindAccount(user) {
   // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，均保留原有账号边界。
   const firstLink =
     localStorage.length === 0 && (await indexedDB.databases()).length === 0;
-  const oldOwner = "sync-profile-owner:" + user.origin;
+  const oldOwner = "sync-profile-owner:" + (user.profileOrigin ?? user.origin);
   const saved = localStorage.getItem(selectionKey(user));
   const migrating =
     localStorage.getItem(activeKey) === null &&

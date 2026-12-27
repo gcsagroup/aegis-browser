@@ -146,7 +146,13 @@ source_set("impl") {
     "reading_workspace.h",
   ]
   public_deps = [ ":tab_data" ]
-  deps = [
+  # Windows 的页面处理器直接引用消息编号头，严格依赖检查不能通过私有传递依赖获取。
+  if (is_win) {
+    deps = [ ":mojo_bindings__generate_message_ids" ]
+  } else {
+    deps = []
+  }
+  deps += [
     ":page_text",
     "//base:i18n",
     ":aegis_agent",

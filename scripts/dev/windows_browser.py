@@ -55,6 +55,20 @@ def vault_args(project, content, production=False):
     return content
 
 
+def development_portal(content):
+    """两端开发包共用显式局域网配置。先校验再写入 GN，拒绝路径、插值和多行输入。"""
+    address = os.environ.get("AEGIS_LINK_DEV_PORTAL") or os.environ.get("AEGIS_LINK_ANDROID_DEV_PORTAL")
+    if not address:
+        raise ValueError("请设置 AEGIS_LINK_DEV_PORTAL 为本机局域网中继地址")
+    validator = PROJECT / "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_environment.py"
+    if not runpy.run_path(str(validator))["is_local_relay"](address):
+        raise ValueError("AEGIS_LINK_DEV_PORTAL 需要本机私有 IPv4，端口 5276")
+    field = b'aegis_link_portal = ""'
+    if content.splitlines().count(field) != 1:
+        raise ValueError("无法确认开发门户配置")
+    return content.replace(field, f'aegis_link_portal = "{address}"'.encode())
+
+
 def synchronize(project, src, cache, state_file, check_only, vault_package=False, production=False):
     """两棵源码树和 GN 参数全部预检成功后才发布。先记录恢复信息，允许断电后重新运行。"""
     browser = project / "apps/browser"
@@ -92,6 +106,8 @@ def synchronize(project, src, cache, state_file, check_only, vault_package=False
                                   b'aegis_link_portal = ""')
     if vault_package:
         content = vault_args(project, content, production)
+    elif b'aegis_link_environment = "development"' in content:
+        content = development_portal(content)
     wanted_args = overlay_id(content)
     current = identities(args)
     args_changed = wanted_args not in current

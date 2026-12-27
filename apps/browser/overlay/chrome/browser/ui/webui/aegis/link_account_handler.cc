@@ -559,6 +559,11 @@ void LinkAccountHandler::Received(std::string action,
                                       web_ui()->GetWebContents()));
     result.Set("email", Field(*principal, "email"));
     result.Set("origin", url::Origin::Create(Portal()).Serialize());
+#if BUILDFLAG(IS_WIN) && AEGIS_LINK_DEV_RELAY
+    // 仅用于本机中继升级前的开发库，旧标识不参与网络请求。禁止由网页、
+    // 门户回执或用户输入指定迁移来源。正式构建不提供旧来源。
+    result.Set("previousSyncOrigin", "http://localhost:5276");
+#endif
     ResolveJavascriptCallback(id, result);
     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
     auto* contents = web_ui()->GetWebContents();

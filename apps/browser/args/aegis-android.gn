@@ -39,7 +39,11 @@ if (getenv("AEGIS_LINK_PRODUCTION_PORTAL") != "") {
   aegis_link_environment = "production"
   aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")
 } else {
-  aegis_link_portal = getenv("AEGIS_LINK_ANDROID_DEV_PORTAL")
+  # Windows 和 Android 连接同一开发门户。旧变量只用于已有的独立编译机。
+  aegis_link_portal = getenv("AEGIS_LINK_DEV_PORTAL")
+  if (aegis_link_portal == "") {
+    aegis_link_portal = getenv("AEGIS_LINK_ANDROID_DEV_PORTAL")
+  }
 }
 
 # Android 与桌面保持一致，不加载 Chromium 的测试 Field Trial 配置。

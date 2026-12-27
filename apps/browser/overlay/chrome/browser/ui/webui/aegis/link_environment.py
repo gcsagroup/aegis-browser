@@ -1,12 +1,26 @@
 """在 GN 构建时生成原生账号服务配置，网页和用户偏好都不能更改来源。"""
 import argparse
+import ipaddress
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
+def is_local_relay(address):
+    """本机模拟器中继只使用 RFC1918 网卡上的固定开发端口，不接受域名、路径或任意端口。"""
+    match = re.fullmatch(r"http://([0-9.]+):5276", address)
+    if not match:
+        return False
+    try:
+        ip = ipaddress.IPv4Address(match[1])
+    except ValueError:
+        return False
+    return str(ip) == match[1] and any(ip in ipaddress.IPv4Network(net) for net in
+                                       ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
 def portal_origin(environment, address):
-    """开发包使用回环地址，测试和生产包只接受显式配置的 HTTPS 服务域名。"""
+    """开发构建支持显式的本机中继，测试和生产包只接受 HTTPS 服务域名。"""
     if environment not in ("development", "testing", "production"):
         raise ValueError("unsupported Aegis Link environment")
     if not address and environment == "development":
@@ -18,8 +32,8 @@ def portal_origin(environment, address):
     if not site.hostname or site.port == 0:
         raise ValueError("invalid portal host or port")
     if environment == "development":
-        if site.hostname not in ("127.0.0.1", "localhost"):
-            raise ValueError("development requires a loopback portal")
+        if site.hostname not in ("127.0.0.1", "localhost") and not is_local_relay(address):
+            raise ValueError("development requires a local portal")
     else:
         # 只接受完整 DNS 名称，排除 Chromium 可解析为本地 IP 的缩写、十六进制或整数表示。
         labels = site.hostname.split(".")
@@ -42,4 +56,6 @@ if __name__ == "__main__":
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         "// 由构建配置生成，浏览器运行时固定使用此来源。\n"
-        f'#define AEGIS_LINK_PORTAL_ORIGIN "{origin}"\n', encoding="utf-8")
+        f'#define AEGIS_LINK_PORTAL_ORIGIN "{origin}"\n'
+        f'#define AEGIS_LINK_DEV_RELAY {int(args.environment == "development" and is_local_relay(origin))}\n',
+        encoding="utf-8")

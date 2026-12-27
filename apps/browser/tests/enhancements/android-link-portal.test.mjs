@@ -1,4 +1,4 @@
-// 只重放安卓构建脚本和测试模拟器的请求边界，不能用桌面端的回环配置替代。
+// 校验两端原生登录入口的导航边界，重放安卓构建配置和开发门户的请求限制。
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
@@ -13,7 +13,8 @@ test('安卓开发包必须显式指定私网地址，测试与正式包仍要�
   const source = patchedResources('patches-android', [path],
       '0371-backflow-android-access-options-and-account.patch').get(path);
   const args = readFileSync(new URL('../../args/aegis-android.gn', import.meta.url), 'utf8');
-  assert.match(args, /getenv\("AEGIS_LINK_PRODUCTION_PORTAL"\)[\s\S]*else \{\s*aegis_link_portal = getenv\("AEGIS_LINK_ANDROID_DEV_PORTAL"\)/);
+  // 两端优先共享开发地址，旧变量只供尚未升级的编译机使用。
+  assert.match(args, /getenv\("AEGIS_LINK_PRODUCTION_PORTAL"\)[\s\S]*else \{[\s\S]*getenv\("AEGIS_LINK_DEV_PORTAL"\)[\s\S]*if \(aegis_link_portal == ""\)[\s\S]*getenv\("AEGIS_LINK_ANDROID_DEV_PORTAL"\)/);
   // 与 GN 使用同一份校验代码，覆盖私网边界以及可被浏览器规范化的歧义输入。
   const verify = `
 import sys
@@ -66,11 +67,19 @@ test('局域网登录只识别原生发起的那一次导航，威胁情报和�
   const added = patch.split(/\r?\n/).filter(line => /^\+[^+]/.test(line))
       .map(line => line.slice(1)).join('\n');
   assert.match(added, /#if AEGIS_LINK_ANDROID_DEV_LAN[\s\S]*#else\s+return false;/);
-  assert.match(added, /!navigation.IsInPrimaryMainFrame\(\) \|\| navigation.IsRendererInitiated\(\)/);
-  assert.match(added, /navigation.WasServerRedirect\(\) \|\| navigation.IsHistory\(\)/);
-  assert.match(added, /navigation.GetURL\(\) != Portal\(\).Resolve\(kEntry\)/);
-  assert.match(added, /login && login->IsEntry\(navigation.GetNavigationId\(\)\)/);
-  assert.match(added, /id > 0 &&\s+id == entry_navigation_id_/);
+  const windows = readFileSync(new URL(
+      '../../overlay/chrome/browser/ui/webui/aegis/link_browser_login.cc', import.meta.url), 'utf8');
+  assert.match(windows, /#if AEGIS_LINK_DEV_RELAY && BUILDFLAG\(IS_WIN\)[\s\S]*#else\s+return false;/);
+  // WillStartRequest 可同步执行。只在 LoadURLWithParams 返回时记下编号会错过第一次检查。
+  for (const source of [added, windows]) {
+    assert.match(source, /entry_navigation_id_ = kAwaitingEntry;\s+if \(!web_contents\(\)->GetController\(\).LoadURLWithParams\(login\)\)/);
+    assert.match(source, /if \(entry_navigation_id_ == kAwaitingEntry\) \{\s+entry_navigation_id_ = nav->GetNavigationId\(\);/);
+    assert.match(source, /!navigation.IsInPrimaryMainFrame\(\) \|\| navigation.IsRendererInitiated\(\)/);
+    assert.match(source, /navigation.WasServerRedirect\(\) \|\| navigation.IsHistory\(\)/);
+    assert.match(source, /navigation.GetURL\(\) != Portal\(\).Resolve\(kEntry\)/);
+    assert.match(source, /login && login->IsEntry\(navigation.GetNavigationId\(\)\)/);
+    assert.match(source, /id > 0 &&\s+id == entry_navigation_id_/);
+  }
   assert.match(added, /IsDevelopmentPortalEntry\(\*handle\) &&\s+!assessment->reasons.empty\(\) &&\s+std::ranges::all_of/);
   assert.deepEqual([...added.matchAll(/reason.code == "([^"]+)"/g)].map(m => m[1]),
       ['insecure_http', 'ip_hostname', 'credential_path']);

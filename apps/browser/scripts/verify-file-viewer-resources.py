@@ -89,7 +89,7 @@ def android_resources(product=False):
                 yield path.relative_to(base).as_posix(), path
 
         if product:
-            # 自动同步由独立隐藏文档加载，不能只核对可见的账号卡片和手动比较脚本。
+            # 资料读写由后台文档独立加载，除可见账号页外还须核对自动同步及其依赖。
             names = (
                 "account.html", "account_background.js", "account_auto.js",
                 "account_mobile_base.js", "account_merge.js", "account_local.js",
