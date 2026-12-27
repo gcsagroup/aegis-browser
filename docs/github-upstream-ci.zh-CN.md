@@ -69,9 +69,12 @@ Mac 大规格机器公布存储仍为 14 GB，完整 Mac 构建暂沿用现有�
   "sourceRoot": "/Volumes/AegisBuild/upstream-candidate/src",
   "jobs": 6,
   "minFreeGiB": 100,
+  "macAccessTestDir": "/Volumes/AegisBuild/acceptance/access-dev",
   "acceptanceCommand": ["/opt/aegis-ci/python/bin/python3", "/Volumes/AegisBuild/acceptance/run.py"]
 }
 ```
+
+`macAccessTestDir` 仅限 Mac，指向构建机批准的独立 DEV 测试目录。目录必须位于产品仓库、Chromium 源码和证据上传目录之外，包含可读的非空普通文件 `core-manifest.json` 和 `node.json`，不接受文件软链接。按 [Access 核心说明](../apps/browser/access-owned-core/README.md) 准备与本机二进制路径和摘要匹配的清单，节点配置仅使用获授权的测试输入。缺少配置时在构建前停止。两份文件均不提交、不打包、不上传。
 
 Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB` 不得小于 30；监测低于阈值时中止进程树，保留文件。`.aegis-ci-lock` 位于源码父目录；已有锁时直接停止，只有确认原进程已退出才能由维护者处理遗留锁。源码目录必须由此 runner 独占，不能与本地构建或另一任务同时使用。
 
@@ -96,6 +99,10 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 ## 真实验收接口
 
 Mac 候选会串行运行双跳 TLS、本站代理和重试导航、会话状态及弹窗模型的原生测试。每个测试程序都要执行用例，功能清单中的每组过滤器都要命中。结果及各程序的摘要记录在 `desktopEntryTests` 的 `p01-two-hop-tls` 和 `mac-access-site-proxy-session` 下。仍需在同一候选上实测开启、加载、故障、恢复和关闭本站代理，核对失败时不会回退直连。
+
+正式输出 `AegisRelease` 禁止使用 DEV 节点。代理和重试导航的 35 项测试只在同一源码锁内、同一 Chromium/V8 源码树的独立 `src/out/AegisCandidateAccessTests` 输出执行。构建机需为这份增量输出预留空间。执行器以 `aegis.gn` 和 Access 的 `debug` 身份单独构建协调器测试程序，只有该程序接收本机测试输入。TLS、会话、弹窗和候选打包仍使用正式输出。测试程序的结果不能替代正式包验证。
+
+协调器的完整日志和原始摘要保留在测试输出的 `receipt-*` 子目录。上传的摘要只含用例、状态、分项类型、构建标识及二进制、GN 参数和原始摘要的 SHA-256。执行器要求完整采集结果分项，即使顶层状态为 `SUCCESS`，出现 `result_parts` 中的 `skip`、失败或未知类型也会停止验收。
 
 桌面候选会串行执行 `unit_tests` 的 `AssistantConversationTest.*` 和 `AssistantCaptureTest.*`，把用例与摘要记入 `assistantTests`。任一组未命中、漏跑、跳过、重试或失败都会阻止通过。Android 沿用移动端助手验收。
 
