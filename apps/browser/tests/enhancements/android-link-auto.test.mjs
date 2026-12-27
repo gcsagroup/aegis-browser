@@ -5,8 +5,21 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {JSDOM} from 'jsdom';
+import {catalog} from '../../overlay/chrome/browser/resources/aegis/account_catalog.js';
 import {importAccountKey, seal, unseal} from '../../overlay/chrome/browser/resources/aegis/account_crypto.js';
-import {crypt, files, root, runSync, scheduler} from './android-link-resources.mjs';
+import {crypt, files, handler, root, runSync, scheduler} from './android-link-resources.mjs';
+
+test('设置页只提交开关，后台独立处理定时重试和全部关闭', () => {
+  // 旧页面也不能通过原生桥请求立即同步。更改选择仍需登录代次、用户手势和持久化回执。
+  const source = files.get(handler);
+  assert.doesNotMatch(source, /"syncNow"|"syncState"/);
+  const choice = source.split('if (action == "syncKind") {')[1].split('if (sync_action)')[0];
+  assert.match(choice, /CanAccessSync\(input\)[\s\S]*Field\(input, "epoch"\) != epoch_/);
+  assert.match(choice, /ConsumeTransientUserActivation\(\)[\s\S]*SetSyncKind\([\s\S]*CommitPendingWrite\([\s\S]*SyncChoiceSaved/);
+  const background = files.get(scheduler);
+  assert.match(background, /void Finish\(bool success\)[\s\S]*&Scheduler::Rest/);
+  assert.match(background, /void Rest\(\)[\s\S]*else if \(Enabled\(profile_\)\)[\s\S]*&Scheduler::Run/);
+});
 
 test('五项默认值只在原生登录核验成功后写入，已保存的空选择与部分选择不能被补开', () => {
   // 覆盖授权来源和旧版本迁移边界，不能通过刷新后台会话或页面展示授权上传。
@@ -18,6 +31,17 @@ test('五项默认值只在原生登录核验成功后写入，已保存的空�
   assert.match(defaults, /for \(auto kind : kKinds\) \{\s+selection.Set\(kind, true\);[\s\S]*state->Set\(owner, std::move\(selection\)\);[\s\S]*CommitPendingWrite\(\)/);
   assert.equal(source.match(/InitializeSyncDefaultsAfterLogin\(/g).length, 1);
 });
+// 普通五项全关时仍须允许已授权设备恢复密码库，普通后台页面不得建立新授权。
+test('密码库恢复与交互授权走独立路径，绑定前台手势和当前登录代次', () => {
+  const source = files.get(handler);
+  const choice = source.split('if (action == "passwordSync") {')[1].split('if (action == "syncKind")')[0];
+  assert.match(choice, /!session \|\| background [^]*!CanAccessSync\(input\)[^]*Field\(input, "epoch"\) != epoch_/);
+  assert.match(choice, /ConsumeTransientUserActivation\(\)[^]*vault_consent_->Enable/);
+  assert.match(source, /IsSyncDocument\(profile, web_ui\(\)->GetWebContents\(\)\)[^]*ResumeVaultSession/);
+  const schedulerCode = files.get(scheduler).split('bool Enabled(Profile* profile) {')[1].split('class Scheduler')[0];
+  assert.match(schedulerCode, /!owner.empty\(\)[^]*GetDict\(kVaultDevices\)[^]*FindBool\("sync:" \+ owner\).value_or\(false\)/);
+});
+
 const tree = mobile => ({bar: [], other: [], mobile});
 const bookmark = title => ({id: randomUUID(), title, url: 'https://' + title + '.example/'});
 const row = (title, read = false) => ({title, read});
@@ -222,6 +246,20 @@ function switchesFixture(t, call) {
   return {show, main, controller};
 }
 
+test('安卓同步开关按桌面端顺序展示，密码库不可用时仅隐藏首项', t => {
+  // 原生返回的是已授权集合，不能用勾选状态或返回顺序决定开关的显示顺序。
+  const {show, main} = switchesFixture(t, () => assert.fail('展示开关不应更改授权'));
+  const user = {id: 'A', sync: {epoch: 'e', enabled: ['settings', 'bookmark_tree']}};
+  const shared = ['bookmark_tree', 'history_tabs', 'reading_list', 'addresses', 'settings'];
+  const desktopOrder = Object.keys(catalog).filter(kind => shared.includes(kind));
+  const visible = () => Array.from(main.querySelectorAll('label:not([hidden]) [role=switch]'),
+    input => input.dataset.kind);
+  show({...user, passwordSync: false});
+  assert.deepEqual(visible(), ['passwords', ...desktopOrder]);
+  show(user);
+  assert.deepEqual(visible(), desktopOrder);
+});
+
 test('开启时只接受当前账号的确认点击，取消和换号都不授权，退出后迟到结果不能重绘', async t => {
   const gate = Promise.withResolvers(), requests = [];
   const {show, main, controller} = switchesFixture(t, (op, input) => {
@@ -230,13 +268,13 @@ test('开启时只接受当前账号的确认点击，取消和换号都不授�
   });
   const user = {id: 'A', email: 'a@example.test', sync: {epoch: 'epoch-a', enabled: []}};
   show(user);
-  const toggle = main.querySelector('input');
+  const toggle = main.querySelector('[data-kind="bookmark_tree"]');
   const dialog = main.querySelector('dialog');
   // JSDOM 不提供原生模态层，模拟开关状态。真正的瞬时手势另在模拟器上验证。
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
   const [cancel, accept] = dialog.querySelectorAll('button');
-  assert.equal(main.querySelectorAll('[role=switch]').length, 5);
+  assert.equal(main.querySelectorAll('label:not([hidden]) [role=switch]').length, 5);
   toggle.click();
   assert.equal(dialog.open, true);
   assert.ok(dialog.textContent.includes(user.email));
@@ -264,19 +302,16 @@ test('开启时只接受当前账号的确认点击，取消和换号都不授�
   assert.equal(main.querySelector('section'), null);
 });
 
-test('关闭分类等待原生保存回执，刷新不提前确认，全部关闭后禁用立即同步', async t => {
+test('关闭最后一项等待原生保存回执，刷新不提前确认，也不额外请求同步', async t => {
   const gate = Promise.withResolvers();
   const user = {id: 'A', sync: {epoch: 'epoch-a', enabled: ['addresses']}};
   const actions = [];
   const {show, main} = switchesFixture(t, (op, input) => {
     actions.push([op, input.collection, input.enabled]);
-    return op === 'syncNow' ? Promise.resolve(user.sync) : gate.promise;
+    return gate.promise;
   });
   show(user);
   const toggle = main.querySelector('[data-kind="addresses"]');
-  const now = main.querySelector('section > div > button');
-  now.click();
-  await setImmediate();
   toggle.click();
   // 定时会话核验可能已经读到内存中的新值，需等待这次保存完成才能向用户回显。
   const off = {...user.sync, enabled: []};
@@ -287,6 +322,68 @@ test('关闭分类等待原生保存回执，刷新不提前确认，全部关�
   await setImmediate();
   assert.equal(toggle.checked, false);
   assert.equal(toggle.disabled, false);
-  assert.equal(now.disabled, true);
-  assert.deepEqual(actions, [['syncNow', undefined, undefined], ['syncKind', 'addresses', false]]);
+  assert.equal(main.querySelector('header span').textContent, '未开启');
+  assert.equal(main.querySelector('section > div'), null);
+  assert.deepEqual(actions, [['syncKind', 'addresses', false]]);
+});
+
+test('保存开关失败时保留原选择并在原说明处提示，重试成功后恢复说明', async t => {
+  // 区分用户操作失败和后台任务延迟，后者不需要用户干预。
+  const sync = {epoch: 'epoch-a', enabled: ['settings'], status: 'deferred'};
+  let attempts = 0;
+  const {show, main} = switchesFixture(t, async () => {
+    if (++attempts === 1) throw Error('unavailable');
+    return {...sync, enabled: []};
+  });
+  show({id: 'A', sync});
+  const toggle = main.querySelector('[data-kind="settings"]');
+  const hint = main.querySelector('.meta');
+  const description = hint.textContent;
+  toggle.click();
+  await setImmediate();
+  assert.equal(toggle.checked, true);
+  assert.equal(toggle.disabled, false);
+  assert.match(hint.textContent, /未能保存同步设置/);
+  toggle.click();
+  await setImmediate();
+  assert.equal(toggle.checked, false);
+  assert.equal(hint.textContent, description);
+  assert.equal(attempts, 2);
+});
+
+// 密码库授权必须独立确认，不能因五类资料默认开启而开始读写，失败后保留原选择。
+test('密码同步只经原生授权，并与普通集合的开关隔离', async t => {
+  const requests = [];
+  let fail = true;
+  const {show, main} = switchesFixture(t, async (action, input) => {
+    requests.push([action, {...input}]);
+    if (fail) throw Error('locked');
+    return input.enabled;
+  });
+  const enabled = ['addresses', 'settings', 'history_tabs', 'reading_list', 'bookmark_tree'];
+  show({id: 'A', email: 'test@example.test', passwordSync: false, sync: {epoch: 'e', enabled}});
+  const control = main.querySelector('[data-kind=passwords]');
+  const dialog = main.querySelector('dialog');
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const accept = dialog.querySelector('.primary');
+  assert.equal(main.querySelectorAll('input:checked').length, 5);
+  assert.equal(control.checked, false);
+  control.click();
+  assert.equal(requests.length, 0);
+  assert.match(dialog.textContent, /端到端加密/);
+  accept.click();
+  await setImmediate();
+  assert.equal(control.checked, false);
+  assert.match(main.querySelector('.meta').textContent, /重新登录/);
+  fail = false;
+  control.click();
+  accept.click();
+  await setImmediate();
+  assert.equal(control.checked, true);
+  assert.deepEqual(requests[1], ['passwordSync', {account: 'A', epoch: 'e', enabled: true}]);
+  control.click();
+  await setImmediate();
+  assert.deepEqual(requests[2], ['passwordSync', {account: 'A', epoch: 'e', enabled: false}]);
+  assert.equal(main.querySelectorAll('input:checked').length, 5);
 });

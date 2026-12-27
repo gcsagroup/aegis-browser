@@ -497,6 +497,11 @@ def build(name, evidence, *, mac_upstream=False):
                          '--root', src / 'third_party/aegis_libtorrent'],
                         src, evidence / 'torrent-dependencies.log', src, minimum)
                 if name == 'android':
+                    # 与 APK 构建共用固定架构和已锁定版本的原生库，GN 只消费本轮输出。
+                    vault = out / 'aegis-link-vault'
+                    os.environ['AEGIS_LINK_ANDROID_VAULT_DIR'] = str(vault)
+                    run([sys.executable, '-B', BROWSER / 'scripts/build-android-vault.py', 'arm64', vault],
+                        src, evidence / 'android-vault.log', src, minimum)
                     run(['/bin/bash', BROWSER / 'scripts/build-android-torrent.sh', out],
                         src, evidence / 'android-torrent.log', src, minimum)
                     run(['/bin/bash', BROWSER / 'scripts/build-android-access-core.sh', src, out],

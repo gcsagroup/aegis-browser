@@ -1892,9 +1892,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择，可逐项调整或立即同步已开启的类别。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
-            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category has a switch. Sync now runs the enabled categories. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
-            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇，可逐項調整或立即同步已開啟的類別。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
+            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择。可逐项开关，已开启的类别由后台自动同步和重试。自动同步不含带查询参数或片段的历史及阅读链接。可单独开启密码同步，使用端到端加密同步此后确认保存的网站密码。暂不支持桌面应用、扩展和主题。",
+            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category has a switch. The browser syncs enabled categories in the background and retries automatically. Auto-sync excludes history and reading URLs with queries or fragments. Password sync requires separate consent and uses end-to-end encryption for passwords you confirm saving afterwards. Desktop apps, extensions and themes are unavailable.",
+            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇。可逐項開關，已開啟的類別由背景自動同步和重試。自動同步不含帶查詢參數或片段的歷史及閱讀連結。可另行開啟密碼同步，以端對端加密同步之後確認儲存的網站密碼。尚未支援桌面應用程式、擴充功能和佈景主題。"
           },
           "source": [
             "apps/browser/release-feature-contract.json",
@@ -1909,6 +1909,8 @@
             "apps/browser/patches-android/0531-android-link-default-sync-and-title.patch",
             "apps/browser/patches-android/0532-android-link-account-layout.patch",
             "apps/browser/patches-android/0533-android-link-automatic-only.patch",
+            "apps/browser/patches-android/0534-android-link-sync-switches-only.patch",
+            "apps/browser/patches-android/0535-android-link-password-vault.patch",
             "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",
@@ -3116,9 +3118,9 @@
         "Android": {
           "status": "partial",
           "reason": {
-            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择，可逐项调整或立即同步已开启的类别。自动同步不含带查询参数或片段的历史及阅读链接。未接入桌面应用、扩展、主题与独立密码库。",
-            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category has a switch. Sync now runs the enabled categories. Auto-sync excludes history and reading URLs with queries or fragments. Desktop apps, extensions, themes and the separate password vault are not integrated.",
-            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇，可逐項調整或立即同步已開啟的類別。自動同步不含帶查詢參數或片段的歷史及閱讀連結。尚未接入桌面應用程式、擴充功能、佈景主題與獨立密碼庫。"
+            "zh-CN": "从浏览器首次登录 Aegis Link 时，默认开启书签树、历史、阅读清单、普通自动填充地址和“请勿跟踪”的双向加密同步。再次登录保留该账号的选择。可逐项开关，已开启的类别由后台自动同步和重试。自动同步不含带查询参数或片段的历史及阅读链接。可单独开启密码同步，使用端到端加密同步此后确认保存的网站密码。暂不支持桌面应用、扩展和主题。",
+            "en": "First sign-in through the browser enables encrypted two-way sync for bookmark folders, history, reading list, local autofill addresses and Do Not Track. Subsequent sign-ins retain previous choices for each account. Each category has a switch. The browser syncs enabled categories in the background and retries automatically. Auto-sync excludes history and reading URLs with queries or fragments. Password sync requires separate consent and uses end-to-end encryption for passwords you confirm saving afterwards. Desktop apps, extensions and themes are unavailable.",
+            "zh-TW": "從瀏覽器首次登入 Aegis Link 時，預設開啟書籤樹、歷史、閱讀清單、一般自動填入地址和「不要追蹤」的雙向加密同步。再次登入保留該帳號的選擇。可逐項開關，已開啟的類別由背景自動同步和重試。自動同步不含帶查詢參數或片段的歷史及閱讀連結。可另行開啟密碼同步，以端對端加密同步之後確認儲存的網站密碼。尚未支援桌面應用程式、擴充功能和佈景主題。"
           },
           "source": [
             "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
@@ -3136,6 +3138,8 @@
             "apps/browser/patches-android/0531-android-link-default-sync-and-title.patch",
             "apps/browser/patches-android/0532-android-link-account-layout.patch",
             "apps/browser/patches-android/0533-android-link-automatic-only.patch",
+            "apps/browser/patches-android/0534-android-link-sync-switches-only.patch",
+            "apps/browser/patches-android/0535-android-link-password-vault.patch",
             "apps/browser/tests/enhancements/android-link-auto.test.mjs"
           ],
           "validation": "emulator",

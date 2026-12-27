@@ -7,6 +7,12 @@ SRC="$CHROMIUM_ROOT/src"
 OUT="${OUT_DIR:-$SRC/out/AegisAndroid}"
 ARGS_FILE="$ROOT_DIR/args/aegis-android.gn"
 
+# 标准 APK 与 AAB 都是 arm64。只在验证过的输出目录构建，避免沿用外部或其他架构的旧库。
+build_android_vault() {
+  export AEGIS_LINK_ANDROID_VAULT_DIR="$OUT/aegis-link-vault"
+  python3 -B "$ROOT_DIR/scripts/build-android-vault.py" arm64 "$AEGIS_LINK_ANDROID_VAULT_DIR"
+}
+
 bundle_profile=""
 if [[ "$#" -ne 0 ]]; then
   if [[ "$#" != 2 || "$1" != --app-bundle || ! "$2" =~ ^(alpha|beta|release)$ ]]; then
@@ -115,6 +121,7 @@ if [[ -n "$bundle_profile" ]]; then
     bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
   fi
   bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
+  build_android_vault
   configure_delivery_ccache
   gn gen "$OUT" --args="$args" --fail-on-unused-args
   autoninja -C "$OUT" chrome_public_bundle
@@ -135,10 +142,9 @@ ensure_depot_tools_on_path
 cd "$SRC"
 bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
 bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
-if [[ ! -f "$OUT/build.ninja" ]]; then
-  echo "Generating $OUT with aegis-android.gn…"
-  gn gen "$OUT" --args="$(cat "$ARGS_FILE")" --fail-on-unused-args
-fi
+build_android_vault
+# 门户与开发证书来自环境变量，args.gn 文本相同也需更新依赖图。
+gn gen "$OUT" --args="$(cat "$ARGS_FILE")" --fail-on-unused-args
 
 echo "Building chrome_public_apk at $OUT…"
 autoninja -C "$OUT" chrome_public_apk

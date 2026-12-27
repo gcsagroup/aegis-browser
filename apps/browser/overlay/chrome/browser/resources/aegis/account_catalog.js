@@ -53,9 +53,13 @@ export function activeAccount() {
 export async function bindAccount(user) {
   // Windows 本机中继仅复用此账号已存在的选择和本地基线，避免升级后重开已关闭项。
   // 新资料一律按实际站点隔离。旧标识只由原生开发构建提供，不用于发请求。
-  if (user.previousSyncOrigin && localStorage.getItem(selectionKey(user)) === null) {
-    const prior = {...user, profileOrigin: user.previousSyncOrigin};
-    if (localStorage.getItem(selectionKey(prior)) !== null) user = prior;
+  if (localStorage.getItem(selectionKey(user)) === null) {
+    for (const profileOrigin of user.previousSyncOrigins ?? []) {
+      const prior = { ...user, profileOrigin };
+      if (localStorage.getItem(selectionKey(prior)) === null) continue;
+      user = prior;
+      break;
+    }
   }
   const active = activeAccount();
   if (active?.account === identity(user))

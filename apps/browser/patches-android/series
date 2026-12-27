@@ -532,3 +532,7 @@
 0531-android-link-default-sync-and-title.patch
 0532-android-link-account-layout.patch
 0533-android-link-automatic-only.patch
+0534-android-link-sync-switches-only.patch
+0535-android-link-password-vault.patch
+0536-android-link-sync-order.patch
+0537-android-profile-password-store.patch

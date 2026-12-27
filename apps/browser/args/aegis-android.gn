@@ -34,12 +34,16 @@ chrome_public_manifest_package = "com.gcsa.aegis"
 android_channel = "dev"
 aegis_android_access_product_channel = "debug"
 
+# Android 密码库复用 Rust 桥。各 ABI 的静态库由 build-android-vault.py 离线生成。
+aegis_link_android_vault_dir = getenv("AEGIS_LINK_ANDROID_VAULT_DIR")
+
 # 正式门户优先。安卓开发包在生成构建图时注入局域网来源，不把个人网卡地址写入仓库。
 if (getenv("AEGIS_LINK_PRODUCTION_PORTAL") != "") {
   aegis_link_environment = "production"
   aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")
 } else {
   # Windows 和 Android 连接同一开发门户。旧变量只用于已有的独立编译机。
+  aegis_link_dev_certificate = getenv("AEGIS_LINK_DEV_CERTIFICATE")
   aegis_link_portal = getenv("AEGIS_LINK_DEV_PORTAL")
   if (aegis_link_portal == "") {
     aegis_link_portal = getenv("AEGIS_LINK_ANDROID_DEV_PORTAL")

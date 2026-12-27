@@ -172,15 +172,24 @@ test("首次默认同步八类，历史关闭后保留选择，损坏配置不�
   assert.deepEqual(syncKinds(recovered), ["history_tabs"]);
 });
 
-test("本机开发中继迁移五个集合，沿用选择和原像，云端只写局域网来源", async (t) => {
+// 12 月初的云端资料可能早于本机最后一次登录，迁移不能假设两者来自同一版开发门户。
+const previousSyncOrigins = [
+  "http://192.168.1.10:5276", "http://localhost:5276", "http://localhost:5176",
+];
+for (const previousSyncOrigin of previousSyncOrigins) {
+  test(`本机开发中继迁移五个集合，保留开关和本机基线（${previousSyncOrigin}）`, async (t) => {
+    await checkDevelopmentMigration(t, previousSyncOrigin);
+  });
+}
+
+async function checkDevelopmentMigration(t, previousSyncOrigin) {
   // 旧标识只参与已认证数据的本地迁移，关闭项不能因登录地址改变而恢复。
   mockStorage(t);
-  const previousSyncOrigin = "http://localhost:5276";
-  const origin = "http://192.168.1.10:5276";
+  const origin = "https://192.168.1.10:5276";
   const id = "development";
-  const original = await bindAccount({origin: previousSyncOrigin, id});
+  const original = await bindAccount({origin: previousSyncOrigins[0], id});
   toggleKind(original, "apps", false);
-  const current = await bindAccount({origin, id, previousSyncOrigin});
+  const current = await bindAccount({origin, id, previousSyncOrigins});
   assert.equal(current.epoch, original.epoch);
   assert.equal(syncKinds(current).includes("apps"), false);
   const master = await newKey();
@@ -191,8 +200,8 @@ test("本机开发中继迁移五个集合，沿用选择和原像，云端只�
   };
   for (const [kind, value] of Object.entries(collections)) {
     const binding = site => JSON.stringify(["aegis-link-v1", site, id, kind]);
-    const old = binding(previousSyncOrigin);
-    let envelope = await seal(value, master, old), version = 7;
+    const old = binding(original.origin);
+    let envelope = await seal(value, master, binding(previousSyncOrigin)), version = 7;
     const store = {
       read(key) {
         assert.equal(key, old);
@@ -212,7 +221,7 @@ test("本机开发中继迁移五个集合，沿用选择和原像，云端只�
       return {version: ++version};
     }
     // 未明确配置迁移时，另一来源的信封即使账号相同也必须拒绝。
-    await assert.rejects(synchronize(call, {...current, previousSyncOrigin: undefined}, kind, master, store), /invalid/);
+    await assert.rejects(synchronize(call, {...current, previousSyncOrigins: undefined}, kind, master, store), /invalid/);
     assert.equal(version, 7);
     await synchronize(call, current, kind, master, store);
     assert.deepEqual((await unseal(envelope, master, binding(origin))).value, value);
@@ -222,20 +231,37 @@ test("本机开发中继迁移五个集合，沿用选择和原像，云端只�
     await assert.rejects(synchronize(call, current, kind, master, store), /invalid/);
     assert.equal(version, 8);
   }
+}
+
+test("开发版先沿用旧 5176 选择，已有局域网选择时不回退", async (t) => {
+  // 旧账号单独关闭的历史记录不能因端口更换被打开。
+  mockStorage(t);
+  const id = "development";
+  const origin = "https://192.168.1.10:5276";
+  const original = await bindAccount({ origin: previousSyncOrigins[2], id });
+  toggleKind(original, "history_tabs", false);
+  const upgraded = await bindAccount({ origin, id, previousSyncOrigins });
+  assert.equal(upgraded.epoch, original.epoch);
+  assert.equal(syncKinds(upgraded).includes("history_tabs"), false);
+  const current = await bindAccount({ origin, id });
+  toggleKind(current, "addresses", false);
+  const again = await bindAccount({ origin, id, previousSyncOrigins });
+  assert.equal(again.epoch, current.epoch);
+  assert.equal(syncKinds(again).includes("addresses"), false);
 });
 
 // 旧账号的私有值与当前账号不同，迁移只允许改写当前云端副本的来源，不能上传旧账号偏好。
 test("局域网升级保留私有设置，并让安卓能读取原云端设置", async (t) => {
   mockStorage(t);
   const user = await bindAccount({
-    origin: "http://192.168.1.10:5276",
-    previousSyncOrigin: "http://localhost:5276",
+    origin: "https://192.168.1.10:5276",
+    previousSyncOrigins,
     id: "development",
   });
   const master = await newKey();
   const cloud = { enable_do_not_track: true };
   const binding = (site) => JSON.stringify(["aegis-link-v1", site, user.id, "settings"]);
-  const envelope = await seal(cloud, master, binding(user.previousSyncOrigin));
+  const envelope = await seal(cloud, master, binding(previousSyncOrigins[2]));
   let change;
   async function call(action, input) {
     if (action === "profile") {

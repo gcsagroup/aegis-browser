@@ -21,14 +21,22 @@ class PortalBuildTest(unittest.TestCase):
     def test_local_relay(self):
         # LAN 例外只允许规范私有 IPv4 和固定中继端口，不能带入发行环境。
         for ip in ("10.2.3.4", "172.16.1.2", "172.31.2.3", "192.168.1.4"):
-            address = f"http://{ip}:5276"
+            address = f"https://{ip}:5276"
             self.assertEqual(module.portal_origin("development", address), address)
             with self.assertRaises(ValueError):
                 module.portal_origin("production", address)
-        for invalid in ("http://172.32.1.1:5276", "http://192.168.1.4", "http://010.0.0.1:5276",
+        for invalid in ("http://192.168.1.4:5276", "https://172.32.1.1:5276", "http://192.168.1.4", "http://010.0.0.1:5276",
                         "http://192.168.1.4:80", "http://169.254.1.1:5276", "http://10.1.1.1:5276/a"):
             with self.assertRaises(ValueError):
                 module.portal_origin("development", invalid)
+
+    def test_leaf_scope(self):
+        # 签发给开发站的公开证书不可进入正式包、回环服务或普通 HTTP 门户。
+        for env, url in (("production", "https://example.com"),
+                         ("development", "https://localhost:15276"),
+                         ("development", "http://192.168.1.4:5276")):
+            with self.assertRaises(ValueError):
+                module.dev_leaf(env, url, Path("site.der"))
 
     def test_distributable_packages(self):
         for environment in ("testing", "production"):

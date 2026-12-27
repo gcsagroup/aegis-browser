@@ -28,9 +28,9 @@ def reject(env, address):
         return
     raise AssertionError((env, address))
 for ip in ("10.0.1.5", "172.16.1.3", "172.31.0.8", "192.168.50.12"):
-    url = "http://" + ip + ":5276"
+    url = "https://" + ip + ":5276"
     assert origin("development", url) == url
-for bad in ("", "http://localhost:5276", "http://127.0.0.1", "http://169.254.1.1",
+for bad in ("", "http://192.168.1.20:5276", "https://192.168.1.20:8080", "http://localhost:5276", "http://127.0.0.1", "http://169.254.1.1",
             "http://172.32.1.1", "https://portal.example", "http://192.168.1.4:0",
             "http://192.168.1.4:65536", "http://192.168.1.4/path", "http://10.1",
             "http://user@192.168.1.4", "http://010.0.0.1", "http://10.0.0.1#x"):
@@ -47,7 +47,7 @@ for env in ("testing", "production"):
   try {
     for (const env of ['development', 'testing', 'production']) {
       const dev = env === 'development';
-      const url = dev ? 'http://192.168.1.20:5276' : 'https://dev.example';
+      const url = dev ? 'https://192.168.1.20:5276' : 'https://dev.example';
       const output = join(dir, 'link_portal_origin.h');
       execFileSync(process.env.PYTHON || 'python3',
           ['-B', '-', '--environment', env, '--portal', url, '--output', output], {input: source});
@@ -89,15 +89,18 @@ test('局域网登录只识别原生发起的那一次导航，威胁情报和�
 test('模拟器入口拒绝非本机、错误 Host、跨站、重复来源和缺少来源的写入', () => {
   const ip = '192.168.50.12';
   const host = ip + ':5276';
-  const origin = 'http://' + host;
+  const origin = 'https://' + host;
   const req = {
-    socket: {remoteAddress: ip}, method: 'GET', url: '/api/v1/auth/session',
+    socket: {remoteAddress: ip, encrypted: true}, method: 'GET', url: '/api/v1/auth/session',
     headers: {host}, headersDistinct: {host: [host]},
   };
   const write = {...req, method: 'POST'};
   const check = (r, origins) => acceptsPortalRequest(
       {...r, headersDistinct: {...r.headersDistinct, origin: origins}}, ip);
   assert.ok(check(req, []));
+  // TCP 上的明文和混用 HTTP 来源均不得转交给密码库后端。
+  assert.equal(check({...req, socket: {remoteAddress: ip}}, []), false);
+  assert.equal(check(write, ['http://' + host]), false);
   assert.ok(check(write, [origin]));
   for (const origins of [[], [origin, origin], ['null'], ['http://other.invalid']]) {
     assert.equal(check(write, origins), false);

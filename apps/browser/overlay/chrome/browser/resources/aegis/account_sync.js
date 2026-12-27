@@ -23,11 +23,18 @@ async function openCollection(user, kind, envelope, master, requestLegacy) {
   try {
     return await unseal(envelope, master, bindingFor(user, kind), requestLegacy);
   } catch (error) {
-    if (!user.previousSyncOrigin || error.message !== "invalid") throw error;
-    const previous = bindingFor(user, kind, user.previousSyncOrigin);
-    const saved = await unseal(envelope, master, previous);
-    // 复用旧版迁移流程，以刚读到的版本条件写回，防止覆盖其他设备的更新。
-    return { ...saved, legacy: true, previousOrigin: true };
+    if (error.message !== "invalid") throw error;
+    // 本机基线和云端数据可能来自不同版本。每个集合只认原生列出的历史站点，
+    // 已认证但内容损坏、需要旧口令等错误不能触发迁移。
+    for (const origin of user.previousSyncOrigins ?? []) {
+      try {
+        const saved = await unseal(envelope, master, bindingFor(user, kind, origin));
+        return { ...saved, legacy: true, previousOrigin: true };
+      } catch (previousError) {
+        if (previousError.message !== "invalid") throw previousError;
+      }
+    }
+    throw error;
   }
 }
 // 兼容旧版信封，仅提取 visits。缺失或损坏时不能当作空历史执行删除。
@@ -152,7 +159,7 @@ export async function synchronize(
       return;
     }
     const left = part.value;
-    const revisionKey = "revision:" + binding;
+    const revisionKey = "revision:" + localBinding;
     const revision = user.migrating
       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
       : null;

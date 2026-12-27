@@ -182,16 +182,16 @@ class WindowsBrowserTests(unittest.TestCase):
     def test_lan_portal(self):
         # 开发脚本与安卓共用同一地址，禁止 GN 注入和隐式回退。
         field = b'aegis_link_portal = ""'
-        with patch.dict(os.environ, {"AEGIS_LINK_DEV_PORTAL": "http://192.168.1.4:5276",
-                                     "AEGIS_LINK_ANDROID_DEV_PORTAL": "http://10.0.1.2:5276"}):
+        with patch.dict(os.environ, {"AEGIS_LINK_DEV_PORTAL": "https://192.168.1.4:5276",
+                                     "AEGIS_LINK_ANDROID_DEV_PORTAL": "https://10.0.1.2:5276"}):
             self.assertEqual(launcher.development_portal(field),
-                             b'aegis_link_portal = "http://192.168.1.4:5276"')
-        for bad in ("", "http://localhost:5276", 'http://192.168.1.2:5276"\n$root'):
+                             b'aegis_link_portal = "https://192.168.1.4:5276"')
+        for bad in ("", "http://192.168.1.4:5276", "http://localhost:5276", 'http://192.168.1.2:5276"\n$root'):
             with patch.object(launcher.os, "environ", {"AEGIS_LINK_DEV_PORTAL": bad}):
                 with self.assertRaises(ValueError):
                     launcher.development_portal(field)
 
-    @patch.dict(os.environ, {"AEGIS_LINK_DEV_PORTAL": "http://192.168.1.4:5276"})
+    @patch.dict(os.environ, {"AEGIS_LINK_DEV_PORTAL": "https://192.168.1.4:5276"})
     @unittest.skipUnless(os.name == "nt", "密码库打包限定本机 Windows 路径")
     def test_vault_package_is_opt_in_and_never_launches(self):
         # 真实执行同步，复用已存在的开发输出时必须能往返切换，且不能误开用户的资料。
@@ -214,12 +214,15 @@ class WindowsBrowserTests(unittest.TestCase):
         out = self.src / "out/AegisRelease"
         args = out / "args.gn"
         development = args.read_bytes()
+        # 常规开发包与验收包均包含密码库，二者必须使用各自独立的 HTTPS 来源。
+        self.assertIn(root.as_posix().encode(), development)
+        self.assertIn(b"https://192.168.1.4:5276", development)
         # 不接受残缺的离线输入，完整输入也只能走原生打包器的摘要检查。
         cache = self.project / ".artifacts/browser-preview/AegisLink"
         cache.mkdir(parents=True)
         (cache / "LICENSE").touch()
         with self.assertRaisesRegex(ValueError, "缓存不完整"):
-            launcher.vault_args(self.project, development.replace(b'http://192.168.1.4:5276', b''))
+            launcher.vault_args(self.project, development.replace(b'https://192.168.1.4:5276', b''))
         (cache / "xray.exe").touch()
         launcher.synchronize(self.project, self.src, self.cache, self.state, False, True)
         self.assertIn(cache.as_posix().encode(), args.read_bytes())
@@ -349,7 +352,7 @@ class Tool {
         trace = self.root / "trace"
         # 入口测试不依赖开发机是否恰好运行着中继，也不探测测试机网卡。
         env = dict(os.environ, AEGIS_TEST_TRACE=str(trace), LOCALAPPDATA=str(self.root),
-                   AEGIS_LINK_DEV_PORTAL="http://192.168.1.4:5276",
+                   AEGIS_LINK_DEV_PORTAL="https://192.168.1.4:5276",
                    CHROMIUM_ROOT="", PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
         command = command_argv([
             tool("powershell.exe", env), "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(entry),

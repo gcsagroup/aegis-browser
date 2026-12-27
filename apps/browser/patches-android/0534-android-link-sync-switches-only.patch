@@ -1,0 +1,272 @@
+From 7d9562ba14c8b861dbd9bbb25ad74f37020ccecf Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sun, 27 Dec 2026 10:45:16 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=89=E5=8D=93=E8=B4=A6=E5=8F=B7=E9=A1=B5?=
+ =?UTF-8?q?=E5=8F=AA=E7=AE=A1=E7=90=86=E5=90=8C=E6=AD=A5=E5=BC=80=E5=85=B3?=
+ =?UTF-8?q?=EF=BC=8C=E5=90=8E=E5=8F=B0=E8=87=AA=E5=8A=A8=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=E5=B9=B6=E9=87=8D=E8=AF=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/account_switches.js       | 46 ++++++-------------
+ chrome/browser/resources/aegis/aegis.css      | 40 +++-------------
+ .../ui/webui/aegis/link_account_handler.cc    | 33 ++++++-------
+ 3 files changed, 35 insertions(+), 84 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
+index 576ae6d8521a26bde4a84ddfbe24d9422518c877..acf85f2333dacce349ed957efd91ba6fbb1cb088 100644
+--- a/chrome/browser/resources/aegis/account_switches.js
++++ b/chrome/browser/resources/aegis/account_switches.js
+@@ -1,4 +1,5 @@
+-// 自动同步选择由原生 Profile 保存。页面不从邮箱或本机存储推断授权。
++// 账号页只管理原生 Profile 保存的同步选择，任务调度和重试由后台负责。
++// 返回的渲染函数只接受已核验的会话，传入空值时撤下开关并作废旧回执。
+ export function syncSwitches(root, signal, call, lang, recheck) {
+   const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+   const panel = document.createElement("section");
+@@ -16,6 +17,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+   const count = add(header, "span");
+   const hint = add(panel, "p");
+   hint.className = "meta";
++  hint.setAttribute("aria-live", "polite");
+   const options = new Map();
+   // 图形只作装饰，读屏名称来自对应的文字标签。路径为内置常量，不解析门户传入的 HTML。
+   const paths = {
+@@ -49,17 +51,10 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     input.onchange = () => change(kind, input.checked);
+     options.set(kind, input);
+   }
+-  const footer = add(panel, "div");
+-  const status = add(footer, "span");
+-  status.setAttribute("role", "status");
+-  const now = add(footer, "button", t("立即同步", "Sync now", "立即同步"));
+-  now.type = "button";
+-  now.onclick = () => request("syncNow");
+-  let user, timer, revision = 0, pending = false;
++  let user, revision = 0, pending = false;
+   const usable = () => !signal.aborted && !document.hidden && user?.sync?.epoch;
+ 
+   function show(state) {
+-    clearTimeout(timer);
+     user.sync = state;
+     for (const [kind, input] of options) {
+       input.checked = state.enabled.includes(kind);
+@@ -69,25 +64,21 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     count.textContent = selected
+       ? t("已开启 " + selected + " 项", selected + " of " + labels.length + " on", "已開啟 " + selected + " 項")
+       : t("未开启", "Off", "未開啟");
+-    const running = state.status === "running";
+-    now.disabled = pending || running || !selected;
+-    status.textContent = !selected ? t("选择项目后自动同步", "Choose items to start syncing", "選擇項目後自動同步")
+-      : running ? t("正在同步…", "Syncing…", "正在同步…")
+-      : state.status === "deferred" ? t("部分资料未同步，将自动重试", "Some data is pending. Will retry.", "部分資料未同步，將自動重試")
+-      : state.status === "done" ? t("已同步", "Synced", "已同步")
+-      : t("自动同步已开启", "Auto-sync is on", "自動同步已開啟");
+-    if (running && usable()) timer = setTimeout(() => request("syncState"), 2000);
++    const description = state.firstLink
++      ? t("合并本机与账号资料，加密同步后续更改。", "Merge device and account data, then sync changes with encryption.", "合併本機與帳號資料，加密同步後續變更。")
++      : t("仅同步已关联和新增的资料。", "Only linked and new items sync.", "僅同步已關聯和新增的資料。");
++    if (hint.textContent !== description) hint.textContent = description;
+   }
+ 
+   // 开关操作必须在原始点击手势中发送。序号防止刷新、换号或关闭后的旧响应重绘。
+-  async function request(action, payload = {}) {
++  async function saveChoice(collection, enabled) {
+     if (!usable() || pending) return;
+     const token = ++revision;
+     const epoch = user.sync.epoch;
+-    pending = action !== "syncState";
++    pending = true;
+     show(user.sync);
+     try {
+-      const result = await call(action, {account: user.id, epoch, ...payload});
++      const result = await call("syncKind", {account: user.id, epoch, collection, enabled});
+       if (!usable() || token !== revision) return;
+       pending = false;
+       if (result.epoch !== epoch) return recheck();
+@@ -97,7 +88,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+       pending = false;
+       if (error === "signin") return recheck();
+       show(user.sync);
+-      status.textContent = t("操作未完成，请重试", "Could not complete. Retry.", "操作未完成，請重試");
++      hint.textContent = t("未能保存同步设置，请重试。", "Could not save sync settings. Try again.", "無法儲存同步設定，請重試。");
+     }
+   }
+ 
+@@ -120,7 +111,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+ 
+   function change(kind, enabled) {
+     if (!usable() || pending) return;
+-    if (!enabled) return request("syncKind", {collection: kind, enabled});
++    if (!enabled) return saveChoice(kind, enabled);
+     show(user.sync);
+     const epoch = user.sync.epoch;
+     heading.textContent = t("开启自动同步", "Enable auto-sync", "開啟自動同步") +
+@@ -132,19 +123,15 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     accept.onclick = () => {
+       if (!consent.open || !usable() || user.sync.epoch !== epoch) return;
+       consent.close();
+-      void request("syncKind", {collection: kind, enabled});
++      void saveChoice(kind, enabled);
+     };
+     consent.showModal();
+   }
+ 
+-  signal.addEventListener("abort", () => {
+-    clearTimeout(timer);
+-    panel.remove();
+-  }, {once: true});
++  signal.addEventListener("abort", () => panel.remove(), {once: true});
+   return next => {
+     if (next?.sync?.epoch && user?.sync?.epoch === next.sync.epoch && pending) return;
+     ++revision;
+-    clearTimeout(timer);
+     pending = false;
+     if (user?.sync?.epoch !== next?.sync?.epoch || user?.id !== next?.id) {
+       if (consent.open) consent.close();
+@@ -154,9 +141,6 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     user = next;
+     panel.hidden = !user?.sync?.epoch;
+     if (panel.hidden) return;
+-    hint.textContent = user.sync.firstLink
+-      ? t("合并本机与账号资料，加密同步后续更改。", "Merge device and account data, then sync changes with encryption.", "合併本機與帳號資料，加密同步後續變更。")
+-      : t("仅同步已关联和新增的资料。", "Only linked and new items sync.", "僅同步已關聯和新增的資料。");
+     show(user.sync);
+   };
+ }
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 04b515b1a160dd7de5047c742ae652004a72f45f..eea05e010ffa3b6cfb9deb416f05e5969bae163a 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -868,7 +868,6 @@ body.mobile-settings-shell {
+   --muted: light-dark(#52647c, #acbed3);
+   --accent: light-dark(#155ec7, #99c3ff);
+   --sheet: light-dark(#fff, #1b2636);
+-  --tint: light-dark(#e9f2ff, #263f61);
+   max-width: 640px;
+   padding: 16px;
+   min-height: 100dvh;
+@@ -985,15 +984,19 @@ body.mobile-settings-shell {
+ }
+ 
+ /* 关联范围、开关和状态是同一个区块。整行触发开关，状态始终以原生返回值为准。 */
+-.account-quota .link-sync { margin-top: 14px; }
++/* 最后一项开关自带触控留白，卡片底部无需再为操作栏留出空间。 */
++.mobile-settings[data-detail='account'] #account-quota-settings .link-sync {
++  margin-top: 14px;
++  padding-bottom: 6px;
++}
+ 
+-.link-sync > :is(header, label, div) {
++.link-sync > :is(header, label) {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+ }
+ 
+-.link-sync > :is(header, div) {
++.link-sync > header {
+   flex-wrap: wrap;
+   justify-content: space-between;
+   gap: 6px;
+@@ -1081,35 +1084,6 @@ body.mobile-settings-shell {
+ 
+ .link-sync input[role='switch']:disabled { opacity: .64; }
+ 
+-.link-sync > div {
+-  border-top: 1px solid var(--line);
+-  margin-top: 6px;
+-  padding-top: 12px;
+-}
+-
+-.link-sync > div span {
+-  flex: 1 1 8rem;
+-  color: var(--muted);
+-  font-size: .88rem;
+-}
+-
+-.mobile-settings .link-sync > div button {
+-  width: auto;
+-  margin: 0;
+-  padding-inline: 18px;
+-  border-radius: 24px;
+-  border: 0;
+-  font-weight: 600;
+-  font-size: .94rem;
+-  color: var(--accent);
+-  background: var(--tint);
+-}
+-
+-.mobile-settings .link-sync > div button:disabled {
+-  background: var(--bg);
+-  color: var(--muted);
+-}
+-
+ .link-sync dialog {
+   background: var(--sheet);
+   border-radius: 22px;
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index f317c15fce8faada469003fe2be7c1e17b42ebb5..9a1ac4f54fa1569dfb98133a86c47de7e7e1b1f5 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -478,7 +478,8 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     ResolveJavascriptCallback(callback, state);
+     return;
+   }
+-  if (request_ && action != "syncState" && action != "syncKind" && action != "syncNow") {
++  // 只有本机开关写入可与网络请求并行。调度和重试由后台负责，设置页不主动触发同步。
++  if (request_ && action != "syncKind") {
+     RejectJavascriptCallback(callback, base::Value("busy"));
+     return;
+   }
+@@ -486,34 +487,26 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
+     return;
+   }
+-  if (action == "syncState" || action == "syncKind" || action == "syncNow") {
++  if (action == "syncKind") {
+     if (!CanAccessSync(input) || Field(input, "epoch") != epoch_) {
+       RejectJavascriptCallback(callback, base::Value("signin"));
+       return;
+     }
+-    if (action != "syncState" &&
+-        !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++    if (!contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
+       RejectJavascriptCallback(callback, base::Value("unavailable"));
+       return;
+     }
+-    if (action == "syncKind") {
+-      const auto enabled = input.FindBool("enabled");
+-      if (!enabled.has_value() ||
+-          !aegis::link::SetSyncKind(profile, Field(input, "collection"), *enabled)) {
+-        RejectJavascriptCallback(callback, base::Value("invalid"));
+-        return;
+-      }
+-      // 调度器已立即撤销旧授权。写入任务完成后再更新 UI，避免快速结束进程后
+-      // 从磁盘恢复先前的开关状态。异步等待不阻塞浏览器的 UI 线程。
+-      profile->GetPrefs()->CommitPendingWrite(base::BindOnce(
+-          &LinkAccountHandler::SyncChoiceSaved, weak_.GetWeakPtr(),
+-          callback.GetString(), input.Clone()));
++    const auto enabled = input.FindBool("enabled");
++    if (!enabled.has_value() ||
++        !aegis::link::SetSyncKind(profile, Field(input, "collection"), *enabled)) {
++      RejectJavascriptCallback(callback, base::Value("invalid"));
+       return;
+     }
+-    if (action == "syncNow") {
+-      aegis::link::RequestBackgroundSync(profile);
+-    }
+-    ResolveJavascriptCallback(callback, aegis::link::SyncState(profile));
++    // 调度器已立即撤销旧授权。写入任务完成后再更新 UI，避免快速结束进程后
++    // 从磁盘恢复先前的开关状态。异步等待不阻塞浏览器的 UI 线程。
++    profile->GetPrefs()->CommitPendingWrite(base::BindOnce(
++        &LinkAccountHandler::SyncChoiceSaved, weak_.GetWeakPtr(),
++        callback.GetString(), input.Clone()));
+     return;
+   }
+   if (sync_action) {
+-- 
+2.56.0.windows.4
+

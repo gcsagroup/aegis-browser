@@ -45,7 +45,7 @@ async function fixture(t) {
     blocked = {action, gate};
     return gate.resolve;
   }
-  const session = {id: 'A'};
+  const session = {id: 'A', status: 'deferred'};
   w.sendWithPromise = async (_, action) => {
     if (active) {
       overlaps.push([active, action]);
@@ -62,10 +62,9 @@ async function fixture(t) {
       if (action === 'session') {
         if (!session.id) throw 'signin';
         return {id: session.id, email: session.id, origin: 'https://example.invalid', proxyControls: false,
-          sync: {epoch: session.id, enabled: ['bookmark_tree'], status: 'done'}};
+          sync: {epoch: session.id, enabled: ['bookmark_tree'], status: session.status}};
       }
       if (action === 'subscription') return {plan: 'QA'};
-      if (action === 'syncNow') return {epoch: session.id, enabled: ['bookmark_tree'], status: 'done'};
       if (action === 'logout') return true;
       throw Error('未知操作 ' + action);
     } finally {
@@ -76,21 +75,30 @@ async function fixture(t) {
   await w.init(doc.querySelector('main'), controller.signal);
   const panel = doc.querySelector('.link-sync');
   const identity = doc.getElementById('identity');
-  const now = panel.querySelector('div > button');
   assert.equal(doc.querySelector('.link-manual,select'), null);
+  assert.deepEqual(calls, ['session', 'subscription']);
   calls.length = 0;
-  return {w, doc, session, controller, calls, hold, fire, panel, identity, now};
+  return {w, doc, session, controller, calls, hold, fire, panel, identity, timers};
 }
 
-test('立即同步只调度后台任务，账号页无资料比较、读写或密钥请求', async t => {
-  const {now, calls, panel} = await fixture(t);
-  now.click();
-  await setImmediate();
-  assert.deepEqual(calls, ['syncNow']);
-  assert.match(panel.textContent, /Synced/);
+test('后台等待重试、运行和完成时，账号页只显示同步选择，不轮询进度或提供手动入口', async t => {
+  const {session, fire, calls, timers, panel} = await fixture(t);
+  // 开启确认框仍可使用，卡片末尾不留状态行、操作按钮或空分隔栏。
+  assert.equal(panel.querySelector(':scope > div, [role="status"], button:not(dialog button)'), null);
+  assert.equal(panel.querySelectorAll('label:not([hidden]) [role="switch"]').length, 5);
+  assert.equal(panel.querySelector('header span').textContent, '1 of 5 on');
+  const initial = panel.textContent;
+  assert.doesNotMatch(initial, /pending|retry|Sync now/i);
+  for (const status of ['running', 'done', 'idle']) {
+    session.status = status;
+    await fire(60000);
+    assert.equal(panel.textContent, initial);
+    assert.deepEqual([...timers.keys()], [60000]);
+    assert.deepEqual(calls.splice(0), ['session', 'subscription']);
+  }
 });
 
-test('同账号刷新和换号后仅显示当前账号的同步状态', async t => {
+test('同账号刷新和换号后仅显示当前账号的同步选择', async t => {
   const {fire, session, calls, panel, identity} = await fixture(t);
   await fire(60000);
   session.id = 'B';
@@ -233,7 +241,7 @@ test('账号页只展示有效额度，五项开关读取原生选择，刷新�
   assert.equal(el('#quotaRows').hidden, true);
   assert.equal(el('.link-sync header span').textContent, '未开启');
   assert.equal(root.querySelectorAll('.link-sync input:checked').length, 0);
-  assert.equal(el('.link-sync > div button').disabled, true);
+  assert.equal(el('.link-sync > div'), null);
 });
 
 // 从头像和设置共用的详情地址模拟门户不可用和登录请求被拒，不访问外部服务。

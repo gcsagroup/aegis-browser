@@ -1,5 +1,6 @@
 """在 GN 构建时生成原生账号服务配置，网页和用户偏好都不能更改来源。"""
 import argparse
+import base64
 import ipaddress
 import re
 from pathlib import Path
@@ -8,7 +9,7 @@ from urllib.parse import urlsplit
 
 def is_local_relay(address):
     """本机模拟器中继只使用 RFC1918 网卡上的固定开发端口，不接受域名、路径或任意端口。"""
-    match = re.fullmatch(r"http://([0-9.]+):5276", address)
+    match = re.fullmatch(r"https://([0-9.]+):5276", address)
     if not match:
         return False
     try:
@@ -46,16 +47,34 @@ def portal_origin(environment, address):
     return address
 
 
+def dev_leaf(environment, origin, path):
+    """只将开发站的公开 DER 编入开发包，正式构建不允许添加信任。"""
+    if not path:
+        return ""
+    if environment != "development" or not re.fullmatch(r"https://[0-9.]+:5276", origin):
+        raise ValueError("development certificate requires a LAN HTTPS portal")
+    if path.name != "site.der" or path.stat().st_size > 4096:
+        raise ValueError("expected a single public site.der certificate")
+    data = path.read_bytes()
+    # 证书为包含 TBSCertificate 的 DER 序列，拒绝 PEM、私钥和拼接文件。
+    if (len(data) < 256 or data[:2] != b"\x30\x82" or data[4] != 0x30 or
+            int.from_bytes(data[2:4], "big") != len(data) - 4):
+        raise ValueError("invalid development certificate")
+    return base64.b64encode(data).decode("ascii")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", required=True)
     parser.add_argument("--portal", default="")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--dev-leaf", type=Path)
     args = parser.parse_args()
     origin = portal_origin(args.environment, args.portal)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
         "// 由构建配置生成，浏览器运行时固定使用此来源。\n"
+        f'#define AEGIS_LINK_DEV_LEAF "{dev_leaf(args.environment, origin, args.dev_leaf)}"\n'
         f'#define AEGIS_LINK_PORTAL_ORIGIN "{origin}"\n'
         f'#define AEGIS_LINK_DEV_RELAY {int(args.environment == "development" and is_local_relay(origin))}\n',
         encoding="utf-8")

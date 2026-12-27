@@ -12,6 +12,8 @@ declare_args() {
   # 打包环境决定登录目的地，测试和正式包必须显式传入 HTTPS 地址。
   aegis_link_environment = "development"
   aegis_link_portal = ""
+  # 局域网开发站只接受公开叶证书，不增加系统根证书。
+  aegis_link_dev_certificate = ""
 }
 
 if (!is_android) {
@@ -144,6 +146,11 @@ if (!is_android) {
       "--portal=$aegis_link_portal",
       "--output=" + rebase_path(outputs[0], root_build_dir),
     ]
+    if (aegis_link_dev_certificate != "") {
+      assert(aegis_link_environment == "development" && !is_official_build)
+      inputs = [ aegis_link_dev_certificate ]
+      args += [ "--dev-leaf=" + rebase_path(aegis_link_dev_certificate, root_build_dir) ]
+    }
   }
 }
 
