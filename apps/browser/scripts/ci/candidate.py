@@ -26,6 +26,7 @@ PLATFORMS = {
 }
 MAC_COORDINATOR = 'access_service_coordinator_unittests'
 MAC_ACCESS_OUT = 'out/AegisCandidateAccessTests'
+MAC_ACCESS_FILES = ('core-manifest.json', 'node.json')
 REQUIRED_CHECKS = {'native_tests', 'browser_smoke', 'actor_permissions', 'v8_security_regressions'}
 RELEASE_PLATFORM = {'mac': 'mac-arm64', 'windows': 'win-x64', 'android': 'android-arm64'}
 
@@ -282,14 +283,29 @@ def mac_access_inputs(config, src, evidence):
     if not isinstance(value, str) or not Path(value).is_absolute():
         raise ValueError('Mac 候选需要 macAccessTestDir 绝对路径')
     directory = Path(value).resolve()
-    if (src.resolve().is_relative_to(evidence.resolve())
-            or any(directory.is_relative_to(root.resolve()) for root in (src, ROOT, evidence))):
+    # macOS 常用卷不区分大小写，配置阶段输出目录可能还未创建。
+    def canonical(path):
+        return Path(str(path.resolve()).casefold())
+
+    dev, upload = canonical(src / MAC_ACCESS_OUT), canonical(evidence)
+    if dev.is_relative_to(upload) or upload.is_relative_to(dev):
+        raise ValueError('Mac 代理私有测试输出与上传目录不能重叠')
+    if any(canonical(directory).is_relative_to(canonical(root)) for root in (src, ROOT, evidence)):
         raise ValueError('macAccessTestDir 必须独立于源码、产物和上传目录')
-    for filename in ('core-manifest.json', 'node.json'):
+    check_mac_input_files(directory)
+    return directory
+
+
+def check_mac_input_files(directory):
+    for filename in MAC_ACCESS_FILES:
         path = directory / filename
         if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK) or not path.stat().st_size:
             raise ValueError('macAccessTestDir 缺少有效的 ' + filename)
-    return directory
+
+
+def mac_input_hashes(directory):
+    check_mac_input_files(directory)
+    return {filename: sha256(directory / filename) for filename in MAC_ACCESS_FILES}
 
 
 def build_mac_coordinator(src, gn, ninja, jobs, evidence, minimum):
@@ -315,13 +331,27 @@ def run_mac_coordinator(src, inputs, flags, path, filters, suite, minimum):
     # 日志、原始摘要可能带本机配置和命令行。只上传校验过的用例、状态和摘要哈希。
     private = Path(tempfile.mkdtemp(prefix='receipt-', dir=dev))
     raw = private / 'summary.json'
-    run([binary, *flags, '--aegis-access-dev-core-manifest=' + str(inputs / 'core-manifest.json'),
-         '--aegis-access-dev-node-config=' + str(inputs / 'node.json'),
-         '--test-launcher-summary-output=' + str(raw)], src, private / 'coordinator.log', src, minimum)
+    # 核心启动时会重新读取配置。每次执行只使用本次的私有快照。
+    hashes = mac_input_hashes(inputs)
+    binding = private / 'inputs.json'
+    with tempfile.TemporaryDirectory(dir=private) as tmp:
+        snapshot = Path(tmp)
+        for filename in MAC_ACCESS_FILES:
+            target = snapshot / filename
+            shutil.copyfile(inputs / filename, target)
+            target.chmod(0o400)
+        if mac_input_hashes(snapshot) != hashes:
+            raise ValueError('准备 Mac 代理测试时输入发生变化')
+        run([binary, *flags, '--aegis-access-dev-core-manifest=' + str(snapshot / 'core-manifest.json'),
+             '--aegis-access-dev-node-config=' + str(snapshot / 'node.json'),
+             '--test-launcher-summary-output=' + str(raw)], src, private / 'coordinator.log', src, minimum)
+        if mac_input_hashes(snapshot) != hashes or mac_input_hashes(inputs) != hashes:
+            raise ValueError('验收期间 Mac 代理测试输入发生变化')
     if sha256(binary) != binary_hash or sha256(dev / 'args.gn') != args_hash:
         raise ValueError('验收期间 Mac 代理测试程序或构建参数发生变化')
     summary = json.loads(raw.read_text(encoding='utf-8'))
     cases = checked_cases(summary, filters, suite)
+    write_json(binding, {'nonce': os.urandom(16).hex(), 'sha256': hashes})
     results = {}
     for name in sorted(cases):
         attempt = summary['per_iteration_data'][0][name][0]
@@ -329,7 +359,8 @@ def run_mac_coordinator(src, inputs, flags, path, filters, suite, minimum):
             {'type': part['type']} for part in attempt.get('result_parts', [])]}]
     write_json(path, {'all_tests': sorted(cases), 'per_iteration_data': [results],
                       'build': MAC_ACCESS_OUT, 'binarySha256': binary_hash,
-                      'argsSha256': args_hash, 'rawSummarySha256': sha256(raw)})
+                      'argsSha256': args_hash, 'rawSummarySha256': sha256(raw),
+                      'privateReceiptSha256': sha256(binding)})
     return cases
 
 

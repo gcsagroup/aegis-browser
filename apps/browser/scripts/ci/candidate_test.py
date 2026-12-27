@@ -204,9 +204,40 @@ class CandidateTests(unittest.TestCase):
                     ci.mac_access_inputs({'macAccessTestDir': str(directory)}, src, evidence)
             config = {'macAccessTestDir': str(inputs)}
             self.assertEqual(ci.mac_access_inputs(config, src, evidence), inputs)
+            dev = src / ci.MAC_ACCESS_OUT
+            for upload in (src, src / 'out', src / 'OUT', dev, dev / 'nested'):
+                with self.subTest(upload=upload), self.assertRaises(ValueError):
+                    ci.mac_access_inputs(config, src, upload)
             (inputs / 'node.json').write_text('')
             with self.assertRaises(ValueError):
                 ci.mac_access_inputs(config, src, evidence)
+
+    def test_mac_coordinator_rejects_input_changes_during_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            src, inputs = root / 'src', root / 'inputs'
+            dev = src / ci.MAC_ACCESS_OUT
+            dev.mkdir(parents=True)
+            inputs.mkdir()
+            (dev / 'args.gn').write_text('dev')
+            (dev / ci.MAC_COORDINATOR).write_bytes(b'test')
+            public = root / 'summary.json'
+            case = 'AccessSiteProxyProductTest.Enable'
+
+            def change(argv, cwd, log, source, minimum):
+                (inputs / filename).write_text('changed')
+                raw = Path(argv[-1].split('=', 1)[1])
+                raw.write_text(json.dumps({'all_tests': [case], 'per_iteration_data': [
+                    {case: [{'status': 'SUCCESS', 'result_parts': []}]}]}))
+
+            for filename in ('node.json', 'core-manifest.json'):
+                for name in ('core-manifest.json', 'node.json'):
+                    (inputs / name).write_text('initial')
+                with self.subTest(filename=filename), patch.object(ci, 'run', side_effect=change):
+                    with self.assertRaisesRegex(ValueError, '输入发生变化'):
+                        ci.run_mac_coordinator(src, inputs, [], public, [case], '代理', 0)
+                    self.assertFalse(public.exists())
+                    self.assertFalse(list(dev.rglob(filename)))
 
     def test_mac_coordinator_build_uses_separate_dev_output(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run') as run:
@@ -280,8 +311,12 @@ class CandidateTests(unittest.TestCase):
             inputs_args = [arg for arg in argv if str(arg).startswith('--aegis-access-dev-')]
             if private:
                 self.assertEqual(argv[0], dev / ci.MAC_COORDINATOR)
-                self.assertEqual(inputs_args, ['--aegis-access-dev-core-manifest=' + str(inputs / 'core-manifest.json'),
-                                               '--aegis-access-dev-node-config=' + str(inputs / 'node.json')])
+                snapshot = Path(inputs_args[0].split('=', 1)[1]).parent
+                self.assertTrue(snapshot.is_relative_to(log.parent))
+                self.assertEqual(inputs_args, ['--aegis-access-dev-core-manifest=' + str(snapshot / 'core-manifest.json'),
+                                               '--aegis-access-dev-node-config=' + str(snapshot / 'node.json')])
+                for filename in ('core-manifest.json', 'node.json'):
+                    self.assertEqual((snapshot / filename).read_bytes(), (inputs / filename).read_bytes())
                 self.assertTrue(log.is_relative_to(dev) and path.is_relative_to(dev))
             else:
                 self.assertEqual(argv[0].parent, release)
@@ -303,6 +338,10 @@ class CandidateTests(unittest.TestCase):
             evidence = root / 'evidence'
             evidence.mkdir()
 
+            inputs.mkdir()
+            for filename in ('core-manifest.json', 'node.json'):
+                (inputs / filename).write_text('local-only')
+
             def run_mac():
                 return ci.run_desktop_entry_tests(features, 'mac', src, release, evidence, 0, mac_inputs=inputs)
 
@@ -318,6 +357,9 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(receipt['sha256'], ci.sha256(path))
             self.assertEqual(json.loads(path.read_text())['binarySha256'], ci.sha256(dev / ci.MAC_COORDINATOR))
             self.assertNotIn('local-only', path.read_text())
+            binding = json.loads(path.read_text())['privateReceiptSha256']
+            self.assertIn(binding, [ci.sha256(p) for p in dev.glob('receipt-*/inputs.json')])
+            self.assertFalse(list(dev.rglob('node.json')))
             self.assertEqual(set(report), {'desktop-page-translation', 'p01-two-hop-tls',
                                            'mac-access-site-proxy-session'})
             self.assertEqual(report['desktop-page-translation']['cases'], sorted(browser))
