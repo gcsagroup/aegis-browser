@@ -171,7 +171,110 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '执行不完整'):
             ci.gesture_cases({'all_tests': [case], 'per_iteration_data': [{}]}, ['*'])
 
-    def test_translation_and_windows_entries_require_each_native_case(self):
+    def test_chromium_setup_skip_is_not_a_pass(self):
+        case = 'AccessSiteProxyProductTest.OnOffOnUsesRealCoreAndCommittedRevision'
+        attempt = {'status': 'SUCCESS'}
+        summary = {'all_tests': [case], 'per_iteration_data': [{case: [attempt]}]}
+        for parts in ([{'type': 'success'}, {'type': 'skip'}], [{'type': 'fatal_failure'}],
+                      [None], [{}], None, {}):
+            attempt['result_parts'] = parts
+            with self.subTest(parts=parts), self.assertRaises(ValueError):
+                ci.checked_cases(summary, ['AccessSiteProxyProductTest.*'], '站点代理')
+        attempt['result_parts'] = [{'type': 'success'}]
+        self.assertEqual(ci.checked_cases(summary, ['*'], '站点代理'), {case})
+        for tag in ('EARLY_SUMMARY', 'CAUGHT_TERMINATION_SIGNAL', 'BROKEN_TEST_EARLY_EXIT'):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                ci.checked_cases(dict(summary, global_tags=[tag]), ['*'], '站点代理')
+
+    def test_mac_inputs_required_outside_build_and_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            src, evidence = root / 'src', root / 'evidence'
+            inputs = root / 'test inputs'
+            for directory in (src, evidence, inputs):
+                directory.mkdir()
+            for value in (None, 'relative', str(src), str(evidence), str(inputs)):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    ci.mac_access_inputs({'macAccessTestDir': value}, src, evidence)
+            for directory in (src, evidence, inputs):
+                for filename in ('core-manifest.json', 'node.json'):
+                    (directory / filename).write_text('{}')
+            for directory in (src, evidence):
+                with self.assertRaises(ValueError):
+                    ci.mac_access_inputs({'macAccessTestDir': str(directory)}, src, evidence)
+            config = {'macAccessTestDir': str(inputs)}
+            self.assertEqual(ci.mac_access_inputs(config, src, evidence), inputs)
+            dev = src / ci.MAC_ACCESS_OUT
+            for upload in (src, src / 'out', src / 'OUT', dev, dev / 'nested'):
+                with self.subTest(upload=upload), self.assertRaises(ValueError):
+                    ci.mac_access_inputs(config, src, upload)
+            (inputs / 'node.json').write_text('')
+            with self.assertRaises(ValueError):
+                ci.mac_access_inputs(config, src, evidence)
+
+    def test_mac_coordinator_rejects_input_changes_during_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            src, inputs = root / 'src', root / 'inputs'
+            dev = src / ci.MAC_ACCESS_OUT
+            dev.mkdir(parents=True)
+            inputs.mkdir()
+            (dev / 'args.gn').write_text('dev')
+            (dev / ci.MAC_COORDINATOR).write_bytes(b'test')
+            public = root / 'summary.json'
+            case = 'AccessSiteProxyProductTest.Enable'
+
+            def change(argv, cwd, log, source, minimum):
+                (inputs / filename).write_text('changed')
+                raw = Path(argv[-1].split('=', 1)[1])
+                raw.write_text(json.dumps({'all_tests': [case], 'per_iteration_data': [
+                    {case: [{'status': 'SUCCESS', 'result_parts': []}]}]}))
+
+            for filename in ('node.json', 'core-manifest.json'):
+                for name in ('core-manifest.json', 'node.json'):
+                    (inputs / name).write_text('initial')
+                with self.subTest(filename=filename), patch.object(ci, 'run', side_effect=change):
+                    with self.assertRaisesRegex(ValueError, '输入发生变化'):
+                        ci.run_mac_coordinator(src, inputs, [], public, [case], '代理', 0)
+                    self.assertFalse(public.exists())
+                    self.assertFalse(list(dev.rglob(filename)))
+
+    def test_mac_coordinator_build_uses_separate_dev_output(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run') as run:
+            root = Path(tmp).resolve()
+            src = root / 'src'
+            release = src / 'out/AegisRelease'
+            release.mkdir(parents=True)
+            official = (ci.BROWSER / 'args/aegis-release.gn').read_bytes()
+            (release / 'args.gn').write_bytes(official)
+            ci.build_mac_coordinator(src, 'gn', 'ninja', 3, root, 30)
+            gen, build = (call.args[0] for call in run.call_args_list)
+            dev = src / 'out/AegisCandidateAccessTests'
+            self.assertEqual(gen[:3], ['gn', 'gen', dev])
+            self.assertIn('--check', gen)
+            args = next(arg for arg in gen if str(arg).startswith('--args='))
+            self.assertIn('is_official_build = false', args)
+            self.assertIn('aegis_access_product_channel = "debug"', args)
+            self.assertNotIn('node.json', args)
+            self.assertEqual(build, ['ninja', '-C', dev, '-j', '3', 'access_service_coordinator_unittests'])
+            self.assertEqual((release / 'args.gn').read_bytes(), official)
+            (dev / '.aegis').mkdir(parents=True)
+            (dev / '.aegis/build.lock').touch()
+            with self.assertRaises(ValueError):
+                ci.build_mac_coordinator(src, 'gn', 'ninja', 3, root, 30)
+            self.assertEqual(run.call_count, 2)
+
+    def test_mac_transport_and_site_proxy_targets_are_platform_specific(self):
+        features = ci.contract.load(ci.BROWSER)[0]['features']
+        dedicated = {'p01_transport_unittests', 'access_site_proxy_session_unittests',
+                     'access_site_proxy_bubble_unittests'}
+        mac = ci.build_targets('mac', features)
+        self.assertTrue(dedicated <= set(mac))
+        self.assertEqual(mac.count('access_service_coordinator_unittests'), 1)
+        for platform in ('windows', 'android'):
+            self.assertTrue(dedicated.isdisjoint(ci.build_targets(platform, features)))
+
+    def test_translation_and_platform_entries_require_each_native_suite(self):
         features = ci.contract.load(ci.BROWSER)[0]['features']
         by_id = {row['id']: row for row in features}
         mobile = by_id['android-page-translation']
@@ -191,33 +294,97 @@ class CandidateTests(unittest.TestCase):
                  'MiniInstallerTest.WorkDirTemp', 'SetupUnpackArchiveTest.Unpack',
                  'MiniInstallerConfigurationTest.AegisInteractiveInstall']
         cases = {'browser_tests': browser, 'setup_unittests': setup,
+                 'p01_transport_unittests': ['CoreTlsTest.InvalidSocketCannotStartHandshake'],
+                 'access_service_coordinator_unittests': ['AccessSiteProxyProductTest.Enable',
+                                                         'AccessRetryNavigationProductTest.Retry'],
+                 'access_site_proxy_session_unittests': ['AccessSiteProxySessionTest.Disable'],
+                 'access_site_proxy_bubble_unittests': ['AccessSiteProxyBubbleModelTest.Show'],
                  'installer_util_unittests': ['LzmaUtilTest.OpenArchiveTest', 'WorkItemListTest.ExecutionSuccess']}
 
         def emit(argv, cwd, log, source, minimum):
             self.assertIn('--test-launcher-jobs=1', argv)
             self.assertIn('--test-launcher-retry-limit=0', argv)
+            self.assertIn('--test-launcher-test-part-results-limit=-1', argv)
             tests = cases[Path(argv[0]).stem]
-            path = next(arg.split('=', 1)[1] for arg in argv if str(arg).startswith('--test-launcher-summary-output='))
-            Path(path).write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
-                {test: [{'status': 'SUCCESS'}] for test in tests}]}), encoding='utf-8')
+            path = Path(next(arg.split('=', 1)[1] for arg in argv if str(arg).startswith('--test-launcher-summary-output=')))
+            private = Path(argv[0]).stem == ci.MAC_COORDINATOR
+            inputs_args = [arg for arg in argv if str(arg).startswith('--aegis-access-dev-')]
+            if private:
+                self.assertEqual(argv[0], dev / ci.MAC_COORDINATOR)
+                snapshot = Path(inputs_args[0].split('=', 1)[1]).parent
+                self.assertTrue(snapshot.is_relative_to(log.parent))
+                self.assertEqual(inputs_args, ['--aegis-access-dev-core-manifest=' + str(snapshot / 'core-manifest.json'),
+                                               '--aegis-access-dev-node-config=' + str(snapshot / 'node.json')])
+                for filename in ('core-manifest.json', 'node.json'):
+                    self.assertEqual((snapshot / filename).read_bytes(), (inputs / filename).read_bytes())
+                self.assertTrue(log.is_relative_to(dev) and path.is_relative_to(dev))
+            else:
+                self.assertEqual(argv[0].parent, release)
+                self.assertEqual(inputs_args, [])
+            attempt = {'status': 'SUCCESS'}
+            if private:
+                attempt.update(output_snippet='local-only', result_parts=[{'type': verdict, 'message': 'local-only'}])
+            path.write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
+                {test: [attempt] for test in tests}]}), encoding='utf-8')
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(ci, 'run', side_effect=emit):
-            root = Path(tmp)
-            report = ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
-            self.assertEqual(set(report), {'desktop-page-translation'})
+            root = Path(tmp).resolve()
+            src, inputs = root / 'src', root / 'test inputs'
+            release = src / 'out/AegisRelease'
+            dev = src / ci.MAC_ACCESS_OUT
+            dev.mkdir(parents=True)
+            (dev / 'args.gn').write_text('is_official_build = false')
+            (dev / ci.MAC_COORDINATOR).write_bytes(b'test-only')
+            evidence = root / 'evidence'
+            evidence.mkdir()
+
+            inputs.mkdir()
+            for filename in ('core-manifest.json', 'node.json'):
+                (inputs / filename).write_text('local-only')
+
+            def run_mac():
+                return ci.run_desktop_entry_tests(features, 'mac', src, release, evidence, 0, mac_inputs=inputs)
+
+            with self.assertRaisesRegex(ValueError, '禁止回退'):
+                ci.run_desktop_entry_tests(features, 'mac', src, release, evidence, 0)
+            verdict = 'skip'
+            with self.assertRaisesRegex(ValueError, '跳过'):
+                run_mac()
+            verdict = 'success'
+            report = run_mac()
+            receipt = report['mac-access-site-proxy-session']['summaries'][ci.MAC_COORDINATOR]
+            path = evidence / receipt['file']
+            self.assertEqual(receipt['sha256'], ci.sha256(path))
+            self.assertEqual(json.loads(path.read_text())['binarySha256'], ci.sha256(dev / ci.MAC_COORDINATOR))
+            self.assertNotIn('local-only', path.read_text())
+            binding = json.loads(path.read_text())['privateReceiptSha256']
+            self.assertIn(binding, [ci.sha256(p) for p in dev.glob('receipt-*/inputs.json')])
+            self.assertFalse(list(dev.rglob('node.json')))
+            self.assertEqual(set(report), {'desktop-page-translation', 'p01-two-hop-tls',
+                                           'mac-access-site-proxy-session'})
             self.assertEqual(report['desktop-page-translation']['cases'], sorted(browser))
+            self.assertEqual(report['p01-two-hop-tls']['executed'], 1)
+            self.assertEqual(report['mac-access-site-proxy-session']['executed'], 4)
+            # 会话和弹窗都有结果，也不能漏掉失败后的重试导航。
+            coordinator = cases['access_service_coordinator_unittests']
+            retry = coordinator.pop()
+            with self.assertRaisesRegex(ValueError, '未命中'):
+                run_mac()
+            coordinator.append(retry)
             # 缺少一种菜单模式时，其余用例通过也不够。
             missing = browser.pop()
             with self.assertRaisesRegex(ValueError, '未命中'):
-                ci.run_desktop_entry_tests(features, 'mac', root, root, root, 0)
+                run_mac()
             browser.extend([missing, 'AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime'])
-            report = ci.run_desktop_entry_tests(features, 'windows', root, root, root, 0)
+            report = ci.run_desktop_entry_tests(features, 'windows', src, release, evidence, 0)
+            self.assertNotIn('p01-two-hop-tls', report)
+            self.assertNotIn('mac-access-site-proxy-session', report)
             self.assertEqual(report['kAegisLegacyTaskPanel']['cases'], browser[-1:])
             self.assertIn(setup[-1], report['windows-installer-progress']['cases'])
             # 另一个配置测试仍命中通配符，不能替代目录配置用例。
             setup.pop()
             with self.assertRaisesRegex(ValueError, '未命中'):
-                ci.run_desktop_entry_tests(features, 'windows', root, root, root, 0)
+                ci.run_desktop_entry_tests(features, 'windows', src, release, evidence, 0)
 
     def test_gesture_invocation_needs_fresh_output_and_both_pdf_modes(self):
         feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'MouseGestures')

@@ -24,6 +24,9 @@ PLATFORMS = {
     'windows': ('Windows', 'Windows', {'amd64', 'x86_64'}, 'aegis-windows.gn', 'AegisRelease'),
     'android': ('Android', 'Linux', {'amd64', 'x86_64'}, 'aegis-android.gn', 'AegisAndroid'),
 }
+MAC_COORDINATOR = 'access_service_coordinator_unittests'
+MAC_ACCESS_OUT = 'out/AegisCandidateAccessTests'
+MAC_ACCESS_FILES = ('core-manifest.json', 'node.json')
 REQUIRED_CHECKS = {'native_tests', 'browser_smoke', 'actor_permissions', 'v8_security_regressions'}
 RELEASE_PLATFORM = {'mac': 'mac-arm64', 'windows': 'win-x64', 'android': 'android-arm64'}
 
@@ -242,13 +245,22 @@ def checked_cases(summary, filters, suite):
     """按测试程序列出的用例核对实际执行，任何遗漏、跳过或重试都保留为失败。"""
     def selected(name):
         return any(fnmatch.fnmatchcase(name, pattern) for pattern in filters)
+    if set(summary.get('global_tags', [])) & {
+            'EARLY_SUMMARY', 'CAUGHT_TERMINATION_SIGNAL', 'BROKEN_TEST_EARLY_EXIT'}:
+        raise ValueError(suite + '测试摘要不完整')
     expected = {name for name in summary['all_tests'] if selected(name)}
     iterations = summary['per_iteration_data']
     if not expected or len(iterations) != 1 or {n for n in iterations[0] if selected(n)} != expected:
         raise ValueError(suite + '测试清单为空或实际执行不完整')
     for name in expected:
         attempts = iterations[0][name]
-        if len(attempts) != 1 or attempts[0].get('status') != 'SUCCESS':
+        if (not isinstance(attempts, list) or len(attempts) != 1 or not isinstance(attempts[0], dict)
+                or attempts[0].get('status') != 'SUCCESS'):
+            raise ValueError(suite + '用例失败、跳过或发生重试：' + name)
+        # GTEST_SKIP() 可仅在 result_parts 中标记 skip，顶层仍是 SUCCESS。
+        parts = attempts[0].get('result_parts', [])
+        if not isinstance(parts, list) or any(
+                not isinstance(part, dict) or part.get('type') != 'success' for part in parts):
             raise ValueError(suite + '用例失败、跳过或发生重试：' + name)
     return expected
 
@@ -265,33 +277,128 @@ def torrent_cases(summary):
     return sorted(cases)
 
 
-def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, suite):
+def mac_access_inputs(config, src, evidence):
+    """仅接受构建机显式配置的测试输入，不从产品目录或上传目录取值。"""
+    value = config.get('macAccessTestDir')
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise ValueError('Mac 候选需要 macAccessTestDir 绝对路径')
+    directory = Path(value).resolve()
+    # macOS 常用卷不区分大小写，配置阶段输出目录可能还未创建。
+    def canonical(path):
+        return Path(str(path.resolve()).casefold())
+
+    dev, upload = canonical(src / MAC_ACCESS_OUT), canonical(evidence)
+    if dev.is_relative_to(upload) or upload.is_relative_to(dev):
+        raise ValueError('Mac 代理私有测试输出与上传目录不能重叠')
+    if any(canonical(directory).is_relative_to(canonical(root)) for root in (src, ROOT, evidence)):
+        raise ValueError('macAccessTestDir 必须独立于源码、产物和上传目录')
+    check_mac_input_files(directory)
+    return directory
+
+
+def check_mac_input_files(directory):
+    for filename in MAC_ACCESS_FILES:
+        path = directory / filename
+        if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK) or not path.stat().st_size:
+            raise ValueError('macAccessTestDir 缺少有效的 ' + filename)
+
+
+def mac_input_hashes(directory):
+    check_mac_input_files(directory)
+    return {filename: sha256(directory / filename) for filename in MAC_ACCESS_FILES}
+
+
+def build_mac_coordinator(src, gn, ninja, jobs, evidence, minimum):
+    # 在同一源码锁内使用独立的 DEV 测试输出。正式包不能启用本地节点或读取 DEV 文件。
+    dev = src / MAC_ACCESS_OUT
+    if dev.resolve() != dev or (dev / '.aegis/build.lock').exists() or (dev / 'args.gn').is_symlink():
+        raise ValueError('Mac 代理测试输出目录被重定向或正在使用')
+    args = (BROWSER / 'args/aegis.gn').read_text(encoding='utf-8')
+    args += '\naegis_access_product_channel = "debug"\nuse_siso = false\nv8_enable_memory_corruption_api = false\n'
+    run([gn, 'gen', dev, '--args=' + args, '--check'], src, evidence / 'access-gn.log', src, minimum)
+    run([ninja, '-C', dev, '-j', str(jobs), MAC_COORDINATOR], src, evidence / 'access-build.log', src, minimum)
+
+
+def run_mac_coordinator(src, inputs, flags, path, filters, suite, minimum):
+    if inputs is None:
+        raise ValueError('缺少 Mac 代理原生测试输入，禁止回退到正式构建')
+    dev = src / MAC_ACCESS_OUT
+    binary = dev / MAC_COORDINATOR
+    if binary.resolve() != binary:
+        raise ValueError('Mac 代理测试程序不能重定向')
+    binary_hash = sha256(binary)
+    args_hash = sha256(dev / 'args.gn')
+    # 日志、原始摘要可能带本机配置和命令行。只上传校验过的用例、状态和摘要哈希。
+    private = Path(tempfile.mkdtemp(prefix='receipt-', dir=dev))
+    raw = private / 'summary.json'
+    # 核心启动时会重新读取配置。每次执行只使用本次的私有快照。
+    hashes = mac_input_hashes(inputs)
+    binding = private / 'inputs.json'
+    with tempfile.TemporaryDirectory(dir=private) as tmp:
+        snapshot = Path(tmp)
+        for filename in MAC_ACCESS_FILES:
+            target = snapshot / filename
+            shutil.copyfile(inputs / filename, target)
+            target.chmod(0o400)
+        if mac_input_hashes(snapshot) != hashes:
+            raise ValueError('准备 Mac 代理测试时输入发生变化')
+        run([binary, *flags, '--aegis-access-dev-core-manifest=' + str(snapshot / 'core-manifest.json'),
+             '--aegis-access-dev-node-config=' + str(snapshot / 'node.json'),
+             '--test-launcher-summary-output=' + str(raw)], src, private / 'coordinator.log', src, minimum)
+        if mac_input_hashes(snapshot) != hashes or mac_input_hashes(inputs) != hashes:
+            raise ValueError('验收期间 Mac 代理测试输入发生变化')
+    if sha256(binary) != binary_hash or sha256(dev / 'args.gn') != args_hash:
+        raise ValueError('验收期间 Mac 代理测试程序或构建参数发生变化')
+    summary = json.loads(raw.read_text(encoding='utf-8'))
+    cases = checked_cases(summary, filters, suite)
+    write_json(binding, {'nonce': os.urandom(16).hex(), 'sha256': hashes})
+    results = {}
+    for name in sorted(cases):
+        attempt = summary['per_iteration_data'][0][name][0]
+        results[name] = [{'status': attempt['status'], 'result_parts': [
+            {'type': part['type']} for part in attempt.get('result_parts', [])]}]
+    write_json(path, {'all_tests': sorted(cases), 'per_iteration_data': [results],
+                      'build': MAC_ACCESS_OUT, 'binarySha256': binary_hash,
+                      'argsSha256': args_hash, 'rawSummarySha256': sha256(raw),
+                      'privateReceiptSha256': sha256(binding)})
+    return cases
+
+
+def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, suite, mac_inputs=None):
     filters = (feature['testFilters'] if 'testFilters' in feature
                else feature['testFiltersByPlatform'][RELEASE_PLATFORM[name]])
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=evidence))
     cases = set()
     summaries = {}
-    for target in feature['nativeTargets']:
-        binary = out / (target + ('.exe' if name == 'windows' else ''))
-        path = directory / (target + '.json')
-        run([binary, '--gtest_filter=' + ':'.join(filters), '--no-proxy-server',
+    flags = ['--gtest_filter=' + ':'.join(filters), '--no-proxy-server',
              '--test-launcher-jobs=1', '--test-launcher-retry-limit=0',
-             '--test-launcher-summary-output=' + str(path)], src, directory / (target + '.log'), src, minimum)
-        cases.update(checked_cases(json.loads(path.read_text(encoding='utf-8')), filters, suite))
+             '--test-launcher-test-part-results-limit=-1',
+             '--test-launcher-total-shards=1', '--test-launcher-shard-index=0']
+    for target in feature['nativeTargets']:
+        path = directory / (target + '.json')
+        if name == 'mac' and target == MAC_COORDINATOR:
+            cases.update(run_mac_coordinator(src, mac_inputs, flags, path, filters, suite, minimum))
+        else:
+            binary = out / (target + ('.exe' if name == 'windows' else ''))
+            run([binary, *flags, '--test-launcher-summary-output=' + str(path)],
+                src, directory / (target + '.log'), src, minimum)
+            cases.update(checked_cases(json.loads(path.read_text(encoding='utf-8')), filters, suite))
         summaries[target] = {'file': path.relative_to(evidence).as_posix(), 'sha256': sha256(path)}
     if any(not any(fnmatch.fnmatchcase(n, pattern) for n in cases) for pattern in filters):
         raise ValueError(suite + '功能清单中的测试过滤器未命中')
     return {'executed': len(cases), 'cases': sorted(cases), 'summaries': summaries}
 
 
-def run_desktop_entry_tests(features, name, src, out, evidence, minimum):
+def run_desktop_entry_tests(features, name, src, out, evidence, minimum, *, mac_inputs=None):
     by_id = {f['id']: f for f in features if RELEASE_PLATFORM[name] in f['platforms']}
     required = ['desktop-page-translation']
-    if name == 'windows':
+    if name == 'mac':
+        required.extend(['p01-two-hop-tls', 'mac-access-site-proxy-session'])
+    elif name == 'windows':
         required.extend(['kAegisLegacyTaskPanel', 'windows-installer-progress'])
     return {
         key: run_filtered_tests(by_id[key], name, src, out, evidence, minimum,
-                                prefix=key + '-', suite=by_id[key]['name'])
+                                prefix=key + '-', suite=by_id[key]['name'], mac_inputs=mac_inputs)
         for key in required
     }
 
@@ -440,6 +547,7 @@ def build(name, evidence, *, mac_upstream=False):
         if platform.system() != host or platform.machine().lower() not in arch:
             raise ValueError(f'{name} 构建机系统或架构不匹配')
         src = Path(config['sourceRoot']).resolve(strict=True)
+        mac_inputs = mac_access_inputs(config, src, evidence) if name == 'mac' else None
         if not (src / 'BUILD.gn').is_file() or not (src.parent / '.gclient').is_file():
             raise ValueError('需要独立、已同步依赖的 Chromium 候选源码')
         report = json.loads((evidence / ('mac/latest.json' if mac_upstream else 'upstream/latest.json')).read_text())
@@ -502,7 +610,10 @@ def build(name, evidence, *, mac_upstream=False):
                     run(['/bin/bash', BROWSER / 'scripts/build-android-access-core.sh', src, out],
                         src, evidence / 'android-access-core.log', src, minimum)
                 run([gn, 'gen', out, '--check'], src, evidence / 'gn.log', src, minimum)
-                run([ninja, '-C', out, '-j', str(max(1, int(config.get('jobs', 6)))), *targets], src, evidence / 'build.log', src, minimum)
+                jobs = max(1, int(config.get('jobs', 6)))
+                run([ninja, '-C', out, '-j', str(jobs), *targets], src, evidence / 'build.log', src, minimum)
+                if name == 'mac':
+                    build_mac_coordinator(src, gn, ninja, jobs, evidence, minimum)
                 result['build'] = 'passed'
                 product = out / {'windows': 'resources.pak', 'mac': 'Aegis Browser.app',
                                  'android': 'apks/ChromePublic.apk'}[name]
@@ -528,7 +639,7 @@ def build(name, evidence, *, mac_upstream=False):
                     result['assistantTests'] = run_filtered_tests(
                         assistant, name, src, out, evidence, minimum, prefix='assistant-', suite='助手工作页')
                     result['desktopEntryTests'] = run_desktop_entry_tests(
-                        baseline['features'], name, src, out, evidence, minimum)
+                        baseline['features'], name, src, out, evidence, minimum, mac_inputs=mac_inputs)
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')
                     result['gestureTests'] = run_gesture_tests(gesture, name, src, out, evidence, minimum)
                     result['nativeTests'] = 'passed'
@@ -616,7 +727,8 @@ def main():
     parser.add_argument('--evidence', type=Path, required=True)
     options = parser.parse_args()
     if options.command == 'check-mac-config':
-        read_build_config(mac_upstream=True)
+        config = read_build_config(mac_upstream=True)
+        mac_access_inputs(config, Path(config['sourceRoot']), options.evidence)
     elif options.command == 'build':
         if not options.platform:
             parser.error('build 需要 --platform')
