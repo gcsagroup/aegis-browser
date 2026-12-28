@@ -34,13 +34,29 @@ class ProductResourceTests(unittest.TestCase):
     def test_read_by_generated_id(self):
         resources.verify(self.header, self.payload, product=True)
 
+    def test_checkout_line_endings_do_not_mask_package_changes(self):
+        # 允许还原检出时的换行。包内多出的 CR、过期脚本和二进制差异仍然失败。
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "account_settings.js"
+            path.write_bytes(b"new\r\n")
+            self.assertTrue(resources._matches_source(path, b"new\n"))
+            self.assertFalse(resources._matches_source(path, b"old\n"))
+            self.assertFalse(resources._matches_source(path, b""))
+            binary = path.with_suffix(".wasm")
+            binary.write_bytes(path.read_bytes())
+            self.assertFalse(resources._matches_source(binary, b"new\n"))
+            path.write_bytes(b"new\n")
+            self.assertFalse(resources._matches_source(path, b"new\r\n"))
+
     def test_old_package_reports_all_differences(self):
+        # 设置合并由独立脚本执行，缺失时不能让只有新版开关的包通过检查。
         del self.payload[self.ids["account_bookmarks.js"]]
+        del self.payload[self.ids["account_settings.js"]]
         for name in ("account_sync.js", "markdown.js", "enhancements.js"):
             self.payload[self.ids[name]] = b"old"
         with self.assertRaises(SystemExit) as error:
             resources.verify(self.header, self.payload, product=True)
-        for name in ("account_bookmarks.js", "account_sync.js", "markdown.js", "enhancements.js"):
+        for name in ("account_bookmarks.js", "account_sync.js", "account_settings.js", "markdown.js", "enhancements.js"):
             self.assertIn(name, str(error.exception))
 
     def test_downloads_requires_handler_and_route(self):
@@ -58,9 +74,12 @@ class ProductResourceTests(unittest.TestCase):
             self.header += f"#define IDR_AEGIS_ACCOUNT_QUOTA_{key} {offset}\n"
             self.payload[offset] = gzip.compress(path.read_bytes())
         resources.verify(self.header, self.payload, android=True, product=True)
-        self.payload[self.ids["account_proxy.js"]] = gzip.compress(b"old")
-        with self.assertRaisesRegex(SystemExit, "account_proxy.js"):
+        for name in ("account_proxy.js", "account_settings.js"):
+            self.payload[self.ids[name]] = gzip.compress(b"old")
+        with self.assertRaises(SystemExit) as error:
             resources.verify(self.header, self.payload, android=True, product=True)
+        self.assertIn("account_proxy.js", str(error.exception))
+        self.assertIn("account_settings.js", str(error.exception))
 
     def test_android_launcher_variants_and_first_frame(self):
         # 仅看应用列表会漏掉圆形桌面、恢复标签和欢迎页动效。各入口须能独立阻止回退。

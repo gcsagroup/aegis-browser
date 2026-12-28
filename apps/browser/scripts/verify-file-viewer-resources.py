@@ -18,7 +18,7 @@ VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources
 BROWSER = Path(__file__).resolve().parents[1]
 DESKTOP_SCRIPTS = (
     "account.js", "account_sync.js", "account_crypto.js", "account_signout.js",
-    "account_bookmarks.js", "account_catalog.js", "account_merge.js",
+    "account_bookmarks.js", "account_catalog.js", "account_merge.js", "account_settings.js",
     "account_local.js", "account_base.js", "account_proxy.js", "proxy.js",
     "enhancements.js", "enhancements_shared/core.js", "enhancements_shared/script_runtime.js",
     "enhancements_shared/site_rules.js", "enhancements_shared/i18n.js", "files.js", "markdown.js",
@@ -74,12 +74,17 @@ def android_resources(product=False):
     patches = Path(__file__).resolve().parents[1] / "patches-android"
     series = (patches / "series").read_text(encoding="utf-8").splitlines()
     start = next(i for i, name in enumerate(series) if name.endswith("-offline-file-viewer-assets.patch"))
-    files = [str(patches / name) for name in series[start:] if name.endswith(".patch")]
+    # Windows 检出时二进制补丁头也可能变成 CRLF。按字节还原构建用的 LF，
+    # 禁止 Git 在临时目录再次转换，保证核对的是实际打包的脚本内容。
+    apply = ["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn"]
+    files = [(patches / name).read_bytes().replace(b"\r\n", b"\n")
+             for name in series[start:] if name.endswith(".patch")]
     prefix = "chrome/browser/resources/aegis/"
     with tempfile.TemporaryDirectory() as temp:
-        subprocess.run(["git", "apply", "--whitespace=nowarn", "--include=" + prefix + "files.*",
+        subprocess.run([*apply, "--include=" + prefix + "files.*",
                         "--exclude=" + prefix + "enhancements_shared/tests/*",
-                        "--include=" + prefix + "enhancements*", *files], cwd=temp, check=True)
+                        "--include=" + prefix + "enhancements*", "-"],
+                       input=b"\n".join(files), cwd=temp, check=True)
         base = Path(temp) / prefix
         for name in ("files.js", "files.css", "files.html", "enhancements_shared/viewer.js"):
             if not (base / name).is_file():
@@ -92,7 +97,7 @@ def android_resources(product=False):
             # 资料读写由后台文档独立加载，除可见账号页外还须核对自动同步及其依赖。
             names = (
                 "account.html", "account_background.js", "account_auto.js",
-                "account_mobile_base.js", "account_merge.js", "account_local.js",
+                "account_mobile_base.js", "account_merge.js", "account_local.js", "account_settings.js",
                 "account_bookmarks.js", "account_switches.js", "account_bookmark_sync.js",
                 "account_version.js", "account_proxy.js", "proxy.js",
             )
@@ -102,22 +107,32 @@ def android_resources(product=False):
                 if entry.endswith(".patch"):
                     content = (patches / entry).read_bytes()
                     if any(pattern in content for pattern in patterns):
-                        changes.append(content)
-            subprocess.run(["git", "apply", "--whitespace=nowarn",
-                            *["--include=" + prefix + name for name in names], "-"],
+                        changes.append(content.replace(b"\r\n", b"\n"))
+            subprocess.run([*apply, *["--include=" + prefix + name for name in names], "-"],
                            input=b"\n".join(changes), cwd=temp, check=True)
             for name in names:
                 yield name, base / name
 
 
+def _matches_source(path, data):
+    # Windows 的 Git 检出可能把仓库文本改为 CRLF，构建树和 Linux 仍使用 LF。
+    # 只还原源码侧的文本换行，不能放宽对包内字节、二进制资源或空文件的检查。
+    if not data:
+        return False
+    expected = path.read_bytes()
+    return data == expected or (
+        path.suffix in {".js", ".html", ".css"} and data == expected.replace(b"\r\n", b"\n"))
+
+
 def verify(header, resources, android=False, product=False):
+    """以生成的编号核对成品，产品模式还检查同步页面及后台模块。"""
     ids = dict(re.findall(r"^#define IDR_AEGIS_(?:CAPTURE|ENHANCEMENT|ACCOUNT_QUOTA)_(\w+) (\d+)$",
                           header, re.MULTILINE))
     checked, stale = [], []
     def check(name, path):
         key = re.sub(r"[^A-Z0-9]", "_", name.upper())
         data = unpack(resources.get(int(ids.get(key, "-1")), b""))
-        if not data or data != path.read_bytes():
+        if not _matches_source(path, data):
             stale.append(name)
         checked.append(name)
     for path in sorted(VIEWER.rglob("*")):

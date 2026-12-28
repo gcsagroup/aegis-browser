@@ -46,9 +46,35 @@ const tree = mobile => ({bar: [], other: [], mobile});
 const bookmark = title => ({id: randomUUID(), title, url: 'https://' + title + '.example/'});
 const row = (title, read = false) => ({title, read});
 const dnt = 'enable_do_not_track';
+const prompt = 'download.prompt_for_download';
+const suggest = 'search.suggest_enabled';
+const preload = 'net.network_prediction_options';
+const engine = 'search.prepopulate_id';
+
+test('两端原生适配器共用可写清单，下载询问和主页使用安卓实际入口', () => {
+  // 这些字段分别依赖浏览器服务、平台枚举和 Java 开关，不能把整份 PrefService 暴露给网页。
+  const path = 'chrome/browser/ui/webui/aegis/link_sync_settings.';
+  for (const ext of ['cc', 'h']) {
+    const desktop = readFileSync(new URL('../../overlay/' + path + ext, import.meta.url), 'utf8');
+    assert.equal(files.get(path + ext).replaceAll('\r\n', '\n'), desktop.replaceAll('\r\n', '\n'));
+  }
+  const source = files.get(path + 'cc');
+  assert.match(files.get(handler), /rows = aegis::link::SyncSettings\(profile, input\)/);
+  assert.match(source, /IsUserModifiable\(\)/);
+  assert.match(source, /kPromptForDownloadAndroid[\s\S]*DownloadPromptStatus::DONT_SHOW/);
+  // 生成的非共享 JNI 头只能由注册 AegisSettings 的桥接文件引入。
+  assert.doesNotMatch(source, /AegisSettings_jni\.h/);
+  assert.match(source, /AndroidHomeButtonForSync\(\)[\s\S]*ApplySyncedAndroidHomeButton\(value.GetBool\(\)\)/);
+  assert.match(source, /CanDefaultSearchProviderBeModifiedByUser[\s\S]*CanMakeDefault/);
+  assert.match(source, /kTrackerBlockingEnabled, &AegisService::SetTrackerBlockingEnabled/);
+  // 地区历史不是当前资格。功能关闭或账号不符合条件时不得仅凭历史同步。
+  assert.match(source, /kUniversalOptOutSettings[\s\S]*opt_out->IsEligible\(\)/);
+  assert.doesNotMatch(source, /kUniversalOptOutEligible/);
+  assert.doesNotMatch(source, /kModelApiKey|kAgentEnabled|kFingerprintFarblingSecret|kSiteGeolocationPins/);
+});
 
 test('桌面和移动使用相同的书签、三方合并、私有记录与完整版本模块', () => {
-  for (const name of ['bookmarks', 'merge', 'local', 'version']) {
+  for (const name of ['bookmarks', 'merge', 'local', 'settings', 'version']) {
     const path = root + 'account_' + name + '.js';
     const desktop = readFileSync(new URL('../../overlay/' + path, import.meta.url), 'utf8');
     assert.equal(files.get(path).replaceAll('\r\n', '\n'), desktop.replaceAll('\r\n', '\n'));
@@ -82,9 +108,9 @@ async function fixture(t, local) {
     assert.equal(input.epoch, user.sync.epoch);
     assert.ok(user.sync.enabled.includes(kind === 'bookmarks' ? 'bookmark_tree' : kind));
     if (action === 'autoProfile') {
-      if (input.value || input.append) {
-        assert.deepEqual(input.before ?? input.expected, local[kind]);
-        if (!input.validate) local[kind] = structuredClone(input.value ?? input.append);
+      if (input.value) {
+        assert.deepEqual(input.before, local[kind]);
+        if (!input.validate) local[kind] = structuredClone(input.value);
       }
       return structuredClone(local[kind]);
     }
@@ -109,7 +135,7 @@ async function fixture(t, local) {
       async save(value) { bases.set(id, structuredClone(value)); },
     };
   });
-  return {sync, desktop, cloud, events, call, user, snapshots};
+  return {sync, desktop, cloud, events, call, user, snapshots, bases};
 }
 
 test('五类资料和 PC 往返，保留桌面专属字段，传播改名、移动、已读和精确删除，空轮不重写', async t => {
@@ -149,6 +175,146 @@ test('五类资料和 PC 往返，保留桌面专属字段，传播改名、移�
   events.length = 0;
   assert.equal(await sync(), true);
   assert.equal(events.some(([op]) => op === 'write'), false);
+});
+
+test('从单项基线升级，逐项合并新增字段、受管项和桌面专属值，关闭后不再访问设置', async t => {
+  // 已有的账号值优先。缺失字段从本机补齐，不把受管项缺席或旧版缺键当成删除。
+  const local = {settings: {[dnt]: false}};
+  const {sync, desktop, cloud, events, user} = await fixture(t, local);
+  assert.equal(await sync(), true);
+  const fixed = 'webkit.webprefs.default_fixed_font_size';
+  Object.assign(local.settings, {[suggest]: true, [prompt]: false});
+  await desktop('settings', {[dnt]: false, [prompt]: true, [fixed]: 17});
+  assert.equal(await sync(), true);
+  assert.deepEqual(local.settings, {[dnt]: false, [suggest]: true, [prompt]: true});
+  assert.deepEqual(await cloud('settings'), {...local.settings, [fixed]: 17});
+  delete local.settings[prompt];
+  local.settings[suggest] = false;
+  await desktop('settings', {[dnt]: true, [suggest]: true, [prompt]: false, [fixed]: 16});
+  assert.equal(await sync(), true);
+  assert.deepEqual(local.settings, {[dnt]: true, [suggest]: false});
+  assert.deepEqual(await cloud('settings'), {...local.settings, [prompt]: false, [fixed]: 16});
+  user.sync.enabled = [];
+  events.length = 0;
+  local.settings[suggest] = true;
+  assert.equal(await sync(), true);
+  assert.deepEqual(events, []);
+  assert.equal((await cloud('settings'))[suggest], false);
+});
+
+test('全局隐私控制不可用时保留账号值，恢复资格后才允许双向变更', async t => {
+  // 模拟原生服务只在有资格的设备上返回该字段。资格变化不能上传删除或覆盖云端选择。
+  const gpc = 'universal_optout.enabled';
+  const local = {settings: {[suggest]: true}};
+  const {sync, desktop, cloud} = await fixture(t, local);
+  await desktop('settings', {[gpc]: true});
+  assert.equal(await sync(), true);
+  assert.deepEqual(local.settings, {[suggest]: true});
+  assert.deepEqual(await cloud('settings'), {[gpc]: true, [suggest]: true});
+  local.settings[gpc] = false;
+  assert.equal(await sync(), true);
+  assert.equal(local.settings[gpc], true);
+  local.settings[gpc] = false;
+  assert.equal(await sync(), true);
+  assert.equal((await cloud('settings'))[gpc], false);
+  delete local.settings[gpc];
+  local.settings[suggest] = false;
+  assert.equal(await sync(), true);
+  assert.deepEqual(await cloud('settings'), {[gpc]: false, [suggest]: false});
+});
+
+test('预加载并发冲突保留两端原值，地区不可用的搜索引擎不阻塞其他字段', async t => {
+  // 重试不能以任意一端的冲突值推进基线。提供商仅在本机确认可选后才恢复。
+  const local = {settings: {[engine]: 1, [preload]: 0, [dnt]: false}};
+  const {sync, desktop, cloud, call} = await fixture(t, local);
+  let available = false;
+  const bridge = (op, input) => {
+    if (op === 'autoProfile' && input.searchCandidate !== undefined) {
+      assert.equal(input.searchCandidate, 3);
+      return {available};
+    }
+    return call(op, input);
+  };
+  assert.equal(await sync(bridge), true);
+  local.settings[preload] = 2;
+  await desktop('settings', {[engine]: 3, [preload]: 3, [dnt]: true});
+  assert.equal(await sync(bridge), false);
+  assert.equal(await sync(bridge), false);
+  assert.deepEqual(local.settings, {[engine]: 1, [preload]: 2, [dnt]: true});
+  assert.deepEqual(await cloud('settings'), {[engine]: 3, [preload]: 3, [dnt]: true});
+  available = true;
+  local.settings[preload] = 3;
+  assert.equal(await sync(bridge), true);
+  assert.equal(local.settings[engine], 3);
+});
+
+test('登录代次变化只隔离离线修改项，单项重新一致后再接续', async t => {
+  // 重新登录期间的本机选择不得上传，也不能让同账号其余字段停摆。
+  const local = {settings: {[dnt]: true, [prompt]: false}};
+  const {sync, desktop, user, cloud} = await fixture(t, local);
+  assert.equal(await sync(), true);
+  user.sync.epoch = randomUUID();
+  user.sync.firstLink = false;
+  local.settings[dnt] = false;
+  await desktop('settings', {[dnt]: true, [prompt]: true});
+  assert.equal(await sync(), true);
+  assert.deepEqual(local.settings, {[dnt]: false, [prompt]: true});
+  assert.equal((await cloud('settings'))[dnt], true);
+  local.settings[dnt] = true;
+  assert.equal(await sync(), true);
+  local.settings[dnt] = false;
+  assert.equal(await sync(), true);
+  assert.equal((await cloud('settings'))[dnt], false);
+});
+
+test('换号后不上传原账号的自定义设置和稍后加载的引擎', async t => {
+  // 首次读取时有些原生模型尚未加载，后续轮次同样要遵守换号时的隔离边界。
+  const local = {settings: {[dnt]: true, [suggest]: false}};
+  const {sync, user, cloud, call, snapshots} = await fixture(t, local);
+  assert.equal(await sync(), true);
+  user.id = randomUUID();
+  user.sync.epoch = randomUUID();
+  user.sync.firstLink = false;
+  const bridge = (op, input) => {
+    if (op === 'autoProfile' && input.defaults) return {[dnt]: false, [suggest]: false};
+    return call(op, input);
+  };
+  // 模拟新账号的空集合，原账号基线仍留在按账号隔离的本地存储中。
+  snapshots.clear();
+  assert.equal(await sync(bridge), true);
+  assert.deepEqual(await cloud('settings'), {[suggest]: false});
+  local.settings[engine] = 3;
+  local.settings[suggest] = true;
+  assert.equal(await sync(bridge), true);
+  assert.deepEqual(await cloud('settings'), {[suggest]: true});
+  assert.deepEqual(local.settings, {[dnt]: true, [engine]: 3, [suggest]: true});
+});
+
+test('非法设置、预检失败和回读不一致均不推进共同基线', async t => {
+  // 提交前校验必须先于云端写入。提交后未读回完整原像时，不宣告成功。
+  const local = {settings: {[dnt]: false, [preload]: 0}};
+  const {sync, desktop, call, events, bases} = await fixture(t, local);
+  assert.equal(await sync(), true);
+  const old = structuredClone(bases);
+  local.settings[dnt] = true;
+  events.length = 0;
+  await desktop('settings', {[dnt]: false, [preload]: '2'});
+  assert.equal(await sync(), false);
+  await desktop('settings', {[dnt]: false, [preload]: 99});
+  assert.equal(await sync((op, input) => {
+    if (op === 'autoProfile' && input.validate) throw Error('invalid');
+    return call(op, input);
+  }), false);
+  assert.equal(events.some(([action]) => action === 'write'), false);
+  assert.deepEqual(bases, old);
+  await desktop('settings', {[dnt]: false, [preload]: 2});
+  assert.equal(await sync((op, input) => {
+    if (op === 'autoProfile' && input.value && !input.validate) return {};
+    return call(op, input);
+  }), false);
+  assert.deepEqual(bases, old);
+  assert.equal(await sync(), true);
+  assert.deepEqual(local.settings, {[dnt]: true, [preload]: 2});
 });
 
 test('首次迁移旧书签时只读旧集合，为重复项分配不同 ID，无法解密时不创建空树', async t => {
@@ -256,6 +422,8 @@ test('安卓同步开关按桌面端顺序展示，密码库不可用时仅隐�
     input => input.dataset.kind);
   show({...user, passwordSync: false});
   assert.deepEqual(visible(), ['passwords', ...desktopOrder]);
+  assert.deepEqual(catalog.settings, ['Sync settings', '同步设置', '同步設定']);
+  assert.equal(main.querySelector('[data-kind="settings"]').closest('label').textContent, '同步设置');
   show(user);
   assert.deepEqual(visible(), desktopOrder);
 });

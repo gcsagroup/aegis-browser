@@ -6,55 +6,14 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/reading_list/reading_list_model_factory.h"
 #include "chrome/browser/ui/webui/aegis/link_collections.h"
-#include "chrome/common/pref_names.h"
+#include "chrome/browser/ui/webui/aegis/link_sync_settings.h"
 #include "components/autofill/core/browser/data_manager/personal_data_manager.h"
 #include "components/autofill/core/browser/webdata/addresses/autofill_profile_sync_util.h"
-#include "components/bookmarks/common/bookmark_pref_names.h"
-#include "components/prefs/pref_service.h"
 #include "components/reading_list/core/reading_list_model.h"
 #include "components/sync/protocol/entity_data.h"
 #include "components/sync/protocol/entity_specifics.pb.h"
 namespace aegis::link {
 namespace {
-// 只同步明确支持的用户外观和浏览行为偏好。站点授权、扩展权限和设备路径不属于此集合。
-constexpr const char* kSettings[] = {
-    prefs::kShowHomeButton, bookmarks::prefs::kShowBookmarkBar,
-    prefs::kPromptForDownload, prefs::kEnableDoNotTrack,
-    prefs::kWebKitDefaultFixedFontSize};
-ProfileResult Settings(Profile* profile, const base::DictValue& input) {
-  auto* prefs = profile->GetPrefs();
-  base::DictValue current;
-  // 首次关联时只比较白名单内的平台默认值，避免上传既有的用户偏好。
-  const bool defaults = input.FindBool("defaults").value_or(false);
-  for (auto* key : kSettings) {
-    auto* pref = prefs->FindPreference(key);
-    if (pref && pref->IsUserModifiable())
-      current.Set(key, (defaults ? prefs->GetDefaultPrefValue(key)
-                                 : pref->GetValue())->Clone());
-  }
-  if (defaults || !input.contains("value"))
-    return base::Value(std::move(current));
-  if (!input.FindDict("before") || current != *input.FindDict("before"))
-    return base::unexpected("conflict");
-  auto* next = input.FindDict("value");
-  if (!next)
-    return base::unexpected("invalid");
-  for (const auto [key, val] : *next) {
-    const bool supported =
-        std::ranges::find(kSettings, key) != std::end(kSettings);
-    if (!supported || (!val.is_bool() && !val.is_int()))
-      return base::unexpected("invalid");
-    if (const auto* pref = prefs->FindPreference(key);
-        pref && pref->GetValue()->type() != val.type())
-      return base::unexpected("invalid");
-    if (val.is_int() && (val.GetInt() < 1 || val.GetInt() > 100))
-      return base::unexpected("invalid");
-  }
-  for (const auto [key, val] : *next)
-    if (current.contains(key))
-      prefs->Set(key, val);
-  return base::Value(true);
-}
 ProfileResult ReadingList(Profile* profile, const base::DictValue& input) {
   auto* model = ReadingListModelFactory::GetForBrowserContext(profile);
   if (!model || !model->loaded())
@@ -156,8 +115,12 @@ ProfileResult Addresses(Profile* profile, const base::DictValue& input) {
 ProfileResult PersonalData(Profile* profile,
                            std::string_view kind,
                            const base::DictValue& input) {
-  if (kind == "settings")
-    return Settings(profile, input);
+  if (kind == "settings") {
+    auto settings = SyncSettings(profile, input);
+    if (!settings)
+      return base::unexpected("conflict");
+    return base::Value(std::move(*settings));
+  }
   if (kind == "reading_list")
     return ReadingList(profile, input);
   if (kind == "addresses")

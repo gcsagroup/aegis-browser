@@ -1,0 +1,786 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 8e037a1505f771094080d1d1847a61d1a0e26958..a801e5201e5e3c9f32e14b4ebe4d21ff199c62f4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -35,6 +35,8 @@ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.aegis.AegisFilePreview;
+ import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.homepage.HomepageManager;
++import org.chromium.chrome.browser.homepage.HomepagePolicyManager;
+ import org.chromium.chrome.browser.multiwindow.MultiInstanceManager.NewWindowAppSource;
+ import org.chromium.chrome.browser.multiwindow.MultiInstanceOrchestratorFactory;
+ import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+@@ -220,6 +222,21 @@ public final class AegisSettings extends Fragment
+         return mThinWebView.getView();
+     }
+ 
++    // 主页开关还保存在 Java 偏好中。不可用或由策略指定主页时不参与跨端同步。
++    @CalledByNative
++    static int syncHomeButtonState() {
++        if (!HomepageManager.shouldShowHomepageSettings()
++                || HomepagePolicyManager.isHomepageLocationManaged()
++                || HomepagePolicyManager.isShowHomeButtonManaged()) return -1;
++        return HomepageManager.getInstance().isHomepageEnabled() ? 1 : 0;
++    }
++
++    // 由后台在账号、原像和权限复核后调用，不传递主页网址。
++    @CalledByNative
++    static void applySyncedHomeButton(boolean enabled) {
++        HomepageManager.getInstance().setPrefHomepageEnabled(enabled);
++    }
++
+     // 保留两张原标签的历史、表单和滚动位置。新窗口由浏览器现有的窗口管理器创建。
+     @CalledByNative
+     private static @JniType("std::string") String splitReadingTabs(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+index 3171e7c40ad6ccfbd7e7dd1a5b0f0cb4cf74047d..c8c61f6953bdec7e78e9d5e35e53050f9f76e8f5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+@@ -119,17 +119,17 @@ final class AegisWelcomePage {
+         switch (AegisSettingsCatalog.language(mContext)) {
+             case 0 -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步内容在本机加密后上传。");
+-                benefit(options, R.drawable.ic_tune_24dp, "默认同步", "新账号默认同步书签、历史记录、阅读清单、地址和“请勿跟踪”设置，可随时调整。");
++                benefit(options, R.drawable.ic_tune_24dp, "默认同步", "新账号默认同步书签、历史记录、阅读清单、地址和浏览器设置，可随时调整。");
+             }
+             case 2 -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步內容在本機加密後上傳。");
+-                benefit(options, R.drawable.ic_tune_24dp, "預設同步", "新帳號預設同步書籤、瀏覽記錄、閱讀清單、地址和「不要追蹤」設定，可隨時調整。");
++                benefit(options, R.drawable.ic_tune_24dp, "預設同步", "新帳號預設同步書籤、瀏覽記錄、閱讀清單、地址和瀏覽器設定，可隨時調整。");
+             }
+             default -> {
+                 benefit(options, R.drawable.ic_lock_24dp, "Encrypted sync",
+                         "Your data is encrypted before it leaves this device.");
+                 benefit(options, R.drawable.ic_tune_24dp, "Sync by default",
+-                        "New accounts sync bookmarks, history, reading list, addresses and Do Not Track. Change this anytime.");
++                        "New accounts sync bookmarks, history, reading list, addresses and browser settings. Change this anytime.");
+             }
+         }
+     }
+diff --git a/chrome/browser/resources/aegis/account_auto.js b/chrome/browser/resources/aegis/account_auto.js
+index 383d8cbe6cd6caea933a0dae9972298f998adca8..dee48a2a15c3713be8bde5ab611eb5e8155c7206 100644
+--- a/chrome/browser/resources/aegis/account_auto.js
++++ b/chrome/browser/resources/aegis/account_auto.js
+@@ -3,11 +3,11 @@ import { crypt, validateBookmarkTree } from "./account_bookmark_sync.js";
+ import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
+ import { equalValue, mergeTree, mergeVisits, reconcileRows, sameVisits } from "./account_merge.js";
+ import { existingIDs, partitionLocal } from "./account_local.js";
++import { syncSettings } from "./account_settings.js";
+ import { mobileBase } from "./account_mobile_base.js";
+ import { collectionCall } from "./account_version.js";
+ 
+ const kinds = ["bookmark_tree", "history_tabs", "reading_list", "addresses", "settings"];
+-const privacy = "enable_do_not_track";
+ 
+ function check(condition) {
+   if (!condition) throw new Error("invalid");
+@@ -31,10 +31,7 @@ function projection(kind, cloud) {
+   const retained = new Map();
+   for (const [key, value] of Object.entries(history ? record(cloud.visits) : cloud)) {
+     let include = true;
+-    if (kind === "settings") {
+-      include = key === privacy;
+-      if (include) check(typeof value === "boolean");
+-    } else if (kind === "addresses") {
++    if (kind === "addresses") {
+       check(typeof value === "string" && value.length <= 65536);
+     } else {
+       let url = key;
+@@ -73,8 +70,6 @@ async function bindBase(store, user, kind, local, same) {
+   } else if (!firstLink || saved) {
+     if (kind === "history_tabs") {
+       base.ids = Object.keys(local).filter(key => !Object.hasOwn(saved?.value ?? {}, key));
+-    } else if (kind === "settings") {
+-      base.ids = [kind];
+     } else {
+       base.ids = await existingIDs(kind, local);
+     }
+@@ -101,11 +96,7 @@ function combine(kind, left, cloud, base) {
+     const kept = Object.fromEntries(Object.entries(right).filter(([key]) => base.hidden.has(key)));
+     return {local: merged, cloud: remote.restore({...kept, ...merged}), base: merged};
+   }
+-  // 首次开启时沿用账号的隐私设置。后续同一字段发生分歧时不覆盖任何一端。
+-  if (kind === "settings" && Object.hasOwn(right, privacy) && !prior)
+-    return {local: right, cloud, base: right};
+   const rows = reconcileRows(left, right, prior, base.ids);
+-  if (kind === "settings" && !Object.hasOwn(rows.local, privacy)) throw Error("conflict");
+   const visible = Object.entries(rows.cloud).filter(([key]) => !base.hidden.has(key));
+   return {...rows, cloud: remote.restore(rows.cloud),
+     deferred: !equalValue(rows.local, Object.fromEntries(visible))};
+@@ -116,18 +107,24 @@ async function synchronize(call, user, kind, store) {
+   const profile = patch => call("autoProfile", {...input, ...patch});
+   const original = record(await profile());
+   const same = kind === "history_tabs" ? sameVisits : equalValue;
+-  const base = await bindBase(store, user, kind, original, same);
+-  const part = partitionLocal(kind, original, base.ids);
++  const base = kind === "settings" ? await store.read() :
++      await bindBase(store, user, kind, original, same);
+   const raw = await collectionCall(call, "read", input);
+   check(raw.version !== 0 || !raw.envelope);
+   const cloud = raw.version === 0 ? undefined :
+       record(await crypt(call, user, kind, raw.envelope));
+-  if (part.value === undefined) {
+-    // 换号后不自动覆盖隐私选择。两侧一致后再恢复自动同步。
+-    if (cloud?.[privacy] !== original[privacy]) return false;
+-    await store.save({epoch: base.epoch, ids: [], value: original});
+-    return true;
++  async function writeCloud(value) {
++    const envelope = await crypt(call, user, kind, undefined, value);
++    if (!same(original, await profile())) throw Error("conflict");
++    await collectionCall(call, "write", {...input, change: {expected_version: raw.version, envelope}});
++  }
++  if (kind === "settings") {
++    return syncSettings({
++      session: user.sync, local: original, saved: base, cloud, profile,
++      write: writeCloud, save: value => store.save(value),
++    });
+   }
++  const part = partitionLocal(kind, original, base.ids);
+   let left = part.value;
+   if (kind === "bookmark_tree" && !cloud) {
+     const legacy = await collectionCall(call, "read", {...input, collection: "bookmarks"});
+@@ -141,14 +138,10 @@ async function synchronize(call, user, kind, store) {
+   const changed = !same(original, restored);
+   const patch = {before: original, value: restored};
+   // 原生模型在提交前和回写时都检查原像，避免用不完整的历史或非法地址覆盖正常资料。
+-  if (changed && kind !== "settings") await profile({...patch, validate: true});
+-  if (!cloud || !equalValue(next.cloud, cloud)) {
+-    const envelope = await crypt(call, user, kind, undefined, next.cloud);
+-    if (!same(original, await profile())) throw Error("conflict");
+-    await collectionCall(call, "write", {...input, change: {expected_version: raw.version, envelope}});
+-  }
++  if (changed) await profile({...patch, validate: true});
++  if (!cloud || !equalValue(next.cloud, cloud)) await writeCloud(next.cloud);
+   if (changed) {
+-    await profile(kind === "settings" ? {expected: original, append: restored} : patch);
++    await profile(patch);
+     // 地址簿和历史的写入会排队。未读回完整结果前不推进共同基线。
+     if (!same(restored, await profile())) throw Error("pending");
+   }
+diff --git a/chrome/browser/resources/aegis/account_local.js b/chrome/browser/resources/aegis/account_local.js
+index 7ac2049d38b7016154c59f61b7e0a7bd961a2495..cf1ec20ce70ab6489491201bc78838dd695b0445 100644
+--- a/chrome/browser/resources/aegis/account_local.js
++++ b/chrome/browser/resources/aegis/account_local.js
+@@ -16,7 +16,7 @@ export async function existingIDs(kind, local, defaults) {
+     for (const [, nodes] of bookmarkRoots(local)) walk(nodes, (node) => ids.push(node.id));
+     return ids;
+   }
+-  if (kind === "settings" || kind === "preferences") {
++  if (kind === "preferences") {
+     return equalValue(local, await defaults()) ? [] : [kind];
+   }
+   if (kind === "themes") {
+@@ -69,10 +69,10 @@ function splitTree(tree, hidden) {
+   return { value, restore };
+ }
+ 
+-// 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，跨账号保留本机原值。
++// 合并前隐藏本机条目，写回原生模型前恢复。旧版字号和主题不能拆分，跨账号保留本机原值。
+ export function partitionLocal(kind, local, ids) {
+   if (!ids.length) return { value: local, restore: (value) => value };
+-  if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
++  if (["preferences", "themes"].includes(kind)) return { value: undefined };
+   const hidden = new Set(ids);
+   if (kind === "bookmark_tree") return splitTree(local, hidden);
+   // 标识可能与对象原型的属性同名，按快照自有条目拆分再写回。
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 0b5402cb350d145d74816007bd4d2657d18bfdc0..7ff72e5f0425b7d7e770da3073c28fe84d5fb83e 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -820,9 +820,9 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       );
+       el("directHint").textContent = createSyncPanel
+         ? text(
+-            "首次登录默认加密同步书签、历史记录、阅读清单、地址和“请勿跟踪”设置，可随时调整。",
+-            "On first sign-in, bookmarks, history, reading list, addresses and Do Not Track sync by default with encryption. Change this anytime.",
+-            "首次登入預設加密同步書籤、瀏覽記錄、閱讀清單、地址和「不要追蹤」設定，可隨時調整。",
++            "首次登录默认加密同步书签、历史记录、阅读清单、地址和浏览器设置，可随时调整。",
++            "On first sign-in, bookmarks, history, reading list, addresses and browser settings sync by default with encryption. Change this anytime.",
++            "首次登入預設加密同步書籤、瀏覽記錄、閱讀清單、地址和瀏覽器設定，可隨時調整。",
+           )
+         : hasWebsiteAccelPanel
+         ? text(
+diff --git a/chrome/browser/resources/aegis/account_settings.js b/chrome/browser/resources/aegis/account_settings.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..4edb84b20a1cc7fd3d3e4ffa95339c3a27acbc63
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_settings.js
+@@ -0,0 +1,104 @@
++// 两端共用设置合并。只在当前账号、集合锁和原生授权内运行，字段能力由本机实时提供。
++import { equalValue } from "./account_merge.js";
++
++const searchEngine = "search.prepopulate_id";
++
++// 新账号不能继承换号前的自定义设置。已同步的字段按各自原像接续，避免一个字段
++// 的离线修改、策略变化或新增支持项阻断其他设置。旧版 ["settings"] 表示整组隔离。
++function bind(local, saved, session) {
++  const { epoch, firstLink, migrating } = session;
++  // 桌面首次迁移的旧基线还没有登录代次和隔离列表，只有原生确认的原账号可沿用。
++  const legacy = migrating && saved?.value && !saved.epoch;
++  if (legacy && saved.ids === undefined) return { ...saved, epoch, ids: [] };
++  if (saved && !Array.isArray(saved.ids)) throw Error("invalid");
++  if (saved?.epoch === epoch || legacy) return { ...saved, epoch };
++  if (!saved && firstLink) return { epoch, ids: [] };
++  const value = {};
++  for (const [key, current] of Object.entries(local)) {
++    if (saved?.value?.[key] === current) value[key] = current;
++  }
++  // 保留此前已隔离的键，即使登录时该项因策略暂时不可见。
++  const ids = new Set(saved?.ids ?? []);
++  for (const key of Object.keys(saved?.value ?? {})) {
++    if (!Object.hasOwn(value, key)) ids.add(key);
++  }
++  return { epoch, ids: [...ids], value, restricted: true };
++}
++
++// 搜索模型可能在换号后的下一轮才加载完成。对首次出现的键也核对默认值，
++// 不能因为上一轮暂时读不到，就把其他账号的个性化偏好带到当前账号。
++async function privateKeys(local, base, profile) {
++  const hidden = new Set(base.ids.includes("settings") ? Object.keys(local) : base.ids);
++  if (!base.restricted) return hidden;
++  const unbound = Object.keys(local).filter(key =>
++    !hidden.has(key) && !Object.hasOwn(base.value, key));
++  if (!unbound.length) return hidden;
++  const defaults = await profile({ defaults: true });
++  for (const key of unbound) {
++    if (local[key] !== defaults[key]) hidden.add(key);
++  }
++  return hidden;
++}
++
++// 仅接收本机可写的同类型值。未知、受管和另一端特有的字段仍由原信封保留。
++// 首次关联到已有账号时逐项采用云端值。旧快照缺少字段不表示用户删除了该偏好。
++async function merge(local, cloud, base, profile) {
++  const next = { ...local };
++  const remote = { ...cloud };
++  const prior = base.value ?? {};
++  const value = {};
++  const hidden = await privateKeys(local, base, profile);
++  let deferred = false;
++  for (const [key, current] of Object.entries(local)) {
++    const other = Object.hasOwn(remote, key) ? remote[key] : undefined;
++    if (hidden.has(key)) {
++      if (other !== current) continue;
++      hidden.delete(key);
++    }
++    if (other !== undefined && typeof other !== typeof current) throw Error("invalid");
++    const old = prior[key];
++    let chosen = current;
++    if (other !== undefined && current !== other && other !== old) {
++      if (old !== undefined && current !== old) {
++        // 两端同时改了同一项，只有保留旧基线才能避免下轮误判为单边更新。
++        value[key] = old;
++        deferred = true;
++        continue;
++      }
++      // 搜索提供商只按本机已安装的内置编号匹配，不导入 URL 或替换自定义引擎。
++      if (key === searchEngine && !(await profile({ searchCandidate: other })).available) continue;
++      chosen = other;
++    }
++    next[key] = chosen;
++    remote[key] = chosen;
++    value[key] = chosen;
++  }
++  return { next, remote, value, ids: [...hidden], deferred };
++}
++
++/** 原生预检通过后由 write 加密、复核本机原像并按版本提交。回读确认后才保存共同基线。 */
++export async function syncSettings({
++  session, local, saved, profile, cloud, version, migrate, write, save,
++}) {
++  const base = bind(local, saved, session);
++  if (saved?.epoch !== session.epoch) await save(base);
++  const { next, remote, value, ids, deferred } = await merge(local, cloud, base, profile);
++  const changed = !equalValue(next, local);
++  const patch = { before: local, value: next };
++  if (changed) await profile({ ...patch, validate: true });
++  if (migrate || !equalValue(remote, cloud ?? {})) {
++    version = await write(remote);
++  }
++  if (changed) {
++    await profile(patch);
++    if (!equalValue(next, await profile())) throw Error("pending");
++  }
++  // 未解除隔离的旧私有设置不形成空白同步记录。
++  if (Object.keys(value).length || Object.keys(base.value ?? {}).length) {
++    const result = { epoch: session.epoch, ids, value };
++    if (base.restricted) result.restricted = true;
++    if (version !== undefined) result.version = version;
++    if (!equalValue(base, result)) await save(result);
++  }
++  return !deferred;
++}
+diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
+index 7163fc154b9dddbc66da603813eff74507d77f5d..ace966d15cce08ecef6329d8ed7400f2440e0a1d 100644
+--- a/chrome/browser/resources/aegis/account_switches.js
++++ b/chrome/browser/resources/aegis/account_switches.js
+@@ -26,7 +26,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     history_tabs: "M3 10a9 9 0 1 1 1 7M3 5v5h5m4-3v5l3 2",
+     reading_list: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
+     addresses: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 16q3-5 6 0m3-6h3m-3 4h2M11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+-    settings: "M12 2l8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5zM8.5 12l2.5 2.5 5-5",
++    settings: "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+   };
+   // 与桌面账号页保持相同的展示顺序，密码开关仍由原生密码库单独授权。
+   const labels = [
+@@ -35,7 +35,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+     ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
+     ["addresses", t("地址和联系信息", "Addresses and contact info", "地址和聯絡資訊")],
+-    ["settings", t("请勿跟踪", "Do Not Track", "不要追蹤")],
++    ["settings", t("同步设置", "Sync settings", "同步設定")],
+   ];
+   for (const [kind, title] of labels) {
+     const label = add(panel, "label");
+@@ -143,7 +143,9 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+         " · " + labels.find(([key]) => key === kind)[1];
+     identity.textContent = user.email;
+     warning.textContent = kind === "settings"
+-      ? t("首次同步优先采用账号的设置。", "The account setting takes priority on first sync.", "首次同步優先採用帳號的設定。")
++      ? t("同步两端支持的搜索、下载、隐私防护等设置。首次同步优先采用账号已有的设置。",
++          "Sync supported search, download and privacy settings. Existing account settings take priority on first sync.",
++          "同步兩端支援的搜尋、下載、隱私防護等設定。首次同步優先採用帳號已有的設定。")
+       : t("将同步新增、修改和删除操作。", "Additions, changes and deletions will sync.", "將同步新增、修改和刪除操作。");
+     if (kind === "passwords") {
+       warning.textContent = t("使用端到端加密同步此后确认保存的网站密码，已有本机密码不会批量上传。",
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 0eef73e249845a223c111a532f607290399e51f4..85cf43ba6f95acf7d77d1687b77c62a1adff67c2 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -72,6 +72,7 @@ generate_grd("account_quota_resources") {
+     "account_mobile_base.js",
+     "account_local.js",
+     "account_merge.js",
++    "account_settings.js",
+     "account_bookmarks.js",
+     "account_switches.js",
+     "account_bookmark_sync.js",
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index c4739660a5f69046973fe884824512322f8d5a99..9927ea366c5d9a7936618c36c5d42a90479521cd 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -64,6 +64,7 @@
+ #include "base/android/jni_string.h"
+ #include "base/supports_user_data.h"
+ #include "chrome/browser/android/tab_android.h"
++#include "chrome/browser/ui/webui/aegis/link_sync_settings.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/weak_document_ptr.h"
+ #include "google_apis/google_api_keys.h"
+@@ -201,6 +202,20 @@ class AndroidSettingsSource final : public base::SupportsUserData::Data {
+ namespace aegis {
+ 
+ #if BUILDFLAG(IS_ANDROID)
++// AegisSettings 的 JNI 绑定在此处唯一注册。共享适配器只接收可同步的主页状态。
++std::optional<bool> link::AndroidHomeButtonForSync() {
++  int state = Java_AegisSettings_syncHomeButtonState(
++      base::android::AttachCurrentThread());
++  if (state < 0)
++    return std::nullopt;
++  return state != 0;
++}
++
++void link::ApplySyncedAndroidHomeButton(bool enabled) {
++  Java_AegisSettings_applySyncedHomeButton(
++      base::android::AttachCurrentThread(), enabled);
++}
++
+ std::string SplitAndroidReadingTabs(content::WebContents* settings,
+                                      tabs::TabInterface* first,
+                                      tabs::TabInterface* second) {
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 1208d71783d9356801edd59ec2e108f3af6973d2..fc2dde24d1340f8788c245bfb236c6024eb1b8d0 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -169,6 +169,8 @@ source_set("aegis") {
+       "aegis_android_file_preview.h",
+       "link_sync_bookmarks.cc",
+       "link_sync_bookmarks.h",
++      "link_sync_settings.cc",
++      "link_sync_settings.h",
+     ]
+     deps += [
+       "//chrome/browser/autofill",
+@@ -177,6 +179,15 @@ source_set("aegis") {
+       "//chrome/browser/bookmarks",
+       "//chrome/browser/history",
+       "//chrome/browser/reading_list",
++      "//chrome/browser/search_engines",
++      "//chrome/browser/ui/safety_hub",
++      "//chrome/browser/universal_optout",
++      "//components/autofill/core/common",
++      "//components/download/public/common:public",
++      "//components/payments/core",
++      "//components/search_engines",
++      "//components/translate/core/browser:translate_pref_names",
++      "//components/universal_optout",
+       "//components/history/core/browser",
+       "//components/history/core/common",
+       "//components/reading_list/core",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index df4010216ab6c605a8f6b89cfd444244cd35a4af..25ed23094674473d32e72145062c48a04a07aed4 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
+ #include "chrome/browser/ui/webui/aegis/link_background_sync.h"
+ #include "chrome/browser/ui/webui/aegis/link_sync_bookmarks.h"
++#include "chrome/browser/ui/webui/aegis/link_sync_settings.h"
+ #include "content/public/browser/render_frame_host.h"
+ #endif
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+@@ -174,28 +175,6 @@ std::optional<base::DictValue> LinkAddresses(
+   return current;
+ }
+ 
+-// 只同步两端共用且允许用户修改的布尔偏好。桌面专用字段保留在原信封中。
+-std::optional<base::DictValue> LinkSettings(Profile* profile,
+-                                           const base::DictValue& input) {
+-  auto* service = profile->GetPrefs();
+-  const auto* pref = service->FindPreference(prefs::kEnableDoNotTrack);
+-  if (!pref || !pref->IsUserModifiable() || !pref->GetValue()->is_bool())
+-    return std::nullopt;
+-  base::DictValue current;
+-  current.Set(prefs::kEnableDoNotTrack, pref->GetValue()->GetBool());
+-  if (!input.contains("append"))
+-    return current;
+-  const auto* expected = input.FindDict("expected");
+-  const auto* patch = input.FindDict("append");
+-  if (!expected || current != *expected || !patch || patch->size() != 1)
+-    return std::nullopt;
+-  const auto value = patch->FindBool(prefs::kEnableDoNotTrack);
+-  if (!value.has_value())
+-    return std::nullopt;
+-  service->SetBoolean(prefs::kEnableDoNotTrack, *value);
+-  return base::DictValue();
+-}
+-
+ // 历史和阅读清单始终排除携带凭据的网址。删除时需要可精确定位的原网址。
+ bool SyncPage(const GURL& url) {
+   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
+@@ -571,7 +550,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+       else if (kind == "addresses")
+         rows = LinkAddresses(profile, input);
+       else if (kind == "settings")
+-        rows = LinkSettings(profile, input);
++        rows = aegis::link::SyncSettings(profile, input);
+       if (!rows) {
+         RejectJavascriptCallback(callback, base::Value("conflict"));
+         return;
+diff --git a/chrome/browser/ui/webui/aegis/link_sync_settings.cc b/chrome/browser/ui/webui/aegis/link_sync_settings.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..d34beb4d4f24d4117c788893a71acae19f27ef18
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_sync_settings.cc
+@@ -0,0 +1,278 @@
++// 两端统一使用 Chromium 偏好名作为加密字段名。仅同步用户可修改的全局选项，
++// 不接受任意偏好路径、站点授权、设备路径、模型凭据或付款资料。
++#include "chrome/browser/ui/webui/aegis/link_sync_settings.h"
++
++#include <string_view>
++
++#include "base/feature_list.h"
++#include "build/build_config.h"
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/search_engines/template_url_service_factory.h"
++#include "chrome/browser/ui/safety_hub/safety_hub_prefs.h"
++#include "chrome/browser/universal_optout/universal_optout_service_factory.h"
++#include "chrome/common/aegis/pref_names.h"
++#include "chrome/common/pref_names.h"
++#include "components/autofill/core/common/autofill_prefs.h"
++#include "components/bookmarks/common/bookmark_pref_names.h"
++#include "components/payments/core/payment_prefs.h"
++#include "components/prefs/pref_service.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
++#include "components/translate/core/browser/translate_pref_names.h"
++#include "components/universal_optout/features.h"
++#include "components/universal_optout/prefs.h"
++#include "components/universal_optout/universal_optout_service.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/device_info.h"
++#include "chrome/browser/download/download_prompt_status.h"
++#include "components/download/public/common/download_features.h"
++#endif
++
++namespace aegis::link {
++namespace {
++
++constexpr char kSearchEngine[] = "search.prepopulate_id";
++constexpr const char* kSwitches[] = {
++    ::prefs::kEnableDoNotTrack,
++    ::prefs::kSearchSuggestEnabled,
++    ::prefs::kCaretBrowsingEnabled,
++    translate::prefs::kOfferTranslateEnabled,
++    autofill::prefs::kAutofillProfileEnabled,
++    autofill::prefs::kAutofillCreditCardEnabled,
++    payments::kCanMakePaymentEnabled,
++    safety_hub_prefs::kUnusedSitePermissionsRevocationEnabled,
++};
++
++// 防护设置必须走产品服务，直接改 Pref
++// 会漏掉规则更新、后台任务和已有页面的通知。
++struct Protection {
++  const char* key;
++  void (AegisService::*apply)(bool);
++};
++
++constexpr Protection kProtections[] = {
++    {prefs::kTrackerBlockingEnabled, &AegisService::SetTrackerBlockingEnabled},
++    {prefs::kPhishInterstitialEnabled,
++     &AegisService::SetPhishInterstitialEnabled},
++    {prefs::kFingerprintGuardEnabled,
++     &AegisService::SetFingerprintGuardEnabled},
++    {prefs::kMinerGuardEnabled, &AegisService::SetMinerGuardEnabled},
++    {prefs::kFilterListAutoUpdateEnabled,
++     &AegisService::SetFilterListAutoUpdateEnabled},
++    {prefs::kLinkSanitizeEnabled, &AegisService::SetLinkSanitizeEnabled},
++    {prefs::kCookieJanitorEnabled, &AegisService::SetCookieJanitorEnabled},
++    {prefs::kCnameUncloakEnabled, &AegisService::SetCnameUncloakEnabled},
++    {prefs::kBounceTrackingEnabled, &AegisService::SetBounceTrackingEnabled},
++};
++
++// 本地自定义、扩展和策略提供商不参与匹配，绝不根据远端指令安装引擎或导入模板。
++bool Builtin(const TemplateURL* engine) {
++  return engine && engine->prepopulate_id() > 0 &&
++         engine->safe_for_autoreplace() && !engine->CreatedByPolicy() &&
++         engine->type() == TemplateURL::NORMAL;
++}
++
++TemplateURL* Selectable(TemplateURLService* service, int id) {
++  if (!service || !service->loaded() || id <= 0 ||
++      !service->CanDefaultSearchProviderBeModifiedByUser() ||
++      !Builtin(service->GetDefaultSearchProvider()))
++    return nullptr;
++  for (TemplateURL* engine : service->GetTemplateURLs()) {
++    if (engine->prepopulate_id() == id && Builtin(engine) &&
++        service->CanMakeDefault(engine))
++      return engine;
++  }
++  return nullptr;
++}
++
++#if BUILDFLAG(IS_ANDROID)
++// Android 桌面模式启用系统文件选择器时与 PC 共用布尔偏好，其余设备使用三态。
++bool UsesDownloadDialog() {
++  return !base::android::device_info::is_desktop() ||
++         !base::FeatureList::IsEnabled(
++             download::features::kEnableDownloadSaveAsSystemFileDialog);
++}
++#endif
++
++// 与两端隐私设置使用相同的功能开关和资格服务。地区历史只是资格来源之一。
++// 已失去资格时界面仍可让用户撤销本机选择，但不能再从云端自动开启。
++bool CanSyncUniversalOptOut(Profile* profile) {
++  if (!base::FeatureList::IsEnabled(
++          universal_optout::features::kUniversalOptOut) ||
++      !base::FeatureList::IsEnabled(
++          universal_optout::features::kUniversalOptOutSettings))
++    return false;
++  auto* opt_out =
++      universal_optout::UniversalOptOutServiceFactory::GetForProfile(profile);
++  return opt_out && opt_out->IsEligible();
++}
++
++// 本机实际可写的快照同时是此次回写的权限边界。未注册、策略锁定的字段不作为删除上传。
++base::DictValue Snapshot(Profile* profile,
++                         AegisService* protection,
++                         TemplateURLService* search,
++                         bool defaults) {
++  auto* service = profile->GetPrefs();
++  base::DictValue result;
++  auto read = [&](const char* key) -> const base::Value* {
++    const auto* pref = service->FindPreference(key);
++    if (!pref || !pref->IsUserModifiable())
++      return nullptr;
++    return defaults ? service->GetDefaultPrefValue(key) : pref->GetValue();
++  };
++  auto add = [&](const char* key) {
++    if (const auto* value = read(key); value && value->is_bool())
++      result.Set(key, value->GetBool());
++  };
++  for (const char* key : kSwitches)
++    add(key);
++  if (protection && protection->IsEnabled()) {
++    for (const auto& item : kProtections)
++      add(item.key);
++  }
++  if (CanSyncUniversalOptOut(profile))
++    add(universal_optout::prefs::kUniversalOptOutEnabled);
++
++  // 预加载的历史值 1 与标准模式 0 同义。只在实际模式改变时写入。
++  if (const auto* mode = read(::prefs::kNetworkPredictionOptions);
++      mode && mode->is_int() && mode->GetInt() >= 0 && mode->GetInt() <= 3) {
++    result.Set(::prefs::kNetworkPredictionOptions,
++               mode->GetInt() == 1 ? 0 : mode->GetInt());
++  }
++  if (search && search->loaded() && !defaults &&
++      search->CanDefaultSearchProviderBeModifiedByUser()) {
++    if (const auto* engine = search->GetDefaultSearchProvider();
++        Builtin(engine))
++      result.Set(kSearchEngine, engine->prepopulate_id());
++  }
++
++#if BUILDFLAG(IS_ANDROID)
++  // 主页在 Java 侧还有独立开关。不能用桌面的默认值推断手机的用户选择。
++  if (!defaults && read(::prefs::kShowHomeButton)) {
++    if (auto state = AndroidHomeButtonForSync())
++      result.Set(::prefs::kShowHomeButton, *state);
++  }
++  // 手机没有书签栏，平板独立使用设备偏好。仅桌面形态使用资料内的书签栏开关。
++  if (base::android::device_info::is_desktop())
++    add(bookmarks::prefs::kShowBookmarkBar);
++#else
++  add(::prefs::kShowHomeButton);
++  add(bookmarks::prefs::kShowBookmarkBar);
++  if (const auto* size = read(::prefs::kWebKitDefaultFixedFontSize);
++      size && size->is_int() && size->GetInt() > 0 && size->GetInt() <= 100)
++    result.Set(::prefs::kWebKitDefaultFixedFontSize, size->GetInt());
++#endif
++
++  // 受管下载目录可能强制静默保存，不能仅检查询问偏好自身。
++  if (read(::prefs::kDownloadDefaultDirectory) &&
++      read(::prefs::kPromptForDownload)) {
++#if BUILDFLAG(IS_ANDROID)
++    if (UsesDownloadDialog()) {
++      const auto* status = read(::prefs::kPromptForDownloadAndroid);
++      if (status && status->is_int() && status->GetInt() >= 0 &&
++          status->GetInt() <
++              static_cast<int>(DownloadPromptStatus::MAX_VALUE)) {
++        result.Set(::prefs::kPromptForDownload,
++                   status->GetInt() !=
++                       static_cast<int>(DownloadPromptStatus::DONT_SHOW));
++      }
++      return result;
++    }
++#endif
++    add(::prefs::kPromptForDownload);
++  }
++  return result;
++}
++
++// 只处理已通过全量校验且实际改变的字段，避免把本地默认值固化成用户覆盖值。
++void Apply(PrefService* service,
++           AegisService* protection,
++           std::string_view key,
++           const base::Value& value) {
++  for (const auto& item : kProtections) {
++    if (key == item.key) {
++      (protection->*item.apply)(value.GetBool());
++      return;
++    }
++  }
++#if BUILDFLAG(IS_ANDROID)
++  if (key == ::prefs::kShowHomeButton) {
++    ApplySyncedAndroidHomeButton(value.GetBool());
++    return;
++  }
++  if (key == ::prefs::kPromptForDownload && UsesDownloadDialog()) {
++    // SHOW_INITIAL 的等效值为开启，未改变开关时不会消耗首次询问。
++    auto status = value.GetBool() ? DownloadPromptStatus::SHOW_PREFERENCE
++                                  : DownloadPromptStatus::DONT_SHOW;
++    service->SetInteger(::prefs::kPromptForDownloadAndroid,
++                        static_cast<int>(status));
++    return;
++  }
++#endif
++  service->Set(key, value);
++}
++
++}  // namespace
++
++std::optional<base::DictValue> SyncSettings(Profile* profile,
++                                            const base::DictValue& input) {
++  if (!profile || profile->IsOffTheRecord())
++    return std::nullopt;
++  auto* service = profile->GetPrefs();
++  auto* search = TemplateURLServiceFactory::GetForProfile(profile);
++  if (input.contains("searchCandidate")) {
++    base::DictValue response;
++    response.Set(
++        "available",
++        Selectable(search, input.FindInt("searchCandidate").value_or(0)) !=
++            nullptr);
++    return response;
++  }
++  if (search && !search->loaded())
++    search->Load();
++  auto* protection = AegisServiceFactory::GetForProfile(profile);
++  const bool defaults = input.FindBool("defaults").value_or(false);
++  auto current = Snapshot(profile, protection, search, defaults);
++  if (defaults || !input.contains("value"))
++    return current;
++  const auto* before = input.FindDict("before");
++  const auto* next = input.FindDict("value");
++  if (!before || current != *before || !next || next->size() != current.size())
++    return std::nullopt;
++
++  // 先核验所有键、类型和枚举，禁止前半批已生效才发现后半批含非法值。
++  TemplateURL* selected = nullptr;
++  for (const auto [key, value] : *next) {
++    const auto* old = current.Find(key);
++    if (!old || old->type() != value.type())
++      return std::nullopt;
++    if (*old == value || value.is_bool())
++      continue;
++    if (key == kSearchEngine) {
++      selected = Selectable(search, value.GetInt());
++      if (!selected)
++        return std::nullopt;
++    } else if (key == ::prefs::kNetworkPredictionOptions) {
++      int mode = value.GetInt();
++      if (mode != 0 && mode != 2 && mode != 3)
++        return std::nullopt;
++    } else if (key != ::prefs::kWebKitDefaultFixedFontSize ||
++               value.GetInt() < 1 || value.GetInt() > 100) {
++      return std::nullopt;
++    }
++  }
++  if (input.FindBool("validate").value_or(false))
++    return base::DictValue();
++  if (selected)
++    search->SetUserSelectedDefaultSearchProvider(selected);
++  for (const auto [key, value] : *next) {
++    if (key != kSearchEngine && *current.Find(key) != value)
++      Apply(service, protection, key, value);
++  }
++  return base::DictValue();
++}
++
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_sync_settings.h b/chrome/browser/ui/webui/aegis/link_sync_settings.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c27719064d0fa636415fcc82f17cf7059da01778
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_sync_settings.h
+@@ -0,0 +1,26 @@
++// Aegis Link 设置适配器。仅供已核验账号、集合开关和后台文档的原生桥调用。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SYNC_SETTINGS_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SYNC_SETTINGS_H_
++
++#include <optional>
++
++#include "base/values.h"
++#include "build/build_config.h"
++
++class Profile;
++
++namespace aegis::link {
++
++#if BUILDFLAG(IS_ANDROID)
++// 仅供设置同步在 UI 线程调用。受管或不可用时不提供主页值，写入须通过快照校验。
++std::optional<bool> AndroidHomeButtonForSync();
++void ApplySyncedAndroidHomeButton(bool enabled);
++#endif
++
++// 读取本机可写字段或默认值。写入必须携带完整原像和新值，validate 只做预检。
++// 返回空字典表示提交成功，策略变化、值非法或原像过期均返回 nullopt。
++std::optional<base::DictValue> SyncSettings(Profile* profile,
++                                            const base::DictValue& input);
++
++}  // namespace aegis::link
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SYNC_SETTINGS_H_

@@ -66,14 +66,29 @@ async function accountAt(origin) {
   };
 }
 
-function records(label, dnt) {
+// 每个方向都传递布尔值、整数枚举和本地可选的内置搜索编号，验证加密后仍保留类型。
+function browserSettings(enabled) {
+  return {
+    enable_do_not_track: enabled,
+    'search.suggest_enabled': !enabled,
+    'search.prepopulate_id': enabled ? 1 : 3,
+    'browser.show_home_button': enabled,
+    'download.prompt_for_download': !enabled,
+    'net.network_prediction_options': enabled ? 0 : 2,
+    'aegis.tracker_blocking_enabled': enabled,
+    'translate.enabled': !enabled,
+    'autofill.profile_enabled': enabled,
+  };
+}
+
+function records(label, enabled) {
   const url = 'https://' + label + '.example/';
   return {
     bookmark_tree: {bar: [], other: [], mobile: [{id: randomUUID(), title: label, url}]},
     history_tabs: {'visits': {['13344473600123456 ' + url]: label}},
     reading_list: {[url]: {title: label, read: false}},
     addresses: {[randomUUID()]: 'AQID'},
-    settings: {enable_do_not_track: dnt},
+    settings: browserSettings(enabled),
   };
 }
 
@@ -88,7 +103,7 @@ test('五项自动同步经本机 HTTP 服务从 Windows 到安卓，再从安�
   const a = await accountAt(fixture.origin);
   const desktop = records('windows', true);
   const mobile = {bookmark_tree: {bar: [], other: [], mobile: []}, history_tabs: {},
-    reading_list: {}, addresses: {}, settings: {enable_do_not_track: false}};
+    reading_list: {}, addresses: {}, settings: browserSettings(false)};
   const kinds = Object.keys(desktop);
   const pc = {...a.user, firstLink: true, epoch: randomUUID()};
   const android = {...a.user, sync: {enabled: kinds, firstLink: true, epoch: randomUUID()}};
@@ -96,8 +111,11 @@ test('五项自动同步经本机 HTTP 服务从 Windows 到安卓，再从安�
   const pcStore = {read: key => pcBases.get(key), save: (key, _, value) => pcBases.set(key, structuredClone(value))};
   const pcCall = (action, input) => {
     if (action !== 'profile') return collectionCall(a.remote, action, input);
+    if (input.searchCandidate) return {available: [1, 3].includes(input.searchCandidate)};
     // Windows 的 History 快照含 visits，原生写入只收访问映射。
     if (input.value) {
+      if (input.collection === 'settings') assert.deepEqual(input.before, desktop.settings);
+      if (input.validate) return {};
       const next = input.collection === 'history_tabs' ? {visits: input.value} : input.value;
       desktop[input.collection] = structuredClone(next);
     }
@@ -108,10 +126,11 @@ test('五项自动同步经本机 HTTP 服务从 Windows 到安卓，再从安�
     assert.equal(input.epoch, android.sync.epoch);
     if (action === 'bookmarkKey') return a.derive(input);
     if (action !== 'autoProfile') return a.remote(action, input);
+    if (input.searchCandidate) return {available: [1, 3].includes(input.searchCandidate)};
     const kind = input.collection;
-    if (input.value || input.append) {
-      assert.deepEqual(input.before ?? input.expected, mobile[kind]);
-      if (!input.validate) mobile[kind] = structuredClone(input.value ?? input.append);
+    if (input.value) {
+      assert.deepEqual(input.before, mobile[kind]);
+      if (!input.validate) mobile[kind] = structuredClone(input.value);
     }
     return structuredClone(mobile[kind]);
   };

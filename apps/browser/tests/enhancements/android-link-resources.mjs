@@ -2,11 +2,13 @@
 import {patchedResources} from './patch-resources.mjs';
 
 export const root = 'chrome/browser/resources/aegis/';
-const names = ['auto', 'mobile_base', 'merge', 'bookmarks', 'local', 'version', 'bookmark_sync', 'switches'];
+const names = ['auto', 'mobile_base', 'merge', 'bookmarks', 'local', 'settings', 'version', 'bookmark_sync', 'switches'];
 const paths = names.map(name => root + 'account_' + name + '.js');
 export const scheduler = 'chrome/browser/ui/webui/aegis/link_background_sync.cc';
 export const handler = 'chrome/browser/ui/webui/aegis/link_account_handler.cc';
-paths.push(scheduler, handler);
+// 原生适配器也须来自最终补丁，防止只更新桌面 overlay 或安卓前端。
+paths.push(scheduler, handler, 'chrome/browser/ui/webui/aegis/link_sync_settings.cc',
+  'chrome/browser/ui/webui/aegis/link_sync_settings.h');
 export const files = patchedResources('patches-android', paths, '0371-backflow-android-access-options-and-account.patch');
 
 const urls = new Map();

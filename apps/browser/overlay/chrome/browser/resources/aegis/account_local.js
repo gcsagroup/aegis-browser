@@ -16,7 +16,7 @@ export async function existingIDs(kind, local, defaults) {
     for (const [, nodes] of bookmarkRoots(local)) walk(nodes, (node) => ids.push(node.id));
     return ids;
   }
-  if (kind === "settings" || kind === "preferences") {
+  if (kind === "preferences") {
     return equalValue(local, await defaults()) ? [] : [kind];
   }
   if (kind === "themes") {
@@ -69,10 +69,10 @@ function splitTree(tree, hidden) {
   return { value, restore };
 }
 
-// 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，跨账号保留本机原值。
+// 合并前隐藏本机条目，写回原生模型前恢复。旧版字号和主题不能拆分，跨账号保留本机原值。
 export function partitionLocal(kind, local, ids) {
   if (!ids.length) return { value: local, restore: (value) => value };
-  if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
+  if (["preferences", "themes"].includes(kind)) return { value: undefined };
   const hidden = new Set(ids);
   if (kind === "bookmark_tree") return splitTree(local, hidden);
   // 标识可能与对象原型的属性同名，按快照自有条目拆分再写回。
