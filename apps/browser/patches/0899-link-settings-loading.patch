@@ -1,0 +1,241 @@
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index fa60da824fd4c3c6c8ddae379aea52657fc2ab9c..c14c845dccdc319d663b1436b9f561eb1ba9fea0 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -83,7 +83,9 @@ function call(action, input = {}) {
+   if (!embedded) return sendWithPromise("aegisLinkAccount", action, input);
+   return new Promise((resolve, reject) => {
+     const {port1, port2} = new MessageChannel();
+-    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); }, 180000);
++    // 原生会话读取限时 15 秒。桥接无应答也要释放会话锁，交互式授权仍保留原时限。
++    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); },
++        action === "session" ? 20000 : 180000);
+     port1.onmessage = ({data}) => {
+       clearTimeout(timer);
+       port1.close();
+@@ -188,11 +190,32 @@ function show(account) {
+   renderSelection();
+   if (changed) feedback();
+ }
++// 仅嵌入的账号页自动恢复只读会话。等待期间不持有会话锁，不重放开关、密码授权和退出。
++let reconnectTimer;
++let reconnectDelay = 2000;
++function waitForSession() {
++  show(null);
++  parent.postMessage({ type: "aegis-link-pending" }, "chrome://settings");
++  if (document.hidden) return;
++  reconnectTimer = setTimeout(() => {
++    if (!document.hidden) void refresh();
++  }, reconnectDelay);
++  reconnectDelay = Math.min(30000, reconnectDelay * 2);
++}
++if (embedded) {
++  window.addEventListener("online", () => {
++    if (reconnectTimer !== undefined && !document.hidden) void refresh();
++  });
++  window.addEventListener("pagehide", () => clearTimeout(reconnectTimer));
++}
++
+ // 设置页只核实账号和开关。资料处理由独立的后台文档负责，旧版待处理标记不再参与渲染。
+ async function refresh() {
+   if (loginUnavailable || directSignin) return;
+   if (busy) return;
+   busy = true;
++  clearTimeout(reconnectTimer);
++  reconnectTimer = undefined;
+   if (welcomeWindow) {
+     el("retry").disabled = true;
+     el("login").disabled = true;
+@@ -212,6 +235,7 @@ async function refresh() {
+       }
+     });
+     sessionVerified = true;
++    reconnectDelay = 2000;
+     // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
+     if (welcomeWindow) return;
+     show(current);
+@@ -223,6 +247,11 @@ async function refresh() {
+     if (background) await syncEnabledCollections(call, current);
+   } catch (error) {
+     const key = error?.message || error;
++    // 只有原生明确答复未登录时才切换登录卡。临时断网不解绑、不暴露上一账号的表单。
++    if (embedded && key !== "signin") {
++      waitForSession();
++      return;
++    }
+     if (key === "signin" || !user) {
+       show(null);
+       // 同步期间会话可能过期；重新读取身份，让设置页显示对应状态。
+@@ -321,9 +350,13 @@ if (redirectToSettings) {
+     if (!embedded) return;
+     // 身份核验决定显示登录页还是同步表单，首次测量必须在该决定之后。
+     const main = document.querySelector("main");
+-    const reportHeight = () => parent.postMessage({
+-      type: "aegis-settings-height", height: main.getBoundingClientRect().height,
+-    }, "chrome://settings");
++    const reportHeight = () => {
++      // 空表单仍有内边距。恢复前不能让它的尺寸提前撤下父页占位。
++      if (!user) return;
++      parent.postMessage({
++        type: "aegis-settings-height", height: main.getBoundingClientRect().height,
++      }, "chrome://settings");
++    };
+     new ResizeObserver(reportHeight).observe(main);
+     reportHeight();
+   });
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index f477b384911e3b1b56a228f87775da5521d14607..0291d21e2383697b0f5f5f73fd7250e4d358844e 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -1,3 +1,4 @@
++<!-- 设置分区共用外壳。子页确认首帧前，仅展示对应的加载或恢复操作。 -->
+ <link rel="stylesheet" href="aegis/enhancements.css">
+ <style>
+  /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
+@@ -45,6 +46,35 @@
+  .frame-box iframe:not([data-first-layout]) { position:absolute; inset:0; height:1px; min-height:1px; }
+  .frame-state { min-height:48px; }
+  @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
++ /* 账号页等待身份核验后才有真实表单。占位行不代表任何已授权的同步类别。 */
++ #load-notice:has(+ #feature-content[inert] #account-frame) { display: none; }
++ #feature-content[inert] .account-state { visibility: visible; }
++ .account-state > span {
++   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
++ }
++ .account-state::before {
++   content: ''; box-sizing: border-box; flex: none; width: 18px; height: 18px;
++   border: 2px solid var(--settings-selected); border-top-color: var(--settings-accent);
++   border-inline-end-color: var(--settings-accent); border-radius: 50%;
++ }
++ .account-state::after {
++   content: ''; width: min(48%, 168px); height: 12px; border-radius: 8px;
++   background: color-mix(in srgb, var(--settings-muted) 18%, transparent);
++ }
++ .account-skeleton { order: 1; flex-basis: 100%; }
++ .account-skeleton i {
++   display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: var(--settings-divider);
++ }
++ .account-skeleton i::before, .account-skeleton i::after {
++   content: ''; height: 10px; width: min(40%, 138px); border-radius: 8px;
++   background: color-mix(in srgb, var(--settings-muted) 14%, transparent);
++ }
++ .account-skeleton i:nth-child(even)::before { width: min(30%, 96px); }
++ .account-skeleton i::after { margin-inline-start: auto; width: 26px; height: 16px; }
++ @media (prefers-reduced-motion: no-preference) {
++   .account-state::before { animation: account-spin 900ms linear infinite; }
++ }
++ @keyframes account-spin { to { transform: rotate(1turn); } }
+  /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
+  #feature-section .settings-back:not([hidden]) { display: block; text-align: center; align-content: center; }
+  #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
+@@ -192,7 +222,10 @@
+ </template>
+ <template is="dom-if" if="[[isMode_(mode, 'link')]]">
+   <div class="frame-box"><iframe id="account-frame" name="aegisLinkAccount" hidden$="[[needsSignin_]]" src="chrome://aegis/account.html#settings" title="Aegis Link"></iframe>
+-    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
++    <div class="frame-state settings-card account-state">
++      <span role="status" aria-atomic="true"></span>
++      <div class="account-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
++    </div>
+   </div>
+ </template>
+ <if expr="is_macosx or is_win">
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index c96d3ddfd655f43f3282f754c847ded61ff2bec7..11dbc45cb6604029e9f734f8193c061a7c3ccd15 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 原生设置分区外壳。嵌入页只可通过当前窗口和路由对应的消息桥访问本机功能。
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+ import '../icons.html.js';
+ import '../downloads_page/downloads_page.js';
+@@ -236,7 +237,35 @@ export class SettingsAegisPageElement extends PolymerElement {
+     this.statusListener_ = undefined;
+     super.disconnectedCallback();
+   }
++  // 账号页只为尚未建立通信的子文档兜底。会话请求发出后由账号页自行恢复，不重载表单。
++  private watchAccountFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
++    // 原生账号桥严格匹配提交地址。空查询在 location.search 中不可见，但 GURL 保留问号。
++    // 只规范当前账号页的空查询，保留历史状态和锚点，不扩大带参数页面的权限。
++    if (this.mode !== 'link' || location.pathname !== '/aegisLink') return;
++    if (!location.search && location.href.split('#', 1)[0]?.endsWith('?')) {
++      history.replaceState(history.state, '', location.pathname + location.hash);
++    }
++    const container = frame.parentElement;
++    if (!container) return;
++    const status = container.querySelector('[role="status"]');
++    if (status) status.textContent = text('正在加载账号与同步设置…', '正在載入帳號與同步設定…',
++                                         'Loading account and sync settings…');
++    const check = () => {
++      if (signal.aborted || !frame.isConnected || frame.hasAttribute('data-account-started') ||
++          location.pathname !== '/aegisLink' || location.search) return;
++      if (!document.hidden) {
++        // 只更换未启动的内部文档，不能重载整个设置标签或重复提交用户操作。
++        frame.remove();
++        container.prepend(frame);
++      }
++      timer = window.setTimeout(check, 30000);
++    };
++    let timer = window.setTimeout(check, 20000);
++    signal.addEventListener('abort', () => window.clearTimeout(timer), {once: true});
++  }
++
+   private watchFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
++    if (frame.id === 'account-frame') return this.watchAccountFrame_(frame, signal);
+     const notice = frame.parentElement?.querySelector<HTMLElement>('.frame-state');
+     const message = notice?.querySelector('span');
+     const retry = notice?.querySelector('button');
+@@ -284,7 +313,12 @@ export class SettingsAegisPageElement extends PolymerElement {
+         }
+         return;
+       }
+-      // 账号框架只可请求自己的接口和更新高度，不能借用其他设置分区的桥接。
++      // 会话暂不可用时遮住旧账号表单，待重新核验后的有效布局再展示。
++      if (frame.id === 'account-frame' && event.data?.type === 'aegis-link-pending') {
++        frame.removeAttribute('data-first-layout');
++        return;
++      }
++      // 账号框架只可请求自己的接口和更新布局，不能借用其他设置分区的桥接。
+       if (frame.id === 'account-frame' && event.data?.type !== 'aegis-settings-height') return;
+       if (event.data?.type === 'aegis-settings-dirty') {
+         if (event.data.dirty === true) this.frameDirty_.add(source);
+@@ -310,18 +344,23 @@ export class SettingsAegisPageElement extends PolymerElement {
+   // 应答端口属于发起请求的文档。页面离开后丢弃结果，后续导航不能接收原账号的数据。
+   private async forwardAccountRequest_(frame: HTMLIFrameElement, reply: MessagePort,
+       data: {action?: unknown, input?: unknown}) {
++    // 重试会复用 iframe 元素，但浏览上下文已经更换。旧会话的结果也不能切换父页登录卡。
++    const source = frame.contentWindow;
+     const respond = (message: {result?: unknown, error?: string}) => {
+-      if (this.isConnected && frame.isConnected && location.pathname === '/aegisLink') {
++      if (this.isConnected && frame.isConnected && source === frame.contentWindow &&
++          this.mode === 'link' && location.pathname === '/aegisLink') {
+         if (data.action === 'session') this.needsSignin_ = message.error === 'signin';
+         reply.postMessage(message);
+       }
+     };
+     try {
+-      if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
++      if (location.search || typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
+           Array.isArray(data.input) ||
+           !['session', 'openSignout', 'requestSync', 'passwordSync'].includes(data.action)) {
+         throw Error('unavailable');
+       }
++      // 无效消息不能停掉启动检查。仅在允许转交原生的会话请求到达后交接恢复职责。
++      if (data.action === 'session') frame.setAttribute('data-account-started', '');
+       const result = await sendWithPromise('aegisLinkAccount', data.action, data.input);
+       respond({result});
+     } catch (error) {
+@@ -443,6 +482,12 @@ export class SettingsAegisPageElement extends PolymerElement {
+       if (this.isConnected) this.revealAnchor_();
+     } catch {
+       if (signal.aborted) return;
++      // 账号表单的样式和会话独立于外壳。外壳资源异常时也交由内嵌表单恢复，
++      // 不让通用的整页重载按钮覆盖已核验的账号或代替登录操作。
++      if (this.mode === 'link') {
++        content.inert = false;
++        return;
++      }
+       this.element_('load-message').textContent = this.translate_('配置读取失败。请重试后再修改。');
+       this.element_('load-retry').hidden = false;
+     } finally {
