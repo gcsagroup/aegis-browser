@@ -7,12 +7,12 @@
 | 字段 | 拟填写值 |
 | --- | --- |
 | 应用名称 | GCSA Aegis |
-| Marketing URL | https://browser.erjinyi.com/ |
-| Support URL | https://browser.erjinyi.com/support/ |
-| Privacy Policy URL | https://browser.erjinyi.com/privacy/ |
+| Marketing URL | https://www.gcsa.com/ |
+| Support URL | https://www.gcsa.com/about#contact |
+| Privacy Policy URL | https://gist.github.com/GCSA-ToolsTeam/7d8772461740216defce94e5be654cc5 |
 | 支持与隐私联系 | contact@gcsa.com |
 
-应用内「设置 → 关于」提供官网、技术支持与隐私政策链接，入口支持简体中文、繁体中文和英文。网站支持/隐私文档为英文与简体中文静态页面，官网页脚提供入口。
+1.0.3 的三个链接沿用应用内「设置 → 关于」配置，提审前需复核实际页面。下文的站点部署和证书记录属于首轮准备工作。
 
 2026-11-02 在线检查显示 HTTPS 证书已于 2026-11-01 13:48:15（北京时间）过期，正常证书校验失败。本轮页面尚未部署；只有有效证书下公开 URL 实际返回正确内容后，才能标记网页条件完成。不要使用忽略证书错误的诊断结果作为审核可用证明。
 
@@ -53,6 +53,8 @@
 2. 核实 App Store Connect 的实际应用记录及 Bundle ID；注册/核对扩展和 App Group 关联，准备生产签名。不要仅凭本地构建认定门户配置正确。
 3. 确定正式营销版本与构建号。当前工程为 `7.0 (127)`；本轮没有更改版本，也未核实它与商店待提交版本的对应关系。
 4. 核对 Privacy Manifest、隐私标签、权限用途、年龄分级、出口合规、分发地区及审核联系资料；截图来自最终提审版本的真实界面。
+   - 核查 App Store Connect 全部已配置语言及应用内各语言的文案与元数据字段（包括应用名称、副标题、宣传文本、描述、版本说明、关键词、审核链接与审核备注等），确认不得出现旧域名及其任意子域名。
+   - 对各语言、各设备尺寸（iPhone/iPad）的全部 App Store 截图与宣传图**逐张**执行**人工检查**与 **OCR 文本识别检查**（覆盖地址栏、网页正文、标签页、书签/历史、设置与关于页、宣传叠加文字与角标等全部可见区域），确认不得出现旧域名及其任意子域名。
 5. 对最终候选完成真机功能/权限与扩展、默认浏览器资格、安装升级、正式 Archive、签名及 TestFlight 验证。模拟器结果不替代这些证据。
 6. 获得明确提交指令后再提交 App Review；保持独立审核与发布操作。
 
