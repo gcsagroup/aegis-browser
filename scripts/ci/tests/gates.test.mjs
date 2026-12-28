@@ -477,6 +477,9 @@ test('workflow validator enforces Mac-only automatic gates and safe manual workf
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY", 'true'); }],
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace('aegis-test', 'aegis-upstream'); }],
     ]),
+    ...['quality', 'quality-summary'].map(job => [0, (w) => {
+      w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace(" && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')", '');
+    }, 'maintenance branch may not enter the private test runner']),
     ...[[0, 'quality'], [5, 'cpp-unit-tests']].flatMap(([index, job]) => [
       [index, (w) => { delete w.jobs[job].steps.find((step) => step.uses?.startsWith('actions/setup-python@')).if; }],
       [index, (w) => { w.jobs[job].steps.find((step) => step.name === 'Verify preinstalled Python on self-hosted runner').run = 'python3 --version'; }],

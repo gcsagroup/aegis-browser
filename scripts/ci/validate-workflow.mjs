@@ -186,7 +186,8 @@ try {
   }
   if (quality.name !== 'quality') fail('Quality job check name must be quality');
   const testRunner = "${{ vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY != '' && github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\", \"macOS\", \"ARM64\", \"aegis-test\"]') || 'macos-15' }}";
-  if (quality['runs-on'] !== testRunner) fail('Quality job must use the trusted macOS test route');
+  const qualityRunner = testRunner.replace(" && fromJSON", " && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && fromJSON");
+  if (quality['runs-on'] !== qualityRunner) fail('Quality job must use the trusted macOS test route with hosted maintenance branches');
   const pnpmSetup = array(quality.steps).find((step) => String(step.uses ?? '').startsWith('pnpm/action-setup@'));
   if (pnpmSetup?.with?.dest !== '${{ runner.temp }}/setup-pnpm') {
     fail('pnpm setup must use the per-job runner temporary directory');
@@ -213,7 +214,7 @@ try {
   }
   if (gate['timeout-minutes'] !== 5) fail('quality-gate timeout must be 5 minutes');
 
-  if (gate['runs-on'] !== testRunner) fail('quality-gate must use the trusted macOS test route');
+  if (gate['runs-on'] !== qualityRunner) fail('quality-gate must use the trusted macOS test route with hosted maintenance branches');
   if (JSON.stringify(Object.keys(cppWorkflow?.jobs ?? {})) !== JSON.stringify(['cpp-unit-tests'])) {
     fail('C++ workflow job set must be exactly cpp-unit-tests');
   }
