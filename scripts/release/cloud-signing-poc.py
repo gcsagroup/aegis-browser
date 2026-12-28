@@ -266,10 +266,8 @@ def experiment(options, environment):
                 'team': options.team, 'profile': options.profile, 'signingMode': 'cloud', 'runtime': options.runtime, 'status': 'started',
                 'upload': 'not_attempted', 'deviceAcceptance': 'not_verified', 'releaseReady': False}
     temporary_key = None
-    # Xcode 26.6 rejects ad-hoc/unsigned archives when targets carry entitlements
-    # ("require signing with a development certificate"). CI therefore defaults to
-    # Apple Development for the archive, then still exports via cloud Distribution.
-    # Explicit --archive-signing=ad-hoc remains available for older experiments.
+    # Entitlement-bearing archives use Apple Development, then cloud Distribution
+    # export. Ad-hoc archive signing stays an explicit opt-in.
     archive_signing = options.archive_signing or 'development'
     evidence['archiveSigningMode'] = archive_signing
     try:
@@ -281,8 +279,10 @@ def experiment(options, environment):
         # Xcode needs the path, not a base64 copy of the key in its environment.
         environment.pop('AEGIS_ASC_KEY_BASE64', None)
         evidence['xcode'] = run('xcodebuild', '-version').decode().strip()
-        if evidence['xcode'].splitlines()[0] != 'Xcode 26.6':
-            raise ValueError('Xcode 26.6 is required')
+        reported = evidence['xcode'].splitlines()
+        got = reported[0] if reported else ''
+        if got != 'Xcode 27.2':
+            raise ValueError(f'Xcode 27.2 is required; xcodebuild reported {got!r}')
         if options.runtime in ('github-hosted', 'self-hosted'):
             evidence.update(runId=environment['GITHUB_RUN_ID'], runAttempt=environment['GITHUB_RUN_ATTEMPT'])
         if options.runtime == 'github-hosted':
@@ -372,7 +372,7 @@ def main():
     parser.add_argument('--runtime', choices=['local-fallback', 'github-hosted', 'self-hosted'], default='local-fallback')
     parser.add_argument('--profile', choices=['alpha', 'beta', 'release'], default='beta')
     parser.add_argument('--archive-signing', choices=['development', 'ad-hoc'],
-                        help='Archive identity before cloud Distribution export (default: development; Xcode 26.6 rejects ad-hoc for entitlement-bearing targets)')
+                        help='Archive identity before cloud Distribution export (default: development; Xcode rejects ad-hoc for entitlement-bearing targets)')
     parser.add_argument('--version', required=True)
     parser.add_argument('--build', required=True)
     parser.add_argument('--team', required=True)

@@ -282,7 +282,7 @@ test('hosted signing loads only environment secrets after source admission and c
   const job = doc.jobs['ios-package'];
   assert.equal(job['runs-on'], "${{ fromJSON(format('[\"self-hosted\",\"macOS\",\"ARM64\",\"{0}\"]', vars.AEGIS_IOS_RUNNER_LABEL)) }}");
   assert.equal(job.environment, 'aegis-ios-signing');
-  assert.equal(job.env.DEVELOPER_DIR, '/Applications/Xcode_26.6.app/Contents/Developer');
+  assert.equal(job.env.DEVELOPER_DIR, '/Applications/Xcode.app/Contents/Developer');
   const ruby = job.steps.findIndex(s => s.uses === './.github/actions/ensure-ios-ruby');
   assert(ruby >= 0);
   assert(!job.steps.some(s => s.uses?.startsWith('ruby/setup-ruby@')),

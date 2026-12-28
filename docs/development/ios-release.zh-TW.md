@@ -6,7 +6,7 @@ Alpha 固定僅供內部測試，原生匯出開啟 `testFlightInternalTestingOn
 
 ## cloud 預設與明確 manual 回退
 
-CLI、Fastlane、Simple/Full Actions 和 candidate tag 建立的新 iOS 套件預設使用 `cloud`。雲端簽章在獲准的 GitHub-hosted macOS runner 使用 Xcode 26.6 和具 cloud-managed Distribution 權限的 ASC key，執行新的 archive→export，不匯入分發 P12。
+CLI、Fastlane、Simple/Full Actions 和 candidate tag 建立的新 iOS 套件預設使用 `cloud`。雲端簽章在獲准的 self-hosted macOS runner 使用 Xcode 27.2 和具 cloud-managed Distribution 權限的 ASC key，執行新的 archive→export，不匯入分發 P12。
 
 需要回退時明確選擇：CLI 使用 `--signing-mode manual`，Fastlane 使用 `signing_mode:manual`，Actions 將 **Signing mode** 選為 **manual**。本機打包使用此明確回退。cloud 失敗會停止當次嘗試；核對回執與遠端狀態後，以未占用 build 與新 run ID 發起 manual 打包，不自動重傳。
 

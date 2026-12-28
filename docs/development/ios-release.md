@@ -5,8 +5,8 @@ One package has one immutable profile. Alpha is exported with native TestFlight 
 ## Cloud default and explicit manual fallback
 
 New iOS packages default to `cloud` in the CLI, Fastlane, Simple/Full Actions
-and candidate-tag deliveries. Cloud packaging uses an admitted GitHub-hosted
-macOS runner with Xcode 26.6 and an ASC key allowed to use cloud-managed
+and candidate-tag deliveries. Cloud packaging uses an admitted self-hosted
+macOS runner with Xcode 27.2 and an ASC key allowed to use cloud-managed
 Distribution certificates. Each run creates a fresh archive and exports without
 importing a Distribution P12.
 
