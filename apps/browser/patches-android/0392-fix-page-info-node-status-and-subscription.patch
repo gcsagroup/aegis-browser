@@ -1,0 +1,374 @@
+From 4fcd21929f271350840220bcc3e3dfb39e20e7fd Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 16:42:48 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=BF=9D=E6=8C=81=E7=AB=99?=
+ =?UTF-8?q?=E7=82=B9=E6=8E=A7=E5=88=B6=E7=8A=B6=E6=80=81=E8=AE=A2=E9=98=85?=
+ =?UTF-8?q?=E5=B9=B6=E5=8C=BA=E5=88=86=E6=97=A0=E8=8A=82=E7=82=B9=E4=B8=8E?=
+ =?UTF-8?q?=E7=9B=B4=E8=BF=9E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../PageInfoAegisAccelerationController.java  |  41 ++--
+ ...foAegisAccelerationControllerUnitTest.java | 176 +++++++++++++++++-
+ .../strings/android_chrome_strings.grd        |   6 +
+ .../android_chrome_strings_zh-CN.xtb          |   2 +
+ .../android_chrome_strings_zh-TW.xtb          |   2 +
+ 5 files changed, 208 insertions(+), 19 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
+index 813c6fd91f7571fe0fa03afde8aebb47f249803e..e8a241565925432ab588a333da1c5b917a6eb2bb 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
+@@ -156,14 +156,7 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+                 new View.OnAttachStateChangeListener() {
+                     @Override
+                     public void onViewAttachedToWindow(View view) {
+-                        if (mStateSubscription == 0 && mSnapshot != null) {
+-                            mStateSubscription =
+-                                    PageInfoAegisAccelerationControllerJni.get()
+-                                            .observeState(
+-                                                    mWebContents,
+-                                                    PageInfoAegisAccelerationController.this);
+-                            refreshSnapshot();
+-                        }
++                        startObservingState();
+                     }
+ 
+                     @Override
+@@ -173,6 +166,14 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+                         }
+                     }
+                 });
++        if (mRowView.isAttachedToWindow()) startObservingState();
++    }
++
++    private void startObservingState() {
++        if (mStateSubscription != 0 || mSnapshot == null) return;
++        mStateSubscription =
++                PageInfoAegisAccelerationControllerJni.get().observeState(mWebContents, this);
++        refreshSnapshot();
+     }
+ 
+     private void stopObservingState() {
+@@ -232,6 +233,7 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+ 
+     private static boolean isCurrentSiteBlocked(Snapshot snapshot) {
+         return snapshot.hasTrustedSite
++                && snapshot.siteAcceleratedEffectively
+                 && snapshot.automaticFailClosed
+                 && !snapshot.isOffTheRecord
+                 && !snapshot.enterpriseProxyManaged
+@@ -252,10 +254,16 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+         if (snapshot.siteChoice == SiteChoice.USE_ORIGINAL) {
+             return context.getString(R.string.aegis_page_info_acceleration_status_original);
+         }
+-        if (snapshot.siteAcceleratedEffectively || isCurrentSiteBlocked(snapshot)) {
++        if (snapshot.siteAcceleratedEffectively) {
+             if ("connecting".equals(snapshot.accountServiceStatus)) {
+                 return context.getString(R.string.aegis_page_info_acceleration_status_connecting);
+             }
++            if ("no_nodes".equals(snapshot.accountServiceStatus)) {
++                return context.getString(
++                        isCurrentSiteBlocked(snapshot)
++                                ? R.string.aegis_page_info_acceleration_status_no_nodes_blocked
++                                : R.string.aegis_page_info_acceleration_status_no_nodes);
++            }
+             if (!"ready".equals(snapshot.accountServiceStatus)) {
+                 return context.getString(R.string.aegis_page_info_acceleration_status_unavailable);
+             }
+@@ -376,8 +384,8 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+                                 ? R.string.aegis_page_info_acceleration_mode_summary_auto
+                                 : R.string.aegis_page_info_acceleration_mode_summary_manual));
+ 
+-        switchManualButton.setVisibility(
+-                snapshot.offerSwitchToManual ? View.VISIBLE : View.GONE);
++        boolean offerRecovery = isCurrentSiteBlocked(snapshot) && snapshot.offerSwitchToManual;
++        switchManualButton.setVisibility(offerRecovery ? View.VISIBLE : View.GONE);
+         openSettingsButton.setVisibility(View.VISIBLE);
+ 
+         if (snapshot.enterpriseProxyManaged) {
+@@ -401,9 +409,11 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+             return;
+         }
+ 
+-        if (isCurrentSiteBlocked(snapshot) && snapshot.offerSwitchToManual) {
++        if (offerRecovery) {
+             noticeView.setText(
+-                    context.getString(R.string.aegis_page_info_acceleration_status_unavailable));
++                    "no_nodes".equals(snapshot.accountServiceStatus)
++                            ? R.string.aegis_page_info_acceleration_status_no_nodes_blocked
++                            : R.string.aegis_page_info_acceleration_status_unavailable);
+             noticeView.setTextColor(context.getColor(R.color.default_text_color_error));
+             noticeView.setVisibility(View.VISIBLE);
+         } else if (snapshot.siteAcceleratedEffectively
+@@ -413,6 +423,11 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+             noticeView.setTextColor(
+                     context.getColorStateList(R.color.default_text_color_secondary_list));
+             noticeView.setVisibility(View.VISIBLE);
++        } else if ("no_nodes".equals(snapshot.accountServiceStatus)) {
++            noticeView.setText(R.string.aegis_page_info_acceleration_status_no_nodes);
++            noticeView.setTextColor(
++                    context.getColorStateList(R.color.default_text_color_secondary_list));
++            noticeView.setVisibility(View.VISIBLE);
+         } else if ("signed_out".equals(snapshot.accountServiceStatus)) {
+             noticeView.setText(
+                     context.getString(R.string.aegis_page_info_acceleration_signed_out_hint));
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationControllerUnitTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationControllerUnitTest.java
+index 27bcd0d11331cc53c2d675469b7b74dfc03f2d82..292f6729657e49a4fc2817851ec50e149069b34f 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationControllerUnitTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationControllerUnitTest.java
+@@ -7,11 +7,13 @@ import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertTrue;
+ import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyLong;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
++import android.app.Activity;
+ import android.content.Context;
+ import android.os.Bundle;
+ import android.view.View;
+@@ -29,6 +31,7 @@ import org.mockito.ArgumentCaptor;
+ import org.mockito.Mock;
+ import org.mockito.junit.MockitoJUnit;
+ import org.mockito.junit.MockitoRule;
++import org.robolectric.Robolectric;
+ 
+ import org.chromium.base.test.BaseRobolectricTestRunner;
+ import org.chromium.chrome.R;
+@@ -198,7 +201,7 @@ public class PageInfoAegisAccelerationControllerUnitTest {
+                         /* mandatoryBypass= */ false,
+                         /* automaticFailClosed= */ true,
+                         /* offerSwitchToManual= */ true,
+-                        /* siteAcceleratedEffectively= */ false);
++                        /* siteAcceleratedEffectively= */ true);
+         String manualJson =
+                 buildSnapshotJson(
+                         /* isOffTheRecord= */ false,
+@@ -345,16 +348,177 @@ public class PageInfoAegisAccelerationControllerUnitTest {
+     }
+ 
+     @Test
+-    public void testUnreadyManualRouteIsNotShownAsActive() {
++    public void testDetachedRowReceivesUpdatesUntilSubpageCloses() {
++        checkObserverLifecycle(false);
++    }
++
++    @Test
++    public void testAlreadyAttachedRowReceivesUpdatesUntilSubpageCloses() {
++        checkObserverLifecycle(true);
++    }
++
++    private void checkObserverLifecycle(boolean attachFirst) {
++        try (var activityController = Robolectric.buildActivity(Activity.class).setup()) {
++            Activity activity = activityController.get();
++            activity.setTheme(R.style.Theme_BrowserUI_DayNight);
++            FrameLayout page = new FrameLayout(activity);
++            activity.setContentView(page);
++            PageInfoRowView row = new PageInfoRowView(activity, null);
++            if (attachFirst) page.addView(row);
++
++            String connecting =
++                    buildSnapshotJson(
++                            false,
++                            "example.com",
++                            "manual",
++                            SiteChoice.USE_SERVICE,
++                            "connecting",
++                            false,
++                            false,
++                            false,
++                            false,
++                            true);
++            String ready =
++                    buildSnapshotJson(
++                            false,
++                            "example.com",
++                            "manual",
++                            SiteChoice.USE_SERVICE,
++                            "ready",
++                            false,
++                            false,
++                            false,
++                            false,
++                            true);
++            when(mNativeMock.isAvailable(mWebContents)).thenReturn(true);
++            when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(connecting);
++            when(mNativeMock.observeState(eq(mWebContents), any())).thenReturn(101L);
++
++            var controller =
++                    new PageInfoAegisAccelerationController(mMainController, row, mWebContents);
++            if (!attachFirst) page.addView(row);
++            verify(mNativeMock).observeState(mWebContents, controller);
++            View subpage = controller.createViewForSubpage(page);
++            page.removeView(row);
++            page.addView(subpage);
++            assertFalse(row.isAttachedToWindow());
++            assertTrue(subpage.isAttachedToWindow());
++            verify(mNativeMock, never()).stopObservingState(101L);
++
++            TextView notice = subpage.findViewById(R.id.aegis_page_info_status_notice);
++            assertEquals(View.VISIBLE, notice.getVisibility());
++            assertEquals(
++                    activity.getString(R.string.aegis_page_info_acceleration_status_connecting),
++                    notice.getText().toString());
++            when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(ready);
++            controller.onAccelerationStateChanged();
++            assertEquals(View.GONE, notice.getVisibility());
++
++            page.removeView(subpage);
++            controller.onSubpageRemoved();
++            controller.onSubpageRemoved();
++            verify(mNativeMock).stopObservingState(101L);
++            verify(mNativeMock).stopObservingState(anyLong());
++        }
++    }
++
++    @Test
++    public void testNoNodesAndUnavailableHaveDifferentNotices() {
++        String noNodes =
++                buildSnapshotJson(
++                        false,
++                        "example.com",
++                        "manual",
++                        SiteChoice.USE_SERVICE,
++                        "no_nodes",
++                        false,
++                        false,
++                        false,
++                        false,
++                        true);
+         String unavailable =
+-                buildSnapshotJson(false, "example.com", "manual", SiteChoice.USE_SERVICE,
+-                        "no_nodes", false, false, false, false, true);
++                buildSnapshotJson(
++                        false,
++                        "example.com",
++                        "manual",
++                        SiteChoice.USE_SERVICE,
++                        "unavailable",
++                        false,
++                        false,
++                        false,
++                        false,
++                        true);
+         when(mNativeMock.isAvailable(mWebContents)).thenReturn(true);
+-        when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(unavailable);
+-        new PageInfoAegisAccelerationController(mMainController, mRowView, mWebContents);
++        when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(noNodes);
++        var controller =
++                new PageInfoAegisAccelerationController(mMainController, mRowView, mWebContents);
++        View subpage = controller.createViewForSubpage(new FrameLayout(mContext));
++        TextView notice = subpage.findViewById(R.id.aegis_page_info_status_notice);
+         TextView subtitle = mRowView.findViewById(R.id.page_info_row_subtitle);
++        assertEquals(View.VISIBLE, notice.getVisibility());
++        assertEquals(
++                mContext.getString(R.string.aegis_page_info_acceleration_status_no_nodes),
++                subtitle.getText().toString());
++        assertEquals(subtitle.getText().toString(), notice.getText().toString());
++
++        when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(unavailable);
++        controller.onAccelerationStateChanged();
+         assertEquals(mContext.getString(R.string.aegis_page_info_acceleration_status_unavailable),
+                 subtitle.getText().toString());
++        assertEquals(subtitle.getText().toString(), notice.getText().toString());
++    }
++
++    @Test
++    public void testNoNodesWarnsOfBlockedRouteOnlyOnMatchingSite() {
++        String matched =
++                buildSnapshotJson(
++                        false,
++                        "example.com",
++                        "auto",
++                        SiteChoice.FOLLOW_MODE,
++                        "no_nodes",
++                        false,
++                        false,
++                        true,
++                        true,
++                        true);
++        String direct =
++                buildSnapshotJson(
++                        false,
++                        "example.com",
++                        "auto",
++                        SiteChoice.FOLLOW_MODE,
++                        "no_nodes",
++                        false,
++                        false,
++                        true,
++                        true,
++                        false);
++        when(mNativeMock.isAvailable(mWebContents)).thenReturn(true);
++        when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(matched);
++        var controller =
++                new PageInfoAegisAccelerationController(mMainController, mRowView, mWebContents);
++        View subpage = controller.createViewForSubpage(new FrameLayout(mContext));
++        TextView notice = subpage.findViewById(R.id.aegis_page_info_status_notice);
++        TextView subtitle = mRowView.findViewById(R.id.page_info_row_subtitle);
++        View recovery = subpage.findViewById(R.id.aegis_page_info_switch_manual);
++        assertEquals(View.VISIBLE, notice.getVisibility());
++        assertEquals(View.VISIBLE, recovery.getVisibility());
++        assertEquals(
++                mContext.getString(R.string.aegis_page_info_acceleration_status_no_nodes_blocked),
++                subtitle.getText().toString());
++        assertEquals(subtitle.getText().toString(), notice.getText().toString());
++
++        when(mNativeMock.getSnapshotJson(mWebContents)).thenReturn(direct);
++        controller.onAccelerationStateChanged();
++        assertEquals(View.VISIBLE, notice.getVisibility());
++        assertEquals(View.GONE, recovery.getVisibility());
++        assertEquals(
++                mContext.getString(R.string.aegis_page_info_acceleration_status_original),
++                subtitle.getText().toString());
++        assertEquals(
++                mContext.getString(R.string.aegis_page_info_acceleration_status_no_nodes),
++                notice.getText().toString());
+     }
+ 
+     @Test
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 712024df71ec05a584b45854fd37addd035d5156..1694492e2de1d10831c021ac0db69d423aeb6626 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4617,6 +4617,12 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_AEGIS_PAGE_INFO_ACCELERATION_STATUS_UNAVAILABLE" desc="Page Info subtitle for the current Aegis connection service state.">
+         Aegis connection service unavailable
+       </message>
++      <message name="IDS_AEGIS_PAGE_INFO_ACCELERATION_STATUS_NO_NODES" desc="Page Info status when the signed-in account has no available connection nodes.">
++        No connection nodes available
++      </message>
++      <message name="IDS_AEGIS_PAGE_INFO_ACCELERATION_STATUS_NO_NODES_BLOCKED" desc="Page Info status when a route using a connection node is blocked and does not fall back to a direct connection.">
++        No connection nodes available (no direct fallback)
++      </message>
+       <message name="IDS_AEGIS_PAGE_INFO_ACCELERATION_STATUS_USING_SERVICE" desc="Subtitle in Page Info when the current site is using the Aegis connection service.">
+         Using connection service
+       </message>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+index 17284d9e8f56d958389932ee37c8f68596701c84..75c76a2ace53f03f671cd6f76b12d5b64393a314 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+@@ -2230,4 +2230,6 @@
+ <translation id="1965811256417474899">正在连接 Aegis</translation>
+ <translation id="3049663448325002448">Aegis 连接服务不可用</translation>
+ <translation id="1446730504313358169">自动模式</translation>
++<translation id="1612582840605281089">当前没有可用节点</translation>
++<translation id="4069399556878117993">当前没有可用节点（未回退至直连）</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+index 3e21635557b9479b90696437fc62778b3052d164..5cdadc7a871b87f0a2d18d21472ac051fb6e11d5 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+@@ -2232,4 +2232,6 @@
+ <translation id="1965811256417474899">正在連線至 Aegis</translation>
+ <translation id="3049663448325002448">Aegis 連線服務無法使用</translation>
+ <translation id="1446730504313358169">自動模式</translation>
++<translation id="1612582840605281089">目前沒有可用節點</translation>
++<translation id="4069399556878117993">目前沒有可用節點（未回退至直接連線）</translation>
+ </translationbundle>

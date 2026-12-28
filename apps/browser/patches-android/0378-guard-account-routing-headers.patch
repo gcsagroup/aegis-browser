@@ -1,0 +1,33 @@
+From 38e89f228ce6b4fefe9fcd522b4439205f13a3fc Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 12:25:45 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=A0=87=E6=B3=A8=E5=8F=AA?=
+ =?UTF-8?q?=E4=BE=9B=E6=A1=8C=E9=9D=A2=E7=BC=96=E8=AF=91=E7=9A=84=E8=B4=A6?=
+ =?UTF-8?q?=E6=88=B7=E8=B7=AF=E7=94=B1=E4=BE=9D=E8=B5=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/access/access_account_node_source.cc | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_account_node_source.cc b/chrome/browser/aegis/access/access_account_node_source.cc
+index 0bd70869c53e9463d4b93e9261bf495de5656889..d252f1bb68dae6667263a22204a410b0cc430d08 100644
+--- a/chrome/browser/aegis/access/access_account_node_source.cc
++++ b/chrome/browser/aegis/access/access_account_node_source.cc
+@@ -17,8 +17,9 @@
+ #include "chrome/browser/aegis/access/access_network_context_transport.h"
+ #include "chrome/browser/aegis/access/access_proxy_selection_generation_source.h"
+ #if !BUILDFLAG(IS_ANDROID)
+-#include "chrome/browser/aegis/access/access_published_request_runtime.h"
+-#include "chrome/browser/aegis/access/access_service_coordinator.h"
++// GN 中这两个依赖也只在非 Android 分支声明。
++#include "chrome/browser/aegis/access/access_published_request_runtime.h"  // nogncheck
++#include "chrome/browser/aegis/access/access_service_coordinator.h"  // nogncheck
+ #endif
+ #include "chrome/browser/aegis/aegis_profile_support.h"
+ #include "chrome/browser/profiles/profile.h"
+-- 
+2.52.0
+

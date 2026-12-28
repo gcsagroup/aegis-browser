@@ -1,16 +1,20 @@
 import XCTest
 import CryptoKit
+import NaturalLanguage
 import PDFKit
 import UIKit
 import WebKit
 @testable import BrowserKit
 @testable import AgentKit
+@testable import Aegis
 
 @MainActor
 final class PortableFeatureTests: XCTestCase {
     private var folder: URL!
     private var defaults: UserDefaults!
     private var suite: String!
+    private var browsers: [BrowserSession] = []
+    private let windows = WebKitTestWindows()
 
     override func setUp() async throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -19,13 +23,157 @@ final class PortableFeatureTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)!
     }
     override func tearDown() async throws {
+        browsers.forEach { $0.closeWindow() }; browsers.removeAll()
+        windows.close()
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
     }
+    func testAllSitePanelScenesAreBundled() throws {
+        for id in ["device"] + SiteEnvironmentCity.all.map(\.id) {
+            for style in ["light", "dark"] {
+                let path = "site-panel/\(id)-\(style)"
+                XCTAssertNotNil(UIImage(named: path), path)
+            }
+        }
+    }
+
+    func testRegionalLanguagesFollowBuiltInCitiesAndPreserveCustomValues() throws {
+        let expected = ["shanghai": "zh-CN", "taipei": "zh-TW", "tokyo": "ja-JP", "seoul": "ko-KR",
+                        "singapore": "en-SG", "london": "en-GB", "paris": "fr-FR", "berlin": "de-DE",
+                        "cairo": "en-EG", "johannesburg": "en-ZA", "new_york": "en-US",
+                        "los_angeles": "en-US", "mexico_city": "es-MX", "sydney": "en-AU"]
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: SiteEnvironmentCity.all.map { ($0.id, $0.language) }), expected)
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "https://example.org/a"))
+        let other = try XCTUnwrap(URL(string: "https://example.org:8443/b"))
+        // 旧版内置城市只保存标识。用户手动保存的短码，即使地点相同也不应被改写。
+        try prefs.setPrivacyCity("los_angeles", for: site)
+        var manual = try XCTUnwrap(SiteEnvironmentCity.find("los_angeles")).environment
+        manual.language = "en"
+        try prefs.applyEnvironment(manual, to: other)
+        let preset = SiteEnvironmentPreset(name: "旧预设", region: "北美洲", environment: manual)
+        try prefs.storePreset(preset, replacing: false)
+        let restored = BrowserPreferences(defaults: defaults)
+        XCTAssertEqual(restored.site(for: site).resolvedEnvironment?.language, "en-US")
+        XCTAssertEqual(restored.site(for: other).resolvedEnvironment, manual)
+        XCTAssertEqual(restored.environmentPresets, [preset])
+        try restored.setPrivacyCity("london", for: site)
+        XCTAssertEqual(restored.site(for: site).resolvedEnvironment?.language, "en-GB")
+    }
+
+    func testSiteEnvironmentPresetSnapshotsSurviveEditingDeletionAndRestart() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "https://example.org/a"))
+        let other = try XCTUnwrap(URL(string: "https://example.org:8443/a"))
+        try prefs.setPrivacyCity("paris", for: site)
+        let paris = try XCTUnwrap(SiteEnvironmentCity.find("paris")).environment
+        XCTAssertEqual(prefs.site(for: site).resolvedEnvironment, paris)
+        XCTAssertNil(prefs.site(for: other).resolvedEnvironment)
+        var template = SiteEnvironmentPreset(name: "巴黎办公", region: "欧洲", environment: paris)
+        try prefs.storePreset(template, replacing: false)
+        try prefs.applyEnvironment(template.environment, presetID: template.id, to: site)
+        template.environment.language = "fr-CA"
+        template.environment.latitude = nil
+        template.environment.longitude = nil
+        try prefs.storePreset(template, replacing: true)
+        let restarted = BrowserPreferences(defaults: defaults)
+        XCTAssertEqual(restarted.site(for: site).resolvedEnvironment, paris)
+        XCTAssertEqual(restarted.environmentPresets, [template])
+        XCTAssertNil(restarted.site(for: site).environmentPresetID)
+        XCTAssertThrowsError(try restarted.storePreset(.init(name: template.name, region: "欧洲", environment: paris), replacing: false))
+        try restarted.deletePreset(template.id)
+        XCTAssertThrowsError(try restarted.storePreset(template, replacing: true))
+        let deleted = BrowserPreferences(defaults: defaults)
+        XCTAssertTrue(deleted.environmentPresets.isEmpty)
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, paris)
+        XCTAssertNil(deleted.site(for: site).environmentPresetID)
+        var invalid = paris
+        invalid.latitude = 91
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        invalid = paris
+        invalid.timeZone = "invalid/timezone"
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        invalid = paris
+        invalid.language = "not a tag"
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, paris)
+        try deleted.applyEnvironment(nil, to: site)
+        XCTAssertNil(deleted.site(for: site).resolvedEnvironment)
+        let device = SiteEnvironmentPreset(name: "默认办公", region: "亚洲", environment: .init())
+        try deleted.storePreset(device, replacing: false)
+        try deleted.applyEnvironment(device.environment, presetID: device.id, to: site)
+        XCTAssertEqual(deleted.site(for: site).environmentPresetID, device.id)
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, SiteEnvironment())
+    }
+
+    func testSiteAgentAndQuickCityPersistIndependently() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "https://example.org"))
+        var site = SitePreferences()
+        site.strictFingerprinting = true
+        site.userAgent = "  AegisQA/1  "
+        try prefs.setSite(site, for: url)
+        try prefs.setPrivacyCity("los_angeles", for: url)
+        let saved = BrowserPreferences(defaults: defaults).site(for: url)
+        XCTAssertEqual(saved.userAgent, "AegisQA/1")
+        XCTAssertEqual(saved.strictFingerprinting, false)
+        XCTAssertEqual(saved.resolvedEnvironment?.language, "en-US")
+        for bad in ["Bad\r\nAgent", "无效", String(repeating: "X", count: 257)] {
+            site.userAgent = bad
+            XCTAssertThrowsError(try prefs.setSite(site, for: url))
+        }
+        XCTAssertEqual(prefs.site(for: url), saved)
+        var edit = saved
+        edit.userAgent = nil
+        try prefs.setPrivacyCity("london", for: url)
+        try prefs.saveSiteChanges(edit, since: saved, for: url)
+        XCTAssertNil(prefs.site(for: url).userAgent)
+        XCTAssertEqual(prefs.site(for: url).resolvedEnvironment?.language, "en-GB")
+    }
+
+    func testSiteAgentRequestAndWebKitResetAfterRedirect() async throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8768/site-agent"))
+        var site = SitePreferences()
+        site.userAgent = "AegisQA/1"
+        try prefs.setSite(site, for: url)
+        let tab = try await loaded(session(prefs), path: url.path)
+        func observed() async throws -> [String] {
+            let value = try await tab.webView.evaluateJavaScript("[navigator.userAgent, document.querySelector('#agent').textContent]")
+            return try XCTUnwrap(value as? [String])
+        }
+        let actual = try await observed()
+        XCTAssertEqual(actual, ["AegisQA/1", "AegisQA/1"])
+        tab.load(url.deletingLastPathComponent().appendingPathComponent("site-agent-redirect"))
+        try await waitUntil { tab.url?.host == "localhost" && !tab.isLoading }
+        let other = try await observed()
+        XCTAssertFalse(other.contains("AegisQA/1"))
+        XCTAssertEqual(other.first, other.last)
+    }
+
+    func testCustomRegionalValuesRespectStrictProtectionInWebKit() async throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "http://127.0.0.1:8768/article"))
+        var values = prefs.values
+        values.strictFingerprinting = true
+        try prefs.save(values)
+        try prefs.applyEnvironment(.init(city: "办公室", language: "fr-CA", timeZone: "Europe/Paris"), to: site)
+        let tab = try await loaded(session(prefs))
+        let result = try await tab.webView.callAsyncJavaScript("""
+            let canvas;
+            try { document.createElement('canvas').toDataURL(); canvas = 'allowed'; }
+            catch (e) { canvas = e.name; }
+            return [navigator.language, new Intl.DateTimeFormat().resolvedOptions().timeZone, canvas];
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? [String], ["fr-CA", "Europe/Paris", "SecurityError"])
+    }
+
     private func session(_ preferences: BrowserPreferences? = nil) -> BrowserSession {
-        BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil),
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil),
             workspaceStore: WorkspaceStore(persistenceURL: folder.appendingPathComponent("workspaces.json")),
             preferences: preferences ?? BrowserPreferences(defaults: defaults))
+        browsers.append(browser)
+        return browser
     }
     private func loaded(_ browser: BrowserSession, path: String = "/article") async throws -> BrowserTab {
         let tab = try XCTUnwrap(browser.activeTab)
@@ -35,7 +183,13 @@ final class PortableFeatureTests: XCTestCase {
     }
     private func waitUntil(_ predicate: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(20)
-        while !predicate(), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        repeat {
+            for browser in browsers {
+                for tab in browser.visibleTabs where !tab.isDisposed && tab.protectionIncident == nil { windows.attach(tab.webView) }
+            }
+            if predicate() { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while Date() < deadline
         XCTAssertTrue(predicate(), "真实浏览器操作未在限定时间内完成")
     }
 
@@ -67,7 +221,8 @@ final class PortableFeatureTests: XCTestCase {
         try prefs.save(values)
         let reopened = BrowserPreferences(defaults: defaults)
         XCTAssertEqual(reopened.values.availableSearchEngines, [.google, .baidu, .custom])
-        XCTAssertEqual(BrowserPreferences.searchURL("test", values: reopened.values)?.host, "www.google.com")
+        XCTAssertEqual(BrowserPreferences.searchURL("test", values: reopened.values)?.absoluteString,
+                       "https://www.google.com.hk/search?q=test")
         for engine in values.availableSearchEngines { values.removeSearchEngine(engine) }
         try prefs.save(values)
         let empty = BrowserPreferences(defaults: defaults)
@@ -126,6 +281,59 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertTrue(prefs.values.sites.isEmpty)
     }
 
+    func testSiteGeolocationPolicyRespectsBothOriginsAndRestoresOnlyLocation() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let tab = try XCTUnwrap(session(prefs).activeTab)
+        let top = URL(string: "https://a.example.test")!, child = URL(string: "https://b.example.test:8443")!
+        let otherPort = URL(string: "https://b.example.test")!
+        var preserved = SitePreferences(); preserved.camera = .deny
+        try prefs.setSite(preserved, for: child)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .prompt)
+        try prefs.setGeolocationBlocked(true, for: child)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: otherPort, frame: otherPort), .prompt)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: top), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: nil, requester: child, frame: child), .deny)
+        try prefs.setGeolocationBlocked(false, for: child)
+        XCTAssertEqual(BrowserPreferences(defaults: defaults).site(for: child), preserved)
+        try prefs.setGeolocationBlocked(true, for: top)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .deny)
+        try prefs.setGeolocationBlocked(false, for: top)
+        XCTAssertNil(prefs.values.sites[BrowserPreferences.origin(top)!])
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .prompt)
+    }
+
+    func testLocationPermissionChangeEndsAnExistingWebViewWithoutReplayingItsRequest() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let tab = try XCTUnwrap(session(prefs).activeTab)
+        let oldView = tab.webView
+        let url = URL(string: "https://a.example.test")!
+        XCTAssertEqual(tab.siteLocationDecision(top: url, requester: url, frame: url), .prompt)
+        try prefs.setGeolocationBlocked(true, for: URL(string: "https://b.example.test")!)
+        XCTAssertTrue(tab.webView === oldView)
+        try prefs.setGeolocationBlocked(true, for: url)
+        XCTAssertFalse(tab.isResident)
+        XCTAssertNotNil(tab.loadingError)
+    }
+
+    func testPrivateTabHonorsAnExistingLocationBlockWithoutWritingSiteHistory() throws {
+        let prefs = BrowserPreferences(defaults: defaults), browser = session(prefs)
+        let normal = URL(string: "https://normal.example.test")!
+        let privateOnly = URL(string: "https://private.example.test")!
+        try prefs.setGeolocationBlocked(true, for: normal)
+        let bytes = defaults.data(forKey: "browser.preferences.v1")
+        browser.switchProfile(to: .privateMode)
+        let tab = try XCTUnwrap(browser.activeTab)
+        XCTAssertTrue(tab.profile.isPrivate)
+        XCTAssertNil(tab.siteLocationControlURL)
+        XCTAssertEqual(tab.siteLocationDecision(top: privateOnly, requester: normal, frame: normal), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: privateOnly, requester: privateOnly, frame: privateOnly), .prompt)
+        XCTAssertThrowsError(try tab.setSiteLocationBlocked(true, for: privateOnly))
+        XCTAssertThrowsError(try tab.setSiteLocationBlocked(false, for: normal))
+        XCTAssertNil(prefs.values.sites[BrowserPreferences.origin(privateOnly)!])
+        XCTAssertEqual(bytes, defaults.data(forKey: "browser.preferences.v1"))
+    }
+
     func testCorruptPreferencesRemainUntouchedUntilExplicitSave() throws {
         let damaged = Data("unreadable".utf8)
         defaults.set(damaged, forKey: "browser.preferences.v1")
@@ -173,6 +381,26 @@ final class PortableFeatureTests: XCTestCase {
         try await waitUntil { next.url?.path == "/article" && !next.isLoading }
         XCTAssertEqual(next.webView.pageZoom, 0.75)
         browser.visibleTabs.forEach { $0.stop() }
+    }
+
+    func testConfiguredGoogleHomepageUsesHongKongWithoutRewritingAddresses() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        var values = prefs.values
+        for homepage in ["https://google.com", "https://www.google.com/", "http://www.google.com/"] {
+            values.homepage = homepage
+            try prefs.save(values)
+            let reopened = BrowserPreferences(defaults: defaults)
+            XCTAssertEqual(reopened.values.homepage, homepage)
+            XCTAssertEqual(reopened.homeURL.absoluteString, "https://www.google.com.hk/")
+            XCTAssertEqual(BrowserSession.normalizedURL(from: homepage, preferences: reopened.values), URL(string: homepage))
+        }
+        for homepage in ["https://www.apple.com/", "https://www.google.com/search?q=Aegis",
+                         "https://www.google.com/?num=10", "https://www.google.com/#search",
+                         "https://www.google.com:8443/", "https://www.google.com.example.org/"] {
+            values.homepage = homepage
+            try prefs.save(values)
+            XCTAssertEqual(prefs.homeURL.absoluteString, homepage)
+        }
     }
 
     func testJavaScriptGlobalAndSiteRulesInRealWebKit() async throws {
@@ -301,6 +529,82 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertThrowsError(try ReadingTranslation.preparedText("password=my-secret-password"))
     }
 
+    func testOnDeviceTranslationPreservesNodeOrderAndTargetLanguage() {
+        let segments = ["The river flows through the city.", "城市公园位于美丽的河畔。", "2026", "The sky is blue today."]
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .english), [[1]])
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .simplifiedChinese), [[0, 3]])
+        XCTAssertEqual(DevicePageTranslation.batches(segments, target: .traditionalChinese), [[0, 3], [1]])
+    }
+
+    func testPageTranslationDefaultMigration() {
+        XCTAssertEqual(PageTranslationMethod.allCases, [.local, .ai, .google])
+        for saved in [nil, "ask", "local", "unknown"] {
+            defaults.set(saved, forKey: "browser.pageTranslationMethod")
+            XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .local)
+        }
+        for saved in ["inline", "reader", "assistant", "ai"] {
+            defaults.set(saved, forKey: "browser.pageTranslationMethod")
+            XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .ai)
+        }
+        BrowserSettings(defaults: defaults).pageTranslationMethod = .google
+        XCTAssertEqual(BrowserSettings(defaults: defaults).pageTranslationMethod, .google)
+    }
+
+    func testGooglePageTranslationRequestAndCompleteResponse() throws {
+        let input = ["First", "Second"]
+        let request = try GooglePageTranslation.request(input, target: "zh-CN", key: "fixture-key")
+        XCTAssertEqual(request.url?.absoluteString, "https://translation.googleapis.com/language/translate/v2")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Goog-Api-Key"), "fixture-key")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["target", "q", "format"])
+        XCTAssertEqual(json["target"] as? String, "zh-CN")
+        XCTAssertEqual(json["format"] as? String, "text")
+        XCTAssertEqual(json["q"] as? [String], input)
+        for key in ["", "bad\nkey"] {
+            XCTAssertThrowsError(try GooglePageTranslation.request(input, target: "en", key: key))
+        }
+        XCTAssertThrowsError(try GooglePageTranslation.request(Array(repeating: "a", count: 129), target: "en", key: "test"))
+        let data = Data(#"{"data":{"translations":[{"translatedText":"甲"},{"translatedText":"乙"}]}}"#.utf8)
+        XCTAssertEqual(try GooglePageTranslation.decode(data, count: 2), ["甲", "乙"])
+        XCTAssertThrowsError(try GooglePageTranslation.decode(data, count: 3))
+        XCTAssertThrowsError(try GooglePageTranslation.decode(Data(#"{"error":{"code":403}}"#.utf8), count: 1))
+    }
+
+    func testWebTranslationAcceptsOnlyCompleteJSONBlocks() throws {
+        let wrapped = """
+        ```json
+        {
+          "translations": [
+            "港口博物馆",
+            "新展厅于周六上午 9:30 开放，最后入场时间为下午 4:15。",
+            "成人门票每张 18.50 美元，12 岁以下儿童免费入场。",
+            "博物馆周一开放，但咖啡厅不营业。",
+            "您无需打印门票，在 B 口出示二维码即可。",
+            "交通指引与无障碍设施"
+          ]
+        }
+        ```
+        """
+        let result = try ReadingTranslation.decodeSegments(wrapped, count: 6)
+        XCTAssertEqual(result, ["港口博物馆", "新展厅于周六上午 9:30 开放，最后入场时间为下午 4:15。", "成人门票每张 18.50 美元，12 岁以下儿童免费入场。", "博物馆周一开放，但咖啡厅不营业。", "您无需打印门票，在 B 口出示二维码即可。", "交通指引与无障碍设施"])
+        let plain = #"{"translations":["甲","乙"]}"#
+        XCTAssertEqual(try ReadingTranslation.decodeSegments("```\r\n\(plain)\r\n```", count: 2), ["甲", "乙"])
+        for invalid in ["说明\n" + wrapped, wrapped + "\n说明", wrapped + "\n" + wrapped,
+                        "```json\n\(plain)", "```xml\n\(plain)\n```", "```json\n{}\n```"] {
+            XCTAssertThrowsError(try ReadingTranslation.decodeSegments(invalid, count: 6))
+        }
+        XCTAssertThrowsError(try ReadingTranslation.decodeSegments(wrapped, count: 5))
+    }
+
+    func testPageTranslationRequiresCompleteOrderedText() throws {
+        XCTAssertEqual(try ReadingTranslation.decodeSegments(#"{"translations":["甲","乙"]}"#, count: 2), ["甲", "乙"])
+        for value in [#"{"translations":["甲"]}"#, #"{"translations":["甲","乙"],"html":"x"}"#,
+                      #"{"translations":["甲"," "]}"#, #"{"translations":[1,2]}"#] {
+            XCTAssertThrowsError(try ReadingTranslation.decodeSegments(value, count: 2))
+        }
+    }
+
     func testStrictModelPlanRejectsScriptAndNewURLs() throws {
         XCTAssertEqual(try BrowserPlanDecoder.decode("{\"steps\":[{\"kind\":\"groupTabs\",\"name\":\"研究\"}]}").first?.kind, .groupTabs)
         for text in ["{\"steps\":[{\"kind\":\"eval\"}]}", "{\"steps\":[{\"kind\":\"openURLs\",\"urls\":[\"https://evil.example\"]}]}", "{\"steps\":[],\"script\":\"x\"}", "{\"steps\":[{\"kind\":\"closeTabs\",\"name\":1}]}"] {
@@ -348,6 +652,141 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [UUID()], urls: [], steps: [BrowserOperationStep(kind: .closeTabs)]))
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [id], urls: [], steps: [.init(kind: .reloadTabs), .init(kind: .closeTabs)]))
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [], urls: [URL(string: "javascript:alert(1)")!], steps: [.init(kind: .openURLs)]))
+    }
+
+    func testWatchSignalsRequireUnambiguousValues() {
+        XCTAssertEqual(WatchObservation.price("现价 1,299.50 元"), .price("CNY", 129950))
+        XCTAssertEqual(WatchObservation.price("EUR 1.299,50"), .price("EUR", 129950))
+        XCTAssertEqual(WatchObservation.price("US$20.00 USD 20.00"), .price("USD", 2000))
+        XCTAssertNil(WatchObservation.price("USD 50 EUR 50"))
+        XCTAssertNil(WatchObservation.price("原价 ¥200 现价 ¥160"))
+        XCTAssertNil(WatchObservation.price("USD 2.1.10"))
+        XCTAssertNil(WatchObservation.price("USD 0"))
+        XCTAssertNil(WatchObservation.stock("缺货 / 有货"))
+        XCTAssertNil(WatchObservation.stock("预计明天有货"))
+        XCTAssertEqual(WatchObservation.stock("Not in stock"), .inventory(false))
+        XCTAssertTrue(WatchObservation.inventory(true).shouldNotify(after: .inventory(false)))
+        XCTAssertFalse(WatchObservation.inventory(false).shouldNotify(after: .inventory(true)))
+        XCTAssertFalse(WatchObservation.price("USD", 100).shouldNotify(after: .price("EUR", 200)))
+        XCTAssertFalse(WatchObservation.price("USD", 300).shouldNotify(after: .price("USD", 200)))
+        XCTAssertTrue(WatchObservation.status(404).shouldNotify(after: .status(200)))
+        XCTAssertTrue(WatchObservation.status(503).shouldNotify(after: .status(404)))
+        XCTAssertTrue(WatchObservation.status(200).shouldNotify(after: .status(503)))
+        XCTAssertTrue(WatchObservation.status(404).shouldNotify(after: nil))
+        XCTAssertFalse(WatchObservation.status(503).shouldNotify(after: .status(503)))
+    }
+
+    func testStatusWatchNotifiesOnFailureAndRecoveryOnlyOnce() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser, path: "/watch-status/" + UUID().uuidString)
+        defer { watch.stop() }
+        watch.start(tab: tab, interval: 300, kind: .status)
+        for (index, code) in [200, 404, 404, 503, 200, 200].enumerated() {
+            if index > 0 { watch.checkNow() }
+            try await waitUntil { watch.checks == index + 1 || watch.error != nil }
+            XCTAssertNil(watch.error)
+            if watch.error != nil { return }
+            XCTAssertEqual(watch.changed, [1, 3, 4].contains(index))
+            XCTAssertEqual(watch.linkUnavailable, code >= 400)
+            XCTAssertEqual(watch.summary, "HTTP \(code)")
+        }
+    }
+
+    func testSavedWatchKeepsAlertThroughRepeatedSampleUntilAcknowledged() async throws {
+        let browser = session()
+        browser.setWindowForeground(true)
+        let tab = try await loaded(browser, path: "/watch-status/" + UUID().uuidString)
+        let tasks = browser.pageWatches
+        tasks.add(tab, interval: 300, kind: .status)
+        try await waitUntil { tasks.items.first?.checks == 1 }
+        XCTAssertEqual(tasks.items.first?.summary, "HTTP 200")
+        for count in 2...3 {
+            tasks.checkNow(tab.id)
+            try await waitUntil { tasks.items.first?.checks == count }
+            XCTAssertEqual(tasks.items.first?.summary, "HTTP 404")
+            XCTAssertEqual(tasks.items.first?.changed, true)
+        }
+        tasks.acknowledge(tab.id)
+        XCTAssertEqual(tasks.items.first?.changed, false)
+        let reloaded = SavedPageWatches(window: browser.windowID, defaults: defaults)
+        XCTAssertEqual(reloaded.items.first?.changed, false)
+        XCTAssertEqual(reloaded.items.first?.summary, "HTTP 404")
+    }
+
+    func testSavedWatchesPauseRecoverAndKeepPrivatePagesOut() async throws {
+        let browser = session()
+        browser.setWindowForeground(true)
+        let first = try await loaded(browser, path: "/watch-product")
+        let tasks = browser.pageWatches
+        tasks.add(first, interval: 300, kind: .price)
+        try await waitUntil { tasks.items.first?.checks == 1 }
+        XCTAssertFalse(tasks.canAdd(first))
+        _ = browser.newTab()
+        let second = try await loaded(browser)
+        tasks.add(second, interval: 60, kind: .page)
+        try await waitUntil { tasks.items.last?.checks == 1 && tasks.items.count == 2 }
+        tasks.setPaused(true, id: first.id, tabs: browser.standardTabs)
+        let recovered = SavedPageWatches(window: browser.windowID, defaults: defaults)
+        XCTAssertEqual(recovered.items.count, 2)
+        XCTAssertTrue(recovered.items.allSatisfy(\.paused))
+        let data = try XCTUnwrap(defaults.data(forKey: "browser.page-watches.v1." + browser.windowID.uuidString))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("watch-product"))
+        browser.setWindowForeground(false)
+        tasks.checkNow(second.id)
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(tasks.items.last?.checks, 1)
+        browser.setWindowForeground(true)
+        try await waitUntil { tasks.items.last?.checks == 2 }
+        XCTAssertEqual(tasks.items.first?.checks, 1)
+        tasks.setPaused(false, id: first.id, tabs: browser.standardTabs)
+        try await waitUntil { tasks.items.first?.checks == 2 }
+        browser.switchProfile(to: .privateMode)
+        let privateTab = try await loaded(browser)
+        tasks.add(privateTab, interval: 300, kind: .status)
+        XCTAssertEqual(tasks.items.count, 2)
+        browser.switchProfile(to: .standard)
+        browser.close(first.id)
+        XCTAssertEqual(tasks.items.map(\.id), [second.id])
+        tasks.remove(second.id)
+        XCTAssertTrue(tasks.items.isEmpty)
+        XCTAssertTrue(SavedPageWatches(window: browser.windowID, defaults: defaults).items.isEmpty)
+    }
+
+    func testWatchRefusesToOverwriteEdits() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser)
+        watch.start(tab: tab, interval: 300)
+        defer { watch.stop() }
+        try await waitUntil { watch.waiting }
+        _ = try await tab.webView.evaluateJavaScript("document.body.dispatchEvent(new Event('input',{bubbles:true}));true")
+        watch.checkNow()
+        try await waitUntil { !watch.running }
+        XCTAssertNotNil(watch.error)
+        XCTAssertEqual(watch.checks, 1)
+    }
+
+    func testWatchImmediatePriceInventoryAndStatus() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser, path: "/watch-product")
+        defer { watch.stop(); tab.stop() }
+        for kind in [ForegroundPageWatch.Kind.price, .inventory, .status] {
+            _ = try await tab.webView.evaluateJavaScript("document.querySelector('main').innerText='USD 25.50 · Not in stock'")
+            watch.start(tab: tab, interval: 3600, kind: kind)
+            try await waitUntil { watch.waiting || watch.error != nil }
+            XCTAssertNil(watch.error)
+            XCTAssertFalse(watch.changed)
+            if kind == .price { XCTAssertEqual(watch.summary, "USD 25.50") }
+            if kind == .status { XCTAssertEqual(watch.summary, "HTTP 200") }
+            watch.checkNow()
+            try await waitUntil { watch.checks == 2 || watch.error != nil }
+            XCTAssertNil(watch.error)
+            XCTAssertEqual(watch.changed, kind != .status)
+            if kind == .price { XCTAssertEqual(watch.summary, "USD 19.99") }
+            watch.stop()
+        }
+        watch.reset()
+        XCTAssertNil(watch.summary)
+        XCTAssertEqual(watch.checks, 0)
     }
 
     func testForegroundWatchReadsStopsAndRejectsSensitivePage() async throws {

@@ -16,7 +16,7 @@
 
 .card {
   background: var(--cr-card-background-color, var(--bg, #fff));
-  border-radius: 12px;
+  border-radius: var(--cr-card-border-radius, 8px);
   box-shadow: var(--cr-card-shadow);
   color: var(--cr-primary-text-color, var(--fg, #202124));
   overflow: hidden;
@@ -25,10 +25,11 @@
 .header {
   align-items: center;
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   min-height: 64px;
-  padding: 0 20px;
+  padding: 10px 20px;
 }
 
 .title {
@@ -81,13 +82,17 @@ input[type='number'] {
   margin-top: 14px;
 }
 
-.options label {
+.options label,
+.options .toggle {
   flex: 1 1 180px;
 }
 
 .toggle {
   align-items: center;
   display: flex;
+  justify-content: space-between;
+  min-height: 48px;
+  cursor: pointer;
   gap: 7px;
 }
 
@@ -262,4 +267,31 @@ button:disabled {
 :host([embedded]) .composer,
 :host([embedded]) .task {
   padding-inline: 0;
+}
+
+:host([hidden]),
+[hidden] {
+   display: none !important;
+}
+
+.header > div,
+.field,
+.task-heading > .title {
+   min-width: 0;
+}
+
+.task progress {
+  width: 100%;
+  accent-color: var(--cr-link-color, #1967d2);
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--cr-link-color, #1967d2);
+  outline-offset: 2px;
 }

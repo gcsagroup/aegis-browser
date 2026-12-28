@@ -1,0 +1,66 @@
+From f8294192afcf97e2786ab0d544825eb854a7a273 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:10:34 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=84=E7=90=86=20Windows=20=E5=8A=A9?=
+ =?UTF-8?q?=E6=89=8B=E7=BB=84=E4=BB=B6=E8=A7=A3=E5=8E=8B=E3=80=81=E6=97=B6?=
+ =?UTF-8?q?=E9=97=B4=E6=88=B3=E4=B8=8E=E6=B8=85=E7=90=86=E6=97=B6=E7=9A=84?=
+ =?UTF-8?q?=E9=95=BF=E8=B7=AF=E5=BE=84?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/tools/build/win/aegis_assistant.py          | 14 +++++++++++++-
+ chrome/tools/build/win/create_installer_archive.py |  6 ++++--
+ 2 files changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/tools/build/win/aegis_assistant.py b/chrome/tools/build/win/aegis_assistant.py
+index a88197e138e50784014d4cf3d2017adf02ba5819..e8ed609d064009fb1d01efbfe491c8941d6e0a5f 100644
+--- a/chrome/tools/build/win/aegis_assistant.py
++++ b/chrome/tools/build/win/aegis_assistant.py
+@@ -43,8 +43,20 @@ def component():
+     return archive
+ 
+ 
++def staging_path(path):
++    # 深层依赖可能超过 MAX_PATH。只扩展本地文件操作，不改 7z 的归档路径。
++    if os.name != 'nt':
++        return path
++    absolute = os.path.abspath(path)
++    if absolute.startswith(('\\\\?\\', '\\\\.\\')):
++        return absolute
++    if absolute.startswith('\\\\'):
++        return '\\\\?\\UNC\\' + absolute[2:]
++    return '\\\\?\\' + absolute
++
++
+ def stage(version_dir):
+-    target = Path(version_dir) / 'AegisAssistant'
++    target = Path(staging_path(version_dir)) / 'AegisAssistant'
+     with component().open('rb') as stream:
+         check(stream)
+         target.mkdir()
+diff --git a/chrome/tools/build/win/create_installer_archive.py b/chrome/tools/build/win/create_installer_archive.py
+index cee1825fc431c8a72f86041afd2d0f240a1b00ec..e7d0c6b13f2d105603b76694ac79e1fafdaa72aa 100755
+--- a/chrome/tools/build/win/create_installer_archive.py
++++ b/chrome/tools/build/win/create_installer_archive.py
+@@ -122,7 +122,8 @@ def OverwriteStagingBuildTime(timestamp_str):
+       * timestamp_str (str): Epoch second.
+     """
+     timestamp = int(timestamp_str)
+-    abs_stg = os.path.abspath(options.staging_dir)
++    from aegis_assistant import staging_path
++    abs_stg = staging_path(os.path.abspath(options.staging_dir))
+     for root, dirs, files in os.walk(abs_stg, topdown=False):
+         [
+             os.utime(os.path.join(abs_stg, root, x), (timestamp, timestamp))
+@@ -298,7 +299,8 @@ def MakeStagingDirectory(staging_dir):
+     """
+     file_path = os.path.join(staging_dir, TEMP_ARCHIVE_DIR)
+     if os.path.exists(file_path):
+-        shutil.rmtree(file_path)
++        from aegis_assistant import staging_path
++        shutil.rmtree(staging_path(file_path))
+     os.makedirs(file_path)
+     return file_path
+ 

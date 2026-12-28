@@ -5,6 +5,8 @@
 #define CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_UI_HANDLER_H_
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -15,11 +17,25 @@
 #include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_service.h"
 #include "chrome/browser/aegis/metalink_parser.h"
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
 #endif
+#if BUILDFLAG(IS_MAC)
+namespace aegis::access {
+struct AccessOptionsSnapshot;
+struct AccessLocalCoreReady;
+struct AccessTestProfileSaveResult;
+enum class TestNodePreviewStatus;
+struct TestNodePreviewResult;
+struct AccessTestNodeSecretReference;
+class AccessOptionsService;
+template <typename T> struct StoreResult;
+}
+#endif
 #include "content/public/browser/global_routing_id.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_ui_message_handler.h"
+#include "content/public/browser/weak_document_ptr.h"
 
 class TabListInterface;
 
@@ -38,6 +54,7 @@ content::WebContents* FindSummarySourceTabInList(
 }  // namespace aegis
 
 class AegisUIHandler : public content::WebUIMessageHandler,
+                       public content::WebContentsObserver,
                        public aegis::AegisServiceObserver {
  public:
   AegisUIHandler();
@@ -47,6 +64,9 @@ class AegisUIHandler : public content::WebUIMessageHandler,
 
   // content::WebUIMessageHandler:
   void RegisterMessages() override;
+#if !BUILDFLAG(IS_ANDROID)
+  void OnJavascriptDisallowed() override;
+#endif
 
   // aegis::AegisServiceObserver:
   void OnAegisStateChanged() override;
@@ -56,6 +76,8 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   bool RequireSupportedProfile(const base::Value& callback_id);
   base::DictValue BuildStatus();
   void HandleGetStatus(const base::ListValue& args);
+  void HandleGetImageOcrSettings(const base::ListValue& args);
+  void HandleSaveImageOcrSettings(const base::ListValue& args);
   void HandleSetModuleEnabled(const base::ListValue& args);
   void HandleOpenBrowserAgent(const base::ListValue& args);
   void HandleUpdateFilterLists(const base::ListValue& args);
@@ -64,9 +86,24 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void HandleCancelPreparedSummary(const base::ListValue& args);
   void HandleSetModelSettings(const base::ListValue& args);
   void HandleListModels(const base::ListValue& args);
+#if !BUILDFLAG(IS_ANDROID)
+  struct PendingAssistantSettings;
+  void HandleAssistantModels(const base::ListValue& args);
+  bool IsAssistantSettingsDocument(bool require_ai_page = true);
+  void OnAssistantSettingsReady(std::string id, std::string body,
+                                std::string url, std::string error);
+  void FinishAssistantSettings(std::string id,
+                               std::optional<std::string> body);
+  void FailAssistantSettings(const std::string& id, const std::string& error);
+  std::map<std::string, std::unique_ptr<PendingAssistantSettings>> assistant_settings_;
+#endif
   void HandleParseMetalink(const base::ListValue& args);
   void HandleStartMetalinkDownload(const base::ListValue& args);
 #if BUILDFLAG(IS_MAC)
+  void DidFinishNavigation(content::NavigationHandle* navigation) override;
+  bool IsAccessOptionsDocument() const;
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   void HandleParseTorrent(const base::ListValue& args);
   void HandleParseMagnet(const base::ListValue& args);
   void HandleStartTorrent(const base::ListValue& args);
@@ -96,6 +133,41 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void OnMetalinkParsed(std::string callback_id,
                         aegis::MetalinkParseResult result);
 #if BUILDFLAG(IS_MAC)
+  void HandleGetAccessOptionsCapabilities(const base::ListValue& args);
+  void HandleReadAccessOptions(const base::ListValue& args);
+  void HandlePreviewAccessTestNode(const base::ListValue& args);
+  void HandleCancelAccessTestNodePreview(const base::ListValue& args);
+  void HandleDiscardAccessTestNodeDraft(const base::ListValue& args);
+  void HandleApplyAccessTestNode(const base::ListValue& args);
+  void HandleApplyAccessTestNodePreferences(const base::ListValue& args);
+  void HandleQueryAccessTestNodeApply(const base::ListValue& args);
+  void HandleRevokeAccessTestNode(const base::ListValue& args);
+  void OnAccessTestNodeSaved(content::WeakDocumentPtr document,
+      std::string callback_id, std::string editor, uint64_t generation,
+      aegis::access::AccessTestProfileSaveResult result);
+  void OnAccessTestNodePrepared(content::WeakDocumentPtr document,
+      std::string callback_id, std::string revision,
+      aegis::access::AccessLocalCoreReady result);
+  void OnAccessTestNodeDiscarded(std::string callback_id, uint64_t generation,
+      std::string editor, aegis::access::TestNodePreviewStatus status);
+  aegis::access::AccessOptionsService* EnsureAccessTestNodeEditor();
+  void CloseAccessTestNodeEditor();
+  void OnAccessTestNodePreview(std::string callback_id,
+                               uint64_t generation,
+                               std::string editor,
+                               aegis::access::TestNodePreviewResult preview);
+
+  void OnAccessOptionsRead(content::WeakDocumentPtr document,
+      std::string callback_id,
+      aegis::access::StoreResult<aegis::access::AccessOptionsSnapshot> result);
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  void HandleGetCurrentAccessAccount(const base::ListValue& args);
+  void HandleGetAccessAccountSnapshot(const base::ListValue& args);
+  void HandleSetAccessAccountUsageVisible(const base::ListValue& args);
+  void OnAccessAccountStatus(std::string callback_id, base::DictValue account);
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   void OnTorrentValidated(std::string callback_id,
                           std::vector<uint8_t> torrent_data,
                           std::string magnet_uri,
@@ -129,7 +201,7 @@ class AegisUIHandler : public content::WebUIMessageHandler,
     base::TimeTicks created;
   };
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   struct PendingTorrent {
     std::string request_id;
     std::vector<uint8_t> torrent_data;
@@ -141,12 +213,24 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   std::optional<PendingSummary> pending_summary_;
   std::optional<std::string> active_model_request_id_;
   std::optional<PendingMetalink> pending_metalink_;
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   std::optional<PendingTorrent> pending_torrent_;
+#endif
+#if BUILDFLAG(IS_MAC)
+  content::WeakDocumentPtr access_options_document_;
+  base::WeakPtr<aegis::access::AccessOptionsService> access_test_node_service_;
+  std::string access_test_node_editor_;
+  std::unique_ptr<aegis::access::AccessTestNodeSecretReference>
+      access_test_node_draft_;
+  uint64_t access_test_node_preview_generation_ = 0;
 #endif
   base::ScopedObservation<aegis::AegisService, aegis::AegisServiceObserver>
       service_observation_{this};
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  base::ScopedClosureRunner access_usage_visibility_;
+  base::WeakPtrFactory<AegisUIHandler> account_weak_factory_{this};
+#endif
   base::WeakPtrFactory<AegisUIHandler> weak_factory_{this};
 };
 

@@ -1,0 +1,150 @@
+From 23c1159e440dabcc9f4370e38e36c77bd44d1fd8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 19:42:06 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=8A=98=E5=8F=A0=E5=B1=8F?=
+ =?UTF-8?q?=E8=A3=81=E5=9B=BE=E6=89=8B=E5=8A=BF=E7=94=B1=E5=8E=9F=E7=AA=97?=
+ =?UTF-8?q?=E5=8F=A3=E5=A4=84=E7=90=86=E5=B9=B6=E9=87=8D=E5=BB=BA=E4=B8=AD?=
+ =?UTF-8?q?=E6=96=AD=E5=BA=8F=E5=88=97=EF=BC=8C=E6=9E=84=E5=BB=BA=20459?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../render_widget_host_view_android.cc        | 15 +++++-
+ .../widget/input/input_handler_proxy.cc       | 11 ++++
+ .../input/input_handler_proxy_unittest.cc     | 51 +++++++++++++++++++
+ 4 files changed, 77 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 2db22e8aa40ad8ddc8c48c1447465247abb51625..429353202091a12fb6ff8b008f38df6e274f9ddb 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.457";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (457)";
++inline constexpr char kProductVersion[] = "12.0.0.459";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (459)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/content/browser/renderer_host/render_widget_host_view_android.cc b/content/browser/renderer_host/render_widget_host_view_android.cc
+index 4d3455b59254740563bb76c7ead83d2e574fd41f..c318838deb91b6b9a6230e21e268915e1a856b46 100644
+--- a/content/browser/renderer_host/render_widget_host_view_android.cc
++++ b/content/browser/renderer_host/render_widget_host_view_android.cc
+@@ -92,6 +92,7 @@
+ #include "content/public/common/content_client.h"
+ #include "content/public/common/content_features.h"
+ #include "content/public/common/content_switches.h"
++#include "content/public/common/url_constants.h"
+ #include "third_party/blink/public/mojom/input/input_handler.mojom.h"
+ #include "third_party/perfetto/include/perfetto/tracing/track.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+@@ -1693,8 +1694,18 @@ bool RenderWidgetHostViewAndroid::OnTouchEvent(
+   if (input_transfer_handler_ && host()->input_router()->IsActive()) {
+     bool is_ignoring_input_events =
+         host()->delegate()->ShouldIgnoreInputEvents();
+-    if (input_transfer_handler_->OnTouchEvent(event,
+-                                              is_ignoring_input_events)) {
++    // 截图编辑器在折叠屏切换时需要旧窗口的取消事件。只在此页面
++    // 保留原生浏览器的触摸分发，避免手势交接给其他显示屏上的合成器。
++    bool capture_down = false;
++    if (event.GetAction() == ui::MotionEvent::Action::DOWN) {
++      if (auto* frame = host()->frame_tree()->GetMainFrame()) {
++        const auto& url = frame->GetLastCommittedURL();
++        capture_down = url.SchemeIs(kChromeUIScheme) &&
++                       url.host() == "aegis-capture";
++      }
++    }
++    if (!capture_down &&
++        input_transfer_handler_->OnTouchEvent(event, is_ignoring_input_events)) {
+       if (event.GetAction() == ui::MotionEvent::Action::DOWN) {
+         latency_histogram.DoNotEmitHistograms();
+       }
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+index bb31cfe38c850c14eac47a093f975b6550011d61..fecb4d00ef708c1bf399b70b83c1656e2ace522e 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy.cc
+@@ -1573,6 +1573,17 @@ InputHandlerProxy::EventDisposition InputHandlerProxy::HandleTouchStart(
+   const auto& touch_event =
+       static_cast<const WebTouchEvent&>(event_with_callback->event());
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // 折叠屏切换显示设备时，旧窗口可能没有送达 TouchEnd 或 TouchCancel。
++  // 只有全部触点都是新按下时才结束遗留序列，不能打断仍按住的多指手势。
++  if (touch_event.IsTouchSequenceStart() &&
++      input_handler_->IsHandlingTouchSequence()) {
++    touch_result_.reset();
++    main_thread_touch_sequence_start_disposition_.reset();
++    input_handler_->SetIsHandlingTouchSequence(false);
++  }
++#endif
++
+   bool is_touching_scrolling_layer;
+   HitTestTouchEventResult hit_test_result =
+       HitTestTouchEvent(touch_event, &is_touching_scrolling_layer);
+diff --git a/third_party/blink/renderer/platform/widget/input/input_handler_proxy_unittest.cc b/third_party/blink/renderer/platform/widget/input/input_handler_proxy_unittest.cc
+index 7ff495aaa66bc5db9704fe4929434a94eb3225fe..b1d271d30ea6f2024b251c7b599e2d9b9896197b 100644
+--- a/third_party/blink/renderer/platform/widget/input/input_handler_proxy_unittest.cc
++++ b/third_party/blink/renderer/platform/widget/input/input_handler_proxy_unittest.cc
+@@ -1986,6 +1986,57 @@ TEST_P(InputHandlerProxyTest, MultiTouchPointHitTestPassivePositive) {
+   VERIFY_AND_RESET_MOCKS();
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++TEST_P(InputHandlerProxyTest, AndroidTouchRestartsAfterDisplaySwitch) {
++  // 旧屏触摸序列中断，下一次按下须先结束旧序列，再开始本次触摸。
++  auto& handler = static_cast<cc::InputHandler&>(mock_input_handler_);
++  handler.InputHandler::SetIsHandlingTouchSequence(true);
++  expected_disposition_ = InputHandlerProxy::DID_NOT_HANDLE_NON_BLOCKING;
++  VERIFY_AND_RESET_MOCKS();
++
++  EXPECT_CALL(
++      mock_input_handler_,
++      GetEventListenerProperties(cc::EventListenerClass::kTouchStartOrMove))
++      .WillRepeatedly(testing::Return(cc::EventListenerProperties::kPassive));
++  EXPECT_CALL(mock_input_handler_, EventListenerTypeForTouchStartOrMoveAt(_, _))
++      .Times(1)
++      .WillOnce([](const gfx::Rect&, cc::TouchAction* touch_action) {
++        *touch_action = cc::TouchAction::kPanRight;
++        return cc::InputHandler::TouchStartOrMoveEventListenerType::kNoHandler;
++      });
++  EXPECT_CALL(mock_client_, SetAllowedTouchAction(cc::TouchAction::kPanRight))
++      .WillOnce(testing::Return());
++  {
++    testing::InSequence order;
++    EXPECT_CALL(mock_input_handler_, SetIsHandlingTouchSequence(false))
++        .WillOnce([&](bool active) {
++          handler.InputHandler::SetIsHandlingTouchSequence(active);
++        });
++    EXPECT_CALL(mock_input_handler_, SetIsHandlingTouchSequence(true))
++        .WillOnce([&](bool active) {
++          handler.InputHandler::SetIsHandlingTouchSequence(active);
++        });
++  }
++  EXPECT_CALL(mock_input_handler_, HitTest(_))
++      .WillOnce(testing::Return(cc::PointerResultType::kUnhandled));
++
++  WebTouchEvent touch(WebInputEvent::Type::kTouchStart,
++                      WebInputEvent::kNoModifiers,
++                      WebInputEvent::GetStaticTimeStampForTests());
++
++  touch.unique_touch_event_id = 1;
++  touch.touches_length = 1;
++  touch.touch_start_or_first_touch_move = true;
++  touch.touches[0] =
++      CreateWebTouchPoint(WebTouchPoint::State::kStatePressed, 0, 0);
++  EXPECT_EQ(expected_disposition_,
++            HandleInputEventWithLatencyInfo(input_handler_.get(), touch));
++
++  EXPECT_TRUE(handler.IsHandlingTouchSequence());
++  VERIFY_AND_RESET_MOCKS();
++}
++#endif
++
+ TEST_P(InputHandlerProxyTest, TouchTrackingEndsOnCancel) {
+   // One of the touch points is not on a touch-region. So the event should be
+   // sent to the impl thread.

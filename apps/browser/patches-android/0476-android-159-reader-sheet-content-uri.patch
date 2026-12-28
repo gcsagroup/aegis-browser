@@ -1,0 +1,116 @@
+From abf46233e8836cc1c2265889b7e411f0d02a7d3f Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:01:10 +0000
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Android=20159=20=E7=9A=84?=
+ =?UTF-8?q?=E9=98=85=E8=AF=BB=E6=A8=A1=E5=BC=8F=E3=80=81Agent=20=E9=9D=A2?=
+ =?UTF-8?q?=E6=9D=BF=E5=92=8C=E6=96=87=E4=BB=B6=E6=9D=A5=E6=BA=90=E6=A0=A1?=
+ =?UTF-8?q?=E9=AA=8C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/AegisAgentBottomSheetCoordinator.java        | 10 ++++++++++
+ .../chrome/browser/aegis/AegisFilePreview.java         |  3 ++-
+ .../chrome/browser/download/AegisTorrentActivity.java  |  4 +++-
+ .../page_info/ChromePageInfoControllerDelegate.java    |  2 +-
+ 4 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index 12fb4155721e73e04a39094fe8640a7dc2c22fce..6a0fa2d20f233f8b13f5d532b7adcb67762b592d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -27,6 +27,7 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetContent;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
++import org.chromium.components.browser_ui.bottomsheet.BottomSheetType;
+ 
+ /** Native, novice-friendly entry composer for Aegis Browser Agent. */
+ @JNINamespace("aegis::agent")
+@@ -308,6 +309,10 @@ public final class AegisAgentBottomSheetCoordinator {
+     }
+ 
+     private static final class SheetContent implements BottomSheetContent {
++        private static final BottomSheetType SHEET_TYPE =
++                new BottomSheetType.Builder().setUserInitiated(true).build();
++
++
+         private final View mView;
+         private final ScrollView mScrollView;
+ 
+@@ -345,6 +350,11 @@ public final class AegisAgentBottomSheetCoordinator {
+             mView.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+         }
+ 
++        @Override
++        public BottomSheetType getSheetType() {
++            return SHEET_TYPE;
++        }
++
+         @Override
+         public int getPriority() {
+             return ContentPriority.HIGH;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index 9811815ed7d23d60ce0aec412ba0a3d2c3bc40f6..8b82f290078520cb687f18ff3469643f4e118e29 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -18,6 +18,7 @@ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+ 
++import org.chromium.base.ContentUriOwner;
+ import org.chromium.base.ContentUriUtils;
+ import org.chromium.base.IntentUtils;
+ import org.chromium.base.task.PostTask;
+@@ -134,7 +135,7 @@ public final class AegisFilePreview {
+         boolean internal = IntentUtils.isTrustedIntentFromSelf(intent)
+                 && intent.hasExtra(DOWNLOAD_NAME);
+         if (!internal && !supportsMime(intent.getType())) return false;
+-        if (!internal && (ContentUriUtils.isUriFromThisApp(uri, activity)
++        if (!internal && (ContentUriUtils.resolveContentUriOwner(uri) != ContentUriOwner.OTHER_APP
+                 || (intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
+                 || activity.checkUriPermission(uri, Process.myPid(), Process.myUid(),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED)) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+index f781689aed974265451bd96816110eae6d10d002..fc47e2ab29e423fc52500ef1b4feee67f1164d3b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+@@ -29,6 +29,7 @@ import android.widget.ScrollView;
+ import android.widget.TextView;
+ import android.widget.Toast;
+ 
++import org.chromium.base.ContentUriOwner;
+ import org.chromium.base.ContentUriUtils;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileManager;
+@@ -370,7 +371,8 @@ public final class AegisTorrentActivity extends Activity {
+             return;
+         }
+         Uri uri = data.getData();
+-        if (uri == null || !"content".equals(uri.getScheme()) || ContentUriUtils.isUriFromThisApp(uri, this)) {
++        if (uri == null || !"content".equals(uri.getScheme())
++                || ContentUriUtils.resolveContentUriOwner(uri) != ContentUriOwner.OTHER_APP) {
+             notice(t("文件位置无效。", "Invalid file location.", "檔案位置無效。"));
+             return;
+         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+index 5ffe8d4417a5abbab0b1cb3d9121aef8d1f69a28..6798168a1d6af32a648c0e7ea066bfdfebae95cc 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+@@ -30,7 +30,6 @@ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+-import org.chromium.chrome.browser.dom_distiller.ReaderModeManager;
+ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.feedback.FeedbackPolicyManager;
+@@ -46,6 +45,7 @@ import org.chromium.chrome.browser.paint_preview.TabbedPaintPreview;
+ import org.chromium.chrome.browser.pdf.PdfUtils;
+ import org.chromium.chrome.browser.pdf.PdfUtils.PdfPageType;
+ import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.reader_mode.ReaderModeManager;
+ import org.chromium.chrome.browser.settings.SettingsNavigationFactory;
+ import org.chromium.chrome.browser.desktop_site.DesktopSiteUtils;
+ import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;

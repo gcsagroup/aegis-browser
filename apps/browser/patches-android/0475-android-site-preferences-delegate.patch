@@ -1,0 +1,77 @@
+From 400605d8418e1da0b615b605bd9b2992b56b1ab4 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:01:56 +0000
+Subject: [PATCH] =?UTF-8?q?=E5=B0=86=E7=AB=99=E7=82=B9=E8=AF=AD=E8=A8=80?=
+ =?UTF-8?q?=E3=80=81=E7=94=A8=E6=88=B7=E4=BB=A3=E7=90=86=E5=92=8C=E6=97=B6?=
+ =?UTF-8?q?=E5=8C=BA=E7=9A=84=E9=BB=98=E8=AE=A4=E5=AE=9E=E7=8E=B0=E7=A7=BB?=
+ =?UTF-8?q?=E5=87=BA=E5=A4=B4=E6=96=87=E4=BB=B6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ content/public/browser/BUILD.gn               |  1 +
+ ...uce_accept_language_controller_delegate.cc | 24 +++++++++++++++++++
+ ...duce_accept_language_controller_delegate.h |  6 ++---
+ 3 files changed, 28 insertions(+), 3 deletions(-)
+ create mode 100644 content/public/browser/reduce_accept_language_controller_delegate.cc
+
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index 03e9aa7d509c0863a8541f12acf32faf488cab78..ab169711b818175e7f366c5c8bde3c465a844887 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -360,6 +360,7 @@ source_set("browser_sources") {
+     "process_visibility_util.h",
+     "push_messaging_service.cc",
+     "push_messaging_service.h",
++    "reduce_accept_language_controller_delegate.cc",
+     "reduce_accept_language_controller_delegate.h",
+     "reload_type.h",
+     "render_frame_host.h",
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.cc b/content/public/browser/reduce_accept_language_controller_delegate.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3b13a92dd0e34a1d449878fec173cab7a1a1e86
+--- /dev/null
++++ b/content/public/browser/reduce_accept_language_controller_delegate.cc
+@@ -0,0 +1,24 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
++
++namespace content {
++
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
++    const url::Origin& origin) {
++  return {};
++}
++
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteUserAgent(
++    const url::Origin& origin) {
++  return {};
++}
++
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteTimeZone(
++    const url::Origin& origin) {
++  return {};
++}
++
++}  // namespace content
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
+index 7282ca2d65c848e3cb90246ce27aef2d6f6ed94d..2b77f81b54c85b3ba0d0b4f32a33c5c4251fe995 100644
+--- a/content/public/browser/reduce_accept_language_controller_delegate.h
++++ b/content/public/browser/reduce_accept_language_controller_delegate.h
+@@ -26,9 +26,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
+   virtual ~ReduceAcceptLanguageControllerDelegate() = default;
+ 
+   // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
+-  virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
+-  virtual std::string GetSiteUserAgent(const url::Origin& origin) { return {}; }
+-  virtual std::string GetSiteTimeZone(const url::Origin& origin) { return {}; }
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
++  virtual std::string GetSiteUserAgent(const url::Origin& origin);
++  virtual std::string GetSiteTimeZone(const url::Origin& origin);
+ 
+   // Get which language was persisted for the given origin, if any.
+   virtual std::optional<std::string> GetReducedLanguage(

@@ -1,6 +1,5 @@
 """Verify an exported iOS IPA without signing, credentials or source modification."""
 import argparse
-import ctypes
 import datetime
 import hashlib
 import importlib.util
@@ -14,9 +13,13 @@ import sys
 import tempfile
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from apple_provisioning import verified_profile
+
 APP_ID = "com.gcsa.aegis"
 TARGETS = {APP_ID: "", APP_ID + ".safari": "PlugIns/SafariWebExtension.appex", APP_ID + ".share": "PlugIns/ShareExtension.appex"}
 SHARED = Path("apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared")
+FILE_VIEWER = SHARED.parent / "file_viewer"
 
 
 def command(*args):
@@ -24,50 +27,6 @@ def command(*args):
     if result.returncode:
         raise ValueError(Path(args[0]).name + " verification failed")
     return result.stdout
-
-
-def verified_profile(raw):
-    """Verify CMS and the Apple provisioning signer, then decode the verified bytes."""
-    if sys.platform != 'darwin' or not raw or len(raw) > 5 * 1024 * 1024:
-        raise ValueError('Apple provisioning profile trust verification requires macOS and bounded CMS data')
-    core = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
-    security = ctypes.CDLL('/System/Library/Frameworks/Security.framework/Security')
-    try:
-        policy_factory = security.SecPolicyCreateiPhoneProvisioningProfileSigning
-        verify_cms = security.SecCMSVerifyCopyDataAndAttributes
-    except AttributeError:
-        raise ValueError('Required Apple provisioning verification policy is unavailable') from None
-    core.CFDataCreate.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long]
-    core.CFDataCreate.restype = ctypes.c_void_p
-    core.CFDataGetLength.argtypes = [ctypes.c_void_p]
-    core.CFDataGetLength.restype = ctypes.c_long
-    core.CFDataGetBytePtr.argtypes = [ctypes.c_void_p]
-    core.CFDataGetBytePtr.restype = ctypes.c_void_p
-    core.CFRelease.argtypes = [ctypes.c_void_p]
-    core.CFRelease.restype = None
-    policy_factory.argtypes = []
-    policy_factory.restype = ctypes.c_void_p
-    verify_cms.argtypes = [ctypes.c_void_p] * 6
-    verify_cms.restype = ctypes.c_int
-    data, policy, content = None, None, ctypes.c_void_p()
-    try:
-        data = core.CFDataCreate(None, ctypes.create_string_buffer(raw), len(raw))
-        policy = policy_factory()
-        if not data or not policy:
-            raise ValueError('Apple provisioning verification policy could not be created')
-        # A NULL policy only decodes; a non-NULL trust output defers trust evaluation.
-        # Keep the explicit Apple profile policy and NULL trust output to verify both.
-        status = verify_cms(data, None, policy, None, ctypes.byref(content), None)
-        if status or not content:
-            raise ValueError('Apple provisioning CMS signature or signer trust failed')
-        length, pointer = core.CFDataGetLength(content), core.CFDataGetBytePtr(content)
-        if not pointer or not 0 < length <= 5 * 1024 * 1024:
-            raise ValueError('Invalid verified provisioning content')
-        return plistlib.loads(ctypes.string_at(pointer, length))
-    finally:
-        for reference in [content, policy, data]:
-            if reference:
-                core.CFRelease(reference)
 
 
 def verify_distribution_signer(bundle, team):
@@ -117,42 +76,76 @@ def validate_cloud_profile(provision, signed, identifier, team, fingerprint, *, 
         raise ValueError('Cloud signing certificate absent from profile: ' + identifier)
 
 
-def verify(ipa, version, build, profile, team, certificate_sha1, profiles, source_root, *, cloud_poc=False):
+def validate_central_entitlements(signed, requested, identifier, team, profile_entitlements=None):
+    allowed = set(requested) | {'application-identifier', 'com.apple.developer.team-identifier',
+                                'get-task-allow', 'keychain-access-groups', 'beta-reports-active'}
+    if set(signed) - allowed:
+        raise ValueError('Unapproved additional signed entitlements: ' + identifier)
+    if 'beta-reports-active' in signed and (signed['beta-reports-active'] is not True or (profile_entitlements or {}).get('beta-reports-active') is not True):
+        raise ValueError('Unapproved beta reports entitlement: ' + identifier)
+    groups = signed.get('keychain-access-groups')
+    if groups is not None and groups != [team + '.' + identifier]:
+        raise ValueError('Unapproved keychain access groups: ' + identifier)
+    if groups is not None:
+        permitted = (profile_entitlements or {}).get('keychain-access-groups')
+        if not isinstance(permitted, list) or not any(value in permitted for value in (team + '.' + identifier, team + '.*')):
+            raise ValueError('Keychain access group absent from profile: ' + identifier)
+
+
+def require_safe_ipa(archive):
+    infos = archive.infolist()
+    names = [i.filename for i in infos]
+    if len(set(names)) != len(names):
+        raise ValueError("Duplicate archive member")
+    if len(infos) > 20000 or sum(i.file_size for i in infos) > 512 * 1024 * 1024:
+        raise ValueError("Archive exceeds verification size bounds")
+    for item in infos:
+        path = Path(item.filename)
+        if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
+            raise ValueError("Unsafe archive path")
+        if stat.S_ISLNK(item.external_attr >> 16):
+            raise ValueError("Archive symlink is not accepted")
+
+
+def verify(ipa, version, build, profile, team, certificate_sha1, profiles, source_root, *,
+           cloud_poc=False, private_beta=False, strict_entitlements=False, private_alpha_directory=None, external_beta=False):
+    if external_beta and (profile != 'beta' or cloud_poc or private_beta or private_alpha_directory is not None):
+        raise ValueError('External Beta nodes require manual external Beta signing')
+    if private_beta and (profile != 'beta' or cloud_poc):
+        raise ValueError('Private Beta verification requires the manual Beta profile')
+    if private_alpha_directory is not None and (profile != 'alpha' or cloud_poc or private_beta):
+        raise ValueError('Private Alpha verification requires manual Alpha signing')
+    internal_testing_only = profile == 'alpha' or private_beta
     if not re.fullmatch(r"[A-Z0-9]{10}", team) or (not cloud_poc and not re.fullmatch(r"[A-Fa-f0-9]{40}", certificate_sha1)):
         raise ValueError("Provide the expected Apple team and certificate SHA-1")
     if not cloud_poc and sorted(profiles) != sorted(TARGETS):
         raise ValueError("Expected App Store profile names for all three targets")
     with zipfile.ZipFile(ipa) as archive:
-        infos = archive.infolist()
-        names = [i.filename for i in infos]
-        if len(set(names)) != len(names):
-            raise ValueError("Duplicate archive member")
-        if len(infos) > 20000 or sum(i.file_size for i in infos) > 512 * 1024 * 1024:
-            raise ValueError("Archive exceeds verification size bounds")
-        for item in infos:
-            path = Path(item.filename)
-            if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
-                raise ValueError("Unsafe archive path")
-            if stat.S_ISLNK(item.external_attr >> 16):
-                raise ValueError("Archive symlink is not accepted")
+        require_safe_ipa(archive)
         spec = importlib.util.spec_from_file_location("aegis_ipa_structure", Path(__file__).with_name("verify-ipa.py"))
         structure = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(structure)
-        structure.verify(ipa, version, build, profile)
+        alpha = {} if private_alpha_directory is None else {'private_alpha_directory': private_alpha_directory}
+        if external_beta:
+            alpha["external_beta"] = True
+        structure.verify(ipa, version, build, profile, private_beta=private_beta, **alpha)
         with tempfile.TemporaryDirectory(prefix="aegis-ios-verification-") as temporary:
             root = Path(temporary)
             archive.extractall(root)
             app = root / "Payload/Aegis.app"
             info = plistlib.loads((app / "Info.plist").read_bytes())
-            if info.get("TFInternalTestingOnly", False) is not (profile == "alpha"):
-                raise ValueError("Native TestFlight audience marker differs from profile")
+            if info.get("TFInternalTestingOnly", False) is not internal_testing_only:
+                raise ValueError("Native TestFlight audience marker differs from the requested build")
             source_root = Path(source_root).resolve()
             declaration = verify_encryption_declaration(plistlib.loads((source_root/'apps/ios/AegisApp/Info.plist').read_bytes()), info)
-            tracked = command("git", "-C", str(source_root), "ls-files", "-z", str(SHARED)).decode().split("\0")
+            tracked = command("git", "-C", str(source_root), "ls-files", "-z", str(SHARED), str(FILE_VIEWER)).decode().split("\0")
             shared_count = 0
             for relative in filter(None, tracked):
                 source = source_root / relative
-                exported = app / "Frameworks/BrowserKit.framework/enhancements_shared" / Path(relative).relative_to(SHARED)
+                if Path(relative).is_relative_to(FILE_VIEWER):
+                    exported = app / "file_viewer" / Path(relative).relative_to(FILE_VIEWER)
+                else:
+                    exported = app / "Frameworks/BrowserKit.framework/enhancements_shared" / Path(relative).relative_to(SHARED)
                 if not exported.is_file() or hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256(exported.read_bytes()).digest():
                     raise ValueError("Shared resource missing or differs: " + relative)
                 shared_count += 1
@@ -188,13 +181,17 @@ def verify(ipa, version, build, profile, team, certificate_sha1, profiles, sourc
                                          APP_ID + '.share': 'ShareExtension/ShareExtension.entitlements'}
                     requested = plistlib.loads((source_root / 'apps/ios' / entitlement_paths[identifier]).read_bytes())
                     validate_cloud_profile(provision, signed, identifier, team, fingerprint, requested_entitlements=requested)
+                    if strict_entitlements:
+                        validate_central_entitlements(signed, requested, identifier, team, provision.get('Entitlements', {}))
                     # Require an Apple-trusted code-signing chain, independently of the profile.
                     chain = sorted(certificates.glob('Distribution*'))
                     command('security', 'verify-cert', '-p', 'codeSign', *[v for c in chain for v in ('-c', str(c))])
                 checked.append({"applicationId": identifier, "profileName": provision["Name"], "profileUuid": provision["UUID"], "certificateSha1": fingerprint})
+                if strict_entitlements:
+                    checked[-1].update(signedEntitlements=signed, profileSha256=hashlib.sha256((bundle / "embedded.mobileprovision").read_bytes()).hexdigest())
     result = {"ipaSha256": hashlib.sha256(Path(ipa).read_bytes()).hexdigest(), "profile": profile,
             "version": version, "build": build, "deepSignatureVerification": True,
-            "testFlightInternalTestingOnly": profile == "alpha", "sharedResourcesVerified": shared_count,
+            "testFlightInternalTestingOnly": internal_testing_only, "sharedResourcesVerified": shared_count,
             "usesNonExemptEncryption": declaration,
             "bundles": checked, "deviceAcceptance": "not_verified"}
     if cloud_poc:
@@ -212,6 +209,9 @@ def main():
     parser.add_argument("--profiles-json")
     parser.add_argument("--expected-verification", type=Path)
     parser.add_argument("--source-root", required=True)
+    parser.add_argument("--private-beta", action="store_true")
+    parser.add_argument("--private-alpha-directory", type=Path)
+    parser.add_argument("--external-beta", action="store_true")
     options = parser.parse_args()
     try:
         if options.signing_mode == 'manual' and (not options.certificate_sha1 or not options.profiles_json):
@@ -220,7 +220,8 @@ def main():
             raise ValueError('Cloud re-verification requires the source-bound expected verification receipt')
         result = verify(options.ipa, options.version, options.build, options.profile, options.team,
                         options.certificate_sha1, json.loads(options.profiles_json) if options.profiles_json else None,
-                        options.source_root, cloud_poc=options.signing_mode == 'cloud')
+                        options.source_root, cloud_poc=options.signing_mode == 'cloud', private_beta=options.private_beta,
+                        private_alpha_directory=options.private_alpha_directory, external_beta=options.external_beta)
         if options.signing_mode == 'cloud':
             expected = json.loads(options.expected_verification.read_text())
             if any(result[key] != expected[key] for key in ['ipaSha256', 'version', 'build', 'profile', 'bundles']):
@@ -229,7 +230,8 @@ def main():
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException):
         # Explicit diagnostic text is useful but never echo subprocess output or credentials.
         error = sys.exc_info()[1]
-        print(str(error), file=sys.stderr)
+        print(str(error) if options.private_alpha_directory is None else
+              "Private Alpha signature verification failed; no private values are logged.", file=sys.stderr)
         return 1
     return 0
 

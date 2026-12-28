@@ -1,0 +1,49 @@
+From 7c1a0b6e4d2f9a8c5b3e1d0f6a7b8c9d0e1f2a3b Mon Sep 17 00:00:00 2001
+From: GCSA <aegis@gcsa.local>
+Date: Tue, 8 Dec 2026 21:40:00 +0800
+Subject: [PATCH] fix(macos): keep the Chromium version off the marketing
+ version
+
+CFBundleShortVersionString is the three-part product version. The upgrade
+poller must read AegisChromiumVersion, and ignore a product version so 8.0.0
+is not reported as an enterprise rollback.
+---
+ chrome/browser/updater/browser_updater_client_util_mac.mm | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+--- a/chrome/browser/updater/browser_updater_client_util_mac.mm
++++ b/chrome/browser/updater/browser_updater_client_util_mac.mm
+@@ -45,6 +45,7 @@
+ #include "chrome/updater/updater_branding.h"
+ #include "chrome/updater/updater_scope.h"
+ #include "components/activity_reporter/buildflags.h"
++#include "components/version_info/version_info.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/l10n/l10n_util_mac.h"
+ 
+@@ -242,8 +243,21 @@
+       outer_bundle.Append("Contents").Append("Info.plist");
+   NSDictionary* info_plist = [NSDictionary
+       dictionaryWithContentsOfFile:base::apple::FilePathToNSString(plist_path)];
+-  return base::Version(base::SysNSStringToUTF8(base::apple::ObjCCast<NSString>(
+-      info_plist[@"CFBundleShortVersionString"])));
++  // Aegis writes the three-part product version to CFBundleShortVersionString.
++  // The Chromium version stays in AegisChromiumVersion. A product version, or a
++  // missing key, must not be compared with the running Chromium version.
++  NSString* version =
++      base::apple::ObjCCast<NSString>(info_plist[@"AegisChromiumVersion"]);
++  if (!version) {
++    version = base::apple::ObjCCast<NSString>(
++        info_plist[@"CFBundleShortVersionString"]);
++  }
++  base::Version parsed(base::SysNSStringToUTF8(version));
++  if (!parsed.IsValid() || parsed.components().size() != 4 ||
++      parsed.components()[0] < 100) {
++    return version_info::GetVersion();
++  }
++  return parsed;
+ }
+ 
+ UpdaterScope GetBrowserUpdaterScope() {
+-- 
+2.54.0

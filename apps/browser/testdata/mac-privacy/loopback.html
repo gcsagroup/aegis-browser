@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>本机网络路径观测</title>
+<p id="status">正在发送本次回环探针</p><script>
+const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+fetch(location.pathname + '/' + nonce, {method:'POST', cache:'no-store', credentials:'omit'})
+  .then(reply => document.getElementById('status').textContent = reply.ok ? '观测完成' : '观测失败')
+  .catch(() => document.getElementById('status').textContent = '观测失败');
+</script>

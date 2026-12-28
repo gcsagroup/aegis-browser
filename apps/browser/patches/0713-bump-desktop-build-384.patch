@@ -1,0 +1,28 @@
+From 65a90f68291d19df942d882fc2235e55a64d5643 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?build(browser)=EF=BC=9A=E5=8D=87=E7=BA=A7?=
+ =?UTF-8?q?=E5=88=B0=20Ver=209.2=20(384)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index f844bd853ebea9fc941733f16156b2f4820d083f..35ec40588a8f435c3bc47bf23be519590c3e3125 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "9.4.0.381";
+-inline constexpr char kProductVersionLabel[] = "Ver 9.4 (381)";
++inline constexpr char kProductVersion[] = "9.4.0.384";
++inline constexpr char kProductVersionLabel[] = "Ver 9.4 (384)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,96 @@
+From 12245426995647661da53f75e5e7b9bd9361ae05 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 17:50:19 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=AE=89=E8=A3=85=E5=8C=85?=
+ =?UTF-8?q?=E7=BC=BA=E5=B0=91=E4=BA=A7=E5=93=81=E7=89=88=E6=9C=AC=E6=97=B6?=
+ =?UTF-8?q?=E6=98=8E=E7=A1=AE=E6=8B=92=E7=BB=9D=E6=9B=B4=E6=96=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/about_settings/AegisAndroidUpdate.java       | 7 +++----
+ .../chrome/browser/about_settings/AegisUpdatePolicy.java | 6 ++++--
+ .../browser/about_settings/AegisUpdatePolicyTest.java    | 9 +++++++++
+ 3 files changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+index b2d6dfb30b3191b51c32e5dbb7b3613dacd1525a..4c8dbcc2efbb55767f19b2066743db97fb5d97b5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+@@ -77,8 +77,7 @@ final class AegisAndroidUpdate {
+                 Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"),
+                 "此更新入口仅支持 Android ARM64");
+         PackageInfo installed = installed(context);
+-        AegisUpdatePolicy.require(installed.versionName != null, "当前产品版本缺失");
+-        String current = AegisUpdatePolicy.fromLabel(Objects.requireNonNull(installed.versionName));
++        String current = AegisUpdatePolicy.fromLabel(installed.versionName);
+         HttpsURLConnection connection = connect(URI.create(API).toURL());
+         try {
+             int status = connection.getResponseCode();
+@@ -186,12 +185,12 @@ final class AegisAndroidUpdate {
+         AegisUpdatePolicy.verifyPackage(
+                 new AegisUpdatePolicy.PackageIdentity(
+                         context.getPackageName(),
+-                        Objects.requireNonNull(current.versionName),
++                        current.versionName,
+                         current.getLongVersionCode(),
+                         signers(current)),
+                 new AegisUpdatePolicy.PackageIdentity(
+                         Objects.requireNonNull(candidate.packageName),
+-                        Objects.requireNonNull(candidate.versionName),
++                        candidate.versionName,
+                         candidate.getLongVersionCode(),
+                         signers(candidate)),
+                 update.version);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+index 3b324ae80b6f22587393857c9ac3a228f9c7c799..7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+@@ -5,6 +5,7 @@
+ package org.chromium.chrome.browser.about_settings;
+ 
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
+ 
+ import java.io.File;
+ import java.io.FileInputStream;
+@@ -71,7 +72,7 @@ final class AegisUpdatePolicy {
+         final long code;
+         final Set<String> signers;
+ 
+-        PackageIdentity(String name, String version, long code, Set<String> signers) {
++        PackageIdentity(String name, @Nullable String version, long code, Set<String> signers) {
+             this.name = name;
+             this.version = fromLabel(version);
+             this.code = code;
+@@ -89,7 +90,8 @@ final class AegisUpdatePolicy {
+                 "安装包签名与已安装应用不一致");
+     }
+ 
+-    static String fromLabel(String label) {
++    static String fromLabel(@Nullable String label) {
++        if (label == null) throw new Failure("产品版本缺失");
+         if (VERSION.matcher(label).matches()) {
+             parseVersion(label);
+             return label;
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+index a6ab86aad1c373a5fdd827bca4b61f77a47f953c..51051ef9cb47ccb07dbb199a545563aba8d9be2a 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+@@ -154,6 +154,15 @@ public class AegisUpdatePolicyTest {
+         }
+     }
+ 
++    @Test
++    public void rejectsMissingPackageVersionName() {
++        assertThrows(AegisUpdatePolicy.Failure.class, () -> AegisUpdatePolicy.fromLabel(null));
++        assertThrows(
++                AegisUpdatePolicy.Failure.class,
++                () -> new AegisUpdatePolicy.PackageIdentity(
++                        "com.gcsa.aegis", null, 1L, Set.of("existing-certificate")));
++    }
++
+     @Test
+     public void constrainsRedirects() {
+         assertTrue(AegisUpdatePolicy.allowedDownload(URI.create(URL)));

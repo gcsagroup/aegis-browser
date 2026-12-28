@@ -1,0 +1,18 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -726,7 +726,13 @@
+ 	systemUpdates(session, sections, retry) {
+ 		const state = this.admission.stateOf(session);
+ 		if (retry && !state.needsRebuild) return [];
+-		const admission = assembleSystemAdmission(state, sections);
++		let admission = assembleSystemAdmission(state, sections);
++		// The live tool catalog and execution evidence are snapshots. Their updates and
++		// withdrawals must not become a new conversational tail after a tool.
++		if (admission.kind === "append" && admission.messages.some(message =>
++			message.source.sections?.some(section => section.name === "aegis.workspace-open-evidence" || section.name === "aegis.offered-tools"))) {
++			admission = assembleSystemAdmission({ ...state, needsRebuild: true }, sections);
++		}
+ 		if (admission.kind === "append") return (admission.messages.length === 0 && session.surface.nodes.length === 0 ? [createMessage({
+ 			role: "system",
+ 			content: [],

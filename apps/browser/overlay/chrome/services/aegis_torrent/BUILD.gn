@@ -27,9 +27,11 @@ source_set("service") {
     "//base",
     "//chrome/services/aegis_torrent/public/mojom",
     "//mojo/public/cpp/bindings",
-    "//sandbox/mac:seatbelt_extension",
     "//third_party/aegis_libtorrent:libtorrent",
   ]
+  if (is_mac) {
+    deps += [ "//sandbox/mac:seatbelt_extension" ]
+  }
 }
 
 test("aegis_torrent_unittests") {

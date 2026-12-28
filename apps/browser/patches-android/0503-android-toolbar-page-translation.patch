@@ -1,0 +1,106 @@
+From ce632d2479ef1e5e5f884dd80e6bc054538af32a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 07:12:53 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20481=20=E6=9E=84=E5=BB=BA=E5=BF=AB?=
+ =?UTF-8?q?=E7=85=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/AdaptiveToolbarUiCoordinator.java      | 27 ++++++++++++++++++-
+ .../TranslateToolbarButtonController.java     |  4 +++
+ .../ui/webui/help/aegis_github_update.h       |  4 +--
+ 3 files changed, 32 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
+index c4c28dbe01b4782e97943238ecca18ddb6ff267e..93f5acf3ef699fb5edc894c8310459242a148651 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/AdaptiveToolbarUiCoordinator.java
+@@ -21,6 +21,7 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ActivityTabProvider;
++import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.bookmarks.BookmarkModel;
+ import org.chromium.chrome.browser.bookmarks.TabBookmarker;
+ import org.chromium.chrome.browser.commerce.CommerceBottomSheetContentController;
+@@ -44,8 +45,10 @@ import org.chromium.chrome.browser.readaloud.ReadAloudToolbarButtonController;
+ import org.chromium.chrome.browser.reader_mode.ReaderModeIphController;
+ import org.chromium.chrome.browser.reader_mode.ReaderModeToolbarButtonController;
+ import org.chromium.chrome.browser.segmentation_platform.ContextualPageActionController;
++import org.chromium.chrome.browser.settings.AegisSettingsCatalog;
+ import org.chromium.chrome.browser.share.ShareButtonController;
+ import org.chromium.chrome.browser.share.ShareDelegate;
++import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.toolbar.VoiceToolbarButtonController;
+ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveButtonActionMenuCoordinator;
+@@ -53,6 +56,7 @@ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarBehavior;
+ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarButtonController;
+ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarButtonVariant;
+ import org.chromium.chrome.browser.toolbar.adaptive.TranslateToolbarButtonController;
++import org.chromium.chrome.browser.translate.TranslateUtils;
+ import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataProvider;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.browser_ui.bottomsheet.BottomSheetController;
+@@ -199,7 +203,28 @@ public class AdaptiveToolbarUiCoordinator {
+                         mActivityTabProvider,
+                         AppCompatResources.getDrawable(mContext, R.drawable.ic_translate),
+                         mContext.getString(R.string.menu_translate),
+-                        trackerSupplier);
++                        trackerSupplier) {
++                    @Override
++                    protected void translateTab(Tab tab) {
++                        // 普通网页与菜单共用默认方式、授权和原文恢复，保留工具栏点击统计。
++                        if (mActivity instanceof ChromeTabbedActivity browser
++                                && !tab.isOffTheRecord()) {
++                            AegisSettingsCatalog.choosePageTranslation(
++                                    browser, tab, () -> super.translateTab(tab));
++                        } else if (TranslateUtils.canTranslateCurrentTab(tab)) {
++                            super.translateTab(tab);
++                        }
++                    }
++
++                    @Override
++                    protected boolean shouldShowButton(@Nullable Tab tab) {
++                        return super.shouldShowButton(tab)
++                                && tab != null
++                                && ((mActivity instanceof ChromeTabbedActivity
++                                                && !tab.isOffTheRecord())
++                                        || TranslateUtils.canTranslateCurrentTab(tab));
++                    }
++                };
+         AdaptiveToolbarButtonController adaptiveToolbarButtonController =
+                 new AdaptiveToolbarButtonController(
+                         mContext,
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/TranslateToolbarButtonController.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/TranslateToolbarButtonController.java
+index ac4a0f11042c6a0c72c074adadf658992ee478fe..e3ffbf01f16655911becada98505b7c913d0ee63 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/TranslateToolbarButtonController.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/TranslateToolbarButtonController.java
+@@ -73,6 +73,10 @@ public class TranslateToolbarButtonController extends BaseButtonDataProvider {
+             tracker.notifyEvent(EventConstants.ADAPTIVE_TOOLBAR_CUSTOMIZATION_TRANSLATE_OPENED);
+         }
+ 
++        translateTab(tab);
++    }
++
++    protected void translateTab(Tab tab) {
+         TranslateBridge.translateTabWhenReady(tab);
+     }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index e37333e396ce47b4bc9afeb188035e95b016be5b..7346908427ebd68b06bf1f6221280267bba3dc69 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.480";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (480)";
++inline constexpr char kProductVersion[] = "12.0.0.481";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (481)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

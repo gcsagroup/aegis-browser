@@ -3,9 +3,12 @@
 // found in the LICENSE file.
 
 #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #include "chrome/browser/ui/webui/aegis/aegis_enhancement_handler.h"
 #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
 #include "chrome/grit/aegis_resources_map.h"
+#include "content/public/browser/webui_config_map.h"
+#include "url/gurl.h"
 #include "chrome/browser/ui/webui/settings/settings_ui.h"
 
 #include <stddef.h>
@@ -22,6 +25,9 @@
 #include "base/values.h"
 #include "build/branding_buildflags.h"
 #include "build/build_config.h"
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/webui/aegis/link_account_handler.h"
+#endif
 #include "chrome/browser/browser_features.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/commerce/shopping_service_factory.h"
@@ -32,11 +38,10 @@
 #include "chrome/browser/dictation/features.h"
 #include "chrome/browser/glic/public/features.h"
 #include "chrome/browser/glic/public/glic_enabling.h"
+#include "chrome/browser/glic/public/glic_feature.h"
 #include "chrome/browser/glic/public/glic_keyed_service.h"
-#include "chrome/browser/history_embeddings/history_embeddings_utils.h"
+#include "chrome/browser/glic/public/glic_provider_spec.h"
 #include "chrome/browser/metrics/variations/google_groups_manager_factory.h"
-#include "chrome/browser/optimization_guide/optimization_guide_keyed_service.h"
-#include "chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.h"
 #include "chrome/browser/password_manager/chrome_password_change_service.h"
 #include "chrome/browser/password_manager/password_change_service_factory.h"
 #include "chrome/browser/performance_manager/public/user_tuning/user_performance_tuning_manager.h"
@@ -58,6 +63,7 @@
 #include "chrome/browser/ui/passwords/ui_utils.h"
 #include "chrome/browser/ui/toasts/toast_features.h"
 #include "chrome/browser/ui/ui_features.h"
+#include "chrome/browser/ui/webui/batch_upload_promo/batch_upload_promo_handler.h"
 #include "chrome/browser/ui/webui/cr_components/customize_color_scheme_mode/customize_color_scheme_mode_handler.h"
 #include "chrome/browser/ui/webui/extension_control_handler.h"
 #include "chrome/browser/ui/webui/favicon_source.h"
@@ -69,6 +75,7 @@
 #include "chrome/browser/ui/webui/settings/accessibility_main_handler.h"
 #include "chrome/browser/ui/webui/settings/appearance_handler.h"
 #include "chrome/browser/ui/webui/settings/browser_lifetime_handler.h"
+#include "chrome/browser/ui/webui/settings/device_tab_visibility_handler.h"
 #include "chrome/browser/ui/webui/settings/dictation_handler.h"
 #include "chrome/browser/ui/webui/settings/downloads_handler.h"
 #include "chrome/browser/ui/webui/settings/font_handler.h"
@@ -86,6 +93,10 @@
 #include "chrome/browser/ui/webui/settings/reset_settings_handler.h"
 #include "chrome/browser/ui/webui/settings/safety_hub_handler.h"
 #include "chrome/browser/ui/webui/settings/saved_info_handler.h"
+#include "chrome/browser/ui/webui/settings/search/settings_search_handler.h"
+#include "chrome/browser/ui/webui/settings/search/settings_search_registry.h"
+#include "chrome/browser/ui/webui/settings/search/settings_section.h"
+#include "chrome/browser/ui/webui/settings/search/settings_sections.h"
 #include "chrome/browser/ui/webui/settings/search_engines_handler.h"
 #include "chrome/browser/ui/webui/settings/security_settings_provider.h"
 #include "chrome/browser/ui/webui/settings/settings_clear_browsing_data_handler.h"
@@ -95,9 +106,11 @@
 #include "chrome/browser/ui/webui/settings/settings_secure_dns_handler.h"
 #include "chrome/browser/ui/webui/settings/settings_security_key_handler.h"
 #include "chrome/browser/ui/webui/settings/settings_startup_pages_handler.h"
+#include "chrome/browser/ui/webui/settings/settings_telemetry_handler.h"
 #include "chrome/browser/ui/webui/settings/shared_settings_localized_strings_provider.h"
 #include "chrome/browser/ui/webui/settings/site_settings_handler.h"
 #include "chrome/browser/ui/webui/theme_source.h"
+#include "chrome/browser/universal_optout/universal_optout_service_factory.h"
 #include "chrome/common/channel_info.h"
 #include "chrome/common/chrome_features.h"
 #include "chrome/common/pref_names.h"
@@ -134,19 +147,19 @@
 #include "components/personal_context/core/personal_context_types.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
-#include "components/privacy_sandbox/privacy_sandbox_features.h"
 #include "components/regional_capabilities/regional_capabilities_service.h"
 #include "components/safe_browsing/core/common/features.h"
+#include "components/search_engines/search_engine_choice/search_engine_choice_switches.h"
 #include "components/search_engines/search_engines_switches.h"
 #include "components/search_engines/template_url_service.h"
 #include "components/signin/public/base/signin_pref_names.h"
 #include "components/signin/public/base/signin_switches.h"
-#include "components/skills/features.h"
 #include "components/strings/grit/components_strings.h"
 #include "components/subscription_eligibility/subscription_eligibility_service.h"
 #include "components/sync/base/features.h"
 #include "components/universal_optout/features.h"
 #include "components/universal_optout/prefs.h"
+#include "components/universal_optout/universal_optout_service.h"
 #include "content/public/browser/isolated_web_apps_policy.h"
 #include "content/public/browser/url_data_source.h"
 #include "content/public/browser/web_contents.h"
@@ -159,6 +172,7 @@
 #include "services/device/public/cpp/device_features.h"
 #include "services/network/public/cpp/features.h"
 #include "third_party/blink/public/common/features.h"
+#include "third_party/blink/public/public_buildflags.h"
 #include "ui/accessibility/accessibility_features.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/webui/tracked_element/tracked_element_handler_document_singleton.h"
@@ -205,6 +219,7 @@
 #include "chrome/browser/ui/webui/settings/system_handler.h"
 #include "components/language/core/common/language_experiments.h"
 #endif  // BUILDFLAG(IS_CHROMEOS)
+
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
 #include "chrome/browser/ui/webui/settings/on_device_ai_settings_handler.h"
 #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
@@ -221,9 +236,24 @@
 #include "device/vr/public/cpp/features.h"
 #endif
 
-#include "chrome/browser/ui/webui/batch_upload_promo/batch_upload_promo_handler.h"
-
 namespace settings {
+
+#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
+namespace {
+
+std::string_view GetAiSettingsSection(
+    Profile* profile,
+    const glic::GlicEnabling::ProfileEnablement& enablement) {
+  // Profiles without a GlicKeyedService (shown via
+  // kAiSettingsPageForceAvailable) get the Gemini section from
+  // GetGlicProviderSpec()'s fallback.
+  return enablement.ShouldShowSettingsPage()
+             ? glic::GetGlicProviderSpec(profile).GetSettingsSectionId()
+             : "";
+}
+
+}  // namespace
+#endif
 
 using optimization_guide::UserVisibleFeatureKey;
 
@@ -253,23 +283,79 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   const bool chinese = locale.starts_with("zh");
   const bool traditional = locale == "zh-TW" || locale == "zh-HK";
   html_source->AddString("aegisSettingsTitle", chinese ? (traditional ? "Aegis 功能設定" : "Aegis 功能设置") : "Aegis settings");
-  html_source->AddString("aegisSettingsDescription", chinese ? (traditional ? "集中管理 Aegis 的防護、網站增強、閱讀、手勢、AI 與下載功能。" : "集中管理 Aegis 的防护、网站增强、阅读、手势、AI 与下载功能。") : "Manage Aegis protection, website enhancements, reading, gestures, AI and downloads.");
   html_source->AddString("aegisExperimentsTitle", chinese ? (traditional ? "實驗功能" : "实验功能") : "Experimental features");
   html_source->AddString("aegisExperimentsDescription", chinese ? (traditional ? "MINIM、PhishLang 段落分析實驗，預設關閉" : "MINIM、PhishLang 段落分析实验，默认关闭") : "MINIM and PhishLang paragraph analysis experiments, off by default");
+  html_source->AddString(
+      "aegisOllamaHttpsRequired",
+      chinese ? (traditional ? "請使用 HTTPS 連線至 Ollama，例如 https://ollama.com/v1"
+                             : "请使用 HTTPS 连接 Ollama，例如 https://ollama.com/v1")
+              : "Use HTTPS for Ollama, for example https://ollama.com/v1");
   html_source->AddString("aegisAiTitle", chinese ? (traditional ? "AI 與模型" : "AI 与模型") : "AI and models");
   html_source->AddString("aegisDownloadsTitle", chinese ? (traditional ? "下載增強" : "下载增强") : "Download enhancements");
+  html_source->AddString("aegisOcrTitle",
+                         chinese ? (traditional ? "圖片文字辨識" : "图片文字识别")
+                                 : "Image text recognition");
+  html_source->AddString(
+      "aegisOcrDescription",
+      chinese ? (traditional ? "設定本機辨識與伺服器備援" : "设置本机识别与服务器兜底")
+              : "Choose a server for OCR fallback");
   html_source->AddString("aegisToolsTitle", chinese ? (traditional ? "本機工具連線" : "本机工具连接") : "Local tool connections");
   html_source->AddString("aegisAgentSettingsTitle", chinese ? (traditional ? "助手模型設定" : "助手模型设置") : "Assistant model settings");
   html_source->AddString("aegisSharedModelDescription", chinese ? (traditional ? "摘要與助手共用基礎模型連線；儲存任一模型表單會更新這個連線。助手的模型池與路由、TypeSafe 金鑰另行管理。" : "摘要与助手共用基础模型连接；保存任一模型表单会更新这个连接。助手的模型池与路由、TypeSafe 密钥另行管理。") : "Summaries and the assistant share the base model connection. Saving either model form updates that connection. The assistant model pool, routing and TypeSafe key are managed separately.");
+  html_source->AddString(
+      "aegisLinkDescription",
+      chinese ? (traditional ? "跨裝置同步書籤、瀏覽記錄和設定"
+                             : "跨设备同步书签、浏览记录和设置")
+              : "Sync bookmarks, browsing history and settings across devices");
   html_source->AddString("aegisEnhancementsDescription", chinese ? (traditional ? "網站規則與腳本管理入口" : "网站规则与脚本管理入口") : "Site rules and script manager");
   html_source->AddString("aegisReadingDescription", chinese ? (traditional ? "預設外觀、自動預覽網站與翻譯語言包" : "默认外观、自动预览网站与翻译语言包") : "Default appearance, automatic previews and language packs");
   html_source->AddString("aegisGesturesDescription", chinese ? (traditional ? "手勢動作、軌跡、網站例外與練習" : "手势动作、轨迹、网站例外与练习") : "Actions, trails, site exceptions and practice");
   html_source->AddString("aegisAiDescription", chinese ? (traditional ? "助手、摘要、共用連線與模型池" : "助手、摘要、共用连接与模型池") : "Assistant, summaries, shared connection and model pool");
   html_source->AddString("aegisDownloadsDescription", chinese ? (traditional ? "並行下載策略與種子新任務預設值" : "并行下载策略与种子新任务默认值") : "Parallel download policy and torrent task defaults");
   html_source->AddString("aegisToolsDescription", chinese ? (traditional ? "本機 AI 工具連線、權限與連線狀態" : "本机 AI 工具连接、权限与连接状态") : "Local AI tool access, permissions and connection status");
+  // 桌面普通资料可管理账号；代理还要求 Windows x64 的本地订阅服务。
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+  const bool account_available = profile->IsRegularProfile() && !profile->IsOffTheRecord();
+  if (account_available)
+    web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
+#else
+  constexpr bool account_available = false;
+#endif
+  html_source->AddBoolean("aegisLinkAvailable", account_available);
+  // 与侧栏使用同一资料及运行模式判断。实际可用性由模型服务的状态回包决定。
+  html_source->AddBoolean("aegisAssistantRuntime",
+                          aegis::assistant::IsAssistantMode() &&
+                              aegis::assistant::IsAssistantProfileSupported(profile));
+  html_source->AddBoolean(
+      "aegisAgentAvailable",
+      content::WebUIConfigMap::GetInstance().GetConfig(
+          profile, GURL("chrome-untrusted://aegis-agent/")) != nullptr);
+  html_source->AddBoolean(
+      "aegisReadingAvailable",
+      content::WebUIConfigMap::GetInstance().GetConfig(
+          profile, GURL("chrome-untrusted://aegis-agent/?settings=reading")) != nullptr);
+  html_source->AddString("aegisNetworkTitle",
+                         chinese ? (traditional ? "網路與代理" : "网络与代理")
+                                 : "Network and proxy");
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  html_source->AddBoolean("aegisProxyAvailable", account_available);
+#else
+  html_source->AddBoolean("aegisProxyAvailable", false);
+#endif
+  html_source->AddString("aegisScriptsTitle", chinese ? (traditional ? "使用者腳本管理員" : "用户脚本管理器") : "User script manager");
+  html_source->AddString("aegisProxyTitle", chinese ? (traditional ? "代理設定" : "代理设置") : "Proxy settings");
+  html_source->AddString(
+      "aegisProxyDescription",
+      chinese ? (traditional ? "選擇代理模式和節點，查看連線狀態"
+                             : "选择代理模式和节点，查看连接状态")
+              : "Choose a proxy mode and node, and check connection status");
   html_source->AddString("aegisEnhancementsTitle", chinese ? (traditional ? "網站增強與腳本" : "网站增强与脚本") : "Website enhancements and scripts");
   html_source->AddString("aegisReadingTitle", chinese ? (traditional ? "閱讀與 Markdown" : "阅读与 Markdown") : "Reading and Markdown");
   html_source->AddString("aegisGesturesTitle", chinese ? (traditional ? "滑鼠手勢" : "鼠标手势") : "Mouse gestures");
+#if BUILDFLAG(IS_WIN)
+  html_source->AddString("aegisTrackingProtectionTitle", chinese ? (traditional ? "追蹤與指紋防護" : "跟踪与指纹防护") : "Tracking and fingerprint protection");
+  html_source->AddString("aegisTrackingProtectionDescription", chinese ? (traditional ? "網站例外與防護記錄" : "网站例外与防护记录") : "Site exceptions and protection history");
+#endif
   html_source->AddString("aegisPrivacyTitle", chinese ? (traditional ? "隱私與防護" : "隐私与防护") : "Privacy and protection");
   html_source->AddString("aegisPrivacyDescription", chinese ? (traditional ? "網頁防護、追蹤清理與過濾規則" : "网页防护、跟踪清理与过滤规则") : "Page protection, tracking cleanup and filter lists");
   // 默认 language 仅保留基础语言；动态文案需要地区信息区分简繁体。
@@ -298,6 +384,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   AddSettingsPageUIHandler(
       std::make_unique<ClearBrowsingDataHandler>(web_ui, profile));
   AddSettingsPageUIHandler(std::make_unique<SafetyHubHandler>(profile));
+  if (base::FeatureList::IsEnabled(syncer::kDeviceTabVisibilitySettings)) {
+    AddSettingsPageUIHandler(
+        std::make_unique<DeviceTabVisibilityHandler>(profile));
+  }
   AddSettingsPageUIHandler(std::make_unique<DictationHandler>());
   AddSettingsPageUIHandler(std::make_unique<DownloadsHandler>(profile));
   AddSettingsPageUIHandler(std::make_unique<ExtensionControlHandler>());
@@ -328,6 +418,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   AddSettingsPageUIHandler(std::make_unique<SecureDnsHandler>());
   AddSettingsPageUIHandler(std::make_unique<SiteSettingsHandler>(profile));
   AddSettingsPageUIHandler(std::make_unique<StartupPagesHandler>(web_ui));
+  AddSettingsPageUIHandler(std::make_unique<SettingsTelemetryHandler>());
   AddSettingsPageUIHandler(std::make_unique<SecurityKeysPINHandler>());
   AddSettingsPageUIHandler(std::make_unique<SecurityKeysResetHandler>());
   AddSettingsPageUIHandler(std::make_unique<SecurityKeysCredentialHandler>());
@@ -353,6 +444,13 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
 #if BUILDFLAG(IS_MAC)
   AddSettingsPageUIHandler(std::make_unique<MacSystemSettingsHandler>());
 #endif
+
+  if (features::IsSettingsSearch2026Enabled()) {
+    settings_search_registry_ =
+        std::make_unique<settings_search::SettingsSearchRegistry>();
+    settings_sections_ = settings_search::CreateSettingsSections(
+        settings_search_registry_.get(), profile);
+  }
 
   html_source->AddBoolean("signinAllowed", !profile->IsGuestSession() &&
                                                profile->GetPrefs()->GetBoolean(
@@ -397,8 +495,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   regional_capabilities::RegionalCapabilitiesService* regional_capabilties =
       regional_capabilities::RegionalCapabilitiesServiceFactory::GetForProfile(
           profile);
-  html_source->AddBoolean("isEeaChoiceCountry",
-                          regional_capabilties->IsInEeaCountry());
+  html_source->AddBoolean(
+      "mayShowLinkedGoogleServicesSetting",
+      regional_capabilties->MayShowLinkedGoogleServicesSetting());
 
 #if BUILDFLAG(IS_CHROMEOS)
   html_source->AddBoolean(
@@ -495,26 +594,14 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
       "safetyHubExtensionsReviewLabel",
       IDS_SETTINGS_SAFETY_CHECK_REVIEW_EXTENSIONS);
   plural_string_handler->AddLocalizedString(
-      "safetyHubNotificationPermissionReviewBlockAllToastLabel",
-      IDS_SETTINGS_SAFETY_CHECK_NOTIFICATION_PERMISSION_REVIEW_BLOCK_ALL_TOAST_LABEL);
-  plural_string_handler->AddLocalizedString(
       "safetyHubUnusedSitePermissionsPrimaryLabel",
       IDS_SETTINGS_SAFETY_CHECK_UNUSED_SITE_PERMISSIONS_PRIMARY_LABEL);
-  plural_string_handler->AddLocalizedString(
-      "safetyHubUnusedSitePermissionsSecondaryLabel",
-      IDS_SETTINGS_SAFETY_CHECK_UNUSED_SITE_PERMISSIONS_SECONDARY_LABEL);
   plural_string_handler->AddLocalizedString(
       "safetyHubRevokedPermissionsSecondaryLabel",
       IDS_SETTINGS_SAFETY_HUB_REVOKED_PERMISSIONS_SECONDARY_LABEL);
   plural_string_handler->AddLocalizedString(
       "safetyHubUnusedSitePermissionsToastBulkLabel",
       IDS_SETTINGS_SAFETY_CHECK_UNUSED_SITE_PERMISSIONS_TOAST_BULK_LABEL);
-  plural_string_handler->AddLocalizedString(
-      "safetyHubNotificationPermissionsPrimaryLabel",
-      IDS_SETTINGS_SAFETY_HUB_NOTIFICATION_PERMISSIONS_PRIMARY_LABEL);
-  plural_string_handler->AddLocalizedString(
-      "safetyHubNotificationPermissionsSecondaryLabel",
-      IDS_SETTINGS_SAFETY_HUB_NOTIFICATION_PERMISSIONS_SECONDARY_LABEL);
   plural_string_handler->AddLocalizedString(
       "batchUploadPromoLabel", IDS_BATCH_UPLOAD_PROMO_SUBTITLE_ITEMS_WITH_LINK);
   plural_string_handler->AddLocalizedString("cpuPerformanceCores",
@@ -543,9 +630,6 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
                               std::make_unique<SanitizedImageSource>(profile));
   content::URLDataSource::Add(profile, std::make_unique<ThemeSource>(profile));
 
-  html_source->AddBoolean(
-      "isRelatedWebsiteSetsUiEnabled",
-      base::FeatureList::IsEnabled(privacy_sandbox::kRelatedWebsiteSetsUi));
   // Performance
   AddSettingsPageUIHandler(std::make_unique<PerformanceHandler>());
   html_source->AddBoolean(
@@ -556,11 +640,14 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
       "enableCapturedSurfaceControl",
       base::FeatureList::IsEnabled(blink::features::kCapturedSurfaceControl));
 
-#if BUILDFLAG(IS_CHROMEOS)
+#if BUILDFLAG(ENABLE_SMART_CARD)
   html_source->AddBoolean(
       "enableSmartCardReadersContentSetting",
       base::FeatureList::IsEnabled(blink::features::kSmartCard) &&
           content::AreIsolatedWebAppsEnabled(profile));
+#endif
+
+#if BUILDFLAG(IS_CHROMEOS)
   html_source->AddBoolean("enableWebPrintingContentSetting",
                           content::AreIsolatedWebAppsEnabled(profile));
 #endif
@@ -607,16 +694,24 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
           autofill::features::kAutofillAiWalletPrivatePasses));
 
   html_source->AddBoolean(
-      "enableInlineCueMenuContentSetting",
-      base::FeatureList::IsEnabled(features::kGlicSelectionPrompt));
+      "enableWalletDisclosureNoticePublicPass",
+      base::FeatureList::IsEnabled(
+          autofill::features::kAutofillEnableWalletDisclosureNoticePublicPass));
+
+  html_source->AddBoolean("enableInlineCueMenuContentSetting",
+                          glic::GetGlicProviderSpec(profile).SupportsFeature(
+                              glic::GlicFeature::kSelectionInlineCue));
+  html_source->AddBoolean("enableQuickAnswersSelectionSuggestions",
+                          base::FeatureList::IsEnabled(
+                              features::kQuickAnswersSelectionSuggestions));
 
   // AI
-  bool show_glic_section = false;
+  std::string_view ai_settings_section;
   bool glic_disallowed_by_admin = false;
 
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
   auto glic_enablement = glic::GlicEnabling::EnablementForProfile(profile);
-  show_glic_section = glic_enablement.ShouldShowSettingsPage();
+  ai_settings_section = GetAiSettingsSection(profile, glic_enablement);
   glic_disallowed_by_admin = glic_enablement.DisallowedByAdmin();
 
   if (glic_enablement.IsProfileEligible()) {
@@ -629,13 +724,16 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
     // unregister the callback on destruction.
     glic_settings_state_subscription_ =
         glic_service->enabling().RegisterOnShowSettingsPageChanged(
-            base::BindRepeating(&SettingsUI::UpdateShowGlicState,
+            base::BindRepeating(&SettingsUI::UpdateAiSettingsSection,
                                 base::Unretained(this)));
   }
 #endif
 
-  html_source->AddBoolean("showGlicSettings", show_glic_section);
+  html_source->AddString("aiSettingsSection", ai_settings_section);
   html_source->AddBoolean("glicDisallowedByAdmin", glic_disallowed_by_admin);
+  html_source->AddBoolean(
+      "showGeicDevicePolicyToggle",
+      glic::GetGlicProviderSpec(profile).CanSwitchBetweenGeminiProviders());
 
   const auto& autofill_client =
       *autofill::ContentAutofillClient::FromWebContents(
@@ -652,8 +750,6 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
 
   std::pair<const std::string_view, bool> optimization_guide_features[] = {
       {"showComposeControl", compose_visible},
-      {"showHistorySearchControl",
-       history_embeddings::IsHistoryEmbeddingsSettingVisible(profile)},
       {"showPasswordChangeControl",
        PasswordChangeServiceFactory::GetForProfile(profile) &&
            PasswordChangeServiceFactory::GetForProfile(profile)
@@ -661,11 +757,12 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
       {"showAiSuggestionsControl",
        base::FeatureList::IsEnabled(contextual_cueing::kContextualCueingV2)},
       {"showInlineCueMenuControl",
-       base::FeatureList::IsEnabled(features::kGlicSelectionPrompt) &&
-           !features::kGlicSelectionPromptUpdatesOnly.Get() &&
-           show_glic_section},
+       glic::GetGlicProviderSpec(profile).SupportsFeature(
+           glic::GlicFeature::kSelectionInlineCue) &&
+           !ai_settings_section.empty()},
       {"showSkillsSettingPage",
-       base::FeatureList::IsEnabled(features::kSkillsEnabled)},
+       glic::GetGlicProviderSpec(profile).SupportsFeature(
+           glic::GlicFeature::kSkills)},
       {"showIndigoControl", base::FeatureList::IsEnabled(features::kIndigo)},
       {"showGoogleSearchAiModeWorkspaceControl",
        base::FeatureList::IsEnabled(features::kGoogleSearchAiModeWorkspace)},
@@ -695,20 +792,21 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   }
 
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
-  // On Device AI setting.
+  // The On Device AI setting is always shown on branded builds.
   // TODO(crbug.com/466442880): Grey out toggle based on device capability and
   // enterprise policy.
-  bool show_on_device_ai_settings =
-      base::FeatureList::IsEnabled(features::kShowOnDeviceAiSettings);
-  html_source->AddBoolean("showOnDeviceAiSettings", show_on_device_ai_settings);
-  show_ai_features_section |= show_on_device_ai_settings;
+  html_source->AddBoolean(
+      "showOnDeviceAiAdvancedSettings",
+      base::FeatureList::IsEnabled(features::kOnDeviceModelAdvancedSettings));
+  show_ai_features_section = true;
 #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
 
-  // Within the AI subpage are separate sections for Glic and for all other AI
-  // features, the visibility of these are separately controlled but we want to
-  // show the subpage if any of the AI features or Glic are enabled.
-#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
-  html_source->AddBoolean("showAiPage", show_glic_section ||
+#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || \
+    BUILDFLAG(CHROME_FOR_TESTING)
+  // Within the AI subpage are separate sections for Glic, for GEIC, and for all
+  // other AI features. The visibility of these is separately controlled, but
+  // we want to show the subpage if any of them are enabled.
+  html_source->AddBoolean("showAiPage", !ai_settings_section.empty() ||
                                             show_ai_features_section ||
                                             enable_ai_mode_search);
 #else
@@ -732,10 +830,15 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   html_source->AddBoolean(
       "searchSettingsUpdate",
       base::FeatureList::IsEnabled(switches::kSearchSettingsUpdate));
+  html_source->AddBoolean(
+      "pickerWithMoreEngines",
+      base::FeatureList::IsEnabled(switches::kSearchSettingsWithMoreEngines));
 
   html_source->AddString(
       "settingsRefresh2026",
       features::IsSettingsRefresh2026Enabled() ? "settings-refresh-2026" : "");
+  html_source->AddBoolean("enableSettingsSearch2026",
+                          features::IsSettingsSearch2026Enabled());
 
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
   personal_context::PersonalContextEligibilityService* eligibility_service =
@@ -767,6 +870,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
       "webuiRefresh2026",
       features::IsWebuiRefresh2026Enabled() ? "webui-refresh-2026" : "");
 
+  universal_optout::UniversalOptOutService* universal_optout_service =
+      universal_optout::UniversalOptOutServiceFactory::GetForProfile(profile);
   html_source->AddBoolean(
       "showUniversalOptOutSettings",
       base::FeatureList::IsEnabled(
@@ -775,8 +880,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
               universal_optout::features::kUniversalOptOutSettings) &&
           (profile->GetPrefs()->GetBoolean(
                universal_optout::prefs::kUniversalOptOutEnabled) ||
-           profile->GetPrefs()->GetBoolean(
-               universal_optout::prefs::kUniversalOptOutEligible)));
+           (universal_optout_service &&
+            universal_optout_service->IsEligible())));
 
   ui::TrackedElementHandlerDocumentSingleton::Register(
       this, std::vector<ui::ElementIdentifier>{
@@ -785,6 +890,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
                 kInactiveTabSettingElementId,
                 kGlicOsToggleElementId,
                 kGlicOsWidgetKeyboardShortcutElementId,
+                kTabStylingSettingElementId,
             });
 
   TryShowHatsSurveyWithTimeout();
@@ -802,11 +908,11 @@ void SettingsUI::InitBrowserSettingsWebUIHandlers() {
     auto* account_manager =
         ash::AccountManagerFactory::Get()->GetAccountManager(
             profile->GetPath().value());
-    DCHECK(account_manager);
+    CHECK(account_manager, base::NotFatalUntil::M162);
     auto* account_manager_facade =
         ash::AccountManagerFactory::Get()->GetAccountManagerFacade(
             profile->GetPath().value());
-    DCHECK(account_manager_facade);
+    CHECK(account_manager_facade, base::NotFatalUntil::M162);
 
     web_ui()->AddMessageHandler(
         std::make_unique<ash::settings::AccountManagerUIHandler>(
@@ -877,7 +983,7 @@ void SettingsUI::BindInterface(
 
 void SettingsUI::AddSettingsPageUIHandler(
     std::unique_ptr<content::WebUIMessageHandler> handler) {
-  DCHECK(handler);
+  CHECK(handler, base::NotFatalUntil::M162);
   web_ui()->AddMessageHandler(std::move(handler));
 }
 
@@ -966,23 +1072,55 @@ void SettingsUI::BindInterface(
       std::move(pending_receiver));
 }
 
-void SettingsUI::UpdateShowGlicState() {
-  // The visibility of the Glic page can change based on the user accepting the
-  // FRE. Propagate this state to the WebUI value used to display the settings
-  // page.
+void SettingsUI::BindInterface(
+    mojo::PendingReceiver<settings_search::mojom::SettingsSearchHandlerFactory>
+        pending_receiver) {
+  if (!features::IsSettingsSearch2026Enabled()) {
+    return;
+  }
+  // Reset only the handler on reconnect; `settings_search_registry_` and
+  // `settings_sections_` are kept so sections are registered once per
+  // SettingsUI.
+  settings_search_handler_.reset();
+  settings_search_handler_factory_receiver_.reset();
+  settings_search_handler_factory_receiver_.Bind(std::move(pending_receiver));
+}
+
+void SettingsUI::CreateSettingsSearchHandler(
+    mojo::PendingReceiver<settings_search::mojom::SettingsSearchHandler>
+        handler) {
+  if (!features::IsSettingsSearch2026Enabled()) {
+    return;
+  }
+  if (settings_search_handler_) {
+    settings_search_handler_factory_receiver_.ReportBadMessage(
+        "CreateSettingsSearchHandler called more than once.");
+    return;
+  }
+  settings_search_handler_ =
+      std::make_unique<settings_search::SettingsSearchHandler>(
+          std::move(handler), settings_search_registry_.get());
+}
+
+void SettingsUI::UpdateAiSettingsSection() {
+  // The visibility of the AI settings page section can change based on the user
+  // accepting the FRE. Propagate this state to the WebUI value used to display
+  // the settings page.
   base::DictValue update;
 #if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
   Profile* profile = Profile::FromWebUI(web_ui());
   auto enablement = glic::GlicEnabling::EnablementForProfile(profile);
-  const bool show_glic = enablement.ShouldShowSettingsPage();
 
-  update.Set("showGlicSettings", show_glic);
+  std::string_view ai_settings_section =
+      GetAiSettingsSection(profile, enablement);
+
+  update.Set("aiSettingsSection", ai_settings_section);
   update.Set("glicDisallowedByAdmin", enablement.DisallowedByAdmin());
-  if (show_glic) {
+  if (!ai_settings_section.empty()) {
     update.Set("showAiPage", true);
   }
 #else
-  update.Set("showGlicSettings", false);
+  update.Set("aiSettingsSection", "");
   update.Set("glicDisallowedByAdmin", false);
   update.Set("showAiPage", false);
 #endif

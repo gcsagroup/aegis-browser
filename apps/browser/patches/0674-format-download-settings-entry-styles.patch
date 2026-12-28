@@ -1,0 +1,47 @@
+From d046cfdc6949f4f1a798cc28bd1d0a15c56fdd5e Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:55 +0800
+Subject: [PATCH] Format the native download settings link rules for stylelint
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 b03fac06 原补丁 0645-format-download-settings-entry-styles.patch。
+---
+ .../downloads_page/downloads_page.css         | 21 ++++++++++++-------
+ 1 file changed, 13 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.css b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+index d5b5676c044b182b0ce6d622400bf6431f7de343..2fbe7d2dcbff4b565ce8ea2cb5738a5c048b1997 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.css
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+@@ -36,16 +36,21 @@
+ }
+ 
+ /* 原生行提供箭头和键盘焦点，标签链接覆盖整行以支持在新标签页打开。 */
+-#downloadEnhancements { position: relative; }
+-
+-#downloadEnhancements a { color: inherit;
+- text-decoration: none; }
++#downloadEnhancements {
++  position: relative;
++}
+ 
+-#downloadEnhancements a::after { content: '';
+- position: absolute;
+- inset: 0;
+- z-index: 1; }
++#downloadEnhancements a {
++  color: inherit;
++  text-decoration: none;
++}
+ 
++#downloadEnhancements a::after {
++  content: '';
++  position: absolute;
++  inset: 0;
++  z-index: 1;
++}
+ 
+ .aegis-rate-row {
+   align-items: start;

@@ -14,7 +14,31 @@ v8_symbol_level = 0
 # Chromium attaches root_extra_deps to its test-only gn_all target; building
 # the production `chrome` target does not link or run this executable.
 root_extra_deps = [
+  "//chrome/browser/aegis/access:access_local_core_manager_unittests",
+  "//chrome/browser/aegis/access:access_async_rule_store_unittests",
+  "//chrome/browser/aegis/access:access_published_request_runtime_unittests",
+  "//chrome/browser/aegis/access:access_network_context_transport_unittests",
+  "//components/aegis_access:access_private_context_client_unittests",
+  "//components/aegis_access:access_network_context_ipc_unittests",
+  "//components/aegis_access:access_network_context_state_unittests",
+  "//components/aegis_access:access_cors_route_unittests",
+  "//components/aegis_access:access_private_factory_unittests",
+  "//components/aegis_access:access_route_wire_unittests",
+  "//components/aegis_access:access_http_route_execution_unittests",
+  "//components/aegis_access:access_terminal_factory_unittests",
+  "//components/aegis_access:access_network_route_registry_unittests",
+  "//components/aegis_access:access_network_url_loader_unittests",
+  "//components/aegis_access:access_proxy_tunnel_context_unittests",
+  "//components/aegis_access:access_route_request_context_unittests",
+  "//components/aegis_access:access_proxy_route_context_unittests",
+  "//components/aegis_access:access_route_pool_isolation_unittests",
+  "//chrome/browser/aegis/access:access_navigation_retry_tab_helper_unittests",
+  "//chrome/browser/aegis/access:access_navigation_retry_state_unittests",
   "//chrome/browser/aegis/access:access_service_coordinator_unittests",
+  "//chrome/browser/aegis/access:access_site_intent_unittests",
+  "//chrome/browser/aegis/access:access_site_proxy_bubble_unittests",
+  "//chrome/browser/aegis/access:access_site_proxy_session_unittests",
+  "//chrome/browser/aegis/access:access_site_dev_allow_block_panel_unittests",
   "//chrome/browser/aegis/access:access_rule_store_unittests",
   "//components/aegis_access:aegis_access_unittests",
   "//components/aegis_access:browser_request_metadata_seed_unittests",
@@ -32,9 +56,18 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# Keep proprietary codecs off unless you have a licensing plan
-proprietary_codecs = false
-ffmpeg_branding = "Chromium"
+# macOS 通过 VideoToolbox 和 AudioToolbox 处理 H.264、HEVC 和 AAC。
+# 共用桌面预设也支持 Linux。GN 读取 args.gn 时尚未提供 host_os。
+if (path_exists("/System/Library/Frameworks/VideoToolbox.framework")) {
+  ffmpeg_branding = "Chromium"
+  proprietary_codecs = true
+  aegis_prefer_platform_decoders = true
+  media_use_openh264 = false
+  enable_ffmpeg_video_decoders = false
+} else {
+  ffmpeg_branding = "Chrome"
+  proprietary_codecs = true
+}
 
 # Enable official-ish optimizations without claiming Google branding
 is_official_build = false

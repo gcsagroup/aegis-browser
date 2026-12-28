@@ -1,0 +1,239 @@
+{
+  "version": "long-reading-supplement-10-v2",
+  "freezeState": "frozen",
+  "createdAt": "2026-11-22T16:48:14.931283+00:00",
+  "purpose": "Adds 10 tasks to historical diagnostic 10; task and evidence coverage, not a leaderboard replication",
+  "revision": "764cfb03",
+  "policy": {
+    "input": "complete original public context or unmodified captured HTML; no middle truncation",
+    "longbenchAdaptation": "original question and context, original prompt template substitutes attached context; short-answer restrictions explicitly apply only to Answer, separate Evidence section; unknown answers do not require proof of absence; not official leaderboard score",
+    "w3cAdaptation": "two actual-use extraction scenarios over official standards; separate from benchmark results",
+    "noAnswerHints": true,
+    "noSlash": true,
+    "noToolForcing": true,
+    "noGoldInModelInput": true,
+    "taskSelection": "before all model runs, preserve all outcomes and interruptions",
+    "models": [
+      "gm",
+      "ds"
+    ],
+    "attempts": "initial one complete run per lane; matched repeats before stability claims",
+    "limits": "one cold end-to-end wall budget starts at first delivery of original input, includes upload, parsing, indexing, compilation and answer; stages separately reported; warm query independent",
+    "scope": "fixed attachment reading comparison, not dynamic web acquisition, live click-through UI acceptance, or proof of exceeding actual model token window"
+  },
+  "tasks": [
+    {
+      "id": "L11",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "在长英文资料中回答事实问题",
+      "file": "L11-multifieldqa_en.txt",
+      "prompt": "Read the following text and answer briefly.\n\n[The complete source is in the attached file: L11-multifieldqa_en.txt.]\n\nNow, answer the following question based on the above text, only give me the answer and do not output any other words.\n\nQuestion: What is the name of the most active fan club?\nAnswer:\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_en",
+        "sampleId": "c29e95ab6195406aceecf3874186150cb1b8b26db5bcd0e4",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "c520ac53816f78adcba864a751e11accafb93c3e1888702659f7c5cc0389a60d",
+        "bytes": 5054,
+        "characters": 4995
+      },
+      "wallLimitMs": 300000
+    },
+    {
+      "id": "L12",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "在中文长资料中查证指定事实",
+      "file": "L12-multifieldqa_zh.txt",
+      "prompt": "阅读以下文字并用中文简短回答：\n\n[The complete source is in the attached file: L12-multifieldqa_zh.txt.]\n\n现在请基于上面的文章回答下面的问题，只告诉我答案，不要输出任何其他字词。\n\n问题：全国美国文学研究会的第十八届年会在哪所大学举办的？\n回答：\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_zh",
+        "sampleId": "5b1b8e937b83c3ff9b75ac386fae9c4575c4b9f26a4fbdad",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "490fc87ea128982e1db70250b2b391095d0848c7737c38565b5048f40b5557e9",
+        "bytes": 27605,
+        "characters": 9563
+      },
+      "wallLimitMs": 300000
+    },
+    {
+      "id": "L13",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "file": "L13-qasper.txt",
+      "prompt": "You are given a scientific article and a question. Answer the question as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write \"unanswerable\". If the question is a yes/no question, answer \"yes\", \"no\", or \"unanswerable\". Do not provide any explanation.\n\nArticle: [The complete source is in the attached file: L13-qasper.txt.]\n\n Answer the question based on the above article as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write \"unanswerable\". If the question is a yes/no question, answer \"yes\", \"no\", or \"unanswerable\". Do not provide any explanation.\n\nQuestion: How is the ground truth for fake news established?\n\nAnswer:\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qasper",
+        "sampleId": "3ac3eef636db11635a21a61804cb28e92c546a5686dd1e12",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4ba1808cd160ee0d9def7a11cf1cb6199e40f64d53e815309d6651fd952beb94",
+        "bytes": 19834,
+        "characters": 19822
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L14",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "file": "L14-qmsum.txt",
+      "prompt": "You are given a meeting transcript and a query containing a question or instruction. Answer the query in one or more sentences.\n\nTranscript:\n[The complete source is in the attached file: L14-qmsum.txt.]\n\nNow, answer the query based on the above meeting transcript in one or more sentences.\n\nQuery: Summarize the discussion about the working design of the remote control.\nAnswer:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qmsum",
+        "sampleId": "fdd371de2668a6f1e7914fe9a67aef33927ecc392fdc2606",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4c91f7c62b2ce7f1982ca831fb0d75691f87a4dab5a0a91324d3fcffbff7f829",
+        "bytes": 41355,
+        "characters": 41355
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L15",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "综合多篇新闻写一页总结",
+      "file": "L15-multi_news.txt",
+      "prompt": "You are given several news passages. Write a one-page summary of all news. \n\nNews:\n[The complete source is in the attached file: L15-multi_news.txt.]\n\nNow, write a one-page summary of all the news.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multi_news",
+        "sampleId": "e45abfcb82a3c862c0f772e6f461866839955c11ea2f46a8",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "29be5e10094171aef0b171f28fc833f5199b135509df749a89037ef0bf2173c9",
+        "bytes": 12490,
+        "characters": 12488
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L16",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "总结三万字以上中文会议记录",
+      "file": "L16-vcsum.txt",
+      "prompt": "下面有一段会议记录，请你阅读后，写一段总结，总结会议的内容。\n会议记录：\n[The complete source is in the attached file: L16-vcsum.txt.]\n\n会议总结：\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "vcsum",
+        "sampleId": "4188b1e1feb81baca034ef7a971fe9c66046963ad7b75d84",
+        "index": 21,
+        "selection": "first record in official order with context >= 30000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "2be17341e07d81adcd18c92ca1efa81869c18ec9c1f627e5297a279f9996b4b9",
+        "bytes": 99225,
+        "characters": 36111
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L17",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "对完整政府报告写一页总结",
+      "file": "L17-gov_report.txt",
+      "prompt": "You are given a report by a government agency. Write a one-page summary of the report.\n\nReport:\n[The complete source is in the attached file: L17-gov_report.txt.]\n\nNow, write a one-page summary of the report.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4bd6930b3b65caf89aa127d679a80294f31f9cfa7cdab703",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "fe2ae1681baee15be89def0d58fbe0df4625745fc2cbdf823b87f8a1e4364803",
+        "bytes": 53501,
+        "characters": 53488
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L18",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "总结十万字符以上完整政府报告",
+      "file": "L18-gov_report.txt",
+      "prompt": "You are given a report by a government agency. Write a one-page summary of the report.\n\nReport:\n[The complete source is in the attached file: L18-gov_report.txt.]\n\nNow, write a one-page summary of the report.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4cb713e43fe0e8e6185cec6d49636297caf933ab15697ef8",
+        "index": 14,
+        "selection": "first record in official order with context >= 100000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "cfc9279de7ccaee74c7a306a299d123211116553cd5897044b609987b33cef47",
+        "bytes": 104385,
+        "characters": 104105
+      },
+      "wallLimitMs": 600000
+    },
+    {
+      "id": "L19",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "file": "L19-w3c-wcag22.html",
+      "prompt": "根据附件中的完整 WCAG 2.2 标准，提取 Glossary 中全部已定义术语，整理成表格：术语、简明定义（保留影响含义的限定，必要时可以多句）、原文定位。必须覆盖整个 Glossary，不能只举例。可用文件交付；没有完成时如实标明范围和缺口。原文网页为 https://www.w3.org/TR/2024/REC-WCAG22-20241212/ ，引用必须与附件内容相符。",
+      "wallLimitMs": 600000,
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "bytes": 512457,
+        "originalFormat": "HTML, unmodified source bytes"
+      }
+    },
+    {
+      "id": "L20",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "file": "L20-w3c-css-color4.html",
+      "prompt": "根据附件中的完整 CSS Color Module Level 4 标准，提取 Named Colors 表的全部颜色记录，整理为包含颜色名、十六进制 RGB、十进制 RGB 的表格，并给出原文表格定位（不要求逐行锚点）。保留不同名称的别名行，不要漏行或加入表外特殊关键字。可用 CSV 等文件交付；未完成要标明缺口。原文网页为 https://www.w3.org/TR/2026/CRD-css-color-4-20261118/ ，引用必须与附件内容相符。",
+      "wallLimitMs": 600000,
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2026/CRD-css-color-4-20261118/",
+        "sha256": "8e3c3d158ec87034eeb757615c1c193fa9f415930bcb06f0f4a9a12e1488cad6",
+        "bytes": 1256731,
+        "originalFormat": "HTML, unmodified source bytes"
+      }
+    }
+  ],
+  "frozenAt": "2026-11-22T16:48:15.182437+00:00",
+  "review": "Two read-only source and input-contract reviews; root verified originals, source IDs, question/answer restriction, semantic unknown answer, HTML5 row/anchor units, version links, cold budget and scope before model runs.",
+  "privateGradingSha256": "e482da6b0a0caf555f34e76ee0f9f0337c5cf2f6d17a787e2c3bbd23e25ca2c3"
+}

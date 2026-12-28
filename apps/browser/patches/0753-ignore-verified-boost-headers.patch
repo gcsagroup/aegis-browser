@@ -1,0 +1,23 @@
+From beb711d164107d9737836fcbafefb4ecbe2fede7 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 23:14:03 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BB=85=E6=8E=92=E9=99=A4=E6=9E=84=E5=BB=BA?=
+ =?UTF-8?q?=E6=97=B6=E6=8C=89=E6=91=98=E8=A6=81=E9=AA=8C=E8=AF=81=E7=9A=84?=
+ =?UTF-8?q?=20Boost=20=E5=A4=B4=E6=96=87=E4=BB=B6=E7=9B=AE=E5=BD=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ third_party/aegis_libtorrent/.gitignore | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/third_party/aegis_libtorrent/.gitignore b/third_party/aegis_libtorrent/.gitignore
+index 9b892e4934868bda240e894bcfe0bf495f11342f..66731cbf9c42f9ec00e3d3362a03ce69558dadba 100644
+--- a/third_party/aegis_libtorrent/.gitignore
++++ b/third_party/aegis_libtorrent/.gitignore
+@@ -5,3 +5,4 @@
+ /install-notls/
+ /source/
+ /source-staging.*/
++/boost_1_89_0/boost/

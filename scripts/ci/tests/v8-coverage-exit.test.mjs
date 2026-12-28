@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {clearTimeout, setTimeout} from 'node:timers';
 import {fileURLToPath} from 'node:url';
@@ -13,7 +13,7 @@ const core = resolve(root, 'packages/core');
 const preload = join(core, 'vitest-coverage-exit.mjs');
 
 function runFork(body, {enabled = true, coverage = true, traceExit = false, vitestCoverage = false,
-  rawDirectory = 'existing', delayStop = false, cleanupProbe = false, githubActions} = {}) {
+  rawDirectory = 'existing', delayStop = false, delayParentStop = false, cleanupProbe = false, githubActions} = {}) {
   mkdirSync(join(core, '.artifacts'), {recursive: true});
   const directory = mkdtempSync(join(core, '.artifacts', 'v8-exit-'));
   const raw = rawDirectory === 'existing' ? join(directory, 'raw') : join(directory, 'nested', 'raw');
@@ -92,11 +92,19 @@ function runFork(body, {enabled = true, coverage = true, traceExit = false, vite
   const observer = join(directory, 'observe-exit.mjs');
   if (traceExit) writeFileSync(observer, [
     "import childProcess from 'node:child_process';",
-    "import {writeFileSync} from 'node:fs';",
+    "import {realpathSync, writeFileSync} from 'node:fs';",
     "import {syncBuiltinESMExports} from 'node:module';",
     'const fork = childProcess.fork;',
     'childProcess.fork = function (...args) {',
     '  const child = Reflect.apply(fork, this, args);',
+    // Vitest 5.1.1 还会启动 watchdog，只观察执行测试的真实 worker。
+    '  if (realpathSync(args[0]) !== ' +
+      JSON.stringify(realpathSync(join(core, 'node_modules/vitest/dist/workers/forks.js'))) + ') return child;',
+    // Occupy the parent before Vitest processes the ACK and starts its kill timer.
+    delayParentStop ? `  child.on('message', message => {
+      if (message?.__vitest_worker_response__ && message.type === 'stopped')
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+    });` : '',
     '  child.once("exit", (code, signal) => writeFileSync(' +
       JSON.stringify(join(directory, 'worker-exit.json')) + ', JSON.stringify({pid: child.pid, code, signal})));',
     '  return child;',
@@ -113,7 +121,13 @@ function runFork(body, {enabled = true, coverage = true, traceExit = false, vite
   // Keep actual subprocess output and raw reports, including failure fixtures.
   writeFileSync(join(directory, 'stdout.log'), result.stdout ?? '');
   writeFileSync(join(directory, 'stderr.log'), result.stderr ?? '');
-  assert.equal(result.error, undefined, result.stderr);
+  const termination = {status: result.status, signal: result.signal,
+    error: result.error?.message, stdout: result.stdout, stderr: result.stderr, directory};
+  writeFileSync(join(directory, 'parent-exit.json'), JSON.stringify(termination));
+  const diagnostic = JSON.stringify(termination);
+  assert.equal(result.error, undefined, diagnostic);
+  // A killed parent cannot prove an expected failing fixture completed.
+  assert.equal(result.signal, null, diagnostic);
   // The blocked-path fixture deliberately cannot contain reports; its test must
   // assert the real handoff error instead. Every normal raw file stays strict.
   const reports = (rawDirectory === 'blocked' ? [] : readdirSync(raw)).map(name => {
@@ -150,7 +164,7 @@ test('a fresh nested coverage directory preserves production coverage; Vitest V8
   `, {rawDirectory: 'missing', traceExit: true, vitestCoverage});
   assert.equal(result.status, 0, result.stderr);
   const termination = JSON.parse(readFileSync(join(directory, 'worker-exit.json')));
-  assert.equal(termination.code, 0);
+  assert.equal(termination.code, 0, JSON.stringify(termination));
   const own = reports.find(({name}) => name.startsWith('coverage-' + termination.pid + '-') && name.endsWith('-0.json'));
   assert.ok(own, 'The fresh directory must contain this exact worker report');
   if (vitestCoverage) {
@@ -167,6 +181,19 @@ test('a fresh nested coverage directory preserves production coverage; Vitest V8
   }
 });
 }
+
+test('an acknowledged coverage worker waits for SIGTERM while the parent is busy', () => {
+  const {result, directory} = runFork(`
+    process.prependOnceListener('SIGTERM', () =>
+      writeFileSync(new URL('./received-sigterm', import.meta.url), 'received'));
+    expect(executedBeforeStop()).toBe(42);
+  `, {traceExit: true, delayParentStop: true});
+  assert.equal(result.status, 0, result.stderr);
+  const termination = JSON.parse(readFileSync(join(directory, 'worker-exit.json')));
+  assert.equal(termination.code, 0, JSON.stringify(termination));
+  assert.equal(termination.signal, null);
+  assert.equal(readFileSync(join(directory, 'received-sigterm'), 'utf8'), 'received');
+});
 
 test('a non-directory coverage ancestor remains an explicit failed Vitest run', () => {
   const {result} = runFork('expect(executedBeforeStop()).toBe(42);', {rawDirectory: 'blocked'});

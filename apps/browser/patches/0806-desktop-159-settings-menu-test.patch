@@ -1,0 +1,32 @@
+From 4565884b84ad6fdc673f34978944485678eef887 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 16:20:59 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=9A=E8=BF=87=E8=AE=BE=E7=BD=AE=E8=8F=9C?=
+ =?UTF-8?q?=E5=8D=95=E7=9A=84=E5=AE=9E=E9=99=85=E5=85=83=E7=B4=A0=E6=A3=80?=
+ =?UTF-8?q?=E6=9F=A5=E8=B4=A6=E6=88=B7=E5=85=A5=E5=8F=A3=E9=9A=90=E8=97=8F?=
+ =?UTF-8?q?=E7=8A=B6=E6=80=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Chromium 159 的设置菜单没有为账户入口生成类型化属性。沿用同组测试的查询方法，保留对入口存在和不可见的两项断言。
+---
+ chrome/test/data/webui/settings/settings_menu_test.ts | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/test/data/webui/settings/settings_menu_test.ts b/chrome/test/data/webui/settings/settings_menu_test.ts
+index 73658d71584e102c242233b2db27679c0a81f2f9..40891eec19cf8a8dbf09aa3351fb2b7a9d39bbb8 100644
+--- a/chrome/test/data/webui/settings/settings_menu_test.ts
++++ b/chrome/test/data/webui/settings/settings_menu_test.ts
+@@ -113,7 +113,10 @@ suite('SettingsMenu', function() {
+     createSettingsMenu();
+     await microtasksFinished();
+ 
+-    assertFalse(isVisible(settingsMenu.$.people));
++    const people =
++        settingsMenu.shadowRoot.querySelector<HTMLElement>('#people');
++    assertTrue(!!people);
++    assertFalse(isVisible(people));
+   });
+ 
+   test('navigateToExperimental', async function() {

@@ -21,7 +21,8 @@ void NormalizeAgentResearchComparison(
     AgentCompletionSummary* completion,
     const AgentTask& task,
     base::span<const AgentExecutionEvidence> evidence,
-    const std::map<int32_t, GURL>& selected_urls);
+    const std::map<int32_t, GURL>& selected_urls,
+    std::string_view ui_locale = {});
 std::optional<base::DictValue> BuildAgentResearchRecord(
     const AgentTask& task,
     const AgentCompletionSummary& completion,
@@ -36,6 +37,7 @@ bool CanSkipUnreadableResearchSource(const AgentTask& task,
 bool IsValidAgentResearchRecord(const base::DictValue& record);
 // 只返回浏览器实际取得的摘录，缺失来源不能被模型或旧记忆补齐。
 std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
-    const base::DictValue& record);
+    const base::DictValue& record,
+    std::string_view ui_locale = {});
 }  // namespace aegis::agent
 #endif

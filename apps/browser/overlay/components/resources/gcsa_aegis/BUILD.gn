@@ -1,0 +1,30 @@
+# 桌面 WebUI 和原生界面共用这些资源。版本页也由非 Chrome 组件打包，
+# 因此生成目标归属 components，仅将应用图标作为静态输入。
+import("//ui/webui/resources/tools/generate_grd.gni")
+
+action("desktop_icon") {
+  script = "desktop_icon.py"
+  inputs = [ "//chrome/app/theme/gcsa_aegis/product_logo_256.png" ]
+  outputs = [
+    "$target_gen_dir/product_logo.svg",
+    "$target_gen_dir/product_logo_animation.svg",
+  ]
+  args = rebase_path(inputs + outputs, root_build_dir)
+}
+
+# 保留各页面的资源 ID 和相对 URL，受限的 Agent
+# 页面也只读取本来源。
+foreach(prefix,
+        [
+          "aegis",
+          "aegis_agent",
+          "version_ui",
+        ]) {
+  generate_grd("${prefix}_logo") {
+    deps = [ ":desktop_icon" ]
+    grd_prefix = prefix
+    out_grd = "$target_gen_dir/${prefix}_logo.grdp"
+    input_files_base_dir = rebase_path(target_gen_dir, root_build_dir)
+    input_files = [ "product_logo.svg" ]
+  }
+}

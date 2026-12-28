@@ -1,0 +1,178 @@
+From 7a714172f276cbde5012933ca62636079dfef089 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:39:40 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=9C=A8=E6=9C=AC=E6=9C=BA=E5=A4=8D=E6=A0=B8?=
+ =?UTF-8?q?=E6=89=A9=E5=B1=95=E5=8C=BA=E5=AD=97=E5=BD=A2=E5=B9=B6=E5=8F=AA?=
+ =?UTF-8?q?=E9=87=87=E7=BA=B3=E4=B8=A4=E6=AC=A1=E8=AF=BB=E6=95=B0=E4=B8=80?=
+ =?UTF-8?q?=E8=87=B4=E7=9A=84=E5=8D=95=E5=AD=97=EF=BC=8C=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=20519?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   5 +-
+ .../ui/webui/aegis/aegis_capture_vision.mm    | 104 ++++++++++++++----
+ .../ui/webui/help/aegis_github_update.h       |   6 +-
+ 3 files changed, 89 insertions(+), 26 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 365a206f68f4abe2686dcb48835af8f164a90e26..ae4c2118673e78fb695f2e65f5d0f4bd8968a704 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -345,7 +345,10 @@ source_set("aegis") {
+       "//chrome/browser/aegis/access:access_options_service",
+     ]
+     sources += [ "aegis_capture_vision.mm" ]
+-    frameworks = [ "Vision.framework" ]
++    frameworks = [
++      "CoreImage.framework",
++      "Vision.framework",
++    ]
+   }
+   if (is_win && current_cpu == "x64") {
+     deps += [ ":link_subscription" ]
+diff --git a/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm b/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
+index bab62b7cfe333da5871ee1cf23dc63b233258ec3..943ee93c50437c6207bde82b1157f9f7b77d686d 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
++++ b/chrome/browser/ui/webui/aegis/aegis_capture_vision.mm
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++#import <CoreImage/CoreImage.h>
+ #import <Foundation/Foundation.h>
+ #import <Vision/Vision.h>
+ 
+@@ -8,35 +9,94 @@
+ 
+ namespace aegis {
+ 
++namespace {
++
++NSArray<NSString*>* ReadLines(VNImageRequestHandler* handler) {
++  VNRecognizeTextRequest* request = [[VNRecognizeTextRequest alloc] init];
++  request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
++  NSArray<NSString*>* supported =
++      [request supportedRecognitionLanguagesAndReturnError:nullptr];
++  NSMutableArray<NSString*>* languages = [NSMutableArray array];
++  for (NSString* language in @[ @"zh-Hans", @"zh-Hant", @"en-US" ]) {
++    if ([supported containsObject:language]) {
++      [languages addObject:language];
++    }
++  }
++  if (languages.count) {
++    request.recognitionLanguages = languages;
++  }
++  if (![handler performRequests:@[ request ] error:nullptr]) {
++    return nil;
++  }
++  NSMutableArray<NSString*>* lines = [NSMutableArray array];
++  for (VNRecognizedTextObservation* line in request.results) {
++    NSString* text = [line topCandidates:1].firstObject.string;
++    if (text.length) {
++      [lines addObject:text];
++    }
++  }
++  return lines;
++}
++
++// 只有扩展区汉字需要核对。两种缩放均读成相同一行，且其余文字
++// 逐字一致时才采纳，避免改动与分割、数字或标点有关的差异。
++NSString* CheckLine(NSString* original,
++                    NSString* first,
++                    NSString* second,
++                    NSCharacterSet* extended) {
++  NSRange range = [original rangeOfCharacterFromSet:extended];
++  if (range.location == NSNotFound || range.length != 2 || first.length < 3 ||
++      original.length != first.length + 1 || ![first isEqualToString:second] ||
++      range.location >= first.length) {
++    return original;
++  }
++  unichar c = [first characterAtIndex:range.location];
++  if (c < 0x4e00 || c > 0x9fff) {
++    return original;
++  }
++  NSString* candidate = [NSString stringWithCharacters:&c length:1];
++  NSString* replaced = [original stringByReplacingCharactersInRange:range
++                                                         withString:candidate];
++  return [first isEqualToString:replaced] ? first : original;
++}
++
++}  // namespace
++
+ std::string RecognizeCaptureWithVision(std::string png) {
+   @autoreleasepool {
+     NSData* data = [NSData dataWithBytes:png.data() length:png.size()];
+-    VNRecognizeTextRequest* request = [[VNRecognizeTextRequest alloc] init];
+-    request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+-    NSArray<NSString*>* supported =
+-        [request supportedRecognitionLanguagesAndReturnError:nullptr];
+-    NSMutableArray<NSString*>* languages = [NSMutableArray array];
+-    for (NSString* language in @[ @"zh-Hans", @"zh-Hant", @"en-US" ]) {
+-      if ([supported containsObject:language]) {
+-        [languages addObject:language];
+-      }
++    NSArray<NSString*>* lines =
++        ReadLines([[VNImageRequestHandler alloc] initWithData:data
++                                                      options:@{}]);
++    if (!lines.count) {
++      return {};
+     }
+-    if (languages.count) {
+-      request.recognitionLanguages = languages;
++    NSString* text = [lines componentsJoinedByString:@"\n"];
++    NSCharacterSet* extended = [NSCharacterSet
++        characterSetWithRange:NSMakeRange(0x20000, 0x323b0 - 0x20000)];
++    if ([text rangeOfCharacterFromSet:extended].location == NSNotFound) {
++      return base::SysNSStringToUTF8(text);
+     }
+-    VNImageRequestHandler* handler =
+-        [[VNImageRequestHandler alloc] initWithData:data options:@{}];
+-    if (![handler performRequests:@[ request ] error:nullptr]) {
+-      return {};
++    CIImage* image = [CIImage imageWithData:data];
++    if (!image) {
++      return base::SysNSStringToUTF8(text);
++    }
++    auto reduced = [image](CGFloat scale) {
++      CIImage* resized = [image
++          imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
++      return ReadLines([[VNImageRequestHandler alloc] initWithCIImage:resized
++                                                              options:@{}]);
++    };
++    NSArray<NSString*>* first = reduced(0.8);
++    NSArray<NSString*>* second = reduced(0.7);
++    if (first.count != lines.count || second.count != lines.count) {
++      return base::SysNSStringToUTF8(text);
+     }
+-    NSMutableArray<NSString*>* lines = [NSMutableArray array];
+-    for (VNRecognizedTextObservation* line in request.results) {
+-      NSString* text = [line topCandidates:1].firstObject.string;
+-      if (text.length) {
+-        [lines addObject:text];
+-      }
++    NSMutableArray<NSString*>* checked = [lines mutableCopy];
++    for (NSUInteger i = 0; i < lines.count; ++i) {
++      checked[i] = CheckLine(lines[i], first[i], second[i], extended);
+     }
+-    return base::SysNSStringToUTF8([lines componentsJoinedByString:@"\n"]);
++    return base::SysNSStringToUTF8([checked componentsJoinedByString:@"\n"]);
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index d53384ed1a5ec869d0d3953f0b11d645e35490e2..1acd2fdb9c1311e076909c2b9787994c5be9cdb2 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.518";
+-inline constexpr unsigned kMacInstallSerial = 518;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (518)";
++inline constexpr char kProductVersion[] = "12.0.0.519";
++inline constexpr unsigned kMacInstallSerial = 519;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (519)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

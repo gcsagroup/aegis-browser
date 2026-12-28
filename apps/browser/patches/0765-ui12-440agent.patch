@@ -1,0 +1,93 @@
+From f925ac3de8e5416b0f011378c7a3e58ab83bde64 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:46:13 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts | 61 +++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 8fcf76efa8bd8feeb572606cedee5b23c9d00cdc..9e0e1b4a85fa9bf96845aed8296168ac14ec2193 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -1572,6 +1572,65 @@ function observeSettingsHeight() {
+   reportHeight();
+ }
+ 
++// 操作参数只写入问题草稿，沿用原来的计划预览和逐项确认。
++function addBrowserDraftActions(container: HTMLElement,
++    apply: (text: string, workflow: Workflow) => void) {
++  const label = document.createElement('label');
++  label.htmlFor = 'browser-action-value';
++  const value = document.createElement('input');
++  value.id = label.htmlFor;
++  value.autocomplete = 'off';
++  const insert = document.createElement('button');
++  insert.type = 'button';
++  insert.textContent = packText('填入草稿', 'Add to draft', '填入草稿');
++  const editor = document.createElement('div');
++  editor.hidden = true;
++  editor.append(label, value, insert);
++  const group = document.createElement('button');
++  const open = document.createElement('button');
++  group.type = open.type = 'button';
++  group.textContent = packText('标签分组', 'Group tabs', '分頁群組');
++  open.textContent = packText('打开链接', 'Open link', '開啟連結');
++  function choose(isGroup: boolean) {
++    value.value = '';
++    value.setCustomValidity('');
++    value.type = isGroup ? 'text' : 'url';
++    value.maxLength = isGroup ? 128 : 2048;
++    label.textContent = isGroup ? packText('组名', 'Group name', '群組名稱') :
++        packText('要打开的网址', 'URL to open', '要開啟的網址');
++    editor.hidden = false;
++    value.focus();
++  }
++  group.onclick = () => choose(true);
++  open.onclick = () => choose(false);
++  value.oninput = () => value.setCustomValidity('');
++  insert.onclick = () => {
++    const text = value.value.trim();
++    const isGroup = value.type === 'text';
++    if (isGroup && !text) {
++      value.setCustomValidity(packText('请填写组名', 'Enter a group name', '請填寫群組名稱'));
++    } else if (!isGroup) {
++      try {
++        const url = new URL(text);
++        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw Error();
++      } catch {
++        value.setCustomValidity(packText('请输入不含账号或密码的 HTTP 或 HTTPS 网址',
++            'Enter an HTTP or HTTPS URL without credentials',
++            '請輸入不含帳號或密碼的 HTTP 或 HTTPS 網址'));
++      }
++    }
++    if (!value.reportValidity()) return;
++    const prompt = isGroup ?
++        packText('预览标签分组，组名为', 'Preview grouping tabs under', '預覽分頁群組，名稱為') :
++        packText('预览在新标签页打开链接', 'Preview opening this link in a new tab', '預覽在新分頁開啟連結');
++    apply(prompt + ' ' + text, Workflow.kBrowserSteward);
++    value.value = '';
++    editor.hidden = true;
++  };
++  container.append(group, open);
++  container.after(editor);
++}
++
+ // 只有显式点击才替换原稿。继续输入、切换任务后不再允许旧操作覆盖新内容。
+ function promptEditor(field: HTMLTextAreaElement) {
+   const actions = document.createElement('div');
+@@ -1825,6 +1884,8 @@ function initializeLabels() {
+     element('other-actions').append(button);
+   }
+ 
++  addBrowserDraftActions(element('other-actions'), applyGoal);
++
+   const automationGoal = element<HTMLTextAreaElement>('automation-goal');
+   const applyAutomation = promptEditor(automationGoal);
+   const automationPresets: Array<[string, string]> = [

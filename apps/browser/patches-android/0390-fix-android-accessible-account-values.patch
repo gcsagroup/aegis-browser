@@ -1,0 +1,102 @@
+From 513548b0c383364635aa9de64622e10b4c4bb312 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 07:18:18 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E7=94=A8=E5=85=B7=E6=9C=89?=
+ =?UTF-8?q?=E5=85=B3=E8=81=94=E6=A0=87=E7=AD=BE=E7=9A=84=E8=BE=93=E5=87=BA?=
+ =?UTF-8?q?=E6=98=BE=E7=A4=BA=E9=85=8D=E9=A2=9D=E4=B8=8E=E6=91=98=E8=A6=81?=
+ =?UTF-8?q?=E6=95=B0=E6=8D=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css  | 10 ++++++----
+ chrome/browser/resources/aegis/aegis.html | 24 +++++++++++------------
+ 2 files changed, 18 insertions(+), 16 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 524144c8b92e90a465c8c4c3ac96660119490596..39d705ba195cbdeb8e24ae0fd0434908327e5558 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -453,11 +453,11 @@ dialog h2 {
+   padding: 0.65rem 0;
+ }
+ 
+-.preview-facts dt {
++.preview-facts label {
+   color: var(--muted);
+ }
+ 
+-.preview-facts dd {
++.preview-facts output {
+   margin: 0;
+   overflow-wrap: anywhere;
+ }
+@@ -814,12 +814,14 @@ body.mobile-settings-shell {
+   margin: 0;
+ }
+ 
+-.account-quota .quota-item dt {
++.account-quota .quota-item label {
++  display: block;
+   font-size: .8rem;
+   color: var(--muted);
+ }
+ 
+-.account-quota .quota-item dd {
++.account-quota .quota-item output {
++  display: block;
+   margin: 4px 0 0;
+   font-size: 1rem;
+   font-weight: 600;
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index d2a955b3f0bc1a0d2591af1834c6a27364a4d288..d3b108e234746522e989670840592929c30bab1d 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -27,10 +27,10 @@
+             <span id="planStatus" role="status"></span>
+           </div>
+           <p class="meta" id="plan" role="status"></p>
+-          <dl class="quota-grid" id="quotaRows" hidden>
+-            <div class="quota-item"><dt id="usedLabel"></dt><dd id="usedValue">—</dd></div>
+-            <div class="quota-item"><dt id="remainingLabel"></dt><dd id="remainingValue">—</dd></div>
+-          </dl>
++          <div class="quota-grid" id="quotaRows" hidden>
++            <div class="quota-item"><label id="usedLabel" for="usedValue"></label><output id="usedValue">—</output></div>
++            <div class="quota-item"><label id="remainingLabel" for="remainingValue"></label><output id="remainingValue">—</output></div>
++          </div>
+           <div class="actions account-actions" id="accountActions" hidden>
+             <button id="signOut" type="button"></button>
+           </div>
+@@ -309,20 +309,20 @@
+       <form method="dialog">
+         <h2 id="summary-preview-title">$i18n{summaryPreviewTitle}</h2>
+         <p class="preview-site" id="summary-preview-site"></p>
+-        <dl class="preview-facts">
++        <div class="preview-facts">
+           <div>
+-            <dt>$i18n{summaryPreviewRead}</dt>
+-            <dd id="summary-preview-read">0</dd>
++            <label for="summary-preview-read">$i18n{summaryPreviewRead}</label>
++            <output id="summary-preview-read">0</output>
+           </div>
+           <div>
+-            <dt>$i18n{summaryPreviewRedacted}</dt>
+-            <dd id="summary-preview-redacted">0</dd>
++            <label for="summary-preview-redacted">$i18n{summaryPreviewRedacted}</label>
++            <output id="summary-preview-redacted">0</output>
+           </div>
+           <div>
+-            <dt>$i18n{summaryPreviewDestination}</dt>
+-            <dd id="summary-preview-destination">—</dd>
++            <label for="summary-preview-destination">$i18n{summaryPreviewDestination}</label>
++            <output id="summary-preview-destination">—</output>
+           </div>
+-        </dl>
++        </div>
+         <p class="scope-note">$i18n{summaryPreviewScope}</p>
+         <div class="dialog-actions">
+           <button value="cancel">$i18n{summaryPreviewCancel}</button>
+-- 
+2.43.0
+

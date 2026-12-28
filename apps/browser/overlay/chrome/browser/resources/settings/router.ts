@@ -15,10 +15,15 @@ import {loadTimeData} from './i18n_setup.js';
  */
 export interface SettingsRoutes {
   AEGIS: Route;
+  AEGIS_LINK?: Route;
   AEGIS_AI: Route;
   AEGIS_EXPERIMENTS: Route;
   AEGIS_DOWNLOADS: Route;
+  AEGIS_OCR: Route;
   AEGIS_TOOLS: Route;
+  AEGIS_SCRIPTS: Route;
+  AEGIS_PROXY?: Route;
+  AEGIS_NETWORK?: Route;
   AEGIS_ENHANCEMENTS: Route;
   AEGIS_READING: Route;
   AEGIS_GESTURES: Route;
@@ -45,13 +50,17 @@ export interface SettingsRoutes {
   FONTS: Route;
   GEMINI: Route;
   GEMINI_LOGIN: Route;
+  GEMINI_ENTERPRISE: Route;
+  GENERAL: Route;
   GLIC_SECTION: Route;
-  HISTORY_SEARCH: Route;
   IDENTITY_DOCS: Route;
   INLINE_CUE_MENU: Route;
   LANGUAGES: Route;
   MANAGE_PROFILE: Route;
   OFFER_WRITING_HELP: Route;
+  // <if expr="_google_chrome">
+  ON_DEVICE_AI: Route;
+  // </if>
   ON_STARTUP: Route;
   PASSKEYS: Route;
   PAYMENTS: Route;
@@ -122,7 +131,6 @@ export interface SettingsRoutes {
   SITE_SETTINGS_ZOOM_LEVELS: Route;
   SITE_SETTINGS_WEB_PRINTING: Route;
   SKILLS: Route;
-  SPELL_CHECK: Route;
   SUGGESTIONS_FROM_GEMINI: Route;
   SYNC: Route;
   SYNC_ADVANCED: Route;
@@ -201,6 +209,15 @@ export class Route {
    * Returns true if this route matches or is an ancestor of the parameter.
    */
   contains(route: Route): boolean {
+    if (loadTimeData.getString('settingsRefresh2026') !== '' &&
+        this.path === '/') {
+      // With settingsRefresh2026, r.BASIC ('/') hosts the Home section while
+      // remaining the parent of all other Basic sections. Match by non-empty
+      // section instead of walking |route.parent| so sibling sections (e.g.
+      // Appearance, Privacy) and empty-section routes (e.g. Advanced, or Basic
+      // in Guest mode) are not treated as descendants of Home.
+      return this.section !== '' && this.section === route.section;
+    }
     for (let r: Route|null = route; r != null; r = r.parent) {
       if (this === r) {
         return true;
@@ -315,6 +332,10 @@ export class Router {
     });
 
     this.updateTitle_();
+    // pushState 不产生 hashchange。同一分区复用原表单，单独通知锚点变化。
+    if (oldRoute === route && !isPopstate && window.location.hash) {
+      window.dispatchEvent(new Event('aegis-settings-anchor'));
+    }
   }
 
   /**
@@ -401,10 +422,11 @@ export class Router {
    *     URL parameters in a different order will still push to history.
    * @param removeSearch Whether to strip the 'search' URL
    *     parameter during navigation. Defaults to false.
+   * @param hash 链接的 URL.hash，带前导 # 或为空。与路由同时入栈，供详情页读取登录意图。
    */
   navigateTo(
       route: Route, dynamicParameters?: URLSearchParams,
-      removeSearch: boolean = false) {
+      removeSearch: boolean = false, hash: string = '') {
     // The ADVANCED route only serves as a parent of subpages, and should not
     // be possible to navigate to it directly.
     if (route === this.routes_.ADVANCED) {
@@ -428,7 +450,7 @@ export class Router {
 
     if (route !== this.currentRoute && !window.dispatchEvent(new Event('aegis-settings-before-route', {cancelable: true}))) return;
     // History serializes the state, so we don't push the actual route object.
-    window.history.pushState(this.currentRoute.path, '', url);
+    window.history.pushState(this.currentRoute.path, '', url + hash);
     this.setCurrentRoute(route, params, false);
   }
 
@@ -458,7 +480,14 @@ export class Router {
     assert(!this.initializeRouteFromUrlCalled_);
     this.initializeRouteFromUrlCalled_ = true;
 
-    const route = this.getRouteForPath(window.location.pathname);
+    const path = window.location.pathname;
+    let route = this.getRouteForPath(path);
+    // 跨平台打开旧书签时，只转到当前资料实际注册的网络页，不新增菜单项。
+    if (!route && /^\/aegis(Proxy|Network)\/?$/.test(path)) {
+      route = this.routes_.AEGIS_PROXY || this.routes_.AEGIS_NETWORK || null;
+      if (route) window.history.replaceState(window.history.state, '',
+          route.path + window.location.search + window.location.hash);
+    }
 
     // Record all correct paths entered on the settings page, and
     // as all incorrect paths are routed to the main settings page,

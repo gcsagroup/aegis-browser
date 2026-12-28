@@ -7,15 +7,19 @@ struct AgentCenterView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let currentURL: URL?
+    let choosePageGoal: (AgentWorkflowKind) -> Void
+    @State private var showingVerifiedDownloads = false
     @StateObject private var model: AgentCenterModel
 
     init(
         currentURL: URL?,
         profileID: UUID,
         isPrivateProfile: Bool,
-        dataStore: BrowserDataStore
+        dataStore: BrowserDataStore,
+        choosePageGoal: @escaping (AgentWorkflowKind) -> Void
     ) {
         self.currentURL = currentURL
+        self.choosePageGoal = choosePageGoal
         _model = StateObject(wrappedValue: AgentCenterModel(
             profileID: profileID,
             isPrivateProfile: isPrivateProfile,
@@ -32,7 +36,7 @@ struct AgentCenterView: View {
                     if let recovery = model.recoveryNotice {
                         recoveryBanner(recovery)
                     }
-                    stateBadge
+                    if model.screen != .catalog { stateBadge }
                     switch model.screen {
                     case .catalog: catalog
                     case .consent: consentView
@@ -48,13 +52,15 @@ struct AgentCenterView: View {
                 .padding(20)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .localizedNavigationTitle("整理收藏")
+            .localizedNavigationTitle("任务中心")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Label("仅在本机处理", systemImage: "network.slash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if model.screen != .catalog {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Label("仅在本机处理", systemImage: "network.slash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") {
@@ -65,6 +71,9 @@ struct AgentCenterView: View {
             }
         }
         .accessibilityIdentifier("agent-center")
+        .sheet(isPresented: $showingVerifiedDownloads) {
+            DownloadsView(requiresChecksum: true)
+        }
         .onChange(of: browser.profile) { _, _ in
             model.cancelForLifecycle()
             dismiss()
@@ -94,10 +103,6 @@ struct AgentCenterView: View {
 
     private var catalog: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("整理收藏，保留撤销")
-                .font(.title2.bold())
-            Text("先检查收藏并预览变更。只有再次确认后才会应用整理，你也可以撤销最近一次整理。")
-                .foregroundStyle(.secondary)
             if model.recoveredUndoReceipt != nil {
                 VStack(alignment: .leading, spacing: 9) {
                     Label("发现可撤销的上次整理", systemImage: "arrow.uturn.backward.circle.fill")
@@ -120,15 +125,25 @@ struct AgentCenterView: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("bookmark-journal-error")
             }
-            ForEach([AgentWorkflowKind.browserManager]) { kind in
-                Button { model.prepare(kind, currentURL: currentURL) } label: {
+            ForEach([AgentWorkflowKind.browserManager, .research, .shopping, .safeDownload]) { kind in
+                Button {
+                    switch kind {
+                    case .browserManager:
+                        model.prepare(kind, currentURL: currentURL)
+                    case .research, .shopping:
+                        choosePageGoal(kind)
+                        dismiss()
+                    case .safeDownload:
+                        showingVerifiedDownloads = true
+                    }
+                } label: {
                     HStack(spacing: 14) {
                         Image(systemName: kind.symbol)
                             .font(.title2)
                             .frame(width: 44, height: 44)
                             .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(kind.title).font(.headline)
+                            Text(LocalizedStringKey(kind.title)).font(.headline)
                             Text(subtitle(for: kind)).font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -152,10 +167,13 @@ struct AgentCenterView: View {
                 consentRow("范围", "本机 Aegis 收藏")
                 consentRow("操作", "检查、预览整理或撤销")
                 consentRow("确认", "应用变更前会再次询问")
+                LabeledContent(interfaceText("授权时长上限")) {
+                    Text(Duration.seconds(AgentCenterModel.grantLifetime).formatted(.units(allowed: [.minutes])))
+                }.font(.callout).accessibilityIdentifier("task-grant-limit")
             }
             Text("确认前：页面读取 0 · 模型调用 0 · 网络请求 0")
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.browserAccent)
                 .accessibilityIdentifier("pre-consent-zero-io")
             HStack {
                 Button("拒绝", role: .cancel) { model.deny() }
@@ -202,12 +220,15 @@ struct AgentCenterView: View {
                 consentRow("操作", approval.tool == "bookmarks.undo" ? "恢复整理前的收藏" : "清理链接、去重并排序")
                 if let plan = model.pendingBookmarkPlan {
                     consentRow(
-                        "变更",
-                        "当前 \(plan.beforeCount) 条 → \(plan.afterCount) 条；变更 \(plan.changedCount) 条，去重 \(plan.removedDuplicateCount) 条"
+                        AegisLocalization.additional("变更"),
+                        AegisLocalization.additional("当前 \(plan.beforeCount) 条 → \(plan.afterCount) 条；变更 \(plan.changedCount) 条，去重 \(plan.removedDuplicateCount) 条")
                     )
                 } else if approval.tool == "bookmarks.undo" {
                     consentRow("来源", "最近一次已保存的收藏整理")
                 }
+                LabeledContent("到期时间") {
+                    Text(approval.expiresAt.formatted(date: .omitted, time: .standard))
+                }.font(.callout).accessibilityIdentifier("action-approval-expiry")
                 DisclosureGroup("查看核验详情") {
                     if let before = model.pendingTreeBeforeDigest { digestRow("整理前摘要", before) }
                     if let after = model.pendingTreeAfterDigest { digestRow("整理后摘要", after) }
@@ -261,7 +282,7 @@ struct AgentCenterView: View {
                     }
                 }
                 if !result.citations.isEmpty {
-                    section("引用 · \(result.citations.count)") {
+                    section(AegisLocalization.additional("引用 · \(result.citations.count)")) {
                         ForEach(result.citations) { citation in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(citation.title).font(.headline)
@@ -340,9 +361,9 @@ struct AgentCenterView: View {
     private func subtitle(for kind: AgentWorkflowKind) -> String {
         switch kind {
         case .research: AegisLocalization.string("多来源比较与可核对引用")
-        case .browserManager: AegisLocalization.string("标签、收藏差异与一键撤销")
-        case .safeDownload: AegisLocalization.string("官方来源、MIME 与哈希证据")
-        case .shopping: AegisLocalization.string("比价、结算预览与最终接管")
+        case .browserManager: AegisLocalization.string("整理收藏，保留撤销")
+        case .safeDownload: AegisLocalization.string("预期 SHA-256（必填）")
+        case .shopping: AegisLocalization.string("比较所选页面的商品、价格和规格，列出来源；说明未知的运费、库存和时效。")
         }
     }
 

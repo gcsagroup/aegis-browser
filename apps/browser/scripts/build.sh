@@ -15,11 +15,14 @@ fi
 
 cd "$SRC"
 
-if [[ ! -f "$OUT/build.ninja" ]]; then
+if [[ ! -f "$OUT/build.ninja" ]] || {
+  [[ "$OUT" == "$SRC/out/AegisLocalDev" ]] && ! gn_args_match "$ARGS_FILE" "$OUT/args.gn"
+}; then
   echo "Generating $OUT with aegis.gn args…"
   gn gen "$OUT" --args="$(cat "$ARGS_FILE")"
 fi
 
 echo "Building chrome at $OUT (long)…"
-autoninja -C "$OUT" chrome
+# Dawn runs the Go toolchain pinned by Chromium DEPS.
+env -u GOROOT GOENV=off GOTOOLCHAIN=local autoninja -C "$OUT" chrome
 echo "Build complete: $(desktop_app_path "$OUT") or $OUT/chrome"

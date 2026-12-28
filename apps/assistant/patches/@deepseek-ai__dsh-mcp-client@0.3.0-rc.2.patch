@@ -1,0 +1,49 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1539,7 +1539,7 @@
+ 			version: "0.0.1"
+ 		}, {
+ 			capabilities: {},
+-			versionNegotiation: { mode: "auto" },
++			versionNegotiation: { mode: config.versionNegotiation ?? "auto" },
+ 			listChanged: { tools: {
+ 				autoRefresh: false,
+ 				debounceMs: 0,
+@@ -1757,6 +1757,7 @@
+ const StdioSchema = z.object({
+ 	transport: z.const("stdio"),
+ 	serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
++	versionNegotiation: z.union(["auto", "legacy"]).default("auto"),
+ 	command: z.string().required(),
+ 	args: z.array(String).default([]),
+ 	env: z.dict(String).default({}),
+@@ -1776,6 +1777,7 @@
+ 	transport: z.const("streamable-http"),
+ 	oauth: z.union([z.const(void 0), OAuthSchema]),
+ 	serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
++	versionNegotiation: z.union(["auto", "legacy"]).default("auto"),
+ 	url: z.string().required(),
+ 	headers: z.dict(String).default({}),
+ 	toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -46,6 +46,8 @@
+      * unique among live mcp-client instances in the same registration scope.
+      */
+     serverName: string;
++    /** Use legacy only for a known peer that does not require discovery. */
++    versionNegotiation?: 'auto' | 'legacy';
+     /** Executable used to start the server. */
+     command: string;
+     /** Arguments passed directly, without shell interpolation. */
+@@ -85,6 +87,8 @@
+      * unique among live mcp-client instances in the same registration scope.
+      */
+     serverName: string;
++    /** Use legacy only for a known peer that does not require discovery. */
++    versionNegotiation?: 'auto' | 'legacy';
+     /** MCP endpoint URL. */
+     url: string;
+     /** Additional headers attached to MCP requests. */

@@ -1,0 +1,51 @@
+From f530a20812cc53858eb563b8a7ff8fbdbb7c78c6 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:28:33 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Chromium=20158=20=E7=9A=84?=
+ =?UTF-8?q?=20Actor=20=E6=9A=82=E5=81=9C=E5=92=8C=E5=B7=A5=E4=BD=9C?=
+ =?UTF-8?q?=E5=8C=BA=E5=9B=9E=E5=BD=92=EF=BC=8C=E5=A4=8D=E7=94=A8=E5=B7=B2?=
+ =?UTF-8?q?=E5=AE=9E=E7=8E=B0=E7=9A=84=E5=AD=98=E5=82=A8=E9=92=A9=E5=AD=90?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc | 2 +-
+ .../ui/webui/aegis_agent/assistant_workspace_browsertest.cc   | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index f55a12d70be404fd8ac60e9b8093947ee4eaace2..39256dfa7eb95550dc3fdb354f82849f1453edf9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -982,7 +982,7 @@ void AssistantPageActions::PauseWorkspace(base::OnceCallback<void(bool)> acknowl
+   ClearObservedControls();
+   auto owner = lifetime_weak_factory_.GetWeakPtr();
+   auto* task = service_ && task_ ? service_->GetTask(*task_) : nullptr;
+-  if (task && !task->IsUnderUserControl()) task->Pause(false, true);
++  if (task && !task->IsUnderUserControl()) task->Pause(false);
+   if (!owner || stopping_) return;
+   auto* frame = content::RenderFrameHost::FromID(target_frame_);
+   if (!task || !frame || !frame->IsRenderFrameLive()) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 1e111bee150542cc512fc52d7952b47bbb1181fa..f531875f9ba38781c740bb6ff957709496d3f873 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -337,7 +337,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
+     ASSERT_FALSE(pending.IsReady());
+     ASSERT_EQ(actor::ActorTask::State::kActing, task->GetState());
+     const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+-    task->Pause(from_actor, /*cancel_existing_action=*/true);
++    task->Pause(from_actor);
+     EXPECT_TRUE(runner->ControlPauseRequested());
+     EXPECT_FALSE(pending.IsReady());  // Never StopTask inside Pause's Act callback.
+     ASSERT_TRUE(pending.Wait());
+@@ -526,7 +526,7 @@ class AssistantWorkspaceUiLifecycleBrowserTest : public AssistantWorkspaceBrowse
+     auto* task = service->GetTaskFromTab(*tab); ASSERT_TRUE(task);
+     ASSERT_TRUE(task->IsActingOnTab(tab->GetHandle()));
+     const auto task_id = task->id();
+-    auto* manager = service->GetActorUiStateManager(); ASSERT_TRUE(manager);
++    auto* manager = service->GetActorUiStateManagerForTesting(); ASSERT_TRUE(manager);
+     auto* ui = actor::ui::ActorUiTabControllerInterface::From(tab); ASSERT_TRUE(ui);
+     // Positive control: an ordinary queued update must not clear a live task.
+     base::test::TestFuture<actor::mojom::ActionResultPtr> live;

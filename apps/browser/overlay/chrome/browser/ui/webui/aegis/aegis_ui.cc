@@ -4,17 +4,31 @@
 #include "chrome/browser/ui/webui/aegis/aegis_ui.h"
 
 #include <string>
+#include <string_view>
 
 #include "build/build_config.h"
+#if BUILDFLAG(IS_MAC)
+#include "base/functional/bind.h"
+#include "base/memory/ref_counted_memory.h"
+#include "ui/base/resource/resource_bundle.h"
+// 对应 BUILD.gn 的 is_mac 依赖；GN 的头文件扫描不会求值 BUILDFLAG。
+#include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
+#endif
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
 #include "chrome/browser/ui/webui/aegis/aegis_enhancement_handler.h"
 #endif
 #include "chrome/browser/aegis/aegis_download_prefs.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
+#include "chrome/browser/aegis/webpage_capture.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/webui/aegis/aegis_capture_handler.h"
+#include "chrome/browser/ui/webui/aegis/aegis_file_handler.h"
 #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+#if !BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/ui/webui/aegis/link_account_handler.h"
+#endif
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/grit/aegis_resources.h"
 #include "chrome/grit/aegis_resources_map.h"
@@ -126,9 +140,10 @@ struct AegisStrings {
 };
 
 AegisStrings StringsForLocale(const std::string& locale) {
-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
+  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
     return {
-        .title = "GCSA Aegis",
+        .title = "Aegis",
         .subtitle = "防護中心",
         .overview_title = "防護概覽",
         .overview_blocked = "已攔截請求",
@@ -263,7 +278,7 @@ AegisStrings StringsForLocale(const std::string& locale) {
   }
   if (locale.starts_with("zh")) {
     return {
-        .title = "GCSA Aegis",
+        .title = "Aegis",
         .subtitle = "防护中心",
         .overview_title = "防护概览",
         .overview_blocked = "已拦截请求",
@@ -397,7 +412,7 @@ AegisStrings StringsForLocale(const std::string& locale) {
     };
   }
   return {
-      .title = "GCSA Aegis",
+      .title = "Aegis",
       .subtitle = "Protection center",
       .overview_title = "Protection overview",
       .overview_blocked = "Requests blocked",
@@ -684,20 +699,145 @@ AegisUI::AegisUI(content::WebUI* web_ui) : content::WebUIController(web_ui) {
   source->AddString("aiControlLabel", strings.ai_control_label);
   source->AddString("aiControlHint", strings.ai_control_hint);
   source->AddString("aiControlStatus", strings.ai_control_status);
+#if BUILDFLAG(IS_MAC)
+  source->SetRequestFilter(
+      base::BindRepeating([](const std::string& path) {
+        return path == "access-options" || path.starts_with("access-options/") ||
+               path.starts_with("access-options?") ||
+               path.starts_with("access_options.html");
+      }),
+      base::BindRepeating([](const std::string& path,
+                             content::WebUIDataSource::GotDataCallback callback) {
+        if (path != "access-options" ||
+            !aegis::access::CanUseAccessOptionsForCurrentBuild(
+                aegis_access::AccessOptionsOperation::kPage)) {
+          std::move(callback).Run(nullptr);
+          return;
+        }
+        std::move(callback).Run(
+            ui::ResourceBundle::GetSharedInstance().LoadDataResourceBytes(
+                IDR_AEGIS_ACCESS_OPTIONS_HTML));
+      }));
+#endif
   source->AddString("aiControlConnect", strings.ai_control_connect);
   source->AddString("aiControlLimit", strings.ai_control_limit);
   source->AddString("note", strings.note);
 
-  webui::SetupWebUIDataSource(source, kAegisResources, IDR_AEGIS_AEGIS_HTML);
+  // 文档解析器只在无特权来源可用，不在 chrome://aegis 下提供同一份脚本。
+  webui::SetupWebUIDataSource(source, {}, IDR_AEGIS_AEGIS_HTML);
+  for (const auto& resource : kAegisResources) {
+    if (!std::string_view(resource.path).starts_with("file_viewer/")) {
+      source->AddResourcePath(resource.path, resource.id);
+    }
+  }
+  web_ui->AddMessageHandler(std::make_unique<AegisFileHandler>());
   web_ui->AddMessageHandler(std::make_unique<AegisUIHandler>());
 #if !BUILDFLAG(IS_ANDROID)
+  web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
   web_ui->AddMessageHandler(std::make_unique<AegisGestureHandler>());
   web_ui->AddMessageHandler(std::make_unique<AegisEnhancementHandler>());
-  web_ui->AddRequestableScheme("chrome-untrusted");
-  source->OverrideContentSecurityPolicy(network::mojom::CSPDirectiveName::FrameSrc, "frame-src chrome-untrusted://aegis-markdown chrome-untrusted://aegis-agent;");
 #endif
+  web_ui->AddRequestableScheme(content::kChromeUIUntrustedScheme);
+  source->OverrideContentSecurityPolicy(
+      network::mojom::CSPDirectiveName::FrameSrc,
+#if BUILDFLAG(IS_ANDROID)
+      "frame-src chrome-untrusted://aegis-files;");
+#else
+      "frame-src chrome-untrusted://aegis-files chrome-untrusted://aegis-markdown chrome-untrusted://aegis-agent;");
+#endif
+}
+
+AegisFilesUI::AegisFilesUI(content::WebUI* web_ui)
+    : ui::UntrustedWebUIController(web_ui) {
+  auto* source = content::WebUIDataSource::CreateAndAdd(
+      Profile::FromWebUI(web_ui), "chrome-untrusted://aegis-files/");
+  constexpr std::string_view prefix = "file_viewer/";
+  for (const auto& resource : kAegisResources) {
+    const std::string_view path(resource.path);
+    if (path.starts_with(prefix)) {
+      source->AddResourcePath(path.substr(prefix.size()), resource.id);
+    }
+  }
+  source->AddFrameAncestor(GURL("chrome://aegis"));
+  using network::mojom::CSPDirectiveName;
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc, "script-src 'self';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::WorkerSrc, "worker-src 'self' blob:;");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc, "style-src 'self' 'unsafe-inline';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ImgSrc, "img-src data:;");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ConnectSrc, "connect-src 'none';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::FrameSrc, "frame-src 'none';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ObjectSrc, "object-src 'none';");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::TrustedTypes, "trusted-types dompurify aegis-file-scripts;");
 }
 
 AegisUI::~AegisUI() = default;
 
 WEB_UI_CONTROLLER_TYPE_IMPL(AegisUI)
+
+namespace {
+
+constexpr char kOfflineOCRHost[] = "aegis-ocr";
+constexpr char kOfflineOCRUrl[] = "chrome-untrusted://aegis-ocr/";
+
+}  // namespace
+
+AegisCaptureUIConfig::AegisCaptureUIConfig()
+    : DefaultWebUIConfig(content::kChromeUIScheme, aegis::kCapturePageHost) {}
+
+bool AegisCaptureUIConfig::IsWebUIEnabled(content::BrowserContext* context) {
+  return aegis::IsAegisProfileSupported(Profile::FromBrowserContext(context));
+}
+
+AegisCaptureUI::AegisCaptureUI(content::WebUI* web_ui)
+    : content::WebUIController(web_ui) {
+  auto* source = content::WebUIDataSource::CreateAndAdd(
+      Profile::FromWebUI(web_ui), aegis::kCapturePageHost);
+  for (const auto& resource : kAegisResources) {
+    const std::string_view path(resource.path);
+    if (path.starts_with("capture.")) {
+      source->AddResourcePath(path, resource.id);
+    }
+  }
+  source->SetDefaultResource(IDR_AEGIS_CAPTURE_CAPTURE_HTML);
+  using network::mojom::CSPDirectiveName;
+  web_ui->AddRequestableScheme(content::kChromeUIUntrustedScheme);
+  source->OverrideContentSecurityPolicy(
+      CSPDirectiveName::FrameSrc, "frame-src chrome-untrusted://aegis-ocr;");
+  source->OverrideContentSecurityPolicy(CSPDirectiveName::ImgSrc,
+      "img-src data: blob:;");
+  web_ui->AddMessageHandler(std::make_unique<aegis::CaptureHandler>());
+}
+
+AegisCaptureUI::~AegisCaptureUI() = default;
+
+WEB_UI_CONTROLLER_TYPE_IMPL(AegisCaptureUI)
+
+AegisOfflineOCRUIConfig::AegisOfflineOCRUIConfig()
+    : DefaultWebUIConfig(content::kChromeUIUntrustedScheme, kOfflineOCRHost) {}
+
+bool AegisOfflineOCRUIConfig::IsWebUIEnabled(content::BrowserContext* context) {
+  return aegis::IsAegisProfileSupported(Profile::FromBrowserContext(context));
+}
+
+AegisOfflineOCRUI::AegisOfflineOCRUI(content::WebUI* web_ui)
+    : ui::UntrustedWebUIController(web_ui) {
+  auto* source = content::WebUIDataSource::CreateAndAdd(
+      Profile::FromWebUI(web_ui), kOfflineOCRUrl);
+  for (const auto& resource : kAegisResources) {
+    const std::string_view path(resource.path);
+    if (path.starts_with("offline_ocr.") || path.starts_with("ocr_assets/")) {
+      source->AddResourcePath(path, resource.id);
+    }
+  }
+  source->SetDefaultResource(IDR_AEGIS_CAPTURE_OFFLINE_OCR_HTML);
+  source->AddFrameAncestor(GURL(aegis::kCapturePageUrl));
+  using network::mojom::CSPDirectiveName;
+  source->OverrideContentSecurityPolicy(
+      CSPDirectiveName::ScriptSrc, "script-src 'self' 'wasm-unsafe-eval';");
+  source->OverrideContentSecurityPolicy(
+      CSPDirectiveName::TrustedTypes, "trusted-types default;");
+  source->OverrideContentSecurityPolicy(
+      CSPDirectiveName::WorkerSrc, "worker-src 'self';");
+  source->OverrideContentSecurityPolicy(
+      CSPDirectiveName::ConnectSrc, "connect-src 'self' data:;");
+}

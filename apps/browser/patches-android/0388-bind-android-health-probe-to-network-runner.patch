@@ -1,0 +1,285 @@
+From 91511bfa0508fe3032f52a39778ff7eb4be338ca Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 07:12:38 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=B0=86=E5=9B=9E=E7=8E=AF?=
+ =?UTF-8?q?=E8=AE=A4=E8=AF=81=E6=8E=A2=E9=92=88=E7=BB=91=E5=AE=9A=E5=88=B0?=
+ =?UTF-8?q?=E7=BD=91=E7=BB=9C=E8=B0=83=E5=BA=A6=E5=BA=8F=E5=88=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../access/access_android_core_manager.cc     | 186 ++++++++++--------
+ 1 file changed, 103 insertions(+), 83 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_android_core_manager.cc b/chrome/browser/aegis/access/access_android_core_manager.cc
+index c255c1730c54a3a3a0fe181be4fe64ddfaefc68d..ce2bfa036d861f16fadc7a646644d8c649209e6e 100644
+--- a/chrome/browser/aegis/access/access_android_core_manager.cc
++++ b/chrome/browser/aegis/access/access_android_core_manager.cc
+@@ -23,6 +23,7 @@
+ #include "base/synchronization/lock.h"
+ #include "base/task/bind_post_task.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+@@ -33,6 +34,7 @@
+ #include "net/base/load_flags.h"
+ #include "net/base/net_errors.h"
+ #include "net/base/network_handle.h"
++#include "net/base/task/task_runner.h"
+ #include "net/http/http_auth_scheme.h"
+ #include "net/proxy_resolution/proxy_config.h"
+ #include "net/proxy_resolution/proxy_config_service_fixed.h"
+@@ -341,6 +343,93 @@ void CleanseAndClearU16(std::u16string& secret) {
+   }
+ }
+ 
++// Chromium 会把代理认证回调投递到网络优先级队列。请求、定时器及销毁
++// 必须与该队列在同一序列，核心启动和关闭仍使用专用 I/O 线程。
++class LoopbackProbe final : public net::URLRequest::Delegate {
++ public:
++  using Completion = base::OnceCallback<void(bool, std::string)>;
++
++  LoopbackProbe(uint16_t port, net::AuthCredentials credentials, Completion done)
++      : port_(port), credentials_(std::move(credentials)), done_(std::move(done)) {}
++
++  void Start() {
++    // 每次探测新建请求环境，避免复用认证缓存而绕过 407 验证。
++    net::ProxyConfig proxy;
++    proxy.proxy_rules().ParseFromString("http://127.0.0.1:" +
++                                        base::NumberToString(port_));
++    net::URLRequestContextBuilder builder;
++    builder.DisableHttpCache();
++    builder.set_proxy_config_service(
++        std::make_unique<net::ProxyConfigServiceFixed>(
++            net::ProxyConfigWithAnnotation(proxy, kCanaryAnnotation)));
++    context_ = builder.Build();
++    timeout_.Start(FROM_HERE, kProbeTimeout,
++                   base::BindOnce(&LoopbackProbe::Finish, base::Unretained(this),
++                                  false, "Loopback probe timed out."));
++    request_ = context_->CreateRequest(GURL(kCanaryUrl), net::DEFAULT_PRIORITY,
++                                       this, kCanaryAnnotation,
++                                       net::handles::kInvalidNetworkHandle);
++    request_->SetLoadFlags(net::LOAD_DISABLE_CACHE |
++                           net::LOAD_DO_NOT_SAVE_COOKIES);
++    request_->set_disallow_credentials();
++    request_->set_site_for_cookies(net::SiteForCookies());
++    request_->Start();
++  }
++
++ private:
++  // net::URLRequest::Delegate:
++  void OnAuthRequired(net::URLRequest* request,
++                      const net::AuthChallengeInfo& challenge) override {
++    if (!challenge.is_proxy ||
++        !base::EqualsCaseInsensitiveASCII(challenge.scheme,
++                                          net::kBasicAuthScheme) ||
++        challenge.realm != "proxy" ||
++        challenge.challenger.host() != "127.0.0.1" ||
++        challenge.challenger.port() != port_ || authenticated_) {
++      Finish(false, "Android loopback authentication failed.");
++      return;
++    }
++    authenticated_ = true;
++    request->SetAuth(credentials_);
++  }
++
++  void OnReceivedRedirect(net::URLRequest*,
++                          const net::RedirectInfo&,
++                          bool* defer_redirect) override {
++    *defer_redirect = true;
++    Finish(false, "Unexpected redirect on Android loopback probe.");
++  }
++
++  void OnSSLCertificateError(net::URLRequest*,
++                             int,
++                             const net::SSLInfo&,
++                             bool) override {
++    Finish(false, "Android loopback TLS certificate check failed.");
++  }
++
++  void OnResponseStarted(net::URLRequest* request, int error) override {
++    const bool ok = error == net::OK && request->GetResponseCode() == 204 &&
++                    authenticated_;
++    Finish(ok, "Android loopback HTTPS 204 check failed.");
++  }
++
++  void OnReadCompleted(net::URLRequest*, int) override {}
++
++  void Finish(bool ok, std::string error) {
++    timeout_.Stop();
++    request_.reset();
++    std::move(done_).Run(ok, std::move(error));
++  }
++
++  const uint16_t port_;
++  const net::AuthCredentials credentials_;
++  Completion done_;
++  bool authenticated_ = false;
++  std::unique_ptr<net::URLRequestContext> context_;
++  std::unique_ptr<net::URLRequest> request_;
++  base::OneShotTimer timeout_;
++};
++
+ }  // namespace
+ 
+ ScopedAndroidCoreApiForTesting::ScopedAndroidCoreApiForTesting(
+@@ -355,12 +444,12 @@ ScopedAndroidCoreApiForTesting::~ScopedAndroidCoreApiForTesting() {
+   GetApiRegistry().override_for_testing = previous_;
+ }
+ 
+-class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
++class AccessAndroidCoreManager::Worker {
+  public:
+   explicit Worker(std::string outbound_json)
+       : outbound_json_(std::move(outbound_json)) {}
+ 
+-  ~Worker() override { CleanupCore(); }
++  ~Worker() { CleanupCore(); }
+ 
+   void Prepare(base::OnceCallback<void(AccessAndroidLoopbackReady)> completion) {
+     if (prepare_completion_ || verify_completion_) {
+@@ -507,41 +596,17 @@ class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
+     }
+ 
+     verify_completion_ = std::move(completion);
+-    // Reset the probe URLRequestContext on every Verify() so cached proxy
+-    // HttpAuthCache entries cannot bypass the 407 -> Basic auth check.
+-    request_.reset();
+-    context_.reset();
+-    {
+-      net::ProxyConfig proxy;
+-      proxy.proxy_rules().ParseFromString("http://127.0.0.1:" +
+-                                          base::NumberToString(port_));
+-      net::URLRequestContextBuilder builder;
+-      builder.DisableHttpCache();
+-      builder.set_proxy_config_service(
+-          std::make_unique<net::ProxyConfigServiceFixed>(
+-              net::ProxyConfigWithAnnotation(proxy, kCanaryAnnotation)));
+-      context_ = builder.Build();
+-    }
+-    auth_attempts_ = 0;
+-    authenticated_ = false;
+-    timeout_.Start(FROM_HERE, kProbeTimeout,
+-                   base::BindOnce(&Worker::FinishVerify, base::Unretained(this),
+-                                  false, "Loopback probe timed out."));
+-    request_ = context_->CreateRequest(GURL(kCanaryUrl), net::DEFAULT_PRIORITY,
+-                                       this, kCanaryAnnotation,
+-                                       net::handles::kInvalidNetworkHandle);
+-    request_->SetLoadFlags(net::LOAD_DISABLE_CACHE |
+-                           net::LOAD_DO_NOT_SAVE_COOKIES);
+-    request_->set_disallow_credentials();
+-    request_->set_site_for_cookies(net::SiteForCookies());
+-    request_->Start();
++    probe_.emplace(net::GetTaskRunner(net::DEFAULT_PRIORITY), port_, *creds,
++                   base::BindPostTaskToCurrentDefault(base::BindOnce(
++                       &Worker::OnLoopbackProbeFinished, weak_factory_.GetWeakPtr(),
++                       generation_)));
++    probe_.AsyncCall(&LoopbackProbe::Start);
+   }
+ 
+   void RevokeForwarding(base::OnceClosure completion) {
+     health_.Stop();
+     timeout_.Stop();
+-    request_.reset();
+-    context_.reset();
++    probe_.Reset();
+     if (core_id_ != 0 && api_ && !revoked_) {
+       api_->revoke_loopback(core_id_);
+     }
+@@ -645,8 +710,7 @@ class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
+     ++generation_;
+     health_.Stop();
+     timeout_.Stop();
+-    request_.reset();
+-    context_.reset();
++    probe_.Reset();
+     if (prepare_completion_) {
+       std::move(prepare_completion_)
+           .Run({.error = "Android loopback manager stopped."});
+@@ -670,52 +734,13 @@ class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
+     loopback_expiry_boottime_ = base::TimeDelta();
+     revoked_ = false;
+     activated_ = false;
+-    authenticated_ = false;
+-    auth_attempts_ = 0;
+   }
+ 
+-  // net::URLRequest::Delegate:
+-  void OnAuthRequired(net::URLRequest* request,
+-                      const net::AuthChallengeInfo& challenge) override {
+-    const auto creds = CurrentCredentials();
+-    if (!creds.has_value() || !challenge.is_proxy ||
+-        !base::EqualsCaseInsensitiveASCII(challenge.scheme,
+-                                          net::kBasicAuthScheme) ||
+-        challenge.realm != "proxy" ||
+-        challenge.challenger.host() != "127.0.0.1" ||
+-        challenge.challenger.port() != port_ || ++auth_attempts_ > 1) {
+-      FinishVerify(false, "Android loopback authentication failed.");
++  void OnLoopbackProbeFinished(uint64_t generation, bool ok, std::string error) {
++    if (generation != generation_ || !verify_completion_) {
+       return;
+     }
+-    authenticated_ = true;
+-    request->SetAuth(*creds);
+-  }
+-
+-  void OnReceivedRedirect(net::URLRequest*,
+-                          const net::RedirectInfo&,
+-                          bool* defer_redirect) override {
+-    *defer_redirect = true;
+-    FinishVerify(false, "Unexpected redirect on Android loopback probe.");
+-  }
+-
+-  void OnSSLCertificateError(net::URLRequest*,
+-                             int,
+-                             const net::SSLInfo&,
+-                             bool) override {
+-    FinishVerify(false, "Android loopback TLS certificate check failed.");
+-  }
+-
+-  void OnResponseStarted(net::URLRequest* request, int error) override {
+-    const bool ok = error == net::OK && request->GetResponseCode() == 204 &&
+-                    authenticated_;
+-    FinishVerify(ok, "Android loopback HTTPS 204 check failed.");
+-  }
+-
+-  void OnReadCompleted(net::URLRequest*, int) override {}
+-
+-  void FinishVerify(bool ok, std::string error) {
+-    timeout_.Stop();
+-    request_.reset();
++    probe_.Reset();
+     const bool healthy =
+         ok && core_id_ != 0 && api_ && !revoked_ && activated_ &&
+         api_->is_running(core_id_) == 1;
+@@ -729,9 +754,7 @@ class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
+     } else {
+       result.error = std::move(error);
+     }
+-    if (verify_completion_) {
+-      std::move(verify_completion_).Run(std::move(result));
+-    }
++    std::move(verify_completion_).Run(std::move(result));
+   }
+ 
+   std::optional<net::AuthCredentials> CurrentCredentials() const {
+@@ -752,12 +775,9 @@ class AccessAndroidCoreManager::Worker : public net::URLRequest::Delegate {
+   base::TimeDelta loopback_expiry_boottime_;
+   bool revoked_ = false;
+   bool activated_ = false;
+-  bool authenticated_ = false;
+-  int auth_attempts_ = 0;
+   base::OneShotTimer timeout_;
+   base::RepeatingTimer health_;
+-  std::unique_ptr<net::URLRequestContext> context_;
+-  std::unique_ptr<net::URLRequest> request_;
++  base::SequenceBound<LoopbackProbe> probe_;
+   base::OnceCallback<void(AccessAndroidLoopbackReady)> prepare_completion_;
+   base::OnceCallback<void(AccessAndroidLoopbackReady)> verify_completion_;
+   base::RepeatingCallback<void(std::string)> stopped_callback_;
+-- 
+2.43.0
+

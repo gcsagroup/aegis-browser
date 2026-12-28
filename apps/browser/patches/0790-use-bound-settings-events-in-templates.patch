@@ -1,0 +1,106 @@
+From 65b5077bc21a324ad9e73ab835bcd4e1214f108d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:02:34 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=9C=A8=E8=AE=BE=E7=BD=AE=E6=A8=A1=E6=9D=BF?=
+ =?UTF-8?q?=E4=B8=AD=E7=9B=B4=E6=8E=A5=E5=A4=8D=E7=94=A8=E5=AE=9E=E4=BE=8B?=
+ =?UTF-8?q?=E7=BB=91=E5=AE=9A=E7=9A=84=E4=BA=8B=E4=BB=B6=E5=87=BD=E6=95=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../settings_menu/settings_menu.html.ts       |  5 +--
+ .../settings/settings_ui/settings_ui.html.ts  | 31 +++++++++++++------
+ 2 files changed, 24 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index 5b3bd07bc7e72a9baddf907636c5d1062cf8f1a5..03e204406df46030b29ec5e7c83abebae126858f 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -7,11 +7,12 @@ import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ import type {SettingsMenuElement} from './settings_menu.js';
+ 
+ export function getHtml(this: SettingsMenuElement) {
++  const {onIronActivate_, onLinkClick_} = this;
+   return html`<!--_html_template_start_-->
+ <div role="navigation">
+   <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
+-      attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+-      @click="${this.onLinkClick_}" selected-attribute="selected">
++      attr-for-selected="href" @iron-activate="${onIronActivate_}"
++      @click="${onLinkClick_}" selected-attribute="selected">
+     <!-- 个人资料和自动填充保留原生控件 ID，即使因资料限制而隐藏也可查询。 -->
+     <a role="menuitem" id="link" href="/aegisLink" class="cr-nav-menu-item category"
+         ?hidden="${!this.account_}">
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+index ff5007fc7977ab763fbf521b7c5babc2207a7444..8431d7c9024aa80562c08f6ea6172aa2c3e1ea06 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+@@ -7,19 +7,30 @@ import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ import type {SettingsUiElement} from './settings_ui.js';
+ 
+ export function getHtml(this: SettingsUiElement) {
++  const {
++    onCrToolbarMenuClick_,
++    onSearchChanged_,
++    onToolbarNarrowChanged_,
++    onSettingsHomeClick_,
++    onMenuClose_,
++    onIronActivate_,
++    onToolbarSpinnerActiveChanged_,
++    onSearchFinished_,
++    onSearchResultInteraction_,
++  } = this;
+   return html`<!--_html_template_start_-->
+ <cr-toolbar id="toolbar" page-name="$i18n{settings}"
+     clear-label="$i18n{clearSearch}" autofocus
+     search-prompt="$i18n{searchPrompt}"
+-    @cr-toolbar-menu-click="${this.onCrToolbarMenuClick_}"
++    @cr-toolbar-menu-click="${onCrToolbarMenuClick_}"
+     ?spinner-active="${this.toolbarSpinnerActive_}"
+     menu-label="$i18n{menuButtonLabel}"
+-    @search-changed="${this.onSearchChanged_}" role="banner"
+-    ?narrow="${this.narrow_}" @narrow-changed="${this.onToolbarNarrowChanged_}"
++    @search-changed="${onSearchChanged_}" role="banner"
++    ?narrow="${this.narrow_}" @narrow-changed="${onToolbarNarrowChanged_}"
+     narrow-threshold="980" ?show-menu="${this.getLeftMenuHidden_()}">
+ <if expr="not _google_chrome and not _is_chrome_for_testing">
+   <a slot="product-logo" href="/aegis" id="aegisSettingsLink"
+-      aria-label="$i18n{aegisSettingsTitle}" @click="${this.onSettingsHomeClick_}">
++      aria-label="$i18n{aegisSettingsTitle}" @click="${onSettingsHomeClick_}">
+     <img id="settingsAppIcon" src="/aegis/account_icon.png" width="24" height="24" alt="">
+   </a>
+ </if>
+@@ -28,12 +39,12 @@ ${this.isSettingsSearch2026Enabled_ ? html`
+   <settings-search-dropdown .query="${this.lastSearchQuery_}">
+   </settings-search-dropdown>
+ ` : ''}
+-<cr-drawer id="drawer" @close="${this.onMenuClose_}" heading="$i18n{settings}"
++<cr-drawer id="drawer" @close="${onMenuClose_}" heading="$i18n{settings}"
+     align="$i18n{textdirection}">
+   <div slot="body">
+     <cr-lazy-render-lit id="drawerMenu"
+         .template="${() => html`
+-          <settings-menu @iron-activate="${this.onIronActivate_}">
++          <settings-menu @iron-activate="${onIronActivate_}">
+           </settings-menu>
+         `}">
+     </cr-lazy-render-lit>
+@@ -43,13 +54,13 @@ ${this.isSettingsSearch2026Enabled_ ? html`
+   <div id="scrollableShadow" class="cr-scrollable-top-shadow"></div>
+   <div id="left" ?hidden="${this.getLeftMenuHidden_()}">
+     <settings-menu id="leftMenu"
+-        @iron-activate="${this.onIronActivate_}">
++        @iron-activate="${onIronActivate_}">
+     </settings-menu>
+   </div>
+   <settings-main id="main" .toolbarSpinnerActive="${this.toolbarSpinnerActive_}"
+-      @toolbar-spinner-active-changed="${this.onToolbarSpinnerActiveChanged_}"
+-      @search-finished="${this.onSearchFinished_}"
+-      @search-result-interaction="${this.onSearchResultInteraction_}">
++      @toolbar-spinner-active-changed="${onToolbarSpinnerActiveChanged_}"
++      @search-finished="${onSearchFinished_}"
++      @search-result-interaction="${onSearchResultInteraction_}">
+   </settings-main>
+   <!-- An additional child of the flex #container to take up space,
+        aligned with the right-hand child of the flex toolbar. -->

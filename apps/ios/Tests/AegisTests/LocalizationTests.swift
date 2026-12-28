@@ -10,7 +10,30 @@ final class LocalizationTests: XCTestCase {
         struct Exception: Decodable { let value: String; let reason: String }
         let catalogKeyCount: Int
         let languageSelectorAddedKeys: [String]
+        let paidAccessAddedKeys: [String]
+        let addressProxyAddedKeys: [String]
+        let subscriptionQuotaAddedKeys: [String]
+        let locationPrivacyAddedKeys: [String]
+        let browserReloadAddedKeys: [String]
+        let markdownInputAddedKeys: [String]
+        let ocrMarkdownAddedKeys: [String]
+        let websiteAccelerationAddedKeys: [String]
+        let deviceEnrollmentAddedKeys: [String]
+        let siteEnvironmentAddedKeys: [String]
+        let filePreviewAddedKeys: [String]
+        let pageWatchAddedKeys: [String]
+        let webApplicationAddedKeys: [String]
+        let sitePrivacyAddedKeys: [String]
         let identicalEnglishAllowlist: [String: [String: Exception]]
+
+        var expectedKeyCount: Int {
+            let addedKeyGroups = [
+                languageSelectorAddedKeys, paidAccessAddedKeys, addressProxyAddedKeys, subscriptionQuotaAddedKeys,
+                locationPrivacyAddedKeys, browserReloadAddedKeys, markdownInputAddedKeys, ocrMarkdownAddedKeys,
+                websiteAccelerationAddedKeys, deviceEnrollmentAddedKeys, siteEnvironmentAddedKeys, filePreviewAddedKeys, pageWatchAddedKeys, sitePrivacyAddedKeys, webApplicationAddedKeys,
+            ]
+            return catalogKeyCount + Set(addedKeyGroups.joined()).count
+        }
     }
 
     private func fixture<T: Decodable>(_ name: String, as type: T.Type) throws -> T {
@@ -30,7 +53,7 @@ final class LocalizationTests: XCTestCase {
         let plugins = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
         let share = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("ShareExtension.appex")))
         let english = try table(in: Bundle.main, locale: "en")
-        XCTAssertEqual(english.count, coverage.catalogKeyCount + coverage.languageSelectorAddedKeys.count)
+        XCTAssertEqual(english.count, coverage.expectedKeyCount)
         for bundle in [Bundle.main, share] {
             for locale in locales {
                 let values = try table(in: bundle, locale: locale)
@@ -62,12 +85,12 @@ final class LocalizationTests: XCTestCase {
         }
         let values = try table(in: Bundle.main, locale: locale)
         let coverage = try fixture("coverage", as: Coverage.self)
-        XCTAssertEqual(values.count, coverage.catalogKeyCount + coverage.languageSelectorAddedKeys.count)
+        XCTAssertEqual(values.count, coverage.expectedKeyCount)
         for (key, value) in values {
             XCTAssertEqual(selectedBundle.localizedString(forKey: key, value: "MISSING", table: nil), value, "\(locale)/\(key)")
         }
         let probes = try fixture("literal-probes", as: [String: [String: String]].self)
-        XCTAssertEqual(probes.count, 7)
+        XCTAssertEqual(probes.count, 8)
         for (key, translations) in probes {
             let literal = try XCTUnwrap(translations[locale])
             XCTAssertEqual(selectedBundle.localizedString(forKey: key, value: "MISSING", table: nil), literal, "\(locale)/\(key)")
@@ -88,7 +111,8 @@ final class LocalizationTests: XCTestCase {
             for key in ["完成", "搜索或输入网址", "安心浏览，清楚掌控。", "正在验证分享链接…", "分享内容已过期"] {
                 XCTAssertNotEqual(localized.localizedString(forKey: key, value: "MISSING", table: nil), "MISSING", "\(locale)/\(key)")
             }
-            for key in ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "Markdown 文档"] {
+            for key in ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription",
+                        "Markdown 文档", "文件预览"] {
                 XCTAssertNotEqual(localized.localizedString(forKey: key, value: "MISSING", table: "InfoPlist"), "MISSING")
             }
             for name in ["ShareExtension", "SafariWebExtension"] {

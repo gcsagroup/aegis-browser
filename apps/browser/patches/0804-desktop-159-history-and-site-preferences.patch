@@ -1,0 +1,150 @@
+From 11ab62796f9b5c64b18d420460860a4faaab19b2 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 09:14:27 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Chromium=20159=20=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E5=8E=86=E5=8F=B2=E6=9F=A5=E8=AF=A2=E5=92=8C=E7=AB=99?=
+ =?UTF-8?q?=E7=82=B9=E5=81=8F=E5=A5=BD=E6=8E=A5=E5=8F=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+仅在后端明确返回完整结果时允许历史同步，保留查询失败和截断时的保护。将站点语言及用户代理的默认实现移到源文件。
+---
+ .../ui/webui/aegis/link_account_handler.cc    |  4 ++--
+ .../history/core/browser/history_types.h      | 10 +++++++--
+ .../core/browser/history_types_unittest.cc    | 21 +++++++++++++++++++
+ content/public/browser/BUILD.gn               |  1 +
+ ...uce_accept_language_controller_delegate.cc | 19 +++++++++++++++++
+ ...duce_accept_language_controller_delegate.h |  4 ++--
+ 6 files changed, 53 insertions(+), 6 deletions(-)
+ create mode 100644 content/public/browser/reduce_accept_language_controller_delegate.cc
+
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 16cf761d775d9952445d1b66176298a9c84195ec..9ccb340722762bf381b42ade51204e19713334a6 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -281,8 +281,8 @@ void LinkAccountHandler::HistoryReady(std::string callback,
+     RejectJavascriptCallback(id, base::Value("unavailable"));
+     return;
+   }
+-  // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
+-  if (account != user_id_ || !rows.reached_beginning()) {
++  // 账号必须仍然有效，后端也必须明确返回最后一页。查询失败或截断时禁止合并和写回。
++  if (account != user_id_ || !rows.is_range_complete()) {
+     RejectJavascriptCallback(
+         id, base::Value(account == user_id_ ? "unavailable" : "account"));
+     return;
+diff --git a/components/history/core/browser/history_types.h b/components/history/core/browser/history_types.h
+index 26f08001d4207a32d5c98b6e0f6f2fb4a3406079..178b8b04a2e6ed9feafa23690a65e728169016cc 100644
+--- a/components/history/core/browser/history_types.h
++++ b/components/history/core/browser/history_types.h
+@@ -281,7 +281,12 @@ class QueryResults {
+   QueryResults& operator=(QueryResults&& other) noexcept;
+ 
+   void set_has_more_results(bool has_more) { has_more_results_ = has_more; }
+-  bool has_more_results() const { return has_more_results_; }
++  bool has_more_results() const { return has_more_results_.value_or(false); }
++
++  // 只有后端明确报告没有后续页，当前查询范围才完整。
++  bool is_range_complete() const {
++    return has_more_results_.has_value() && !*has_more_results_;
++  }
+ 
+   size_t size() const { return results_.size(); }
+   bool empty() const { return results_.empty(); }
+@@ -344,7 +349,8 @@ class QueryResults {
+   // returned, i.e. the results were truncated by QueryOptions::max_count. A
+   // paged query should continue (with a smaller `end_time`) while this is
+   // true.
+-  bool has_more_results_ = false;
++  // 后端不可用时未设置分页状态，不能把这种空结果用于同步。
++  std::optional<bool> has_more_results_;
+ 
+   // The ordered list of results. The pointers inside this are owned by this
+   // QueryResults object.
+diff --git a/components/history/core/browser/history_types_unittest.cc b/components/history/core/browser/history_types_unittest.cc
+index 3185fe4e97d07104a38fadf91414efaa288d01ba..877fc694d0d3076ebe826a95bfb5d3fa23b91926 100644
+--- a/components/history/core/browser/history_types_unittest.cc
++++ b/components/history/core/browser/history_types_unittest.cc
+@@ -55,6 +55,27 @@ void AddSimpleData(QueryResults* results) {
+ 
+ }  // namespace
+ 
++TEST(HistoryQueryResult, RangeCompletionRequiresExplicitFinalPage) {
++  QueryResults unavailable;
++  EXPECT_FALSE(unavailable.has_more_results());
++  EXPECT_FALSE(unavailable.is_range_complete());
++
++  QueryResults truncated;
++  truncated.set_has_more_results(true);
++  EXPECT_TRUE(truncated.has_more_results());
++  EXPECT_FALSE(truncated.is_range_complete());
++
++  QueryResults empty;
++  empty.set_has_more_results(false);
++  EXPECT_FALSE(empty.has_more_results());
++  EXPECT_TRUE(empty.is_range_complete());
++
++  QueryResults delivered(std::move(empty));
++  EXPECT_TRUE(delivered.is_range_complete());
++  delivered = std::move(unavailable);
++  EXPECT_FALSE(delivered.is_range_complete());
++}
++
+ // Tests insertion and deletion by range.
+ TEST(HistoryQueryResult, DeleteRange) {
+   GURL url1(kURL1);
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index aa613a2648e07bf3d24edb3942b282a7d049148a..4bfe5f887f8cccd69f545565136c9cf109191689 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -362,6 +362,7 @@ source_set("browser_sources") {
+     "process_visibility_util.h",
+     "push_messaging_service.cc",
+     "push_messaging_service.h",
++    "reduce_accept_language_controller_delegate.cc",
+     "reduce_accept_language_controller_delegate.h",
+     "reload_type.h",
+     "render_frame_host.h",
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.cc b/content/public/browser/reduce_accept_language_controller_delegate.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..9253c45d6c88ee050d70800ce9f35e2c864cceca
+--- /dev/null
++++ b/content/public/browser/reduce_accept_language_controller_delegate.cc
+@@ -0,0 +1,19 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
++
++namespace content {
++
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
++    const url::Origin& origin) {
++  return {};
++}
++
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteUserAgent(
++    const url::Origin& origin) {
++  return {};
++}
++
++}  // namespace content
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
+index 8dd2274b31fe3c69d749ee318cf3729e18a1e2f4..72e645a3ed1d9e34fbfafdf7956b6c04d7097a4d 100644
+--- a/content/public/browser/reduce_accept_language_controller_delegate.h
++++ b/content/public/browser/reduce_accept_language_controller_delegate.h
+@@ -18,10 +18,10 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
+   virtual ~ReduceAcceptLanguageControllerDelegate() = default;
+ 
+   // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
+-  virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
+ 
+   // 用户为本站选择的 User-Agent；空值沿用浏览器原来的标识。
+-  virtual std::string GetSiteUserAgent(const url::Origin& origin) { return {}; }
++  virtual std::string GetSiteUserAgent(const url::Origin& origin);
+ 
+   // Get which language was persisted for the given origin, if any.
+   virtual std::optional<std::string> GetReducedLanguage(

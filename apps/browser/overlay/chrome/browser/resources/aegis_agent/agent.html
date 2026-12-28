@@ -6,7 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>$i18n{title}</title>
     <link rel="stylesheet" href="agent.css">
-  </head>
+    <link rel="stylesheet" href="settings_shared.css">
+</head>
   <body class="initializing">
     <section id="startup-state" role="status"><p id="startup-status"></p><button id="startup-retry" type="button" hidden></button></section>
     <main>
@@ -22,6 +23,52 @@
       <p id="platform-note" class="help" hidden>$i18n{androidPlatformNote}</p>
       <section id="disabled-banner" class="notice" hidden></section>
 
+      <section id="question-view" hidden>
+        <div id="question-editor">
+          <div class="source-buttons" role="group" id="question-sources">
+            <button id="question-plain" type="button"></button>
+            <button id="question-page" type="button"></button>
+          </div>
+          <p id="question-source" role="status"></p>
+          <button id="question-choose" type="button" hidden></button>
+          <div id="question-choices" hidden></div>
+          <details id="question-history" hidden>
+            <summary id="question-previous"></summary>
+            <div id="question-reference" tabindex="0" dir="auto"></div>
+          </details>
+          <label id="question-label" for="question-input"></label>
+          <textarea id="question-input" rows="4" maxlength="4096"></textarea>
+          <div id="question-suggestions"></div>
+        </div>
+        <small id="question-recipient"></small>
+        <div id="question-paper" hidden>
+          <h2 id="question-heading" tabindex="-1"></h2>
+          <p id="question-asked" dir="auto" hidden></p>
+          <div id="question-body" tabindex="0" dir="auto"></div>
+          <button id="question-expand" type="button" hidden></button>
+          <details id="question-original" hidden>
+            <summary id="question-disclosure"></summary>
+            <div id="question-raw" tabindex="0" dir="auto"></div>
+          </details>
+          <details id="question-evidence" hidden>
+            <summary id="question-citation"></summary>
+            <div id="question-excerpt" tabindex="0" dir="auto"></div>
+          </details>
+        </div>
+        <p id="question-notice" role="status"></p>
+        <div id="question-actions">
+          <button id="question-action" class="primary" type="button"></button>
+          <button id="question-new" type="button" hidden></button>
+          <button id="question-back" type="button" hidden></button>
+        </div>
+      </section>
+      <div id="question-tools" hidden>
+        <button id="question-reading" type="button"></button>
+        <button id="question-advanced" type="button"></button>
+      </div>
+
+      <details id="tool-drawer">
+        <summary id="tool-label"></summary>
       <nav class="workspace-tabs" aria-label="$i18n{workspaceLabel}">
         <button id="protection-view-button" type="button"></button>
         <button id="reading-view-button" type="button" aria-selected="false">$i18n{readingLibrary}</button>
@@ -30,17 +77,30 @@
       </nav>
       <div class="workspace-tools">
         <a id="aegis-settings-link" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
-        <a id="enhancement-link" hidden href="chrome://aegis/enhancements.html" target="_blank" rel="noopener">网站增强与脚本</a>
+        <a id="script-draft-link" hidden href="chrome://settings/aegisScripts#ai-write" target="_blank" rel="noopener"></a>
+        <a id="enhancement-link" hidden href="chrome://settings/aegisEnhancements" target="_blank" rel="noopener">网站增强与脚本</a>
         <a id="markdown-link" hidden href="chrome://aegis/markdown.html" target="_blank" rel="noopener">Markdown 阅读</a>
         <button id="automation-view-button" type="button" aria-selected="false"></button>
       </div>
+      </details>
 
       <section id="reading-view" class="card" hidden aria-labelledby="reading-title">
         <h2 id="reading-title">$i18n{readingLibrary}</h2>
-        <p class="help">$i18n{readingHelp}</p>
+        <div class="reading-actions">
+          <button id="reading-capture" class="primary" type="button">$i18n{readingCapture}</button>
+          <button id="reading-file" type="button" hidden></button>
+        </div>
+        <div id="reading-pdf">
+          <label for="reading-page">$i18n{readingPage}</label>
+          <input id="reading-page" type="number" min="1" max="10000" value="1">
+        </div>
         <button id="reading-refresh" type="button">$i18n{readingRefresh}</button>
         <div id="reading-tabs" class="research-sources"></div>
-        <p class="help">$i18n{readingSelection}</p>
+        <details id="reading-manage" open>
+          <summary id="reading-tools"></summary>
+          <button id="reading-new-tab" type="button"></button>
+          <p class="help">$i18n{readingHelp}</p>
+          <p class="help">$i18n{readingSelection}</p>
         <label for="reading-group">$i18n{readingGroup}</label>
         <input id="reading-group" maxlength="128">
         <div class="reading-actions">
@@ -48,14 +108,18 @@
           <button id="reading-split" type="button">$i18n{readingSplit}</button>
           <button id="reading-restore" type="button">$i18n{readingRestore}</button>
         </div>
-        <label for="reading-page">$i18n{readingPage}</label>
-        <input id="reading-page" type="number" min="1" max="10000" value="1">
-        <button id="reading-capture" type="button">$i18n{readingCapture}</button>
+        </details>
         <p id="reading-status" role="status" aria-live="polite"></p>
         <div id="reading-draft"></div>
+        <h3 id="reading-recent" hidden></h3>
+        <details id="reading-filter" open>
+          <summary id="reading-filter-title"></summary>
         <label for="reading-search">$i18n{readingSearch}</label>
         <input id="reading-search" type="search">
-        <label><input id="reading-archived" type="checkbox">$i18n{readingArchived}</label>
+        <label class="settings-row"><input id="reading-notes" type="checkbox" role="switch"><span id="reading-notes-label"></span></label>
+        <small id="reading-found" role="status"></small>
+        <label class="settings-row"><input id="reading-archived" type="checkbox" role="switch">$i18n{readingArchived}</label>
+        </details>
         <div id="reading-records"></div>
       </section>
 
@@ -77,13 +141,25 @@
         <div id="saved-research-list"></div>
       </section>
 
+      <section id="target-card" class="target-card">
+        <span id="target-label" class="eyebrow"></span>
+        <strong id="target-value"></strong>
+        <small id="invocation-context" hidden></small>
+      </section>
+
       <section id="task-view">
         <section class="composer" aria-labelledby="goal-label">
           <label id="goal-label" for="goal"></label>
-          <textarea id="goal" rows="5" maxlength="4096" autofocus></textarea>
+          <textarea id="goal" rows="3" maxlength="4096"></textarea>
           <p id="simple-help" class="help"></p>
-          <div id="quick-actions" class="scenario-grid" aria-label="$i18n{quickActionsLabel}"></div>
+          <a id="setup-action" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
           <button id="plan-button" class="primary primary-large" type="button"></button>
+          <button id="view-answer" type="button" hidden></button>
+          <div id="quick-actions" class="scenario-grid" aria-label="$i18n{quickActionsLabel}"></div>
+          <details id="more-presets">
+            <summary id="more-label"></summary>
+            <div id="other-actions" class="scenario-grid"></div>
+          </details>
         </section>
       </section>
 
@@ -98,7 +174,7 @@
           <textarea id="automation-goal" rows="4" maxlength="3000"></textarea>
           <div class="schedule-row">
             <label id="schedule-label" for="automation-schedule"></label>
-            <select id="automation-schedule"></select>
+            <select class="aegis-select" id="automation-schedule"></select>
           </div>
           <p id="schedule-help" class="help"></p>
           <p id="automation-target" class="help"></p>
@@ -110,6 +186,8 @@
             <h2 id="automations-title"></h2>
             <span id="automation-count" class="count-badge"></span>
           </div>
+          <select class="aegis-select" id="monitor-filter" aria-labelledby="automations-title" hidden></select>
+          <p id="monitor-match" class="help" role="status" hidden></p>
           <p id="empty-automations" class="empty"></p>
           <ul id="monitors" class="monitors"></ul>
         </section>
@@ -125,13 +203,13 @@
         <p class="help">$i18n{readingResearchWarning}</p>
         <section class="experiment-item">
           <h3>MINIM</h3><p id="reading-minim-description"></p>
-          <label><input id="reading-minim" type="checkbox">$i18n{readingMinimOption}</label>
+          <label class="settings-row"><input id="reading-minim" type="checkbox" role="switch">$i18n{readingMinimOption}</label>
           <p id="reading-minim-resource" role="status"></p>
           <a class="reading-experiment-link" href="chrome://aegis/?workspace=reading" target="_blank" rel="noopener"></a>
         </section>
         <section class="experiment-item">
           <h3>PhishLang</h3><p id="reading-phishlang-description"></p>
-          <label><input id="reading-phishlang" type="checkbox">$i18n{readingPhishlangOption}</label>
+          <label class="settings-row"><input id="reading-phishlang" type="checkbox" role="switch">$i18n{readingPhishlangOption}</label>
           <p id="reading-phishlang-resource" role="status"></p>
           <a class="reading-experiment-link" href="chrome://aegis/?workspace=reading" target="_blank" rel="noopener"></a>
         </section>
@@ -144,35 +222,42 @@
           <strong id="model-state"></strong>
         </summary>
         <div class="model-body">
-          <p id="model-hint" class="help"></p>
-          <div class="field-grid">
-            <label for="model-provider" id="provider-label"></label>
-            <select id="model-provider">
-              <option value="openai">$i18n{openaiCompatible}</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini</option>
-            </select>
-            <label for="model-base-url" id="base-url-label"></label>
-            <input id="model-base-url" type="url" maxlength="2048" spellcheck="false">
-            <label for="model-name" id="model-name-label"></label>
-            <input id="model-name" type="text" maxlength="256" spellcheck="false">
-            <label for="model-options" id="model-options-label" hidden></label>
-            <select id="model-options" hidden></select>
-            <label for="model-api-key" id="api-key-label"></label>
-            <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
-          </div>
-          <p id="model-key-state" class="help" role="status"></p>
-          <div class="model-actions">
-            <button id="detect-models-button" type="button"></button>
-            <button id="save-model-button" class="primary" type="button"></button>
-            <button id="cancel-model-button" type="button"></button>
+          <div id="default-connection">
+            <p id="model-hint" class="help"></p>
+            <div class="field-grid">
+              <label for="model-provider" id="provider-label"></label>
+              <select class="aegis-select" id="model-provider">
+                <option value="openai">$i18n{openaiCompatible}</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+              <label for="model-base-url" id="base-url-label"></label>
+              <input id="model-base-url" type="url" maxlength="2048" spellcheck="false">
+              <label for="model-api-key" id="api-key-label"></label>
+              <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
+            </div>
+            <p id="model-key-state" class="help" role="status"></p>
+            <div class="model-actions">
+              <button id="detect-models-button" type="button"></button>
+              <button id="cancel-scan" type="button" hidden></button>
+            </div>
+            <p id="model-feedback" class="help" role="status"></p>
+            <div class="field-grid">
+              <label for="model-options" id="model-options-label" hidden></label>
+              <select class="aegis-select" id="model-options" hidden></select>
+              <label for="model-name" id="model-name-label"></label>
+              <input id="model-name" type="text" maxlength="256" spellcheck="false">
+            </div>
+            <div class="model-actions connection-actions">
+              <button id="cancel-model-button" type="button"></button>
+              <button id="save-model-button" class="primary" type="button"></button>
+            </div>
             <button id="clear-model-key-button" type="button"></button>
           </div>
-          <p id="model-feedback" class="help" role="status"></p>
           <h3 id="model-pool-title"></h3>
           <p id="model-pool-help" class="help"></p>
           <div class="field-grid">            <label for="model-routing-mode" id="model-routing-mode-label"></label>
-            <select id="model-routing-mode">
+            <select class="aegis-select" id="model-routing-mode">
               <option value="0">$i18n{modelRoutingFixed}</option>
               <option value="1">$i18n{modelRoutingBalanced}</option>
               <option value="2">$i18n{modelRoutingQuality}</option>
@@ -187,7 +272,7 @@
             <p id="model-pool-save-help" class="help"></p>
             <div class="field-grid" id="model-pool-editor">
               <label for="pool-provider" id="pool-provider-label"></label>
-              <select id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+              <select class="aegis-select" id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
               <label for="pool-base-url" id="pool-base-label"></label><input id="pool-base-url" type="url" maxlength="2048">
               <label for="pool-name" id="pool-name-label"></label><input id="pool-name" maxlength="256">
 
@@ -202,19 +287,19 @@
             <label for="model-profile-default">$i18n{defaultProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-default" type="hidden">
-              <select id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-default-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-profile-basic">$i18n{basicProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-basic" type="hidden">
-              <select id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-basic-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-profile-strong">$i18n{strongProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-strong" type="hidden">
-              <select id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-strong-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-input-price">$i18n{inputTokenPrice}</label>
@@ -225,11 +310,11 @@
             <input id="model-output-price" type="number" min="0">
           </div>
           <div class="model-capabilities">
-            <label><input id="model-supports-tools" type="checkbox" checked>
+            <label class="settings-row"><input id="model-supports-tools" type="checkbox" role="switch" checked>
               <span id="model-supports-tools-label"></span></label>
-            <label><input id="model-supports-long-context" type="checkbox" checked>
+            <label class="settings-row"><input id="model-supports-long-context" type="checkbox" role="switch" checked>
               <span id="model-supports-long-context-label"></span></label>
-            <label><input id="model-supports-strong-reasoning" type="checkbox" checked>
+            <label class="settings-row"><input id="model-supports-strong-reasoning" type="checkbox" role="switch" checked>
               <span id="model-supports-strong-reasoning-label"></span></label>
           </div>
             <p id="pool-field-help" class="help"></p>
@@ -246,8 +331,8 @@
         </summary>
         <div class="model-body">
           <p id="typesafe-disclosure" class="help"></p>
-          <label class="toggle-row" for="typesafe-enabled">
-            <input id="typesafe-enabled" type="checkbox">
+          <label class="settings-row" for="typesafe-enabled">
+            <input id="typesafe-enabled" type="checkbox" role="switch">
             <span id="typesafe-enabled-label"></span>
           </label>
           <div class="field-grid">
@@ -262,12 +347,6 @@
           <p id="typesafe-feedback" class="help" role="status"></p>
         </div>
       </details>
-
-      <section id="target-card" class="target-card">
-        <span id="target-label" class="eyebrow"></span>
-        <strong id="target-value"></strong>
-        <small id="invocation-context" hidden></small>
-      </section>
 
       <p id="error" class="error" role="alert" hidden></p>
       <details id="download-evidence-card" class="card" hidden>
@@ -293,7 +372,7 @@
             <code id="technical-error"></code>
           </div>
         </details>
-        <button id="start-button" type="button" hidden disabled></button>
+        <button id="start-button" class="primary" type="button" hidden disabled></button>
       </section>
 
       <details id="routing-observations-details" class="card" hidden>
@@ -308,7 +387,7 @@
       </details>
 
       <section id="result-card" class="card result-card" hidden>
-        <h2 id="result-title"></h2>
+        <h2 id="result-title" tabindex="-1"></h2>
         <p id="result-partial-note" class="help" hidden></p>
         <p id="result-summary"></p>
         <p id="result-source-help" class="help" hidden></p>

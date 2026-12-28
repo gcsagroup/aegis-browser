@@ -1,0 +1,41 @@
+From a4ae211022b2cf7350ac361e0d2b7c1f0da11082 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:27:33 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc     | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 7406b4397d9d28b9a28f0172b0cf15e56cfb35a6..e95b960b7a7ba2b981c760527232ab667904b118 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -3073,6 +3073,22 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (text.empty()) {
+       AddLabel(parent, Copy(u"暂无日志", u"No log entries", u"目前沒有日誌"));
+     } else {
++      // 快照已按行校验时间并过滤敏感值。数量、大小与时间只从即将分享的同一份正文读取。
++      const auto count = std::count(text.begin(), text.end(), '\n') + 1;
++      const auto last = text.rfind('\n');
++      const auto first_time = base::UTF8ToUTF16(text.substr(0, 19));
++      const auto last_time = base::UTF8ToUTF16(
++          text.substr(last == std::string::npos ? 0 : last + 1, 19));
++      AddLabel(parent, base::NumberToString16(count) +
++          Copy(u" 条记录 · 压缩前 ", u" entries · before compression ",
++               u" 筆記錄 · 壓縮前 ") + base::NumberToString16(text.size()) +
++          Copy(u" 字节", u" bytes", u" 位元組"));
++      AddLabel(parent, first_time == last_time ? first_time :
++                       first_time + u" – " + last_time);
++      AddLabel(parent, Copy(
++          u"已过滤敏感字段，目标地址仍可能可见。请检查下方内容。",
++          u"Sensitive fields are filtered. Destinations may still be visible. Review the text below.",
++          u"已過濾敏感欄位，目標位址仍可能可見。請檢查下方內容。"));
+       AddLabel(parent, base::UTF8ToUTF16(text))->SetSelectable(true);
+       if (!log_share_confirmation_) {
+ #if BUILDFLAG(IS_WIN)

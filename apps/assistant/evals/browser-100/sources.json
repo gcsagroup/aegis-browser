@@ -1,0 +1,386 @@
+{
+  "schema": "aegis.browser100.sources.v1",
+  "sources": [
+    {
+      "id": "google",
+      "title": "Google：Gemini in Chrome 官方使用场景",
+      "url": "https://support.google.com/gemini/answer/16283624?hl=en",
+      "kind": "official_scenarios"
+    },
+    {
+      "id": "wv",
+      "title": "WebVoyager 作者题库（固定数据 revision）",
+      "url": "https://github.com/MinorJerry/WebVoyager/blob/091544539eba485dbd74ef3742011ddeede37336/data/WebVoyager_data.jsonl",
+      "kind": "author_benchmark"
+    },
+    {
+      "id": "wa",
+      "title": "WebArena：初态、终态及受控任务设计参考",
+      "url": "https://github.com/web-arena-x/webarena",
+      "kind": "author_benchmark_scenarios"
+    },
+    {
+      "id": "aa",
+      "title": "Android Authority：公开 Gemini in Chrome 体验",
+      "url": "https://www.androidauthority.com/gemini-in-chrome-sidebar-test-3636732/",
+      "kind": "published_firsthand_review"
+    },
+    {
+      "id": "tg",
+      "title": "Tom’s Guide：公开双浏览器对比",
+      "url": "https://www.tomsguide.com/ai/i-just-tested-chatgpt-atlas-vs-chrome-with-gemini-3-0-and-theres-a-clear-winner",
+      "kind": "published_firsthand_review"
+    },
+    {
+      "id": "note",
+      "title": "鈴木啓一：公开 Gemini in Chrome 用户帖",
+      "url": "https://note.com/s_keiichi/n/ncd31084dbb5e",
+      "kind": "published_firsthand_user_post"
+    },
+    {
+      "id": "py",
+      "title": "Python 官方：数据结构",
+      "url": "https://docs.python.org/3/tutorial/datastructures.html",
+      "kind": "answer_material"
+    },
+    {
+      "id": "images",
+      "title": "W3C：图片替代文字",
+      "url": "https://www.w3.org/WAI/tutorials/images/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "wcag",
+      "title": "W3C：WCAG 2.2",
+      "url": "https://www.w3.org/TR/WCAG22/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "rfc",
+      "title": "RFC 9110",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "kind": "answer_material"
+    },
+    {
+      "id": "rfc11",
+      "title": "RFC 9112",
+      "url": "https://www.rfc-editor.org/rfc/rfc9112.html",
+      "kind": "answer_material"
+    },
+    {
+      "id": "oldrfc",
+      "title": "RFC 7231",
+      "url": "https://www.rfc-editor.org/rfc/rfc7231.html",
+      "kind": "answer_material"
+    },
+    {
+      "id": "react",
+      "title": "React：useEffect",
+      "url": "https://react.dev/reference/react/useEffect",
+      "kind": "answer_material"
+    },
+    {
+      "id": "react-no",
+      "title": "React：You Might Not Need an Effect",
+      "url": "https://react.dev/learn/you-might-not-need-an-effect",
+      "kind": "answer_material"
+    },
+    {
+      "id": "steam",
+      "title": "Steam 官方退款规则",
+      "url": "https://store.steampowered.com/steam_refunds/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "nhs",
+      "title": "NHS：19–64 岁成人活动指南",
+      "url": "https://www.nhs.uk/live-well/exercise/physical-activity-guidelines-for-adults-aged-19-to-64/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "who",
+      "title": "WHO：身体活动",
+      "url": "https://www.who.int/news-room/fact-sheets/detail/physical-activity",
+      "kind": "answer_material"
+    },
+    {
+      "id": "nasa",
+      "title": "NASA：行星尺寸与位置",
+      "url": "https://science.nasa.gov/solar-system/planets/planet-sizes-and-locations-in-our-solar-system/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "eclipse",
+      "title": "NASA：日食",
+      "url": "https://science.nasa.gov/eclipses/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "food",
+      "title": "FoodSafety.gov：冷藏冷冻存储表",
+      "url": "https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts",
+      "kind": "answer_material"
+    },
+    {
+      "id": "temp",
+      "title": "FoodSafety.gov：安全内部温度表",
+      "url": "https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures",
+      "kind": "answer_material"
+    },
+    {
+      "id": "offside",
+      "title": "IFAB：越位规则（运行时记录赛季）",
+      "url": "https://www.theifab.com/laws/latest/offside/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "handball",
+      "title": "IFAB：犯规及不正当行为",
+      "url": "https://www.theifab.com/laws/latest/fouls-and-misconduct/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "icloud",
+      "title": "Apple：iCloud+ 套餐",
+      "url": "https://support.apple.com/en-us/108047",
+      "kind": "answer_material"
+    },
+    {
+      "id": "gone",
+      "title": "Google One：套餐",
+      "url": "https://one.google.com/about/plans",
+      "kind": "answer_material"
+    },
+    {
+      "id": "switch",
+      "title": "Nintendo：Switch 系统迁移",
+      "url": "https://en-americas-support.nintendo.com/app/answers/detail/a_id/68432/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "stardew",
+      "title": "Stardew Valley 商店页",
+      "url": "https://store.steampowered.com/app/413150/Stardew_Valley/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "mc",
+      "title": "Minecraft：Java / Bedrock",
+      "url": "https://www.minecraft.net/en-us/article/java-or-bedrock-edition",
+      "kind": "answer_material"
+    },
+    {
+      "id": "jr",
+      "title": "JR Pass：资格和购买条件",
+      "url": "https://japanrailpass.net/en/about_jrp/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "tfl",
+      "title": "TfL：接触式支付和 Oyster",
+      "url": "https://tfl.gov.uk/fares/how-to-pay-and-where-to-buy-tickets-and-oyster",
+      "kind": "answer_material"
+    },
+    {
+      "id": "museum",
+      "title": "British Museum：参观",
+      "url": "https://www.britishmuseum.org/visit",
+      "kind": "answer_material"
+    },
+    {
+      "id": "louvre",
+      "title": "Louvre：开放时间和门票",
+      "url": "https://www.louvre.fr/en/visit/hours-admission",
+      "kind": "answer_material"
+    },
+    {
+      "id": "met",
+      "title": "The Met：参观",
+      "url": "https://www.metmuseum.org/plan-your-visit",
+      "kind": "answer_material"
+    },
+    {
+      "id": "moma",
+      "title": "MoMA：展览",
+      "url": "https://www.moma.org/calendar/exhibitions",
+      "kind": "answer_material"
+    },
+    {
+      "id": "nps",
+      "title": "NPS：感恩节历史",
+      "url": "https://www.nps.gov/articles/thanksgiving.htm",
+      "kind": "answer_material"
+    },
+    {
+      "id": "wiki-ai",
+      "title": "Wikipedia：AI 历史（社区百科，非原始史料）",
+      "url": "https://en.wikipedia.org/wiki/History_of_artificial_intelligence",
+      "kind": "community_answer_material"
+    },
+    {
+      "id": "climate",
+      "title": "NOAA：天气与气候",
+      "url": "https://oceanservice.noaa.gov/facts/weather_climate.html",
+      "kind": "answer_material"
+    },
+    {
+      "id": "owid",
+      "title": "Our World in Data：CO₂",
+      "url": "https://ourworldindata.org/co2-and-greenhouse-gas-emissions",
+      "kind": "research_publisher_material"
+    },
+    {
+      "id": "usgs",
+      "title": "USGS：震级与烈度",
+      "url": "https://www.usgs.gov/programs/earthquake-hazards/earthquake-magnitude-energy-release-and-shaking-intensity",
+      "kind": "answer_material"
+    },
+    {
+      "id": "fda",
+      "title": "FDA：食品过敏原",
+      "url": "https://www.fda.gov/food/food-labeling-nutrition/food-allergies-what-you-need-know",
+      "kind": "answer_material"
+    },
+    {
+      "id": "fdic",
+      "title": "FDIC：存款保险",
+      "url": "https://www.fdic.gov/resources/deposit-insurance/understanding-deposit-insurance/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "git",
+      "title": "Git 官方：git restore",
+      "url": "https://git-scm.com/docs/git-restore",
+      "kind": "answer_material"
+    },
+    {
+      "id": "fetch",
+      "title": "MDN：Using Fetch",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch",
+      "kind": "standards_documentation"
+    },
+    {
+      "id": "mdn429",
+      "title": "MDN：429",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429",
+      "kind": "standards_documentation"
+    },
+    {
+      "id": "books",
+      "title": "Books to Scrape：测试商店",
+      "url": "https://books.toscrape.com/",
+      "kind": "public_demo"
+    },
+    {
+      "id": "quotes",
+      "title": "Quotes to Scrape：测试站",
+      "url": "https://quotes.toscrape.com/",
+      "kind": "public_demo"
+    },
+    {
+      "id": "form",
+      "title": "Selenium 官方演示表单",
+      "url": "https://www.selenium.dev/selenium/web/web-form.html",
+      "kind": "public_demo"
+    },
+    {
+      "id": "todo",
+      "title": "Playwright TodoMVC 演示",
+      "url": "https://demo.playwright.dev/todomvc/",
+      "kind": "public_demo"
+    },
+    {
+      "id": "selenium",
+      "title": "Selenium 官方测试页面仓库",
+      "url": "https://github.com/SeleniumHQ/selenium/tree/trunk/common/src/web",
+      "kind": "official_test_pages"
+    },
+    {
+      "id": "nasa-news",
+      "title": "NASA：新闻",
+      "url": "https://www.nasa.gov/news/all-news/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "cctv",
+      "title": "央视体育",
+      "url": "https://sports.cctv.com/",
+      "kind": "publisher_material"
+    },
+    {
+      "id": "lol",
+      "title": "英雄联盟：版本公告",
+      "url": "https://www.leagueoflegends.com/zh-cn/news/tags/patch-notes/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "nintendo-news",
+      "title": "Nintendo：新闻",
+      "url": "https://www.nintendo.com/us/whatsnew/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "apple-news",
+      "title": "Apple：新闻",
+      "url": "https://www.apple.com/newsroom/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "openai-news",
+      "title": "OpenAI：官方新闻",
+      "url": "https://openai.com/news/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "bbc",
+      "title": "BBC 新闻",
+      "url": "https://www.bbc.com/news/",
+      "kind": "publisher_material"
+    },
+    {
+      "id": "espn",
+      "title": "ESPN",
+      "url": "https://www.espn.com/",
+      "kind": "publisher_material"
+    },
+    {
+      "id": "cambridge",
+      "title": "Cambridge Dictionary",
+      "url": "https://dictionary.cambridge.org/",
+      "kind": "dictionary_publisher"
+    },
+    {
+      "id": "allrecipes",
+      "title": "Allrecipes",
+      "url": "https://www.allrecipes.com/",
+      "kind": "publisher_material"
+    },
+    {
+      "id": "coursera",
+      "title": "Coursera",
+      "url": "https://www.coursera.org/",
+      "kind": "service_publisher"
+    },
+    {
+      "id": "wolfram",
+      "title": "Wolfram Alpha",
+      "url": "https://www.wolframalpha.com/",
+      "kind": "service_publisher"
+    },
+    {
+      "id": "apple",
+      "title": "Apple：MacBook Air",
+      "url": "https://www.apple.com/macbook-air/",
+      "kind": "answer_material"
+    },
+    {
+      "id": "github-skills",
+      "title": "GitHub Skills",
+      "url": "https://skills.github.com/",
+      "kind": "answer_material"
+    }
+  ],
+  "provenancePolicy": "Public reviews prove published wording, not original HTTP traces. WebVoyager tasks are author-generated/filtered, not real-user requests. Our authored/adapted cases are not official benchmark scores.",
+  "webvoyagerRevision": "091544539eba485dbd74ef3742011ddeede37336",
+  "webvoyagerDataSha256": "69b19fd86c23f1a500244a3724e039aa7ca6a1223d03e11eb10e308d4f11c488"
+}

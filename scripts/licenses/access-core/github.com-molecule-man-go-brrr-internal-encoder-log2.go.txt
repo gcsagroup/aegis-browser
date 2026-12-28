@@ -1,0 +1,5 @@
+// Ported from the FMA path of log2 in ARM Optimized Routines
+// (math/log2.c, math/log2_data.c):
+//
+//	Copyright (c) 2018-2025, Arm Limited.
+//	SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception

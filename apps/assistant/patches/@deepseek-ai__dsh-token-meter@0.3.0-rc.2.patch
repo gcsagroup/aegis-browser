@@ -1,0 +1,332 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -642,6 +642,7 @@
+ 	if (message === null) return {
+ 		seq,
+ 		heuristicTokens: 0,
++		requestCorrection: 0,
+ 		imageStructuralTokens: 0,
+ 		fileStructuralTokens: 0,
+ 		images: [],
+@@ -654,6 +655,7 @@
+ 	return {
+ 		seq,
+ 		heuristicTokens,
++		requestCorrection: requestMessageCorrection(message),
+ 		imageStructuralTokens: structural.imageTokens,
+ 		fileStructuralTokens: structural.fileTokens,
+ 		images,
+@@ -706,6 +708,33 @@
+ 	nodes.splice(plan.target.startIdx, plan.target.endIdx - plan.target.startIdx + 1, plan.node);
+ }
+ //#endregion
++/** Request-pressure estimates only. The durable shadow-price protocol and
++ * pure projections intentionally retain their original chars/4 units.
++ * UTF-8 bytes/4 is an approximation, not a provider tokenizer.
++ * References: openai/codex utils/string/src/truncate.rs; NVlabs/SoL-Pi.
++ */
++const requestEncoder = new TextEncoder();
++function requestTextCorrection(text) {
++  return Math.ceil(requestEncoder.encode(text).byteLength / 4) - Math.ceil(text.length / 4);
++}
++function requestContentCorrection(blocks) {
++  let correction = 0;
++  for (const block of blocks) {
++    if (block.type === 'text' || block.type === 'reasoning') correction += requestTextCorrection(block.text);
++    else if (block.type === 'tool-call') correction += requestTextCorrection(block.name) + requestTextCorrection(block.arguments);
++  }
++  return correction;
++}
++function requestMessageCorrection(message) {
++  if (message.role !== 'system') return requestContentCorrection(message.content);
++  const text = message.content.map(block => block.type === 'text' ? block.text : JSON.stringify(block)).join('');
++  return requestTextCorrection(text);
++}
++function estimateRequestContent(blocks) { return estimateContent(blocks) + requestContentCorrection(blocks); }
++function estimateRequestMessage(message) { return estimateMessage(message) + requestMessageCorrection(message); }
++function estimateRequestToolsTokens(header) {
++  return estimateToolsTokens(header) + (header?.tools?.length ? requestTextCorrection(JSON.stringify(header.tools)) : 0);
++}
+ //#region lib/types/route-pricing.js
+ /**
+ * Request-projected surface pricing: replaces attachment-block heuristics with
+@@ -729,10 +758,10 @@
+ 		let surfaceTokens = 0;
+ 		return {
+ 			nodes: nodes.map((node) => {
+-				surfaceTokens += node.heuristicTokens;
++				surfaceTokens += node.heuristicTokens + node.requestCorrection;
+ 				return {
+ 					seq: node.seq,
+-					tokens: node.heuristicTokens,
++					tokens: node.heuristicTokens + node.requestCorrection,
+ 					heuristicTokens: node.heuristicTokens
+ 				};
+ 			}),
+@@ -745,10 +774,10 @@
+ 	let surfaceTokens = 0;
+ 	return {
+ 		nodes: nodes.map((node) => {
+-			let tokens = node.heuristicTokens;
++			let tokens = node.heuristicTokens + node.requestCorrection;
+ 			if (fileText !== void 0 && node.files.length > 0) {
+ 				tokens -= node.fileStructuralTokens;
+-				for (const file of node.files) tokens += estimateContent([{
++				for (const file of node.files) tokens += estimateRequestContent([{
+ 					type: "text",
+ 					text: fileText(file)
+ 				}]);
+@@ -758,7 +787,7 @@
+ 				for (let occurrence = 0; occurrence < node.images.length; occurrence += 1) {
+ 					const price = prices[cursor];
+ 					cursor += 1;
+-					tokens += price.visualTokens + estimateContent([{
++					tokens += price.visualTokens + estimateRequestContent([{
+ 						type: "text",
+ 						text: price.text
+ 					}]);
+@@ -858,8 +887,8 @@
+ 		let baseline;
+ 		let surfaceDeltaTokens;
+ 		if (anchor !== null && optionalHeaderEquals(this._cachedHeader(state, anchor.headerSeq), header)) {
+-			const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens + anchor.assistantTokens;
+-			const estimatedAnchorTokens = estimateToolsTokens(header) + anchorSurfaceTokens;
++			const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens + anchor.assistantTokens + state.anchorAssistantCorrection;
++			const estimatedAnchorTokens = estimateRequestToolsTokens(header) + anchorSurfaceTokens;
+ 			const usage = anchor.usage;
+ 			baseline = usage !== null && usageTokens(usage) >= estimatedAnchorTokens ? {
+ 				kind: "usage",
+@@ -879,7 +908,7 @@
+ 		} else {
+ 			baseline = {
+ 				kind: "estimated",
+-				tokens: estimateToolsTokens(header) + surface.surfaceTokens
++				tokens: estimateRequestToolsTokens(header) + surface.surfaceTokens
+ 			};
+ 			surfaceDeltaTokens = 0;
+ 		}
+@@ -912,6 +941,8 @@
+ 	estimateMessage(message) {
+ 		return estimateMessage(message);
+ 	}
++	/** UTF-8/4 request-pressure estimate; not durable shadow units or exact usage. */
++	estimateRequestMessage(message) { return estimateRequestMessage(message); }
+ 	/** Resolve one of the two header payloads retained by the rebuildable price cache. */
+ 	_cachedHeader(state, seq) {
+ 		if (seq === null) return void 0;
+@@ -928,6 +959,7 @@
+ 				header: void 0,
+ 				anchorHeader: void 0,
+ 				anchorNodes: [],
++				anchorAssistantCorrection: 0,
+ 				pendingMeasurement: measurementProjectionDefinition.init()
+ 			};
+ 			this.states.set(session, state);
+@@ -978,6 +1010,11 @@
+ 		if (event.type === "assistant/message") {
+ 			state.anchorNodes = [...state.surface];
+ 			state.anchorHeader = state.header;
++			// Match advanceMeasurement's raw-output anchor, not a listener-modified message.
++			const message = deriveEventMessage(event);
++			state.anchorAssistantCorrection = event.data.usage !== void 0 && state.header !== void 0
++				? requestContentCorrection(assembleAssistantStream(event.data.stream).blocks())
++				: message === null ? 0 : requestMessageCorrection(message);
+ 		}
+ 		if (plan !== void 0) commitSurfaceTokens(state.surface, plan);
+ 	}
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -62,6 +62,8 @@
+      * @returns content and role-framing tokens under the fixed service heuristic.
+      */
+     estimateMessage(message: Message): number;
++    /** UTF-8/4 request-pressure estimate. Not exact usage or durable shadow units. */
++    estimateRequestMessage(message: Message): number;
+     /** Resolve one of the two header payloads retained by the rebuildable price cache. */
+     private _cachedHeader;
+     /** Catch rebuildable prices up to the current durable tail. */
+diff --git a/lib/types/index.js b/lib/types/index.js
+--- a/lib/types/index.js
++++ b/lib/types/index.js
+@@ -1,8 +1,10 @@
++import {estimateRequestMessage,estimateRequestToolsTokens,requestContentCorrection,requestMessageCorrection} from './request-estimate.js';
+ /**
+  * Single replay-aware token-meter service for request and surface pressure.
+  *
+  * @module @deepseek-ai/dsh-token-meter
+  */
++import { assembleAssistantStream } from '@deepseek-ai/dsh-llm';
+ import { Service } from '@deepseek-ai/cordis';
+ import z from '@deepseek-ai/schemastery';
+ import { deepFreeze } from '@deepseek-ai/dsh-util-values';
+@@ -108,8 +110,8 @@
+             // under the same pricing as the current surface and the signed delta
+             // compares like with like.
+             const anchorSurfaceTokens = priceSurface(state.anchorNodes, pricing, fileText).surfaceTokens
+-                + anchor.assistantTokens;
+-            const estimatedAnchorTokens = estimateToolsTokens(header) + anchorSurfaceTokens;
++                + anchor.assistantTokens + state.anchorAssistantCorrection;
++            const estimatedAnchorTokens = estimateRequestToolsTokens(header) + anchorSurfaceTokens;
+             const usage = anchor.usage;
+             // Signed heuristic deltas remain conservative only from an anchor
+             // that is at least as large as the matching full heuristic price.
+@@ -125,7 +127,7 @@
+         else {
+             baseline = {
+                 kind: 'estimated',
+-                tokens: estimateToolsTokens(header) + surface.surfaceTokens,
++                tokens: estimateRequestToolsTokens(header) + surface.surfaceTokens,
+             };
+             surfaceDeltaTokens = 0;
+         }
+@@ -159,6 +161,8 @@
+     estimateMessage(message) {
+         return estimateMessage(message);
+     }
++    /** UTF-8/4 request-pressure estimate; not durable shadow units or exact usage. */
++    estimateRequestMessage(message) { return estimateRequestMessage(message); }
+     /** Resolve one of the two header payloads retained by the rebuildable price cache. */
+     _cachedHeader(state, seq) {
+         if (seq === null)
+@@ -177,6 +181,7 @@
+                 header: undefined,
+                 anchorHeader: undefined,
+                 anchorNodes: [],
++                anchorAssistantCorrection: 0,
+                 pendingMeasurement: measurementProjectionDefinition.init(),
+             };
+             this.states.set(session, state);
+@@ -231,6 +236,11 @@
+         if (event.type === 'assistant/message') {
+             state.anchorNodes = [...state.surface];
+             state.anchorHeader = state.header;
++            // Keep the raw-output anchor identical to advanceMeasurement.
++            const message = deriveEventMessage(event);
++            state.anchorAssistantCorrection = event.data.usage !== undefined && state.header !== undefined
++                ? requestContentCorrection(assembleAssistantStream(event.data.stream).blocks())
++                : message === null ? 0 : requestMessageCorrection(message);
+         }
+         if (plan !== undefined)
+             commitSurfaceTokens(state.surface, plan);
+diff --git a/lib/types/request-estimate.js b/lib/types/request-estimate.js
+new file mode 100644
+--- /dev/null
++++ b/lib/types/request-estimate.js
+@@ -0,0 +1,30 @@
++import {estimateContent, estimateMessage, estimateToolsTokens} from './estimate.js';
++/** Request-pressure estimates only. The durable shadow-price protocol and
++ * pure projections intentionally retain their original chars/4 units.
++ * UTF-8 bytes/4 is an approximation, not a provider tokenizer.
++ * References: openai/codex utils/string/src/truncate.rs; NVlabs/SoL-Pi.
++ */
++const requestEncoder = new TextEncoder();
++function requestTextCorrection(text) {
++  return Math.ceil(requestEncoder.encode(text).byteLength / 4) - Math.ceil(text.length / 4);
++}
++function requestContentCorrection(blocks) {
++  let correction = 0;
++  for (const block of blocks) {
++    if (block.type === 'text' || block.type === 'reasoning') correction += requestTextCorrection(block.text);
++    else if (block.type === 'tool-call') correction += requestTextCorrection(block.name) + requestTextCorrection(block.arguments);
++  }
++  return correction;
++}
++function requestMessageCorrection(message) {
++  if (message.role !== 'system') return requestContentCorrection(message.content);
++  const text = message.content.map(block => block.type === 'text' ? block.text : JSON.stringify(block)).join('');
++  return requestTextCorrection(text);
++}
++function estimateRequestContent(blocks) { return estimateContent(blocks) + requestContentCorrection(blocks); }
++function estimateRequestMessage(message) { return estimateMessage(message) + requestMessageCorrection(message); }
++function estimateRequestToolsTokens(header) {
++  return estimateToolsTokens(header) + (header?.tools?.length ? requestTextCorrection(JSON.stringify(header.tools)) : 0);
++}
++
++export {requestContentCorrection,requestMessageCorrection,estimateRequestContent,estimateRequestMessage,estimateRequestToolsTokens};
+diff --git a/lib/types/route-pricing.js b/lib/types/route-pricing.js
+--- a/lib/types/route-pricing.js
++++ b/lib/types/route-pricing.js
+@@ -4,7 +4,7 @@
+  *
+  * @module @deepseek-ai/dsh-token-meter/route-pricing
+  */
+-import { estimateContent } from "./estimate.js";
++import {estimateRequestContent} from './request-estimate.js';
+ /**
+  * Price one ordered surface under its model-request attachment projection.
+  * @param nodes - the fold's current or snapshotted surface, in model-visible order.
+@@ -20,8 +20,8 @@
+     if ((pricing === undefined || images.length === 0) && !hasFiles) {
+         let surfaceTokens = 0;
+         const publicNodes = nodes.map((node) => {
+-            surfaceTokens += node.heuristicTokens;
+-            return { seq: node.seq, tokens: node.heuristicTokens, heuristicTokens: node.heuristicTokens };
++            surfaceTokens += node.heuristicTokens + node.requestCorrection;
++            return { seq: node.seq, tokens: node.heuristicTokens + node.requestCorrection, heuristicTokens: node.heuristicTokens };
+         });
+         return { nodes: publicNodes, surfaceTokens };
+     }
+@@ -32,11 +32,11 @@
+     let cursor = 0;
+     let surfaceTokens = 0;
+     const publicNodes = nodes.map((node) => {
+-        let tokens = node.heuristicTokens;
++        let tokens = node.heuristicTokens + node.requestCorrection;
+         if (fileText !== undefined && node.files.length > 0) {
+             tokens -= node.fileStructuralTokens;
+             for (const file of node.files) {
+-                tokens += estimateContent([{ type: 'text', text: fileText(file) }]);
++                tokens += estimateRequestContent([{ type: 'text', text: fileText(file) }]);
+             }
+         }
+         if (pricing !== undefined && node.images.length > 0) {
+@@ -45,7 +45,7 @@
+                 // oxlint-disable-next-line typescript/no-non-null-assertion -- length equality is asserted above
+                 const price = prices[cursor];
+                 cursor += 1;
+-                tokens += price.visualTokens + estimateContent([{ type: 'text', text: price.text }]);
++                tokens += price.visualTokens + estimateRequestContent([{ type: 'text', text: price.text }]);
+             }
+         }
+         surfaceTokens += tokens;
+diff --git a/lib/types/surface-fold.d.ts b/lib/types/surface-fold.d.ts
+--- a/lib/types/surface-fold.d.ts
++++ b/lib/types/surface-fold.d.ts
+@@ -24,6 +24,8 @@
+     readonly seq: SessionSeq;
+     /** Fixed-heuristic price of the node's exact message. */
+     readonly heuristicTokens: number;
++    /** Ephemeral correction for request pressure, never persisted in a projection. */
++    readonly requestCorrection: number;
+     /** Structural JSON price replaced when the routed request projects images. */
+     readonly imageStructuralTokens: number;
+     /** Structural JSON price replaced when request assembly projects files to text. */
+diff --git a/lib/types/surface-fold.js b/lib/types/surface-fold.js
+--- a/lib/types/surface-fold.js
++++ b/lib/types/surface-fold.js
+@@ -13,6 +13,7 @@
+  *
+  * @module @deepseek-ai/dsh-token-meter/surface-fold
+  */
++import {requestMessageCorrection} from './request-estimate.js';
+ import { deriveEventMessage } from '@deepseek-ai/dsh-session';
+ import { estimateMessage, estimateStructuralBlock } from "./estimate.js";
+ /** Collect projected attachment occurrences and their structural prices. */
+@@ -37,6 +38,7 @@
+         return {
+             seq,
+             heuristicTokens: 0,
++            requestCorrection: 0,
+             imageStructuralTokens: 0,
+             fileStructuralTokens: 0,
+             images: [],
+@@ -50,6 +52,7 @@
+     return {
+         seq,
+         heuristicTokens,
++        requestCorrection: requestMessageCorrection(message),
+         imageStructuralTokens: structural.imageTokens,
+         fileStructuralTokens: structural.fileTokens,
+         images,

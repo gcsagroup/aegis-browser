@@ -1,0 +1,181 @@
+From 228681bfd66f6ac0e94a8c92f85774af2af90b85 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 06:16:36 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E6=96=87=E6=A1=A3=E5=8A=A0?=
+ =?UTF-8?q?=E8=BD=BD=E4=B8=8E=E6=8B=96=E5=85=A5=E3=80=81=E5=8C=BA=E5=88=86?=
+ =?UTF-8?q?=E7=A3=81=E5=8A=9B=E6=9C=8D=E5=8A=A1=E6=96=AD=E7=BA=BF=EF=BC=8C?=
+ =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20494?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_torrent_client.cc  |  5 ++--
+ .../aegis/enhancements_shared/viewer.js       | 12 ++++++++
+ chrome/browser/resources/aegis/markdown.js    | 30 +++++++++++++++----
+ .../ui/webui/help/aegis_github_update.h       |  6 ++--
+ .../aegis_downloads/aegis_download_panel.ts   |  4 +++
+ 5 files changed, 46 insertions(+), 11 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_torrent_client.cc b/chrome/browser/aegis/aegis_torrent_client.cc
+index 88f0678762f8ca602b0e4bf171995e34d645018b..66be4b3b468d42b1076c09b8dfedd60c061c902b 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.cc
++++ b/chrome/browser/aegis/aegis_torrent_client.cc
+@@ -184,10 +184,11 @@ void AegisTorrentClient::ValidateTorrent(
+     std::move(callback).Run(std::move(preview));
+     return;
+   }
++  // 沙箱服务启动失败或断开时，让界面区分服务不可用和文件格式错误。
+   GetRemote()->ValidateTorrent(
+       std::move(torrent_data),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+-          std::move(callback), mojom::TorrentPreview::New()));
++          std::move(callback), mojom::TorrentPreviewPtr()));
+ }
+ 
+ void AegisTorrentClient::ValidateMagnet(
+@@ -202,7 +203,7 @@ void AegisTorrentClient::ValidateMagnet(
+   GetRemote()->ValidateMagnet(
+       std::move(magnet_uri),
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+-          std::move(callback), mojom::TorrentPreview::New()));
++          std::move(callback), mojom::TorrentPreviewPtr()));
+ }
+ 
+ void AegisTorrentClient::StartTorrent(
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.js b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+index 448e3b00c4ac49aa7ad3333309448ded0521a538..934c46a08ef2bbb5436d1a82efd4c09c10495a0c 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+@@ -333,6 +333,18 @@
+     } else if (["outline-toggle", "source-toggle", "copy-source", "remote-images"].includes(value)) $(value).click();
+   }
+   if (narrow.matches) $("outline-toggle").click();
++  // 正文位于独立子框架，文件拖放不会冒泡到外层工具栏。
++  if (parent !== window && location.protocol === "chrome-untrusted:") {
++    document.addEventListener("dragover", event => {
++      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
++    });
++    document.addEventListener("drop", event => {
++      const file = event.dataTransfer?.files[0];
++      if (!file) return;
++      event.preventDefault();
++      send("dropped-file", file);
++    });
++  }
+   window.addEventListener("message", (event) => {
+     if (event.source !== parent || event.origin !== "chrome://aegis") return;
+     if (event.data?.type === "load") load(event.data.value);
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index 09ba2f1f42004166a23115a601252b45f58a9016..725c5a544c325cb7f63cd58ddd40e7cd78946e50 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -26,7 +26,8 @@ let current = null,
+   ready = false,
+   images = [],
+   local = false,
+-  generation = 0;
++  generation = 0,
++  openRequest = 0;
+ const notify = (t) => {
+   $("notice").textContent = t;
+ };
+@@ -90,7 +91,20 @@ async function file(f) {
+   if (!f || !/\.(md|markdown)$/i.test(f.name))
+     throw Error(uiText("请选择 .md 或 .markdown 文件。"));
+   if (f.size > maximumBytes) throw Error(uiText("文档超过 16 MiB，请查看原文件。"));
+-  const text = new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer());
++  // 读取较大的文件时仍可再拖入一份。迟到的内容和错误都不能覆盖后一次选择。
++  const requestId = ++openRequest;
++  let bytes;
++  try {
++    bytes = await f.arrayBuffer();
++  } catch (error) {
++    if (requestId === openRequest) throw error;
++    return;
++  }
++  if (requestId !== openRequest) return;
++  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
++  // 手选和拖入的文件只在本页读取。替换原记录的标记，避免刷新时
++  // 恢复上一份自动预览、阅读库条目或来源标签。地址中不写入文件名。
++  history.replaceState(null, "", "#file");
+   load({ text, title: f.name, baseURL: "", resources: {} }, true);
+ }
+ window.addEventListener("message", (event) => {
+@@ -104,6 +118,8 @@ window.addEventListener("message", (event) => {
+     ready = true;
+     send("configure", {embedded: true, locale: loadTimeData.getString("aegisLocale"), preferences: state.readingPreferences});
+     if (current) send("load", current);
++  } else if (type === "dropped-file" && value instanceof File) {
++    file(value).catch(error => notify(error.message));
+   } else if (type === "copy" && typeof value === "string" && value.length <= maximumBytes &&
+              new TextEncoder().encode(value).length <= maximumBytes)
+     navigator.clipboard.writeText(value).then(
+@@ -207,7 +223,9 @@ action("refresh", refresh);
+ action("read-page", async () => {
+   const t = state.tabs.find((t) => t.id === $("tabs").value);
+   if (!t) throw Error(uiText("请先打开在线 Markdown 原文页。"));
++  const requestId = ++openRequest;
+   const r = await request({ op: "read-markdown", tab: t.id, url: t.url, document: t.document });
++  if (requestId !== openRequest) return;
+   const payload = r.result?.result?.value;
+   if (payload?.tooLarge) throw Error(uiText("文档超过 16 MiB，请查看原文件。"));
+   if (!payload?.text) throw Error(uiText("页面没有可读取的文本。"));
+@@ -295,21 +313,21 @@ try {
+   for (const [key, value] of Object.entries(prefs)) if ($("reading-" + key)) $("reading-" + key).value = String(value);
+   if (ready) send("configure", {embedded: true, locale: loadTimeData.getString("aegisLocale"), preferences: prefs});
+   const pending = await request({ op: "take-markdown" });
+-  if (typeof pending.text === "string") load(pending, !!pending.local);
+-  else {
++  if (!openRequest && typeof pending.text === "string") load(pending, !!pending.local);
++  else if (!openRequest) {
+     const params = new URLSearchParams(location.hash.slice(1));
+     const recordID = params.get("record");
+     if (recordID) {
+       const library = await request({op: "library-list"});
+       const record = library.records?.find(item => item.id === recordID);
+       if (!record?.text) throw Error(uiText("已保存的文档不可用。"));
+-      load({text: record.text, title: record.title, baseURL: /^https?:/.test(record.url || "") ? record.url : "", resources: {}}, !/^https?:/.test(record.url || ""));
++      if (!openRequest) load({text: record.text, title: record.title, baseURL: /^https?:/.test(record.url || "") ? record.url : "", resources: {}}, !/^https?:/.test(record.url || ""));
+     }
+     const t = state.tabs.find(tab => tab.id === params.get("tab"));
+     // 从右键菜单打开时只读取点击时的文档，兼容旧入口仅传标签编号。
+     if (params.has("document") && t?.document !== params.get("document"))
+       throw Error(uiText("原文页已关闭或已跳转，请重新选择文档。"));
+-    if (t) { $("tabs").value = t.id; $("read-page").click(); }
++    if (!openRequest && t) { $("tabs").value = t.id; $("read-page").click(); }
+   }
+ } catch (e) {
+   notify(e.message);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 04b631919ce83bfc744192da41cd91a7fc4098b4..907694d970f5c20b4a938dafbb78a83d25e46e18 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.491";
+-inline constexpr unsigned kMacInstallSerial = 491;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (491)";
++inline constexpr char kProductVersion[] = "12.0.0.494";
++inline constexpr unsigned kMacInstallSerial = 494;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (494)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 036da63d7d44ced289aa4eb40913eaa956206e0a..8f022aadc68232893a7c17c851ff4098c4c8ea47 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -266,6 +266,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     this.errorDetails_ = String(error).replace(/^Error:\s*/, '');
+     // 解析器返回固定诊断。普通提示按界面语言展示，技术详情保留原文。
+     const reasons = new Map<string, [string, string, string]>([
++      ['torrent service disconnected', [
++        '无法连接种子服务。请重试，若仍失败，请检查安装目录是否允许沙箱读取和执行程序。',
++        '無法連線至種子服務。請重試，若仍失敗，請檢查安裝目錄是否允許沙箱讀取和執行程式。',
++        'Cannot connect to the torrent service. Retry, then check that the sandbox can read and run files in the installation folder.']],
+       ['不是 RFC 5854 Metalink 文档', [
+         '请选择符合 RFC 5854 的 Metalink 文件。',
+         '請選擇符合 RFC 5854 的 Metalink 檔案。',

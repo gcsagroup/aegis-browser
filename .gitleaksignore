@@ -176,3 +176,156 @@ fa9cbfd205337086fe9b557b4e51dd40d68ba7b9:apps/ios/Tests/Fixtures/Localization/co
 # prototypes/access-metering/sm00_synthetic_manifest.json
 0c429600d7c4ae02eee86a964a0e16baa64b7ddd:prototypes/access-metering/sm00_synthetic_manifest.json:jfrog-identity-token:32
 6d1c58937b1adb4258fb01bb9a6d9bb962ad091d:prototypes/access-metering/sm00_synthetic_manifest.json:jfrog-identity-token:32
+# Original upstream history restored in November 2026; exact lines match reviewed non-secret fixtures.
+# Same reviewed line as 191e1d69; SHA-256 05e0b583ffab6148bb093af0ac8f537bffbaddf3582a72bab34393ebb6bd5cc9
+13d76df49b86db51c3305e7b68d2db206fc0630b:apps/ios/Tests/Fixtures/Localization/coverage.json:generic-api-key:1979
+# Same reviewed line as 9f041fec; SHA-256 aa8c76f21304c2a2431fdd2978429a2c0373bab17a899f8a158eda5b4ecaa028
+b3f12d0db2f0b39a0efea89f8bc7fd00ed85787b:apps/ios/Tests/Fixtures/Localization/coverage.json:generic-api-key:1979
+# Same reviewed line as 9f041fec; SHA-256 aa8c76f21304c2a2431fdd2978429a2c0373bab17a899f8a158eda5b4ecaa028
+5c03049ff894e62f23a1970c62e74c5e68e5b638:apps/ios/Tests/Fixtures/Localization/coverage.json:generic-api-key:1979
+# Same reviewed line as c4274de4; SHA-256 45331295f1c686b8a48381aeaa4bb98b92469cfc79a57b6f769ae5cf0dd9ef94
+def722d19ac021d22d5847a3b935201b5b8f6546:apps/ios/BrowserKit/Resources/security-rules.json:generic-api-key:1
+# Same reviewed line as e2afae65; SHA-256 5672531e512bd2e9291ff5346b80dfc92e6e2ff436f6f89d9d0e8b3505854db5
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/overlay/chrome/browser/aegis/agent/agent_observation_unittest.cc:generic-api-key:244
+# Same reviewed line as e2afae65; SHA-256 36cac271b7a1a3e133c6a1da7fab98a5d7fdab81243c530427ac391ef13f7f93
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/patches/0142-feat-task-scoped-observation-2-0-002.patch:generic-api-key:633
+# Same reviewed line as e2afae65; SHA-256 3320092386b4d5dae43453f9a28acacfc63195bb193109d19516d80fc9001b93
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/patches/archive/main-151/manifest.json:generic-api-key:28
+# Same reviewed line as e2afae65; SHA-256 36ac0dfa652dad053e6038b4d4a997d19bba9390fac861ce93f6bdb7f3484f7c
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/patches/archive/main-151/manifest.json:generic-api-key:58
+# Same reviewed line as e2afae65; SHA-256 65a33da422fc2fe8511913f7b45bb410017718c84737df5ecd40fcbdbe9a8e4b
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/patches/archive/main-151/manifest.json:generic-api-key:66
+# Same reviewed line as e2afae65; SHA-256 308c8818fbd43ad7c93444291857d40d4bedd426a1f55d99ad921de67f2da6dc
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/browser/patches/archive/main-151/manifest.json:generic-api-key:90
+# Same reviewed line as c4274de4; SHA-256 45331295f1c686b8a48381aeaa4bb98b92469cfc79a57b6f769ae5cf0dd9ef94
+7ff9f2969bd162f996aa2c1b58816386b35c1a6c:apps/ios/BrowserKit/Resources/security-rules.json:generic-api-key:1
+# Same reviewed line as 40c1757d; SHA-256 af513f48a141ecdb843b5bcc6867ca1812450ce0467fe1a69c4c7cb31ed3aae6
+099236dfbe976743c430a74957366ef1ca78ab86:apps/browser/patches-android/0052-feat-aegis-harden-fingerprint-protection.patch:generic-api-key:1414
+# Same reviewed line as 40c1757d; SHA-256 d76994229a822a80fc028fa6172830e46632c8d51dc3ad4b7ac7e0fa38d9fe5e
+099236dfbe976743c430a74957366ef1ca78ab86:apps/browser/patches-android/0052-feat-aegis-harden-fingerprint-protection.patch:generic-api-key:1432
+# Same reviewed line as 40c1757d; SHA-256 36cac271b7a1a3e133c6a1da7fab98a5d7fdab81243c530427ac391ef13f7f93
+099236dfbe976743c430a74957366ef1ca78ab86:apps/browser/patches-android/0142-feat-task-scoped-observation-2-0-002.patch:generic-api-key:633
+# Same reviewed line as e2afae65; SHA-256 71f1b3dfc7f4a054be29e4349e1fa9918c28faf20bfd908103a08fa8d4bb66ee
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:6
+# Same reviewed line as e2afae65; SHA-256 7136d293bf18bc464f833977c4b62cf879d4cba21ec131681bef3cdc06c751b1
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:832
+# Same reviewed line as e2afae65; SHA-256 7136d293bf18bc464f833977c4b62cf879d4cba21ec131681bef3cdc06c751b1
+12b6ae2320a9cd11e7d58d657411faa19f31aa29:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:14618
+# Same reviewed line as 6eefbf60; SHA-256 adb8747bc5cbaed6e6a6048245954618931c2a7d4151eeecf06ccc6c6791e946
+6d1c58937b1adb4258fb01bb9a6d9bb962ad091d:prototypes/access-metering/sm00_synthetic_manifest.json:jfrog-identity-token:32
+# Same reviewed line as e2afae65; SHA-256 71f1b3dfc7f4a054be29e4349e1fa9918c28faf20bfd908103a08fa8d4bb66ee
+62f271dfeea24215766bb8f4852407551a3fc89d:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:6
+# Same reviewed line as e2afae65; SHA-256 7136d293bf18bc464f833977c4b62cf879d4cba21ec131681bef3cdc06c751b1
+62f271dfeea24215766bb8f4852407551a3fc89d:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:832
+# Same reviewed line as e2afae65; SHA-256 7136d293bf18bc464f833977c4b62cf879d4cba21ec131681bef3cdc06c751b1
+62f271dfeea24215766bb8f4852407551a3fc89d:apps/ios/BrowserKit/Resources/easylist.txt:sourcegraph-access-token:14618
+
+# Public commit IDs in baseline-review comments (shortened in subsequent revisions).
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:119
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:121
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:123
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:125
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:127
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:129
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:131
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:133
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:135
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:137
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:139
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:141
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:143
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:145
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:147
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:149
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:151
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:153
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:155
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:157
+699b2eb0af4c322873491bbd77f6f739e5ee3a56:.gitleaksignore:sourcegraph-access-token:159
+
+# OCR 资源补丁的提交摘要、对象摘要和上游资源编码已逐行核对。
+# apps/browser/patches-android/0323-bundle-offline-ocr.patch
+# 行 1 SHA-256 b2b14d7bca8c6c7f528e93261aed6a499adbf6b68c6d916e0d969fa63cff7ffe
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:1
+# 行 40 SHA-256 7275d62437f5089e7a371d98ea4635c6d59c64431b5117d12a63ea0e67e850ec
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:40
+# 行 32925 SHA-256 b81c1f24ac24418a0b6da4e5e961190e009038d011e34d21169ad3f9d79a3ec1
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:32925
+# 行 64582 SHA-256 b8bbe2fb348331db603a6661b45d5839a2227cc001c484dd198e019f83302f42
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:64582
+# 行 121316 SHA-256 0a809a1bdea71e7830f7d87e03f55b05aa7ed49fa56af72e22042baffd780748
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:121316
+# 行 121384 SHA-256 32099f716a96ecfba5fdabda006d2b42fb60498762967c38931b64d2a3592421
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:121384
+# 行 121566 SHA-256 23fbb3c857508e0e3a2210278de1011fc7fb28247f735322d882fe4f9bff0cfa
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:121566
+# 行 121774 SHA-256 ed87f2299f6e4c260c11be504f22bcf03b7b55f858b09b4845510ab26a258d9d
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:121774
+# 行 122063 SHA-256 b131e300d724ad0299992f40ebf3b1e3e76703daae761e3078efb23f2aad733d
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:122063
+# 行 122270 SHA-256 b84ce52feede62c595d4249cac71d69171c86226a9d72772c676d5790ae60743
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:122270
+# 行 122280 SHA-256 25f740cb2c98d92747a0a5c9fc9a245892445e14c04057a8d7cb5f4e8c2b04b9
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:122280
+# 行 122287 SHA-256 d0eaab0cd6cf34d0ebae79910b70ef88751076f23067742e6d6fb301bcd8cf99
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:122287
+# 行 122307 SHA-256 a14ef60c06b2a07257e3a30108389f3876af58693e80a740c938bda81d76ae79
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches-android/0323-bundle-offline-ocr.patch:sourcegraph-access-token:122307
+# apps/browser/patches/0486-bundle-offline-ocr.patch
+# 行 1 SHA-256 a1874fc61d4bab3468aefed4462329f8982bd6496d8d75e35cc0cb8dbbb40177
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:1
+# 行 40 SHA-256 7275d62437f5089e7a371d98ea4635c6d59c64431b5117d12a63ea0e67e850ec
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:40
+# 行 32925 SHA-256 b81c1f24ac24418a0b6da4e5e961190e009038d011e34d21169ad3f9d79a3ec1
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:32925
+# 行 64582 SHA-256 b8bbe2fb348331db603a6661b45d5839a2227cc001c484dd198e019f83302f42
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:64582
+# 行 121316 SHA-256 0a809a1bdea71e7830f7d87e03f55b05aa7ed49fa56af72e22042baffd780748
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:121316
+# 行 121384 SHA-256 32099f716a96ecfba5fdabda006d2b42fb60498762967c38931b64d2a3592421
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:121384
+# 行 121566 SHA-256 23fbb3c857508e0e3a2210278de1011fc7fb28247f735322d882fe4f9bff0cfa
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:121566
+# 行 121774 SHA-256 ed87f2299f6e4c260c11be504f22bcf03b7b55f858b09b4845510ab26a258d9d
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:121774
+# 行 122063 SHA-256 b131e300d724ad0299992f40ebf3b1e3e76703daae761e3078efb23f2aad733d
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:122063
+# 行 122270 SHA-256 b84ce52feede62c595d4249cac71d69171c86226a9d72772c676d5790ae60743
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:122270
+# 行 122280 SHA-256 25f740cb2c98d92747a0a5c9fc9a245892445e14c04057a8d7cb5f4e8c2b04b9
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:122280
+# 行 122287 SHA-256 d0eaab0cd6cf34d0ebae79910b70ef88751076f23067742e6d6fb301bcd8cf99
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:122287
+# 行 122307 SHA-256 a14ef60c06b2a07257e3a30108389f3876af58693e80a740c938bda81d76ae79
+f609c1cc273e70d6b3793923f30c30f802298941:apps/browser/patches/0486-bundle-offline-ocr.patch:sourcegraph-access-token:122307
+# apps/ios/Tests/AccessKitTests/AccessLocalV2RayConfigTests.swift
+# 行 26 SHA-256 dc0d1b8b1a3f233313568c6dbf0be8ac7eb4f06a16a487c99acee6892b779659
+519ef2b93e15557d140f8afe9267ddf22e8132e6:apps/ios/Tests/AccessKitTests/AccessLocalV2RayConfigTests.swift:generic-api-key:26
+# apps/ios/Tests/AccessKitTests/AccessLocalV2RayConfigTests.swift (develop 上 #401 squash 提交 1068d42e; full-history 扫描会命中, 内容与 519ef2b9 第 26 行一致)
+# 行 26 SHA-256 dc0d1b8b1a3f233313568c6dbf0be8ac7eb4f06a16a487c99acee6892b779659
+1068d42e3ee11a36eeb8d7d45262b7673f06286f:apps/ios/Tests/AccessKitTests/AccessLocalV2RayConfigTests.swift:generic-api-key:26
+# 历史清单中的 RSA 公钥（DER SubjectPublicKeyInfo）确定内置 Chromium 组件 ID，打包测试验证其公钥类型。
+# 行 6 SHA-256 158ec34dab8c1f7bdd75a1d28118ec666818e23f29d9a23e0d4dee35476e051c
+d0e0bb395dbc34448a5b5e647e853d56ae2c3434:apps/browser/overlay/chrome/browser/resources/aegis_link/manifest.json:generic-api-key:6
+# 同一组件公钥在 Chromium 发行补丁中的副本，已核对内容与清单完全一致。
+# 行 478 SHA-256 ad0c5ff02cea3cabdfa9713b2d6741191c54fd932c1c8135df8c186d7513c2f4
+449862fcd3017d49f6554368fbf7e45273a4adad:apps/browser/patches/0562-aegis-link-desktop-sync.patch:generic-api-key:478
+# 观察节点截断用例复用已审查的脱敏测试标记（a5235763）。
+# 行 813 SHA-256 60d889452864bc0a836cd7dd87eeaf03ea65d005ee87262ccf6e7f50596e809b
+d2146728c33637f3e1d85d29cb1d45fd6ae7f62f:apps/browser/overlay/chrome/browser/aegis/agent/agent_observation_unittest.cc:generic-api-key:813
+# 同一测试行在 Chromium 补丁中的副本。
+# 行 3953 SHA-256 2e5fa217b497bf142a106da9c8d9c39866c12577486d271b5f01a40015c0967f
+2e2477f13ff0964c0dc4f8cf7bbfb29a1307b82a:apps/browser/patches/0656-aegis-assistant-native-integration-158.patch:generic-api-key:3953
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 a9cd3e1b52b9fd98338e877d035aef4032d274dde33e45311ed2eb3810bd658d
+51d8eca0833bd0e3a668145be9bae58a24c9eb82:apps/browser/overlay/chrome/browser/aegis/access/prepare_link_installer.py:jfrog-identity-token:14
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 4690926ac442c8b55ffd70c642c5ee2b0bfe503f44d355999db81b8a9271431f
+51d8eca0833bd0e3a668145be9bae58a24c9eb82:apps/browser/patches/0689-package-windows-link-subscription-core.patch:jfrog-identity-token:50
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 c26134592fc1609bed526fc29fcb3207c57086c9a3a66fda11c8084561df534d
+2674853b9ee901777751ef328ab27b2e1b6ebdfb:apps/browser/patches/0697-validate-windows-link-release-inputs.patch:jfrog-identity-token:31
+# DSH 0.3.0-rc.2 array index expression, line SHA-256 f5c148b56cd032b2513763bc3c0f53670701c669e04506578b0a2b0e0827495b
+600aa4a7327b3d9b6c0ca8aac02262233c3d80a3:apps/assistant/patches/@deepseek-ai__dsh-api-session-controller@0.3.0-rc.2.patch:generic-api-key:8
+# DSH 0.3.0-rc.2 array index expression, line SHA-256 cd43acab2ec58f4e7dce833ecfb3e15e781923b34c24f5185f060f36523a5c0f
+600aa4a7327b3d9b6c0ca8aac02262233c3d80a3:apps/assistant/patches/@deepseek-ai__dsh-api-session-controller@0.3.0-rc.2.patch:generic-api-key:9
+# Historical review comments quoting the same array expression in the two lines above.
+292b6640aba69490c56a5d848cd90abbc77b8406:.gitleaksignore:generic-api-key:325
+292b6640aba69490c56a5d848cd90abbc77b8406:.gitleaksignore:generic-api-key:327

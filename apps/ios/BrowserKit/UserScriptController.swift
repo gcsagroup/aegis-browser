@@ -9,7 +9,7 @@ public enum EnhancementAssets {
       forResource: "enhancements_shared", withExtension: nil)
   }
   public static func text(_ name: String) throws -> String {
-    guard let directory else { throw EnhancementError.invalid("网页增强资源缺失，请重新安装完整版本。") }
+    guard let directory else { throw EnhancementError.invalid(AegisLocalization.additional("网页增强资源缺失，请重新安装完整版本。")) }
     return try String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
   }
   public static func json<T: Encodable>(_ value: T) -> String {
@@ -20,17 +20,17 @@ public enum EnhancementAssets {
   }
   public static func checkSyntax(_ source: String) throws {
     _ = try ScriptMetadata.parse(source)
-    guard let context = JSContext() else { throw EnhancementError.invalid("无法启动脚本语法检查。") }
+    guard let context = JSContext() else { throw EnhancementError.invalid(AegisLocalization.additional("无法启动脚本语法检查。")) }
     let result = context.evaluateScript(
       "new Function(" + json("return (async function(){\n" + source + "\n});") + "); true;")
     guard context.exception == nil, result?.toBool() == true else {
-      throw EnhancementError.invalid("脚本语法错误：" + (context.exception?.toString() ?? "无法解析"))
+      throw EnhancementError.invalid(AegisLocalization.additional("脚本语法错误：") + (context.exception?.toString() ?? AegisLocalization.additional("无法解析")))
     }
   }
   public static func template(_ url: URL?) -> String {
     let pattern = url.flatMap(ScriptMatch.origin) ?? "https://example.com"
     return
-      "// ==UserScript==\n// @name 我的网页增强\n// @namespace aegis.local\n// @version 1.0\n// @match \(pattern)/*\n// @run-at document-end\n// @grant GM_addStyle\n// ==/UserScript==\n\nGM_addStyle(\"body { line-height: 1.7; }\");\n"
+      "// ==UserScript==\n// @name \(AegisLocalization.additional("我的网页增强"))\n// @namespace aegis.local\n// @version 1.0\n// @match \(pattern)/*\n// @run-at document-end\n// @grant GM_addStyle\n// ==/UserScript==\n\nGM_addStyle(\"body { line-height: 1.7; }\");\n"
   }
 }
 
@@ -176,7 +176,7 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
     update(store.state)
     guard let tab, let current = tab.webView.url, script.metadata.applies(to: current),
       !script.paused(at: current) else {
-      throw EnhancementError.invalid("当前页面不在脚本授权范围内。")
+      throw EnhancementError.invalid(AegisLocalization.additional("当前页面不在脚本授权范围内。"))
     }
     try EnhancementAssets.checkSyntax(script.source)
     let epoch = tab.navigationEpoch
@@ -184,8 +184,8 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
     let code = try source(script, binding: binding, trial: true)
     _ = try await tab.webView.callAsyncJavaScript(
       code, arguments: [:], in: nil, contentWorld: world)
-    guard tab.navigationEpoch == epoch else { throw EnhancementError.invalid("页面已经变化，请重新检查脚本。") }
-    if script.world == "page" { setStatus(script, status: "已试运行，请检查页面效果", error: "页面环境不提供原生运行回报。") }
+    guard tab.navigationEpoch == epoch else { throw EnhancementError.invalid(AegisLocalization.additional("页面已经变化，请重新检查脚本。")) }
+    if script.world == "page" { setStatus(script, status: AegisLocalization.additional("已试运行，请检查页面效果"), error: AegisLocalization.additional("页面环境不提供原生运行回报。")) }
   }
   func navigated() {
     menus = []
@@ -201,7 +201,7 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
       let actual = store.state.scripts.first(where: { $0.id == binding.script.id }),
       actual.revision == binding.script.revision, binding.trial || actual.enabled,
       !actual.paused(at: tab.url)
-    else { throw EnhancementError.invalid("脚本菜单已过期。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("脚本菜单已过期。")) }
     let address =
       try await tab.webView.callAsyncJavaScript(
         "return location.href;", arguments: [:], in: menu.frame, contentWorld: binding.world)
@@ -209,13 +209,13 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
     guard let address, let url = URL(string: address), !actual.paused(at: url),
       binding.script.metadata.applies(
         to: url, mainFrame: menu.frame.isMainFrame, allFrames: binding.script.allFrames)
-    else { throw EnhancementError.invalid("页面已超出脚本授权范围。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("页面已超出脚本授权范围。")) }
     guard store.state.scripts.first(where: { $0.id == actual.id })?.revision == actual.revision,
       bindings[menu.binding] != nil
-    else { throw EnhancementError.invalid("脚本授权已变化。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("脚本授权已变化。")) }
     _ = try await tab.webView.callAsyncJavaScript(
-      "if(globalThis.__aegisDocumentNonce!==nonce)throw Error('菜单已过期');return globalThis.__aegisRunMenu(key);",
-      arguments: ["nonce": menu.nonce, "key": menu.key], in: menu.frame, contentWorld: binding.world
+      "if(globalThis.__aegisDocumentNonce!==nonce)throw Error(expired);return globalThis.__aegisRunMenu(key);",
+      arguments: ["nonce": menu.nonce, "key": menu.key, "expired": AegisLocalization.additional("脚本菜单已过期。")], in: menu.frame, contentWorld: binding.world
     )
   }
   private func setStatus(_ script: UserScriptRecord, status: String, error: String,
@@ -246,13 +246,13 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
       !message.frameInfo.securityOrigin.host.isEmpty,
       let op = body["op"] as? String
     else {
-      replyHandler(nil, "脚本调用范围无效。")
+      replyHandler(nil, AegisLocalization.additional("脚本调用范围无效。"))
       return
     }
     let epoch = tab.navigationEpoch
     Task { @MainActor [weak self, weak tab] in
       guard let self, let tab else {
-        replyHandler(nil, "页面已关闭。")
+        replyHandler(nil, AegisLocalization.additional("页面已关闭。"))
         return
       }
       do {
@@ -265,14 +265,14 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
           let actual = self.store.state.scripts.first(where: { $0.id == binding.script.id }),
           actual.revision == binding.script.revision, binding.trial || actual.enabled,
           !actual.paused(at: tab.url), !actual.paused(at: url)
-        else { throw EnhancementError.invalid("页面或脚本授权已变化。") }
+        else { throw EnhancementError.invalid(AegisLocalization.additional("页面或脚本授权已变化。")) }
         var value: Any = NSNull()
         let key = body["key"] as? String ?? ""
         switch op {
         case "get", "set", "delete":
           let grant = op == "get" ? "GM.getValue" : op == "set" ? "GM.setValue" : "GM.deleteValue"
           guard actual.metadata.grants.contains(grant), !key.isEmpty, key.utf8.count <= 200 else {
-            throw EnhancementError.invalid("未授权的存储操作。")
+            throw EnhancementError.invalid(AegisLocalization.additional("未授权的存储操作。"))
           }
           if op == "get" {
             let saved =
@@ -294,7 +294,7 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
               var entries = self.trialValues[actual.id] ?? [:]
               entries[key] = item
               guard entries.count <= 128, try JSONEncoder().encode(entries).count <= 65_536 else {
-                throw EnhancementError.invalid("试运行存储超过容量限制。")
+                throw EnhancementError.invalid(AegisLocalization.additional("试运行存储超过容量限制。"))
               }
               self.trialValues[actual.id] = entries
             } else {
@@ -305,7 +305,7 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
           guard actual.metadata.grants.contains("GM_registerMenuCommand"),
             let label = body["label"] as? String, !label.isEmpty, label.count <= 100,
             (1...16).contains(Int(key) ?? 0), self.menus.count < 128
-          else { throw EnhancementError.invalid("脚本菜单无效。") }
+          else { throw EnhancementError.invalid(AegisLocalization.additional("脚本菜单无效。")) }
           let menuID = message.name + ":" + nonce + ":" + key
           self.menus.removeAll { $0.id == menuID }
           self.menus.append(
@@ -317,7 +317,7 @@ public final class UserScriptController: NSObject, ObservableObject, WKScriptMes
             actual, status: body["status"] as? String ?? "unknown",
             error: body["error"] as? String ?? "", trial: binding.trial,
             mainFrame: message.frameInfo.isMainFrame)
-        default: throw EnhancementError.invalid("不支持的脚本操作。")
+        default: throw EnhancementError.invalid(AegisLocalization.additional("不支持的脚本操作。"))
         }
         replyHandler(["request": request, "value": value], nil)
       } catch { replyHandler(["request": request, "error": error.localizedDescription], nil) }

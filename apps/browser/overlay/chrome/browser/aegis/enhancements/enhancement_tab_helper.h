@@ -32,6 +32,8 @@ class EnhancementTabHelper
   void ReadPage(bool markdown, Reply reply);
   void Recover(Reply reply);
   void Inspect();
+  // 返回绑定当前文档的阅读地址；非在线 Markdown 原文或导航中返回空地址。
+  GURL MarkdownReaderURL() const;
   base::DictValue TakeMarkdown();
   static void ReadMarkdownFile(base::FilePath path,
                                GURL source,
@@ -84,6 +86,7 @@ class EnhancementTabHelper
                     std::string error);
   const Context* MainContext() const;
   void TryAutoPreviewMarkdown();
+  void OpenMarkdownPreview(base::DictValue document);
   raw_ptr<Profile> profile_;
   raw_ptr<EnhancementStore> store_;
   const std::string id_;
@@ -94,7 +97,10 @@ class EnhancementTabHelper
   std::map<std::string, Binding> bindings_;
   std::map<std::string, Menu> menus_;
   base::DictValue statuses_;
+  // 每个标签只保留最近一次自动预览，正文不写入历史或会话文件。
   base::DictValue markdown_;
+  int markdown_entry_id_ = 0;
+  bool markdown_delivered_ = false;
   int64_t navigation_id_ = 0;
   GURL pending_markdown_url_;
   std::string main_frame_, error_;

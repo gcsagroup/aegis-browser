@@ -1,0 +1,52 @@
+From ab41553ad8bda7aa0ee1bf9fc219f422315c21d0 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 15:37:29 +0800
+Subject: [PATCH] Preserve the shadows of embedded settings cards
+
+
+diff --git a/chrome/browser/resources/aegis/settings_shared.css b/chrome/browser/resources/aegis/settings_shared.css
+index 321d47997eac32eb8e8649d134dbe0acf905488e..481b69367350235f13b06875da32404bb632f6c6 100644
+--- a/chrome/browser/resources/aegis/settings_shared.css
++++ b/chrome/browser/resources/aegis/settings_shared.css
+@@ -17,6 +17,8 @@
+   --settings-radius: var(--cr-card-border-radius, 8px);
+   --settings-pad: var(--cr-section-padding, 20px);
+   --settings-card-shadow: var(--cr-card-shadow, 0 1px 2px rgb(0 0 0 / 30%), 0 2px 6px 2px rgb(0 0 0 / 15%));
++  /* 设置外壳与嵌入文档各自加载此值，为跨框架的卡片阴影和焦点环预留绘制空间。 */
++  --settings-frame-gutter: 8px;
+   --settings-divider: var(--cr-separator-line, 1px solid light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 12%)));
+ }
+ body.settings-surface {
+@@ -27,6 +29,11 @@ body.settings-surface {
+   box-sizing: border-box; width: var(--settings-column-width); max-width: var(--settings-width);
+   min-width: 0; margin-inline: auto; padding-inline: 0;
+ }
++/* 内边距属于上报高度的正文盒。卡片仍与父页同宽，首尾及两侧的阴影都在 iframe 内绘制。 */
++:is(body[data-settings], body.settings-only, body.settings-surface.embedded-account) > :is(main, section[role="status"]) {
++  box-sizing: border-box;
++  padding: var(--settings-frame-gutter);
++}
+ /* 跨 WebUI 的表单保留 input 的标签、键盘和 checked/change 契约，外观与 cr-toggle 共用颜色和尺寸。 */
+ input[type="checkbox"][role="switch"] {
+   appearance: none;
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 4454e9356d68077c7a80b2c60889b2b4a6329adf..b0d5123f34b4443f376ade47e87fb1f2a9a54f40 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -2,7 +2,15 @@
+ <style>
+  /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
+  :host(.cr-centered-card-container) { font: inherit; color: var(--cr-primary-text-color); padding-block-end: 24px; background: transparent; }
+- iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
++ /* iframe 本身会裁切子文档。把绘制边界向外扩展，卡片与原生设置栏仍然对齐。 */
++ iframe {
++   display: block;
++   width: calc(100% + 2 * var(--settings-frame-gutter));
++   min-height: calc(320px + 2 * var(--settings-frame-gutter));
++   margin: calc(-1 * var(--settings-frame-gutter));
++   border: 0;
++   color-scheme: light dark;
++ }
+  #account-frame[hidden] { display: none; }
+  #account-signin p { margin: 0 0 16px; }
+  settings-downloads-page { display:block; margin-bottom:24px; }

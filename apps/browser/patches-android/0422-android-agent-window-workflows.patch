@@ -1,0 +1,125 @@
+From 71e158a19305a0902ea522316870eff2aa13c96a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:32:55 +0800
+Subject: [PATCH] Android 浏览器管家按任务授权执行窗口操作并隔离无痕会话
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/browser/aegis/agent/aegis_browser_tools.cc b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+index c0d9fb54685a36f1d097ca4f44fc590ecce628e7..5bc19eb816f0277f93c809a552fc6ab3628b0382 100644
+--- a/chrome/browser/aegis/agent/aegis_browser_tools.cc
++++ b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+@@ -27,6 +27,7 @@
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "base/uuid.h"
++#include "build/build_config.h"
+ #include "chrome/browser/aegis/agent/agent_planner.h"
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+@@ -1465,8 +1466,11 @@ void AegisBrowserTools::ExecuteWindowTool(AgentTask* task,
+               if (!self || !current_task ||
+                   current_task->state() != AgentTaskState::kRunning ||
+                   current_task->HasExpired(base::Time::Now()) || !list ||
++                  !created->GetWindow() ||
+                   created->GetProfile() != self->profile_) {
+-                if (list && list->GetTabCount() == 0) {
++                if (list && list->GetTabCount() == 0 && created->GetWindow() &&
++                    created->GetProfile() && !created->GetProfile()->IsOffTheRecord() &&
++                    !created->GetProfile()->HasAnyOffTheRecordProfile()) {
+                   created->GetWindow()->Close();
+                 }
+                 std::move(done).Run(
+@@ -1505,12 +1509,22 @@ void AegisBrowserTools::ExecuteWindowTool(AgentTask* task,
+   const std::optional<int> window_id = call.arguments.FindInt("window_id");
+   BrowserWindowInterface* browser =
+       window_id ? FindTaskWindow(profile_, *task, *window_id) : nullptr;
+-  if (!browser) {
++  if (!browser || !browser->GetWindow()) {
+     std::move(callback).Run(ErrorResult(call.action_id,
+                                         AgentErrorCode::kScopeViolation,
+                                         "task-visible window is unavailable"));
+     return;
+   }
++#if BUILDFLAG(IS_ANDROID)
++  // Android 的前台切换和关闭作用于整个任务。普通窗口与无痕窗口可能共用
++  // Activity，不能仅凭普通标签的授权切换或移除包含无痕标签的任务。
++  if (profile_->IsOffTheRecord() || profile_->HasAnyOffTheRecordProfile()) {
++    std::move(callback).Run(
++        ErrorResult(call.action_id, AgentErrorCode::kToolUnavailable,
++                    "window action unavailable for this session"));
++    return;
++  }
++#endif
+   if (call.tool_name == "window.activate") {
+     browser->GetWindow()->Activate();
+     VerifyWindowAction(task->GetWeakPtr(), *window_id, /*closing=*/false,
+diff --git a/chrome/browser/aegis/agent/agent_core_unittest.cc b/chrome/browser/aegis/agent/agent_core_unittest.cc
+index c986fe6d40ff4889a77f1664c68aafbe44e3af7b..275233ce04248ed3fdd5bcc1bbabf062953e794a 100644
+--- a/chrome/browser/aegis/agent/agent_core_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_core_unittest.cc
+@@ -407,6 +407,11 @@ TEST(AegisAgentWorkflowTest, BuiltInsUseBoundedPurposeSpecificScopes) {
+     EXPECT_LE(scope->budgets.max_tabs, 20);
+     EXPECT_FALSE(scope->allowed_tools.contains("script.execute"));
+     EXPECT_FALSE(scope->allowed_tools.contains("transaction.submit"));
++    for (const char* name : {"window.list", "window.create",
++                             "window.activate", "window.close"}) {
++      EXPECT_EQ(kind == AgentWorkflowKind::kBrowserSteward,
++                scope->allowed_tools.contains(name)) << name;
++    }
+   }
+   const AgentWorkflowTemplate& shopping =
+       GetAgentWorkflowTemplate(AgentWorkflowKind::kShopping);
+@@ -421,6 +426,9 @@ TEST(AegisAgentWorkflowTest, BuiltInsUseBoundedPurposeSpecificScopes) {
+   EXPECT_TRUE(browser_only->allowed_tools.contains("tab.list"));
+   EXPECT_TRUE(browser_only->allowed_tools.contains("workspace.save"));
+   EXPECT_TRUE(browser_only->allowed_tools.contains("workspace.restore"));
++  EXPECT_TRUE(browser_only->allowed_tools.contains("window.list"));
++  EXPECT_TRUE(browser_only->allowed_tools.contains("window.activate"));
++  EXPECT_TRUE(browser_only->allowed_tools.contains("window.close"));
+   EXPECT_FALSE(browser_only->allowed_tools.contains("tab.create"));
+   EXPECT_FALSE(browser_only->allowed_tools.contains("window.create"));
+ }
+diff --git a/chrome/browser/aegis/agent/agent_workflow.cc b/chrome/browser/aegis/agent/agent_workflow.cc
+index b0229eac00f4a0c0d613dd6b4c3630fe25f39956..cee1781a6ce49e7b6e189e9defcefa2d8edbabac 100644
+--- a/chrome/browser/aegis/agent/agent_workflow.cc
++++ b/chrome/browser/aegis/agent/agent_workflow.cc
+@@ -3,21 +3,11 @@
+ #include "chrome/browser/aegis/agent/agent_workflow.h"
+ 
+ #include "base/no_destructor.h"
+-#include "base/strings/string_util.h"
+-#include "build/build_config.h"
+ #include "chrome/browser/aegis/agent/agent_tool_registry.h"
+ 
+ namespace aegis::agent {
+ namespace {
+ 
+-bool IsToolSupportedOnCurrentPlatform(std::string_view tool) {
+-#if BUILDFLAG(IS_ANDROID)
+-  return !base::StartsWith(tool, "window.");
+-#else
+-  return true;
+-#endif
+-}
+-
+ AgentWorkflowTemplate ResearchTemplate() {
+   AgentWorkflowTemplate value;
+   value.kind = AgentWorkflowKind::kResearch;
+@@ -172,11 +162,8 @@ std::optional<AgentTaskScope> BuildAgentWorkflowScope(
+   AgentTaskScope scope;
+   scope.allowed_origins = std::move(origins);
+   scope.allowed_tab_ids = std::move(tab_ids);
+-  for (const std::string& tool : workflow.tools) {
+-    if (IsToolSupportedOnCurrentPlatform(tool)) {
+-      scope.allowed_tools.insert(tool);
+-    }
+-  }
++  // Android 现已复用 Chromium 窗口接口，实际可用性由系统和任务授权共同决定。
++  scope.allowed_tools = workflow.tools;
+   if (scope.allowed_origins.empty()) {
+     AgentToolRegistry registry;
+     base::flat_set<std::string> browser_only_tools;

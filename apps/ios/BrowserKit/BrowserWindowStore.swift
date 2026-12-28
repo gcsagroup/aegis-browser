@@ -46,6 +46,7 @@ public struct BrowserWindowSnapshot: Codable, Identifiable, Equatable, Sendable 
     @Published public private(set) var openIDs: Set<UUID> = []
     private let persistenceURL: URL?
     private var unreadable = false
+    private var pendingApplicationLaunches: Set<UUID> = []
 
     public static var defaultURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -83,6 +84,20 @@ public struct BrowserWindowSnapshot: Codable, Identifiable, Equatable, Sendable 
         return id
     }
 
+    /// 用户要求直接打开应用时，此窗口的首次加载不受浏览器冷启动设置影响。
+    public func createWindow(opening app: SavedWebApplication) throws -> UUID {
+        guard app.isValid else { throw BrowserWindowError.invalidData }
+        let id = UUID()
+        let tab = SavedBrowserTab(id: UUID(), url: app.startURL, groupID: nil)
+        try save(BrowserWindowSnapshot(id: id, name: app.name, tabs: [tab], activeTabID: tab.id))
+        pendingApplicationLaunches.insert(id)
+        return id
+    }
+
+    func consumeApplicationLaunch(_ id: UUID) -> Bool {
+        pendingApplicationLaunches.remove(id) != nil
+    }
+
     public func save(_ value: BrowserWindowSnapshot) throws {
         guard !unreadable else { throw BrowserWindowError.invalidData }
         let value = try Self.sanitized(value)
@@ -104,6 +119,7 @@ public struct BrowserWindowSnapshot: Codable, Identifiable, Equatable, Sendable 
         guard !openIDs.contains(id), !unreadable else { throw BrowserWindowError.windowOpen }
         let next = windows.filter { $0.id != id }
         try persist(next); windows = next
+        pendingApplicationLaunches.remove(id)
     }
 
     private func persist(_ values: [BrowserWindowSnapshot]) throws {

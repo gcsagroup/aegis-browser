@@ -1,0 +1,585 @@
+From 143caa8117f206f426a18d5d2902287954d9ca4e Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:52:11 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=9D=E7=95=99=20Windows=20=E7=8B=AC?=
+ =?UTF-8?q?=E7=AB=8B=E5=8A=A9=E6=89=8B=E4=B8=8E=E6=A8=A1=E5=9E=8B=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=EF=BC=8C=E5=90=AF=E7=94=A8=E5=8F=97=E9=99=90=E9=97=AE?=
+ =?UTF-8?q?=E7=AD=94=E5=B9=B6=E6=8C=89=E7=9C=9F=E5=AE=9E=E6=96=87=E6=A1=A3?=
+ =?UTF-8?q?=E6=A0=B8=E5=AF=B9=E8=B5=B7=E5=A7=8B=E9=A1=B5=E6=9D=A5=E6=BA=90?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/question_panel.h         | 27 +++++++++++++
+ chrome/browser/resources/aegis/aegis.css      |  5 ++-
+ chrome/browser/resources/aegis/aegis.html     |  8 ++--
+ chrome/browser/resources/aegis/aegis.ts       | 14 +++++++
+ chrome/browser/resources/aegis_agent/agent.ts | 39 ++++++++++++++++---
+ .../settings/aegis_page/aegis_page.html       |  8 ++--
+ .../settings/aegis_page/aegis_page.ts         |  7 +++-
+ chrome/browser/ui/browser_actions.cc          |  5 ++-
+ .../browser/ui/browser_command_controller.cc  |  3 +-
+ .../aegis_agent/aegis_agent_side_panel.cc     |  6 ++-
+ .../ui/views/side_panel/side_panel_helper.cc  |  9 ++++-
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  5 ++-
+ .../aegis_agent/aegis_agent_page_handler.cc   | 30 +++++++++++++-
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    | 14 +++++--
+ .../ui/webui/aegis_agent/reading_workspace.cc |  6 +++
+ .../most_visited/most_visited_handler.cc      |  6 ++-
+ .../ui/webui/help/aegis_github_update.h       |  6 +--
+ 17 files changed, 160 insertions(+), 38 deletions(-)
+ create mode 100644 chrome/browser/aegis/question_panel.h
+
+diff --git a/chrome/browser/aegis/question_panel.h b/chrome/browser/aegis/question_panel.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..97dc3031502480733dd88bf355d512d66b5f944a
+--- /dev/null
++++ b/chrome/browser/aegis/question_panel.h
+@@ -0,0 +1,27 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_AEGIS_QUESTION_PANEL_H_
++#define CHROME_BROWSER_AEGIS_QUESTION_PANEL_H_
++
++#include "build/build_config.h"
++#include "chrome/browser/ui/side_panel/side_panel_entry_id.h"
++#include "chrome/common/aegis/features.h"
++
++namespace aegis {
++
++// 正式 Windows 助手由独立组件提供。普通问答与翻译共用受限侧栏，
++// 高级操作、选区和原有会话仍由原生助手接收。
++inline bool UseQuestionPanel() {
++#if BUILDFLAG(IS_WIN)
++  return !features::BundledAssistantRoot().empty();
++#else
++  return false;
++#endif
++}
++
++inline SidePanelEntryId AssistantEntry() {
++  return UseQuestionPanel() ? SidePanelEntryId::kAegisReading
++                            : SidePanelEntryId::kAegisAgent;
++}
++
++}  // namespace aegis
++#endif  // CHROME_BROWSER_AEGIS_QUESTION_PANEL_H_
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 5e85a33a680fc008a8e7fcabf84565d153ee14f3..faaff8d69c754931a3ecaefde6890778a2c9d79f 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -698,8 +698,9 @@ body[data-settings] select {
+ }
+ 
+ /* 工作区只呈现日常操作，偏好集中在设置。 */
+-body[data-settings='ai'] #model-fields,
+-body[data-settings='ai'] .privacy > .actions,
++body[data-settings='ai']:not([data-question-model]) #model-fields,
++body[data-settings='ai']:not([data-question-model]) .privacy > .actions,
++body[data-settings='ai'] #summarize,
+ body[data-settings='ai'] #privacy-meta { display:none; }
+ 
+ body[data-workspace] .page > * { display:none; }
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index 2944794b678e6aac218b065ecd1ec4aebadc1dd6..ddbfb5b2454e583f664980bd50326dfc4af24d73 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -183,13 +183,13 @@
+         </form>
+         <p id="image-ocr-status" role="status"></p>
+       </section>
+-      <section class="privacy" aria-label="$i18n{privacyAiTitle}">
+-        <h2>$i18n{privacyAiTitle}</h2>
++      <section class="privacy" aria-labelledby="privacy-ai-title">
++        <h2 id="privacy-ai-title">$i18n{privacyAiTitle}</h2>
+         <p class="meta" id="privacy-meta">$i18n{privacyAiMeta}</p>
+         <label class="row settings-row" id="summary-toggle">
+           <span class="copy">
+-            <span class="name">$i18n{privacyAiLabel}</span>
+-            <span class="hint">$i18n{privacyAiHint}</span>
++            <span class="name" id="privacy-ai-label">$i18n{privacyAiLabel}</span>
++            <span class="hint" id="privacy-ai-hint">$i18n{privacyAiHint}</span>
+           </span>
+           <input id="privacy-ai" type="checkbox" role="switch">
+         </label>
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 4c6a511341cd4fbbd78e59d6a55c0530d7a8291d..e157eb4c2b594c11e8b08272962e61eb2a468af6 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1811,6 +1811,20 @@ function focusSettingsControl(target: unknown) {
+ 
+ if (embeddedSettings) {
+   document.body.dataset['settings'] = settingsSection;
++  // 独立助手运行时只管理高级操作。日常问答沿用网页翻译与摘要的模型和密钥。
++  if (settingsSection === 'ai' &&
++      new URLSearchParams(location.search).get('service') === 'questions') {
++    document.body.dataset['questionModel'] = '';
++    getRequiredElement('privacy-ai-title').textContent = settingsText(
++        '问答、网页翻译与摘要', 'Questions, page translation and summaries',
++        '問答、網頁翻譯與摘要');
++    getRequiredElement('privacy-ai-label').textContent = settingsText(
++        '允许使用 AI 模型', 'Allow AI models', '允許使用 AI 模型');
++    getRequiredElement('privacy-ai-hint').textContent = settingsText(
++        '这三项共用以下模型。高级操作使用单独的模型服务。',
++        'These features share the model below. Advanced actions use a separate service.',
++        '這三項共用以下模型。進階操作使用單獨的模型服務。');
++  }
+   window.addEventListener('message', event => {
+     if (event.source !== parent || event.origin !== 'chrome://settings') return;
+     if (event.data?.type === 'aegis-settings-focus') {
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 417db7a11db8f3c6359a5f9c4ae8a7119deb65e4..2648f59e883d4cd47bba8e3c890e2ddd63cd422d 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -51,10 +51,12 @@ let researchTabs: ResearchTab[] = [];
+ const selectedResearchTabs = new Set<number>();
+ const launchParameters = new URLSearchParams(window.location.search);
+ const legacyTaskPanel = loadTimeData.getBoolean('legacyTaskPanel');
++const questionPanel = !legacyTaskPanel && window === window.top &&
++    !loadTimeData.getBoolean('isAndroid') && launchParameters.get('view') === 'questions';
+ const settingsSection = launchParameters.get('settings') === 'experiments' ? 'experiments' :
+     launchParameters.get('settings') === 'reading' ? 'reading' :
+     launchParameters.get('settings') === '1' ? 'ai' :
+-    !legacyTaskPanel &&
++    !legacyTaskPanel && !questionPanel &&
+         launchParameters.get('view') !== 'reading' ? 'ai' : '';
+ const settingsMode = settingsSection !== '';
+ const launchRequest = settingsMode || !legacyTaskPanel ? {goal: '', autoStart: false} : consumeLaunchRequest();
+@@ -223,7 +225,7 @@ function humanStatus(next: TaskSnapshot): string {
+ // 独立问答不建立任务，不执行工具。页面和模型变更会同时作废预览及其回调。
+ let questions: ReturnType<typeof initializeQuestions>|null = null;
+ 
+-function initializeQuestions() {
++function initializeQuestions(separate = false) {
+   const view = element('question-view');
+   const button = (id: string) => element<HTMLButtonElement>('question-' + id);
+   const input = element<HTMLTextAreaElement>('question-input');
+@@ -391,7 +393,23 @@ function initializeQuestions() {
+       }
+     }
+   };
++  if (separate) {
++    // Windows 安装包的任务与工作流由独立助手处理，不复用问答正文或授权。
++    element('tool-drawer').hidden = true;
++    const reading = document.createElement('button');
++    reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
++    reading.onclick = () => {
++      reset();
++      void proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'reading'}));
++    };
++    advanced.after(reading);
++  }
+   advanced.onclick = () => {
++    if (separate) {
++      reset();
++      void proxy.handler.readingCommand('question:advanced');
++      return;
++    }
+     taskMode = !taskMode;
+     renderView();
+     (taskMode ? element('goal') : input).focus();
+@@ -403,7 +421,7 @@ function initializeQuestions() {
+     render() {
+       const task = activeView === 'task';
+       if (snapshot) {
+-        if (snapshot.taskId && snapshot.taskId !== previousTask) taskMode = true;
++        if (!separate && snapshot.taskId && snapshot.taskId !== previousTask) taskMode = true;
+         previousTask = snapshot.taskId;
+         const next = JSON.stringify([snapshot.activeTabId, snapshot.activeOrigin,
+           snapshot.modelConnectionRevision, snapshot.agentEnabled, snapshot.modelConfigured]);
+@@ -421,6 +439,7 @@ function initializeQuestions() {
+         }
+       }
+       if (!task || taskMode) this.suspend();
++      element('title').closest('header')!.hidden = !task;
+       view.hidden = !task || taskMode;
+       advanced.hidden = !task;
+       advanced.textContent = taskMode ? t('返回问答', 'Back to questions', '返回問答') :
+@@ -2758,7 +2777,7 @@ try {
+   const readingOnly = !settingsMode && launchParameters.get('view') === 'reading';
+   const readingPanel = readingOnly && window === window.top && !loadTimeData.getBoolean('isAndroid');
+   if (!readingOnly && !settingsMode && !loadTimeData.getBoolean('isAndroid')) {
+-    questions = initializeQuestions();
++    questions = initializeQuestions(questionPanel);
+   }
+   if (readingOnly) {
+     document.body.classList.add('reading-workspace-only');
+@@ -2780,10 +2799,18 @@ try {
+     void reading.refresh();
+   });
+   if (!readingPanel) {
+-    proxy.callbackRouter.onSnapshotChanged.addListener(render);
++    const show = (next: TaskSnapshot) => {
++      if (!questionPanel) {
++        render(next);
++        return;
++      }
++      snapshot = next;
++      renderView();
++    };
++    proxy.callbackRouter.onSnapshotChanged.addListener(show);
+     proxy.handler.getSnapshot().then(({snapshot: initial}) => {
+       main.inert = false; element('startup-state').hidden = true;
+-      render(initial);
++      show(initial);
+       if (settingsSection === 'ai' && location.hash === '#api-key') {
+         focusDefaultKey();
+       }
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index e9f00930751ee70f7b5e9d77ac42092fe9a67b96..f477b384911e3b1b56a228f87775da5521d14607 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -434,6 +434,9 @@
+     <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+   </div></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
++  <div class="frame-box"><iframe class="legacy-frame" src$="[[aiUrl_]]" title="$i18n{aegisAiTitle}"></iframe>
++    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
++  </div>
+   <template is="dom-if" if="[[assistantRuntime_]]">
+   <section aria-labelledby="assistant-models-title">
+     <div class="settings-section-head">
+@@ -499,11 +502,6 @@
+   </section>
+   </details>
+   </template>
+-  <template is="dom-if" if="[[!assistantRuntime_]]">
+-    <div class="frame-box"><iframe class="legacy-frame" src$="[[aiUrl_]]" title="$i18n{aegisAiTitle}"></iframe>
+-    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+-  </div>
+-  </template>
+   <template is="dom-if" if="[[agentAvailable_]]">
+     <div class="frame-box"><iframe class="agent-frame" src$="[[agentUrl_]]" title="$i18n{aegisAgentSettingsTitle}"></iframe>
+     <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index f20925ba6bd0c551ae4e4841da1ba91fd2d224b2..0254c11fbc4e7193e256207ab2a0447d0a95a787 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -43,6 +43,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+       privacyUrl_: {type: String, value: () => 'chrome://aegis/?settings=privacy' +
+           (location.hash === '#fingerprint' ? '#fingerprint' : '')},
+       aiUrl_: {type: String, value: () => 'chrome://aegis/?settings=ai' +
++          (loadTimeData.getBoolean('aegisAssistantRuntime') ? '&service=questions' : '') +
+           (location.hash === '#enable' ? '#enable' : '')},
+       agentUrl_: {type: String, value: () => 'chrome-untrusted://aegis-agent/?settings=1' +
+           (location.hash === '#api-key' ? '#api-key' : '')},
+@@ -454,7 +455,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     const target = location.hash.slice(1);
+     const agent = this.mode === 'ai' && !this.assistantRuntime_ && target === 'api-key';
+     const legacy = this.mode === 'privacy' && target === 'fingerprint' ||
+-        this.mode === 'ai' && !this.assistantRuntime_ && target === 'enable';
++        this.mode === 'ai' && target === 'enable';
+     if (!agent && !legacy) return;
+     const frame = this.checkedRoot_().querySelector<HTMLIFrameElement>(
+         agent ? 'iframe.agent-frame' : 'iframe.legacy-frame');
+@@ -475,7 +476,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     if (this.mode === 'privacy') {
+       this.showFingerprintHint_ = location.hash === '#fingerprint';
+       this.focusFrame_();
+-    } else if (this.mode === 'ai' && !this.assistantRuntime_) {
++    } else if (this.mode === 'ai' && (!this.assistantRuntime_ || location.hash === '#enable')) {
+       this.focusFrame_();
+     } else if (this.mode === 'ai' && location.hash === '#api-key') {
+       this.focusServiceKey_?.();
+@@ -532,6 +533,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+     i18n.translate(this.checkedRoot_());
+     if (this.mode === 'ai' && this.assistantRuntime_) {
+       const root = this.checkedRoot_();
++      this.element_('assistant-models-title').textContent = text(
++          '高级操作的模型服务', '進階操作的模型服務', 'Models for advanced actions');
+       const panel = this.element_<HTMLDetailsElement>('vision-panel');
+       let stopVision: (() => void)|undefined;
+       const stopModels = initializeAssistantModels(root,
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 9971946d6b2ff830cee586022e8c987cb144a0a0..b1a54683b8691286711b5d78bce318984c73cd12 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/aegis/webpage_capture.h"
++#include "chrome/browser/aegis/question_panel.h"
+ #include "chrome/browser/browsing_data/browsing_data_important_sites_util.h"
+ #include "chrome/browser/contextual_cueing/contextual_cueing_controller.h"
+ #include "chrome/browser/aegis/aegis_profile_support.h"
+@@ -528,14 +529,14 @@ void BrowserActions::InitializeSidePanelActions() {
+             [](BrowserWindowInterface* browser, actions::ActionItem*,
+                actions::ActionInvocationContext) {
+               SidePanelUI::From(browser)->Show(
+-                  SidePanelEntryId::kAegisAgent, SidePanelOpenTrigger::kAegisAgent);
++                  aegis::AssistantEntry(), SidePanelOpenTrigger::kAegisAgent);
+             }, bwi))
+             .SetActionId(kActionOpenAegisAgent)
+             .Build());
+     root_action_item_->AddChild(
+         actions::ActionItem::Builder(
+             CreateToggleSidePanelActionCallback(
+-                SidePanelEntryKey(SidePanelEntryId::kAegisAgent), bwi))
++                SidePanelEntryKey(aegis::AssistantEntry()), bwi))
+             .SetActionId(kActionSidePanelShowAegisAgent)
+             .SetText(l10n_util::GetStringUTF16(IDS_SHOW_AEGIS_AGENT))
+             .SetTooltipText(l10n_util::GetStringUTF16(IDS_SHOW_AEGIS_AGENT))
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 3225280743107072c1588723c44c3a50fbb511ac..2d30021f60788add8beaeb09d3f880bdd577aa7d 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/aegis/webpage_capture.h"
++#include "chrome/browser/aegis/question_panel.h"
+ 
+ #include <stddef.h>
+ 
+@@ -1381,7 +1382,7 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       break;
+     case IDC_SHOW_AEGIS_AGENT:
+       SidePanelUI::From(browser_)->Show(
+-          SidePanelEntryId::kAegisAgent, SidePanelOpenTrigger::kAegisAgent);
++          aegis::AssistantEntry(), SidePanelOpenTrigger::kAegisAgent);
+       break;
+     case IDC_EDIT_SEARCH_ENGINES:
+       ShowSearchEngineSettings(webui::GetBrowserForOpeningWebUi(browser_));
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index 2cc7d0bc38c11dd3f9708ac5ea28183ca744fecd..be7310ffba0d1f0bc1db85430f1198881c15e9f5 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -11,6 +11,7 @@
+ #include "base/functional/callback_helpers.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_profile_support.h"
++#include "chrome/browser/aegis/question_panel.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/side_panel/side_panel_entry.h"
+@@ -44,7 +45,7 @@ std::unique_ptr<views::View> CreateWorkspaceView(BrowserWindowInterface* browser
+           url, browser->GetProfile(), IDS_PRODUCT_NAME, /*esc_closes_ui=*/false));
+ #if BUILDFLAG(IS_WIN)
+   // 阅读页有独立的加载提示，先显示容器，避免隐藏窗口等待页面就绪。
+-  if (url.query() == "view=reading") {
++  if (url.query() == "view=reading" || url.query() == "view=questions") {
+     auto* wrapper = view->contents_wrapper();
+     AegisAgentUI::SetReadingHost(wrapper->web_contents(), wrapper->GetWeakPtr());
+     view->ShowUI();
+@@ -87,7 +88,8 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+         SidePanelEntry::Key(SidePanelEntry::Id::kAegisReading),
+         base::BindRepeating(&CreateWorkspaceView, base::Unretained(browser),
+                             GURL(chrome::kChromeUIUntrustedAegisAgentURL)
+-                                .Resolve("?view=reading")),
++                                .Resolve(aegis::UseQuestionPanel() ? "?view=questions"
++                                                                   : "?view=reading")),
+         base::NullCallback());
+     reading->set_should_show_ephemerally_in_toolbar(false);
+     registry->Register(std::move(reading));
+diff --git a/chrome/browser/ui/views/side_panel/side_panel_helper.cc b/chrome/browser/ui/views/side_panel/side_panel_helper.cc
+index 4c9dc166960a85fab751baef804cbaa550c03dd4..5a67d40c387fdd01704f46821bf2c2f0d181ddc3 100644
+--- a/chrome/browser/ui/views/side_panel/side_panel_helper.cc
++++ b/chrome/browser/ui/views/side_panel/side_panel_helper.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/views/side_panel/side_panel_helper.h"
++#include "chrome/browser/aegis/question_panel.h"
+ 
+ #include "chrome/browser/ui/browser_actions.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -25,8 +26,12 @@ actions::ActionItem* SidePanelHelper::GetActionItem(
+     return action_item;
+   }
+ 
+-  std::optional<actions::ActionId> action_id =
+-      SidePanelEntryIdToActionId(entry_key.id());
++  // 受限视图也用于普通问答，标题与启动按钮一致。
++  const auto id = entry_key.id() == SidePanelEntryId::kAegisReading &&
++                          aegis::UseQuestionPanel()
++                      ? SidePanelEntryId::kAegisAgent
++                      : entry_key.id();
++  std::optional<actions::ActionId> action_id = SidePanelEntryIdToActionId(id);
+   CHECK(action_id.has_value());
+   return actions::ActionManager::Get().FindAction(
+       action_id.value(), browser_actions->root_action_item());
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index d74a1cf607abd776c464213323228346acc5aa5c..192f9b5151fb1590b9497dc7de5c1ebd84344215 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -23,6 +23,9 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_download_prefs.h"
++#if !BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/aegis/question_panel.h"
++#endif
+ #include "chrome/browser/aegis/aegis_service.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #if BUILDFLAG(IS_MAC)
+@@ -1557,7 +1560,7 @@ void AegisUIHandler::HandleOpenBrowserAgent(const base::ListValue& args) {
+     status.Set("ok", false);
+     status.Set("error", "Enable Browser Agent before opening it");
+   } else {
+-    side_panel->Show(SidePanelEntry::Id::kAegisAgent,
++    side_panel->Show(aegis::AssistantEntry(),
+                      SidePanelOpenTrigger::kAegisAgent);
+     status.Set("ok", true);
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index 778db4d9dde4dcc24c442eb033ce41f2e1394e6b..2492dfbe9ce99ff91fb5666526f94cc730e6bb53 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -42,6 +42,9 @@
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom-shared-message-ids.h"
++#include "chrome/browser/aegis/question_panel.h"
++#include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "chrome/common/webui_url_constants.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #include "mojo/public/cpp/bindings/message.h"
+ #endif
+@@ -645,6 +648,29 @@ void AegisAgentPageHandler::ReadingCommand(
+     const std::string& request, ReadingCommandCallback callback) {
+   // 问答只使用临时预览，不进入任务规划器，也不复用阅读批注和网页翻译的授权。
+   if (request.starts_with("question:")) {
++#if !BUILDFLAG(IS_ANDROID)
++    if (!ui_ || !ui_->embedder()) {
++      std::move(callback).Run("{}", "question_unavailable");
++      return;
++    }
++#endif
++#if BUILDFLAG(IS_WIN)
++    if (aegis::assistant::IsAssistantMode()) {
++      const auto& url = ui_->web_ui()->GetWebContents()->GetLastCommittedURL();
++      if (!browser_ || !aegis::UseQuestionPanel() ||
++          url != GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=questions")) {
++        std::move(callback).Run("{}", "question_unavailable");
++        return;
++      }
++      if (request == "question:advanced") {
++        auto* panel = SidePanelUI::From(browser_);
++        question_.reset();
++        std::move(callback).Run("{}", panel ? "" : "question_unavailable");
++        if (panel) panel->Show(SidePanelEntryId::kAegisAgent);
++        return;
++      }
++    }
++#endif
+     if (request == "question:cancel") {
+       question_.reset();
+       std::move(callback).Run("{}", "");
+@@ -719,8 +745,8 @@ void AegisAgentPageHandler::ShowUI() {
+     ui_->embedder()->ShowUI();
+ #if BUILDFLAG(IS_WIN)
+     // 测试时可同时启用旧任务侧栏，只有阅读侧栏应消费当前文档的请求。
+-    if (ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query() !=
+-        "view=reading") {
++    const auto query = ui_->web_ui()->GetWebContents()->GetLastCommittedURL().query();
++    if (query != "view=reading" && query != "view=questions") {
+       return;
+     }
+ #endif
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index e757a3e14fc47e44eaa74abbfc16342ce88df2ed..a7e3162222d4bfb2c0f79cadf5c6057697c31710 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -28,6 +28,9 @@
+ #include "base/strings/string_util.h"
+ #include "base/json/json_reader.h"
+ #include "ui/base/resource/resource_bundle.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/aegis/question_panel.h"
++#endif
+ #include "chrome/browser/aegis/aegis_profile_support.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -1239,9 +1242,10 @@ void AegisAgentUI::SetReadingHost(content::WebContents* contents,
+ 
+ bool AegisAgentUIConfig::ShouldHandleURL(const GURL& url) {
+   if (!aegis::assistant::IsAssistantMode()) return true;
+-  // 新助手使用独立页面。共用的 WebUI 仅用于阅读与翻译设置。
++  // 独立助手仍接管高级功能。普通问答限定在独立路径，不开放任务页面。
+   const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
+-  return url == root.Resolve("?view=reading") ||
++  return (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")) ||
++         url == root.Resolve("?view=reading") ||
+          url == root.Resolve("?settings=reading");
+ }
+ #endif
+@@ -1328,10 +1332,12 @@ void AegisAgentUI::CreatePageHandler(
+   // 导航提交时 Chromium 可能已替换初始控制器。只给原生阅读侧栏的
+   // 当前顶层文档恢复宿主，普通标签页和设置中的嵌入页面没有这份引用。
+   auto* contents = web_ui()->GetWebContents();
++  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
++  const auto& url = contents->GetLastCommittedURL();
+   if (!embedder() &&
+       web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
+-      contents->GetLastCommittedURL() ==
+-          GURL(chrome::kChromeUIUntrustedAegisAgentURL).Resolve("?view=reading")) {
++      (url == root.Resolve("?view=reading") ||
++       (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")))) {
+     auto* data = static_cast<ReadingHost*>(contents->GetUserData(kReadingHostKey));
+     if (data && data->host) {
+       set_embedder(data->host);
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 3469128723301dbce62dd077cb16ae92fe110ff3..d5a03e5c576198b4b5e8a5c7b410c3a9cf9e9a49 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -42,6 +42,7 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+ #include "ui/gfx/geometry/size.h"
+ #if !BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/aegis/question_panel.h"
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #endif
+@@ -204,6 +205,11 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+     if (inline_page_ && tool != "reading") {
+       resume_method_ = tool == "ai" ? "model" : "local";
+     }
++#if BUILDFLAG(IS_WIN)
++    if (tool == "ai" && aegis::UseQuestionPanel()) {
++      url = "chrome://settings/aegisAi#enable";
++    }
++#endif
+     auto weak = weak_factory_.GetWeakPtr();
+     const bool opened = tabs->OpenTab(GURL(url), tabs->GetTabCount(), true);
+     if (weak) {
+diff --git a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
+index fec2349f4a03b5229863853047e5d9326233c8e9..9b51e6efdc4e4954ab014d55f8af68eb3103ad78 100644
+--- a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
++++ b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
+@@ -192,7 +192,8 @@ void MostVisitedHandler::GetAegisRecentPage(
+     GetAegisRecentPageCallback callback) {
+ #if !BUILDFLAG(IS_ANDROID)
+   // 地址栏等也使用此组件。只让可见的普通新标签页读取本机历史。
+-  const GURL& page = web_contents_->GetLastCommittedURL();
++  // WebContents 暴露的是虚拟新标签地址，校验实际提交的顶层文档。
++  const GURL& page = web_contents_->GetPrimaryMainFrame()->GetLastCommittedURL();
+   if (profile_->IsRegularProfile() && !profile_->IsOffTheRecord() &&
+       web_contents_->GetVisibility() == content::Visibility::VISIBLE &&
+       page.SchemeIs(content::kChromeUIScheme) &&
+@@ -232,7 +233,8 @@ void MostVisitedHandler::GetAegisRecentPage(
+ void MostVisitedHandler::FocusAegisSearch() {
+ #if !BUILDFLAG(IS_ANDROID)
+   // 第三方搜索引擎没有内置搜索框，沿用浏览器地址栏和默认搜索引擎。
+-  const GURL& page = web_contents_->GetLastCommittedURL();
++  // WebContents 暴露的是虚拟新标签地址，校验实际提交的顶层文档。
++  const GURL& page = web_contents_->GetPrimaryMainFrame()->GetLastCommittedURL();
+   if (page.SchemeIs(content::kChromeUIScheme) &&
+       page.host() == chrome::kChromeUINewTabPageThirdPartyHost &&
+       web_contents_->GetVisibility() == content::Visibility::VISIBLE &&
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index fa1a3756a23bb4da6d16cb0cbd78143442f3cae8..3fcc5734d98c269384c9a0565a0aa9dcdc7ca7bb 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.539";
+-inline constexpr unsigned kMacInstallSerial = 539;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (539)";
++inline constexpr char kProductVersion[] = "12.0.0.540";
++inline constexpr unsigned kMacInstallSerial = 540;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (540)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

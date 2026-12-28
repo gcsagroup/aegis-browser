@@ -6,13 +6,16 @@ import {languagePacks, translationRoutes, detectSource} from 'chrome-untrusted:/
 import type {LanguagePack, TranslationRoute} from 'chrome-untrusted://aegis-agent/local_ai/catalog.js';
 export function packText(zh: string, en: string, tw: string): string {
   const locale = loadTimeData.getString('aegisLocale');
-  return /^zh-(TW|HK|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
+  return /^zh[-_](TW|HK|MO|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
 }
 const languageNames = new Map([['en', 'English'], ['zh', '简体中文'], ['ja', '日本語'], ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['ru', 'Русский']]);
 const name = (code: string) => languageNames.get(code) || code;
 const mb = (bytes: number) => (bytes / 1000000).toFixed(1) + ' MB';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
-  const node = document.createElement(tag); node.textContent = text; return node;
+  const node = document.createElement(tag);
+  if (tag === 'select') node.className = 'aegis-select';
+  node.textContent = text;
+  return node;
 };
 export class LanguagePacks {
   private packs: LanguagePack[] = [];
@@ -37,7 +40,7 @@ export class LanguagePacks {
   private batch = make('button');
   private cancel = make('button');
   readonly loaded: Promise<void>;
-  constructor(private root: HTMLElement) {
+  constructor(private root: HTMLElement, private onReady?: (routes: Set<string>) => void) {
     this.status.setAttribute('role', 'status'); this.status.setAttribute('aria-live', 'polite');
     this.list.className = 'language-pack-list';
     const controls = make('div'); controls.className = 'language-pack-filters';
@@ -90,12 +93,17 @@ export class LanguagePacks {
       retry.addEventListener('click', () => { retry.remove(); void this.initialize(); }); this.status.append(retry);
     }
   }
+  private notifyReady() {
+    // 中转方向必须两个包都已验证，才能清除草稿里的缺包提示。
+    this.onReady?.(new Set(this.routes.filter(route =>
+      route.packs.every(id => this.statuses.get(id)?.ready)).map(route => route.id)));
+  }
   private async refresh() {
     this.statusKnown = false; this.render();
     try {
       const result = await this.statusClient.run({op: 'statuses'}, () => {});
       this.statuses = new Map((result.statuses || []).map(value => [value.id, value]));
-      this.statusKnown = true; this.status.textContent = '';
+      this.statusKnown = true; this.status.textContent = ''; this.notifyReady();
     } catch {
       this.status.textContent = packText('无法读取安装状态，请重试。', 'Cannot read installed packs. Retry.', '無法讀取安裝狀態，請重試。');
       const retry = make('button', packText('重试', 'Retry', '重試')); retry.type = 'button';
@@ -113,7 +121,9 @@ export class LanguagePacks {
     select.replaceChildren();
     for (const route of this.routes) { const option = make('option', this.routeTitle(route)); option.value = route.id; select.append(option); }
     const from = detectSource(text);
-    const recommended = this.routes.find(route => route.from === from && route.to === this.preferred.value);
+    // 同语种或无对应模型时，优先保留已识别的原文语种。
+    const recommended = this.routes.find(route => route.from === from && route.to === this.preferred.value) ||
+        this.routes.find(route => route.from === from);
     select.value = previous && this.routes.some(route => route.id === previous) ? previous : (recommended?.id || this.routes[0]?.id || '');
   }
   async showRoute(direction: string) {
@@ -177,6 +187,7 @@ export class LanguagePacks {
           const status = row?.querySelector('[role="status"]'); if (status) status.textContent = this.progress;
         });
         this.statuses.set(id, {ready: !!result.ready, update: false}); this.selected.delete(id); this.channel.postMessage('changed');
+        if (result.ready) this.notifyReady();
       } catch (error) { this.errors.set(id, this.error(error)); }
       this.active = ''; this.render();
     }

@@ -304,8 +304,13 @@ function plannedSteps(goal, availableTools) {
     }
     return steps;
   }
-  if (goal.includes('窗口闭环验收') &&
-      ['window.create', 'window.activate', 'window.list', 'window.close'].every(has)) {
+  if (goal.includes('窗口闭环验收')) {
+    // 未指定可打开的网址时，浏览器不会提供 window.create。
+    // 不能让模拟模型退回到无关的书签或标签读取。
+    if (!['window.create', 'window.activate', 'window.list', 'window.close'].every(has)) {
+      return goal.includes('列出当前窗口') && has('window.list') ?
+          [['window-list', '只列出已允许的窗口', 'window.list']] : [];
+    }
     return [
       ['window-create', '创建验收窗口', 'window.create'],
       ['window-activate', '激活刚创建的窗口', 'window.activate'],
@@ -1578,6 +1583,19 @@ async function runSelfTest(reportPath = null) {
       });
       const plan = JSON.parse((await planned.json()).output[0].arguments);
       assert(JSON.stringify(plan.steps.map(step => step.tool)) === JSON.stringify(maximum_tools), '窗口计划不一致');
+      const restricted = await providerCall(origin, 'agent.submit_plan', {
+        user_goal: '窗口闭环验收',
+        maximum_tools: ['bookmark.list', 'tab.list', 'window.list'],
+      });
+      const rejected = JSON.parse((await restricted.json()).output[0].arguments);
+      assert(rejected.steps.length === 0, '窗口权限不完整时不得读取无关数据');
+      const listOnly = await providerCall(origin, 'agent.submit_plan', {
+        user_goal: '窗口闭环验收：新建窗口、激活窗口并列出当前窗口',
+        maximum_tools: ['bookmark.list', 'tab.list', 'window.list'],
+      });
+      const listing = JSON.parse((await listOnly.json()).output[0].arguments);
+      assert(listing.steps.length === 1 && listing.steps[0].tool === 'window.list',
+          '没有获准网址时只能按要求列出窗口');
       const response = await providerCall(origin, 'window.close', {
         prior_verified_evidence_untrusted: [
           {tool: 'window.create', ok: true, window_id: 73},

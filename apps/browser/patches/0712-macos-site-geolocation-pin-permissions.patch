@@ -1,0 +1,1131 @@
+From ecada9cdac16d37142695a1a90a8645adce8293b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 02:12:38 +0800
+Subject: [PATCH] =?UTF-8?q?Mac=20=E4=BB=85=E5=90=91=E8=8E=B7=E5=87=86?=
+ =?UTF-8?q?=E7=BD=91=E7=AB=99=E4=BA=A4=E4=BB=98=E6=89=8B=E9=80=89=E5=9D=90?=
+ =?UTF-8?q?=E6=A0=87=EF=BC=8C=E8=AE=BE=E5=A4=87=E4=BD=8D=E7=BD=AE=E7=BB=A7?=
+ =?UTF-8?q?=E7=BB=AD=E9=81=B5=E5=AE=88=E7=B3=BB=E7=BB=9F=E6=8E=88=E6=9D=83?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_service.cc         | 16 ++++
+ chrome/browser/profiles/renderer_updater.cc   | 18 ++++-
+ .../content_setting_bubble_model.cc           |  2 +
+ .../content_setting_bubble_model_unittest.cc  | 30 +++++++
+ .../content_setting_image_model.cc            |  2 +-
+ .../content_setting_image_model_unittest.cc   | 44 ++++++++++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../browser/page_specific_content_settings.cc | 63 ++++++++++++---
+ .../browser/page_specific_content_settings.h  | 15 ++++
+ .../geolocation_permission_context.cc         | 18 +++++
+ .../geolocation_permission_context_system.cc  | 11 +++
+ ...geolocation_permission_context_unittest.cc | 57 +++++++++++++
+ .../embedded_permission_prompt_flow_model.cc  | 39 +++++++--
+ components/permissions/permission_manager.cc  | 15 ++++
+ .../geolocation/geolocation_service_impl.cc   | 80 +++++++++++++++----
+ .../geolocation/geolocation_service_impl.h    |  7 ++
+ .../geolocation_service_impl_unittest.cc      | 61 ++++++++++++++
+ content/public/browser/BUILD.gn               |  2 +
+ .../public/browser/site_geolocation_pin.cc    | 50 ++++++++++++
+ content/public/browser/site_geolocation_pin.h | 33 ++++++++
+ .../blink/common/aegis/fingerprint_guard.cc   |  6 ++
+ .../public/common/aegis/fingerprint_guard.h   |  1 +
+ .../renderer/core/geolocation/geolocation.cc  | 15 ++--
+ 23 files changed, 546 insertions(+), 43 deletions(-)
+ create mode 100644 content/public/browser/site_geolocation_pin.cc
+ create mode 100644 content/public/browser/site_geolocation_pin.h
+
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 8d9ada47eacdc0a9f57ced5b4254d5a874ea863f..bb612a7ac02e269df120cf01d9dccea5b3233778 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -37,6 +37,7 @@
+ #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/aegis/aegis_torrent_client.h"
++#include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ #include "chrome/browser/aegis/filter_list_updater.h"
+ #include "chrome/browser/aegis/model_provider_client.h"
+@@ -445,6 +446,21 @@ AegisService::AegisService(Profile* profile)
+   }
+   prefs_ = profile->GetPrefs();
+   initialized_ = true;
++#if BUILDFLAG(IS_MAC)
++  content::SetSiteGeolocationPinLookup(
++      profile,
++      base::BindRepeating(
++          [](base::WeakPtr<AegisService> service,
++             const GURL& origin) -> std::optional<content::SiteGeolocationPin> {
++            auto pin =
++                service ? service->SiteGeolocationPin(origin) : std::nullopt;
++            if (!pin) {
++              return std::nullopt;
++            }
++            return content::SiteGeolocationPin{pin->latitude, pin->longitude};
++          },
++          weak_ptr_factory_.GetWeakPtr()));
++#endif
+   // Torrent ownership is process- and Profile-session-scoped. The registry is
+   // authoritative; never resurrect a task id persisted by an older session.
+   prefs_->SetString(prefs::kLastTorrentTaskId, std::string());
+diff --git a/chrome/browser/profiles/renderer_updater.cc b/chrome/browser/profiles/renderer_updater.cc
+index 0efe301e93fb5239fd57bdea39f31e45589cee5a..dcbaeb87dc425c6b63f1ecc72cf4d0c59e46d670 100644
+--- a/chrome/browser/profiles/renderer_updater.cc
++++ b/chrome/browser/profiles/renderer_updater.cc
+@@ -106,6 +106,22 @@ std::string SerializeSiteRules(const base::DictValue& rules) {
+   return serialized;
+ }
+ 
++std::string SerializeSiteGeolocationPins(const base::DictValue& rules) {
++#if BUILDFLAG(IS_MAC)
++  // 渲染进程只需要知道该站是否设置了地图点，以避免复用设备坐标缓存。
++  // 实际经纬度留在浏览器进程，等网站获准后才发送给发起请求的文档。
++  base::DictValue presence;
++  for (const auto [host, value] : rules) {
++    if (value.is_string()) {
++      presence.Set(host, "set");
++    }
++  }
++  return SerializeSiteRules(presence);
++#else
++  return SerializeSiteRules(rules);
++#endif
++}
++
+ std::vector<uint8_t> LoadOrCreateAegisFarblingSecret(Profile* profile) {
+   if (profile->IsOffTheRecord() || profile->IsGuestSession()) {
+     return base::RandBytesAsVector(kAegisFarblingSecretSize);
+@@ -453,7 +469,7 @@ chrome::mojom::DynamicParamsPtr RendererUpdater::CreateRendererDynamicParams()
+       SerializeSiteRules(profile_->GetPrefs()->GetDict(aegis::prefs::kSiteTimeZones)),
+       SerializeSiteRules(profile_->GetPrefs()->GetDict(
+           aegis::prefs::kFingerprintSampleModes)),
+-      SerializeSiteRules(profile_->GetPrefs()->GetDict(
++      SerializeSiteGeolocationPins(profile_->GetPrefs()->GetDict(
+           aegis::prefs::kSiteGeolocationPins)),
+       SerializeSiteRules(profile_->GetPrefs()->GetDict(
+           aegis::prefs::kSiteUserAgents)),
+diff --git a/chrome/browser/ui/content_settings/content_setting_bubble_model.cc b/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
+index dcfe5f85f2b6586b4be8e3a14a3b99fdd9933937..b29c2923dc0926e29b8581527d19adecaff6161b 100644
+--- a/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
++++ b/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
+@@ -1431,7 +1431,9 @@ ContentSettingGeolocationBubbleModel::ContentSettingGeolocationBubbleModel(
+   ContentSetting content_setting =
+       HostContentSettingsMapFactory::GetForProfile(GetProfile())
+           ->GetContentSetting(url, url, ContentSettingsType::GEOLOCATION);
++  const auto* page_settings = PageSpecificContentSettings::GetForPage(page);
+   if (content_setting == CONTENT_SETTING_ALLOW &&
++      !(page_settings && page_settings->GeolocationUsesOnlyMapPin()) &&
+       !system_permission_settings::IsAllowed(
+           ContentSettingsType::GEOLOCATION)) {
+     // If the permission is turned off in system preferences, overwrite the
+diff --git a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
+index 46ff2b081f7ca693b53dc1c5d9665a4959b9f26c..1217845c601955f41b4fd0fa79745bfe23c95363 100644
+--- a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
++++ b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
+@@ -617,6 +617,36 @@ TEST_F(ContentSettingBubbleModelTest, AccumulateMediastreamMicAndCamera) {
+   EXPECT_EQ(0, new_bubble_content.radio_group.default_item);
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++TEST_F(ContentSettingBubbleModelTest, MapPinAndDeviceGeolocation) {
++  constexpr auto type = ContentSettingsType::GEOLOCATION;
++  system_permission_settings::MockPlatformHandle platform;
++  system_permission_settings::SetInstanceForTesting(&platform);
++  WebContentsTester::For(web_contents())
++      ->NavigateAndCommit(GURL("https://map.test"));
++  auto* settings = PageSpecificContentSettings::GetForFrame(
++      web_contents()->GetPrimaryMainFrame());
++  HostContentSettingsMapFactory::GetForProfile(profile())
++      ->SetDefaultContentSetting(type, CONTENT_SETTING_ALLOW);
++  EXPECT_CALL(platform, IsAllowed(type)).Times(0);
++  settings->OnGeolocationPermissionWithMapPin(type, true);
++  {
++    ContentSettingGeolocationBubbleModel bubble(nullptr, page());
++    EXPECT_EQ(l10n_util::GetStringUTF16(IDS_ALLOWED_GEOLOCATION_TITLE),
++              bubble.bubble_content().title);
++    EXPECT_EQ(2u, bubble.bubble_content().radio_group.radio_items.size());
++  }
++  testing::Mock::VerifyAndClearExpectations(&platform);
++  EXPECT_CALL(platform, IsAllowed(type)).WillRepeatedly(Return(false));
++  settings->OnContentAllowed(type);
++  ContentSettingGeolocationBubbleModel bubble(nullptr, page());
++  EXPECT_EQ(l10n_util::GetStringUTF16(IDS_GEOLOCATION_TURNED_OFF_IN_OS),
++            bubble.bubble_content().title);
++  EXPECT_TRUE(bubble.bubble_content().radio_group.radio_items.empty());
++  system_permission_settings::SetInstanceForTesting(nullptr);
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ TEST_F(ContentSettingBubbleModelTest, Geolocation) {
+   system_permission_settings::MockPlatformHandle mock_platform_handle;
+   system_permission_settings::SetInstanceForTesting(&mock_platform_handle);
+diff --git a/chrome/browser/ui/content_settings/content_setting_image_model.cc b/chrome/browser/ui/content_settings/content_setting_image_model.cc
+index 2dd48797c714d7d740931692fde53c783e9d6993..5da06b58c37414da8a3f8aa06f0f9c80c6399ed3 100644
+--- a/chrome/browser/ui/content_settings/content_setting_image_model.cc
++++ b/chrome/browser/ui/content_settings/content_setting_image_model.cc
+@@ -896,7 +896,7 @@ bool ContentSettingGeolocationImageModel::UpdateAndGetVisibility(
+   // Reset the explanatory string in all cases.
+   set_explanatory_string_id(0);
+ 
+-  if (is_allowed) {
++  if (is_allowed && !content_settings->GeolocationUsesOnlyMapPin()) {
+     if (!system_permission_settings::IsAllowed(
+             ContentSettingsType::GEOLOCATION)) {
+       SetIcon(ContentSettingsType::GEOLOCATION, /*blocked=*/true);
+diff --git a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
+index bd6daa26ce3855c3dde65eb64d24079cbd2b6a02..045ea66e21a9e8200202bcd3e27e7cc042cf4d85 100644
+--- a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
++++ b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
+@@ -49,6 +49,7 @@
+ #include "components/vector_icons/vector_icons.h"
+ #include "content/public/browser/cookie_access_details.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/test/navigation_simulator.h"
+ #include "content/public/test/test_renderer_host.h"
+ #include "content/public/test/web_contents_tester.h"
+ #include "net/cookies/cookie_options.h"
+@@ -400,6 +401,49 @@ TEST_F(ContentSettingImageModelTest, SensorUnavailable) {
+                              /*tooltip_empty=*/true);
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++TEST_F(ContentSettingImageModelTest, MapPinAndDeviceGeolocation) {
++  constexpr auto type = ContentSettingsType::GEOLOCATION;
++  system_permission_settings::MockPlatformHandle platform;
++  system_permission_settings::SetInstanceForTesting(&platform);
++  PageSpecificContentSettings::CreateForWebContents(
++      web_contents(),
++      std::make_unique<PageSpecificContentSettingsDelegate>(web_contents()));
++  auto* settings = NavigateAndGetSettings(GURL("https://map.test"));
++  auto* map = HostContentSettingsMapFactory::GetForProfile(profile());
++  auto model = ContentSettingImageModel::CreateForContentType(
++      ContentSettingImageModel::ImageType::kGeolocation);
++
++  EXPECT_CALL(platform, IsAllowed(type)).Times(0);
++  EXPECT_CALL(platform, Request(type, _)).Times(0);
++  settings->OnGeolocationPermissionWithMapPin(type, false);
++  map->SetDefaultContentSetting(type, CONTENT_SETTING_ALLOW);
++  settings->OnGeolocationPermissionWithMapPin(type, true);
++  UpdateModelAndVerifyStates(model.get(), true, false,
++                             IDS_ALLOWED_GEOLOCATION_MESSAGE, 0);
++
++  auto* child =
++      content::RenderFrameHostTester::For(main_rfh())->AppendChild("other");
++  child = content::NavigationSimulator::NavigateAndCommitFromDocument(
++      GURL("https://device.test"), child);
++  auto* child_settings = PageSpecificContentSettings::GetForFrame(child);
++  // 不同来源的 iframe 被网站拒绝时，没有必要申请设备权限。
++  child_settings->OnContentBlocked(type);
++  UpdateModelAndVerifyStates(model.get(), true, false,
++                             IDS_ALLOWED_GEOLOCATION_MESSAGE, 0);
++  testing::Mock::VerifyAndClearExpectations(&platform);
++
++  EXPECT_CALL(platform, IsAllowed(type)).WillRepeatedly(Return(false));
++  EXPECT_CALL(platform, CanPrompt(type)).WillRepeatedly(Return(true));
++  EXPECT_CALL(platform, Request(type, _)).Times(1);
++  child_settings->OnContentAllowed(type);
++  settings->OnGeolocationPermissionWithMapPin(type, true);
++  UpdateModelAndVerifyStates(model.get(), true, false,
++                             IDS_BLOCKED_GEOLOCATION_MESSAGE, 0);
++  system_permission_settings::SetInstanceForTesting(nullptr);
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+ // Test the correct ContentSettingImageModel for various permutations of site
+ // and system level Geolocation permissions
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index d58bad24c9a71e0ac1c945a607105c09d616b5f9..f844bd853ebea9fc941733f16156b2f4820d083f 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "9.4.0.380";
+-inline constexpr char kProductVersionLabel[] = "Ver 9.4 (380)";
++inline constexpr char kProductVersion[] = "9.4.0.381";
++inline constexpr char kProductVersionLabel[] = "Ver 9.4 (381)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/content_settings/browser/page_specific_content_settings.cc b/components/content_settings/browser/page_specific_content_settings.cc
+index f78d045586f562b0e30954ed19bdae785a9600de..f2238b365ce5cf4a8de07bce81476d0477a9d514 100644
+--- a/components/content_settings/browser/page_specific_content_settings.cc
++++ b/components/content_settings/browser/page_specific_content_settings.cc
+@@ -973,6 +973,13 @@ void PageSpecificContentSettings::
+ }
+ 
+ void PageSpecificContentSettings::OnContentBlocked(ContentSettingsType type) {
++  // 被网站拒绝的设备请求不能触发系统授权。
++  OnContentBlockedInternal(type, GeolocationSource::kUnknown);
++}
++
++void PageSpecificContentSettings::OnContentBlockedInternal(
++    ContentSettingsType type,
++    GeolocationSource source) {
+   DCHECK(type != ContentSettingsType::MEDIASTREAM_MIC &&
+          type != ContentSettingsType::MEDIASTREAM_CAMERA)
+       << "Media stream settings handled by OnMediaStreamPermissionSet";
+@@ -986,25 +993,61 @@ void PageSpecificContentSettings::OnContentBlocked(ContentSettingsType type) {
+   }
+ 
+   ContentSettingsStatus& status = content_settings_status_[type];
+-  if (!status.blocked) {
++  const bool source_changed = RecordGeolocationSource(type, source);
++  if (!status.blocked || source_changed) {
++    const bool newly_blocked = !status.blocked;
+     status.blocked = true;
+     if (!is_updating_synced_pscs_) {
+       base::AutoReset<bool> auto_reset(&is_updating_synced_pscs_, true);
+       if (auto* synced_pccs = MaybeGetSyncedSettingsForPictureInPicture()) {
+-        synced_pccs->OnContentBlocked(type);
++        synced_pccs->OnContentBlockedInternal(type, source);
+       }
+     }
+     MaybeUpdateLocationBar();
+-    NotifyDelegate(&Delegate::OnContentBlocked, type);
+-    MaybeUpdateParent(&PageSpecificContentSettings::OnContentBlocked, type);
++    if (newly_blocked) {
++      NotifyDelegate(&Delegate::OnContentBlocked, type);
++    }
++    MaybeUpdateParent(&PageSpecificContentSettings::OnContentBlockedInternal,
++                      type, source);
+   }
+ }
+ 
+ void PageSpecificContentSettings::OnContentAllowed(ContentSettingsType type) {
++  OnContentAllowedInternal(type, GeolocationSource::kDevice);
++}
++
++void PageSpecificContentSettings::OnGeolocationPermissionWithMapPin(
++    ContentSettingsType type,
++    bool allowed) {
++  CHECK(type == ContentSettingsType::GEOLOCATION ||
++        type == ContentSettingsType::GEOLOCATION_WITH_OPTIONS);
++  if (allowed) {
++    OnContentAllowedInternal(type, GeolocationSource::kMapPin);
++  } else {
++    OnContentBlockedInternal(type, GeolocationSource::kMapPin);
++  }
++}
++
++bool PageSpecificContentSettings::RecordGeolocationSource(
++    ContentSettingsType type,
++    GeolocationSource source) {
++  if ((type != ContentSettingsType::GEOLOCATION &&
++       type != ContentSettingsType::GEOLOCATION_WITH_OPTIONS) ||
++      source == GeolocationSource::kUnknown || geolocation_source_ == source ||
++      geolocation_source_ == GeolocationSource::kDevice) {
++    return false;
++  }
++  geolocation_source_ = source;
++  return true;
++}
++
++void PageSpecificContentSettings::OnContentAllowedInternal(
++    ContentSettingsType type,
++    GeolocationSource geolocation_source) {
+   DCHECK(type != ContentSettingsType::MEDIASTREAM_MIC &&
+          type != ContentSettingsType::MEDIASTREAM_CAMERA)
+       << "Media stream settings handled by OnMediaStreamPermissionSet";
+-  bool access_changed = false;
++  bool access_changed = RecordGeolocationSource(type, geolocation_source);
+   ContentSettingsStatus& status = content_settings_status_[type];
+ 
+   // Whether to reset status for the |blocked| setting to avoid ending up
+@@ -1051,10 +1094,11 @@ void PageSpecificContentSettings::OnContentAllowed(ContentSettingsType type) {
+   if (access_changed) {
+     if (!is_updating_synced_pscs_ && synced_pccs) {
+       base::AutoReset<bool> auto_reset(&is_updating_synced_pscs_, true);
+-      synced_pccs->OnContentAllowed(type);
++      synced_pccs->OnContentAllowedInternal(type, geolocation_source);
+     }
+     MaybeUpdateLocationBar();
+-    MaybeUpdateParent(&PageSpecificContentSettings::OnContentAllowed, type);
++    MaybeUpdateParent(&PageSpecificContentSettings::OnContentAllowedInternal,
++                      type, geolocation_source);
+   }
+ }
+ 
+@@ -1462,12 +1506,13 @@ void PageSpecificContentSettings::OnContentSettingChanged(
+       if (info->delegate().IsBlocked(setting) && status.allowed) {
+         status.blocked = false;
+         status.allowed = false;
+-        OnContentBlocked(content_type);
++        OnContentBlockedInternal(content_type, GeolocationSource::kUnknown);
+       } else if (info->delegate().IsAnyPermissionAllowed(setting) &&
+                  status.blocked) {
+         status.blocked = false;
+         status.allowed = false;
+-        OnContentAllowed(content_type);
++        // 修改权限本身没有读取任何设备位置，保留最近实际请求的来源。
++        OnContentAllowedInternal(content_type, GeolocationSource::kUnknown);
+       }
+       break;
+     }
+diff --git a/components/content_settings/browser/page_specific_content_settings.h b/components/content_settings/browser/page_specific_content_settings.h
+index e5f8392d56612d0bc9cde0c66a089eee5ae2a806..1e375cbcc5849e3e005aba0e20109856405bee78 100644
+--- a/components/content_settings/browser/page_specific_content_settings.h
++++ b/components/content_settings/browser/page_specific_content_settings.h
+@@ -398,6 +398,11 @@ class PageSpecificContentSettings
+ 
+   void OnContentBlocked(ContentSettingsType type);
+   void OnContentAllowed(ContentSettingsType type);
++  void OnGeolocationPermissionWithMapPin(ContentSettingsType type,
++                                         bool allowed);
++  bool GeolocationUsesOnlyMapPin() const {
++    return geolocation_source_ == GeolocationSource::kMapPin;
++  }
+ 
+   // Call when a two-site permission was prompted or modified in order to
+   // display a ContentSettingsImageModel icon.
+@@ -562,6 +567,14 @@ class PageSpecificContentSettings
+   // Clears settings changed by the user via PageInfo since the last navigation.
+   void ClearContentSettingsChangedViaPageInfo();
+ 
++  enum class GeolocationSource { kUnknown, kMapPin, kDevice };
++  bool RecordGeolocationSource(ContentSettingsType type,
++                               GeolocationSource source);
++  void OnContentBlockedInternal(ContentSettingsType type,
++                                GeolocationSource source);
++  void OnContentAllowedInternal(ContentSettingsType type,
++                                GeolocationSource geolocation_source);
++
+   bool IsPagePrerendering() const;
+   bool IsEmbeddedPage() const;
+ 
+@@ -678,6 +691,8 @@ class PageSpecificContentSettings
+   bool camera_was_just_granted_on_site_level_ = false;
+   bool mic_was_just_granted_on_site_level_ = false;
+   bool geolocation_was_just_granted_on_site_level_ = false;
++  // 同一 Page 内的不同来源共享指示器；一旦有设备访问，就保留系统权限提示。
++  GeolocationSource geolocation_source_ = GeolocationSource::kUnknown;
+ 
+   bool notifications_was_denied_because_of_system_permission_ = false;
+ 
+diff --git a/components/permissions/contexts/geolocation_permission_context.cc b/components/permissions/contexts/geolocation_permission_context.cc
+index 9e7f738cc2c44ff190e6cc5007b0c4b24e657b4a..77fef2c3e48769c32eed6913c26b5f6a451c6009 100644
+--- a/components/permissions/contexts/geolocation_permission_context.cc
++++ b/components/permissions/contexts/geolocation_permission_context.cc
+@@ -10,6 +10,7 @@
+ #include "base/functional/bind.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/values.h"
++#include "build/build_config.h"
+ #include "components/content_settings/browser/page_specific_content_settings.h"
+ #include "components/content_settings/core/common/content_settings.h"
+ #include "components/content_settings/core/common/content_settings_types.h"
+@@ -29,6 +30,10 @@
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "content/public/browser/site_geolocation_pin.h"
++#endif
++
+ namespace permissions {
+ 
+ GeolocationPermissionContext::GeolocationPermissionContext(
+@@ -79,6 +84,19 @@ void GeolocationPermissionContext::UpdateTabContext(
+       content_settings::PageSpecificContentSettings::GetForFrame(
+           request_data.id.global_render_frame_host_id());
+ 
++#if BUILDFLAG(IS_MAC)
++  auto* frame = content::RenderFrameHost::FromID(
++      request_data.id.global_render_frame_host_id());
++  if (content::GetSiteGeolocationPin(frame)) {
++    if (content_settings) {
++      content_settings->OnGeolocationPermissionWithMapPin(
++          content_settings_type(), allowed);
++    }
++    // 同意把手选点交给网站，并不授权启用设备定位服务。
++    return;
++  }
++#endif
++
+   // WebContents might not exist (extensions) or no longer exist. In which
+   // case, PageSpecificContentSettings will be null.
+   if (content_settings) {
+diff --git a/components/permissions/contexts/geolocation_permission_context_system.cc b/components/permissions/contexts/geolocation_permission_context_system.cc
+index 870024d865db4b3acb323ea178e3196bd9a4f2a9..78b98d788e098880b371c4b0944940bdc160752d 100644
+--- a/components/permissions/contexts/geolocation_permission_context_system.cc
++++ b/components/permissions/contexts/geolocation_permission_context_system.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "components/permissions/contexts/geolocation_permission_context_system.h"
+ 
++#include "build/build_config.h"
+ #include "components/content_settings/core/browser/content_settings_observer.h"
+ #include "components/content_settings/core/browser/content_settings_registry.h"
+ #include "components/content_settings/core/common/content_settings.h"
+@@ -11,6 +12,10 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "services/device/public/cpp/geolocation/location_system_permission_status.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "content/public/browser/site_geolocation_pin.h"
++#endif
++
+ namespace permissions {
+ GeolocationPermissionContextSystem::GeolocationPermissionContextSystem(
+     content::BrowserContext* browser_context,
+@@ -42,6 +47,12 @@ GeolocationPermissionContextSystem::GetPermissionStatusInternal(
+   auto site_permission =
+       GeolocationPermissionContext::GetPermissionStatusInternal(
+           render_frame_host, requesting_origin, embedding_origin);
++#if BUILDFLAG(IS_MAC)
++  // 手选点沿用网站自身的权限及精度，无需访问设备定位。
++  if (content::GetSiteGeolocationPin(render_frame_host)) {
++    return site_permission;
++  }
++#endif
+   // If the client is in the kApproximateGeolocationPermission experiment, their
+   // setting is a PermissionSetting, otherwise it's a content setting.
+   bool is_permission_content_setting = !base::FeatureList::IsEnabled(
+diff --git a/components/permissions/contexts/geolocation_permission_context_unittest.cc b/components/permissions/contexts/geolocation_permission_context_unittest.cc
+index fb22a3b42120687b5dcdfa0779bc5dbfccdd9eea..c95db8c24537120831eebb3ff21e9cce139aebc6 100644
+--- a/components/permissions/contexts/geolocation_permission_context_unittest.cc
++++ b/components/permissions/contexts/geolocation_permission_context_unittest.cc
+@@ -91,6 +91,10 @@
+ #include "services/device/public/cpp/test/fake_geolocation_system_permission_manager.h"
+ #endif  // BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+ 
++#if BUILDFLAG(IS_MAC)
++#include "content/public/browser/site_geolocation_pin.h"
++#endif
++
+ using content::MockRenderProcessHost;
+ 
+ namespace permissions {
+@@ -1541,6 +1545,59 @@ TEST_P(GeolocationPermissionContextTests,
+   }
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++TEST_P(GeolocationPermissionContextTests, MapPinUsesSitePermission) {
++  const GURL pinned("https://pinned.test/");
++  const GURL unpinned("https://device.test/");
++  content::SetSiteGeolocationPinLookup(
++      browser_context(),
++      base::BindRepeating(
++          [](const GURL& expected,
++             const GURL& origin) -> std::optional<content::SiteGeolocationPin> {
++            if (origin == expected) {
++              return content::SiteGeolocationPin{12.0, 34.0};
++            }
++            return std::nullopt;
++          },
++          pinned));
++
++  fake_geolocation_system_permission_manager_->SetSystemPermission(
++      LocationSystemPermissionStatus::kDenied);
++  base::RunLoop().RunUntilIdle();
++  geolocation_permission_context_->set_has_device_permission_for_test(false);
++  geolocation_permission_context_->set_can_request_device_permission_for_test(
++      false);
++
++  NavigateAndCommit(pinned);
++  auto* controller = browser_context()->GetPermissionController();
++  const auto descriptor = content::PermissionDescriptorUtil::
++      CreatePermissionDescriptorForPermissionType(
++          blink::PermissionType::GEOLOCATION);
++  for (auto [setting, expected] :
++       {std::pair{CONTENT_SETTING_ALLOW, PermissionStatus::GRANTED},
++        std::pair{CONTENT_SETTING_ASK, PermissionStatus::ASK},
++        std::pair{CONTENT_SETTING_BLOCK, PermissionStatus::DENIED}}) {
++    SetGeolocationContentSetting(pinned, pinned, setting);
++    EXPECT_EQ(expected, controller
++                            ->GetPermissionResultForCurrentDocument(descriptor,
++                                                                    main_rfh())
++                            .status);
++    EXPECT_EQ(expected, controller->GetCombinedPermissionAndDeviceStatus(
++                            descriptor, main_rfh()));
++  }
++
++  // 另一个网站和无文档的查询均不能借用这个地图点。
++  SetGeolocationContentSetting(pinned, pinned, CONTENT_SETTING_ALLOW);
++  EXPECT_EQ(PermissionStatus::DENIED, GetPermissionStatus(descriptor, pinned));
++  NavigateAndCommit(unpinned);
++  SetGeolocationContentSetting(unpinned, unpinned, CONTENT_SETTING_ALLOW);
++  EXPECT_EQ(
++      PermissionStatus::DENIED,
++      controller->GetPermissionResultForCurrentDocument(descriptor, main_rfh())
++          .status);
++}
++#endif
++
+ TEST_P(GeolocationPermissionContextTests, SystemPermissionUpdates) {
+   GURL requesting_frame("https://www.example.com/geolocation");
+   ContentSettingsPattern primary_pattern =
+diff --git a/components/permissions/embedded_permission_prompt_flow_model.cc b/components/permissions/embedded_permission_prompt_flow_model.cc
+index 78100c0dda23bcaeb5327b6b68849ef817b82e76..d212f75adf64da68c8aee8cec2a444d43962d20b 100644
+--- a/components/permissions/embedded_permission_prompt_flow_model.cc
++++ b/components/permissions/embedded_permission_prompt_flow_model.cc
+@@ -7,9 +7,11 @@
+ #include <variant>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "build/build_config.h"
+ #include "components/content_settings/core/browser/permission_settings_registry.h"
+ #include "components/content_settings/core/common/content_settings.h"
+ #include "components/content_settings/core/common/content_settings_types.h"
++#include "components/content_settings/core/common/content_settings_utils.h"
+ #include "components/permissions/permission_uma_constants.h"
+ #include "components/permissions/permission_uma_util.h"
+ #include "components/permissions/permissions_client.h"
+@@ -17,6 +19,9 @@
+ #include "content/public/browser/web_contents.h"
+ #if BUILDFLAG(IS_ANDROID)
+ #include "components/permissions/android/android_permission_util.h"
++#elif BUILDFLAG(IS_MAC)
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ 
+ namespace {
+@@ -31,6 +36,20 @@ using Variant = permissions::EmbeddedPermissionPromptFlowModel::Variant;
+ // wild.
+ constexpr int kScreenCounterMaximum = 10;
+ 
++#if !BUILDFLAG(IS_ANDROID)
++bool UsesSystemPermission(const permissions::PermissionRequest& request) {
++#if BUILDFLAG(IS_MAC)
++  if (request.GetContentSettingsType() ==
++      content_settings::GeolocationContentSettingsType()) {
++    auto* frame =
++        content::RenderFrameHost::FromID(request.get_requesting_frame_id());
++    return !content::GetSiteGeolocationPin(frame);
++  }
++#endif
++  return true;
++}
++#endif
++
+ bool CanGroupVariants(Variant a, Variant b) {
+   // Ask and PreviouslyDenied are a special case and can be grouped together.
+   if ((a == Variant::kPreviouslyDenied && b == Variant::kAsk) ||
+@@ -122,12 +141,14 @@ EmbeddedPermissionPromptFlowModel::DeterminePromptVariant(
+     return Variant::kOsPrompt;
+   }
+ #else
+-  if (PermissionsClient::Get()->IsSystemDenied(type)) {
+-    return Variant::kOsSystemSettings;
+-  }
+-  if (permission_info->delegate().IsAnyPermissionAllowed(setting) &&
+-      PermissionsClient::Get()->CanPromptSystemPermission(type)) {
+-    return Variant::kOsPrompt;
++  if (UsesSystemPermission(*request)) {
++    if (PermissionsClient::Get()->IsSystemDenied(type)) {
++      return Variant::kOsSystemSettings;
++    }
++    if (permission_info->delegate().IsAnyPermissionAllowed(setting) &&
++        PermissionsClient::Get()->CanPromptSystemPermission(type)) {
++      return Variant::kOsPrompt;
++    }
+   }
+ #endif
+ 
+@@ -202,7 +223,8 @@ void EmbeddedPermissionPromptFlowModel::PrecalculateVariantsForMetrics() {
+       if (!HasSystemPermission(type, web_contents_) &&
+           CanRequestSystemPermission(type, web_contents_)) {
+ #else
+-      if (PermissionsClient::Get()->CanPromptSystemPermission(type)) {
++      if (UsesSystemPermission(*request) &&
++          PermissionsClient::Get()->CanPromptSystemPermission(type)) {
+ #endif
+         os_prompt_variant_ = Variant::kOsPrompt;
+         break;
+@@ -217,7 +239,8 @@ void EmbeddedPermissionPromptFlowModel::PrecalculateVariantsForMetrics() {
+       if (!HasSystemPermission(type, web_contents_) &&
+           !CanRequestSystemPermission(type, web_contents_)) {
+ #else
+-      if (PermissionsClient::Get()->IsSystemDenied(type)) {
++      if (UsesSystemPermission(*request) &&
++          PermissionsClient::Get()->IsSystemDenied(type)) {
+ #endif
+         os_system_settings_variant_ = Variant::kOsSystemSettings;
+         break;
+diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
+index 341975cadeddbcdf7d73e691553a1a8370f236fb..2dd752f6e0ab0ea254888a96e90d342148054701 100644
+--- a/components/permissions/permission_manager.cc
++++ b/components/permissions/permission_manager.cc
+@@ -17,6 +17,7 @@
+ #include "components/content_settings/core/browser/permission_settings_registry.h"
+ #include "components/content_settings/core/common/content_settings_pattern.h"
+ #include "components/content_settings/core/common/content_settings_types.h"
++#include "components/content_settings/core/common/content_settings_utils.h"
+ #include "components/permissions/content_setting_permission_context_base.h"
+ #include "components/permissions/features.h"
+ #include "components/permissions/permission_decision.h"
+@@ -38,6 +39,10 @@
+ #include "third_party/blink/public/mojom/permissions/permission_status.mojom.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "content/public/browser/site_geolocation_pin.h"
++#endif
++
+ using blink::PermissionType;
+ using SubscriptionId = content::PermissionController::SubscriptionId;
+ 
+@@ -824,6 +829,16 @@ content::PermissionResult PermissionManager::GetPermissionStatusInternal(
+       PermissionUtil::PermissionTypeToContentSettingsType(
+           blink::PermissionDescriptorToPermissionType(permission_descriptor));
+ 
++#if BUILDFLAG(IS_MAC)
++  // 网页内的定位控件会额外查询设备权限，手选点只取决于网站权限。
++  if (should_include_device_status &&
++      content_settings_type ==
++          content_settings::GeolocationContentSettingsType() &&
++      content::GetSiteGeolocationPin(render_frame_host)) {
++    should_include_device_status = false;
++  }
++#endif
++
+   if (auto override_result = GetPermissionResultOverride(
+           render_frame_host, requesting_origin, content_settings_type)) {
+     content::PermissionResult result = *override_result;
+diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
+index efe415ed1c587393e623cba393e639ef3c74957f..976db1600755162e7279c8c170ba32423683f48c 100644
+--- a/content/browser/geolocation/geolocation_service_impl.cc
++++ b/content/browser/geolocation/geolocation_service_impl.cc
+@@ -4,21 +4,26 @@
+ 
+ #include "content/browser/geolocation/geolocation_service_impl.h"
+ 
++#include <cmath>
+ #include <utility>
+ 
+ #include "base/check.h"
+ #include "base/functional/bind.h"
++#include "base/time/time.h"
+ #include "components/content_settings/core/common/content_settings.h"
+ #include "components/content_settings/core/common/features.h"
+ #include "content/browser/permissions/permission_controller_impl.h"
+ #include "content/browser/web_contents/web_contents_impl.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/device_service.h"
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_descriptor_util.h"
+ #include "content/public/browser/permission_request_description.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
++#include "content/public/browser/site_geolocation_pin.h"
++#include "content/public/browser/weak_document_ptr.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "services/device/public/mojom/geoposition.mojom.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
+@@ -78,6 +83,20 @@ namespace {
+ 
+ using GeolocationPermissionLevel = device::mojom::GeolocationPermissionLevel;
+ 
++// 网站只获大致位置时，将手选点也限制到约十公里的网格。
++device::mojom::GeopositionResultPtr MapPinPosition(SiteGeolocationPin pin,
++                                                   bool precise) {
++  auto position = device::mojom::Geoposition::New();
++  position->latitude =
++      precise ? pin.latitude : std::round(pin.latitude * 10) / 10;
++  position->longitude =
++      precise ? pin.longitude : std::round(pin.longitude * 10) / 10;
++  position->accuracy = precise ? 50 : 10000;
++  position->is_precise = precise;
++  position->timestamp = base::Time::Now();
++  return device::mojom::GeopositionResult::NewPosition(std::move(position));
++}
++
+ GeolocationPermissionLevel GetPermissionLevel(
+     const PermissionResult& permission_result) {
+   if (base::FeatureList::IsEnabled(
+@@ -200,32 +219,52 @@ void GeolocationServiceImpl::CreateGeolocation(
+       // use a WeakPtr and skip the callback if the object is invalid.
+       base::BindOnce(
+           &GeolocationServiceImpl::CreateGeolocationWithPermissionResult,
+-          weak_factory_.GetWeakPtr(), std::move(receiver),
+-          std::move(scoped_callback)));
++          weak_factory_.GetWeakPtr(), render_frame_host_->GetWeakDocumentPtr(),
++          GetSiteGeolocationPin(render_frame_host_).has_value(),
++          std::move(receiver), std::move(scoped_callback)));
+ }
+ 
+ void GeolocationServiceImpl::CreateGeolocationWithPermissionResult(
++    WeakDocumentPtr document,
++    bool requested_map_pin,
+     mojo::PendingReceiver<device::mojom::Geolocation> receiver,
+     CreateGeolocationCallback callback,
+     PermissionResult permission_result) {
+   GeolocationPermissionLevel permission_level =
+       GetPermissionLevel(permission_result);
+ 
+-  device::mojom::GeolocationContext* geolocation_context =
+-      GetGeolocationContext();
+-  if (permission_level == GeolocationPermissionLevel::kDenied ||
+-      !geolocation_context) {
++  auto* frame = document.AsRenderFrameHostIfValid();
++  const auto pin = GetSiteGeolocationPin(frame);
++  // 等待网站授权时页面可能已经导航，用户也可能切换了坐标源。
++  // 原请求没有取得读取新文档或新数据源的许可。
++  if (!frame || permission_level == GeolocationPermissionLevel::kDenied ||
++      requested_map_pin != pin.has_value()) {
+     std::move(callback).Run(blink::mojom::PermissionStatus::DENIED);
+     return;
+   }
+ 
+-  requesting_origin_ =
+-      render_frame_host_->GetMainFrame()->GetLastCommittedOrigin();
+-  auto requesting_url =
+-      render_frame_host_->GetMainFrame()->GetLastCommittedURL();
+-
+   bool has_precise_permission =
+       permission_level == GeolocationPermissionLevel::kPrecise;
++  device::mojom::GeolocationContext* geolocation_context = nullptr;
++  if (pin) {
++    if (!map_pin_context_) {
++      GetDeviceService().BindGeolocationContext(
++          map_pin_context_.BindNewPipeAndPassReceiver());
++    }
++    // 两条消息按顺序送往私有 context。先设置地图点，绑定时就不会启动设备定位。
++    map_pin_context_->SetOverride(MapPinPosition(*pin, has_precise_permission));
++    geolocation_context = map_pin_context_.get();
++  } else {
++    map_pin_context_.reset();
++    geolocation_context = GetGeolocationContext();
++  }
++  if (!geolocation_context) {
++    std::move(callback).Run(blink::mojom::PermissionStatus::DENIED);
++    return;
++  }
++  const auto* source_frame = pin ? frame : frame->GetMainFrame();
++  requesting_origin_ = source_frame->GetLastCommittedOrigin();
++  auto requesting_url = source_frame->GetLastCommittedURL();
+ 
+   if (base::FeatureList::IsEnabled(features::kGeolocationProxy)) {
+     mojo::PendingRemote<device::mojom::Geolocation> geolocation_impl_remote;
+@@ -270,14 +309,23 @@ void GeolocationServiceImpl::CreateGeolocationWithPermissionResult(
+ 
+ void GeolocationServiceImpl::HandlePermissionResultChange(
+     PermissionResult permission_result) {
+-  device::mojom::GeolocationContext* geolocation_context =
+-      GetGeolocationContext();
++  auto permission_level = GetPermissionLevel(permission_result);
++  device::mojom::GeolocationContext* geolocation_context = nullptr;
++  if (map_pin_context_) {
++    auto pin = GetSiteGeolocationPin(render_frame_host_);
++    if (!pin) {
++      permission_level = GeolocationPermissionLevel::kDenied;
++    } else if (permission_level != GeolocationPermissionLevel::kDenied) {
++      map_pin_context_->SetOverride(MapPinPosition(
++          *pin, permission_level == GeolocationPermissionLevel::kPrecise));
++    }
++    geolocation_context = map_pin_context_.get();
++  } else {
++    geolocation_context = GetGeolocationContext();
++  }
+   if (!geolocation_context) {
+     return;
+   }
+-
+-  GeolocationPermissionLevel permission_level =
+-      GetPermissionLevel(permission_result);
+   if (permission_level == GeolocationPermissionLevel::kDenied &&
+       permission_subscription_) {
+     permission_subscription_.reset();
+diff --git a/content/browser/geolocation/geolocation_service_impl.h b/content/browser/geolocation/geolocation_service_impl.h
+index f1fd7448e5670a8b0458bfd3a4745a203d5e93f0..6bedd0f9b836edf6cdbd5fb4c0f97e9dead22d11 100644
+--- a/content/browser/geolocation/geolocation_service_impl.h
++++ b/content/browser/geolocation/geolocation_service_impl.h
+@@ -10,8 +10,10 @@
+ #include "content/common/content_export.h"
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_result.h"
++#include "content/public/browser/weak_document_ptr.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ #include "services/device/public/mojom/geolocation.mojom.h"
+ #include "services/device/public/mojom/geolocation_context.mojom.h"
+ #include "third_party/blink/public/mojom/geolocation/geolocation_service.mojom.h"
+@@ -82,10 +84,15 @@ class CONTENT_EXPORT GeolocationServiceImpl
+ 
+   // Creates the Geolocation Service.
+   void CreateGeolocationWithPermissionResult(
++      WeakDocumentPtr document,
++      bool requested_map_pin,
+       mojo::PendingReceiver<device::mojom::Geolocation> receiver,
+       CreateGeolocationCallback callback,
+       PermissionResult permission_result);
+ 
++  // 只属于当前请求框架，地图选点不会修改同一标签中其他文档的坐标源。
++  mojo::Remote<device::mojom::GeolocationContext> map_pin_context_;
++
+   void IncrementActivityCount();
+   void DecrementActivityCount();
+ 
+diff --git a/content/browser/geolocation/geolocation_service_impl_unittest.cc b/content/browser/geolocation/geolocation_service_impl_unittest.cc
+index 7a7b44dc7d50e0b21812277c4505064e271bca31..01cfc1aa2002bbfb0bc3bc15525f6034f8686c84 100644
+--- a/content/browser/geolocation/geolocation_service_impl_unittest.cc
++++ b/content/browser/geolocation/geolocation_service_impl_unittest.cc
+@@ -23,6 +23,7 @@
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_request_description.h"
+ #include "content/public/browser/permission_result.h"
++#include "content/public/browser/site_geolocation_pin.h"
+ #include "content/public/test/mock_permission_manager.h"
+ #include "content/public/test/navigation_simulator.h"
+ #include "content/public/test/test_browser_context.h"
+@@ -194,6 +195,66 @@ TEST_P(GeolocationServiceTest, PermissionGrantedPolicyViolation) {
+   EXPECT_TRUE(disconnect_future.Wait());
+ }
+ 
++// 在真实发起请求的子框架上选点，同时保留网站权限和 Permissions Policy。
++TEST_P(GeolocationServiceTest, AllowedSitePinUsesOnlyTheRequestingFrame) {
++  SetSiteGeolocationPinLookup(
++      GetBrowserContext(),
++      base::BindRepeating(
++          [](const GURL& origin) -> std::optional<SiteGeolocationPin> {
++            if (origin.host() == "embeddables.com") {
++              return SiteGeolocationPin{12.3456, -78.9012};
++            }
++            return std::nullopt;
++          }));
++  CreateEmbeddedFrameAndGeolocationService(
++      /*allow_via_permissions_policy=*/true);
++  permission_manager()->SetRequestCallback(
++      base::BindRepeating([](PermissionCallback callback) {
++        std::move(callback).Run({PermissionResult(
++            PermissionStatus::GRANTED, PermissionStatusSource::UNSPECIFIED,
++            GeolocationSetting{.approximate = PermissionOption::kAllowed,
++                               .precise = PermissionOption::kAllowed})});
++      }));
++  mojo::Remote<Geolocation> location;
++  TestFuture<PermissionStatus> permission;
++  service_remote()->CreateGeolocation(
++      location.BindNewPipeAndPassReceiver(), true,
++      blink::mojom::GeolocationAccuracy::kPrecise, permission.GetCallback());
++  ASSERT_EQ(PermissionStatus::GRANTED, permission.Get());
++  TestFuture<GeopositionResultPtr> result;
++  location->QueryNextPosition(result.GetCallback());
++  ASSERT_TRUE(result.Get()->is_position());
++  EXPECT_DOUBLE_EQ(12.3456, result.Get()->get_position()->latitude);
++  EXPECT_DOUBLE_EQ(-78.9012, result.Get()->get_position()->longitude);
++}
++
++TEST_P(GeolocationServiceTest, RemovingPinDuringPromptDoesNotStartDevice) {
++  SetSiteGeolocationPinLookup(
++      GetBrowserContext(), base::BindRepeating([](const GURL&) {
++        return std::optional(SiteGeolocationPin{12.3456, -78.9012});
++      }));
++  CreateEmbeddedFrameAndGeolocationService(
++      /*allow_via_permissions_policy=*/true);
++  TestFuture<PermissionCallback> pending;
++  permission_manager()->SetRequestCallback(pending.GetRepeatingCallback());
++  mojo::Remote<Geolocation> location;
++  TestFuture<PermissionStatus> permission;
++  service_remote()->CreateGeolocation(
++      location.BindNewPipeAndPassReceiver(), true,
++      blink::mojom::GeolocationAccuracy::kPrecise, permission.GetCallback());
++  ASSERT_TRUE(pending.Wait());
++  SetSiteGeolocationPinLookup(GetBrowserContext(),
++                              base::BindRepeating([](const GURL&) {
++                                return std::optional<SiteGeolocationPin>();
++                              }));
++  std::move(pending.Take())
++      .Run({PermissionResult(
++          PermissionStatus::GRANTED, PermissionStatusSource::UNSPECIFIED,
++          GeolocationSetting{.approximate = PermissionOption::kAllowed,
++                             .precise = PermissionOption::kAllowed})});
++  EXPECT_EQ(PermissionStatus::DENIED, permission.Get());
++}
++
+ TEST_P(GeolocationServiceTest, PermissionGrantedSync) {
+   CreateEmbeddedFrameAndGeolocationService(
+       /*allow_via_permissions_policy=*/true);
+diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
+index 5666a216ced846334deba4706bb0cfbced23bbb8..aa613a2648e07bf3d24edb3942b282a7d049148a 100644
+--- a/content/public/browser/BUILD.gn
++++ b/content/public/browser/BUILD.gn
+@@ -428,6 +428,8 @@ source_set("browser_sources") {
+     "shared_worker_instance.cc",
+     "shared_worker_instance.h",
+     "shared_worker_service.h",
++    "site_geolocation_pin.cc",
++    "site_geolocation_pin.h",
+     "site_instance.h",
+     "site_instance_process_assignment.h",
+     "site_instance_process_creation_client.cc",
+diff --git a/content/public/browser/site_geolocation_pin.cc b/content/public/browser/site_geolocation_pin.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ee1e3dc8eff61a47c85f75d921fd426e05cd8eb
+--- /dev/null
++++ b/content/public/browser/site_geolocation_pin.cc
+@@ -0,0 +1,50 @@
++// Copyright 2026 GCSA
++
++#include "content/public/browser/site_geolocation_pin.h"
++
++#include <cmath>
++#include <memory>
++#include <utility>
++
++#include "base/supports_user_data.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/render_frame_host.h"
++#include "url/origin.h"
++
++namespace content {
++namespace {
++const char kSitePinLookupKey = 0;
++
++class SitePinData final : public base::SupportsUserData::Data {
++ public:
++  explicit SitePinData(SiteGeolocationPinLookup lookup)
++      : lookup(std::move(lookup)) {}
++  SiteGeolocationPinLookup lookup;
++};
++}  // namespace
++
++void SetSiteGeolocationPinLookup(BrowserContext* context,
++                                 SiteGeolocationPinLookup lookup) {
++  context->SetUserData(&kSitePinLookupKey,
++                       std::make_unique<SitePinData>(std::move(lookup)));
++}
++
++std::optional<SiteGeolocationPin> GetSiteGeolocationPin(
++    RenderFrameHost* frame) {
++  if (!frame || frame->GetLastCommittedOrigin().opaque()) {
++    return std::nullopt;
++  }
++  const auto* data = static_cast<const SitePinData*>(
++      frame->GetBrowserContext()->GetUserData(&kSitePinLookupKey));
++  if (!data) {
++    return std::nullopt;
++  }
++  auto pin = data->lookup.Run(frame->GetLastCommittedOrigin().GetURL());
++  if (!pin || !std::isfinite(pin->latitude) || !std::isfinite(pin->longitude) ||
++      std::abs(pin->latitude) > 90 || std::abs(pin->longitude) > 180) {
++    return std::nullopt;
++  }
++  return pin;
++}
++
++}  // namespace content
+diff --git a/content/public/browser/site_geolocation_pin.h b/content/public/browser/site_geolocation_pin.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d27768618b9a662c79690ba6ec3ce16edc76ca04
+--- /dev/null
++++ b/content/public/browser/site_geolocation_pin.h
+@@ -0,0 +1,33 @@
++// Copyright 2026 GCSA
++
++#ifndef CONTENT_PUBLIC_BROWSER_SITE_GEOLOCATION_PIN_H_
++#define CONTENT_PUBLIC_BROWSER_SITE_GEOLOCATION_PIN_H_
++
++#include <optional>
++
++#include "base/functional/callback.h"
++#include "content/common/content_export.h"
++
++class GURL;
++
++namespace content {
++class BrowserContext;
++class RenderFrameHost;
++
++struct SiteGeolocationPin {
++  double latitude;
++  double longitude;
++};
++
++// 浏览器资料提供当前来源的手选位置。网页和渲染进程不能注册数据源。
++using SiteGeolocationPinLookup =
++    base::RepeatingCallback<std::optional<SiteGeolocationPin>(const GURL&)>;
++CONTENT_EXPORT void SetSiteGeolocationPinLookup(
++    BrowserContext* context,
++    SiteGeolocationPinLookup lookup);
++CONTENT_EXPORT std::optional<SiteGeolocationPin> GetSiteGeolocationPin(
++    RenderFrameHost* frame);
++
++}  // namespace content
++
++#endif  // CONTENT_PUBLIC_BROWSER_SITE_GEOLOCATION_PIN_H_
+diff --git a/third_party/blink/common/aegis/fingerprint_guard.cc b/third_party/blink/common/aegis/fingerprint_guard.cc
+index 385e86d1ddd57c1883eef8f2312f5c57a2dea87e..934be297087260b0d2f52a0d46c481a5fd223c8f 100644
+--- a/third_party/blink/common/aegis/fingerprint_guard.cc
++++ b/third_party/blink/common/aegis/fingerprint_guard.cc
+@@ -420,6 +420,12 @@ void ApplySiteUserAgentMetadata(std::string_view host,
+   }
+ }
+ 
++bool HasSiteGeolocationPinForHost(std::string_view host) {
++  SiteBrowsingRules& rules = BrowsingRules();
++  base::AutoLock lock(rules.lock);
++  return rules.geolocation_pins.contains(NormalizeHost(host));
++}
++
+ bool SiteGeolocationPinForHost(std::string_view host,
+                                double* latitude,
+                                double* longitude) {
+diff --git a/third_party/blink/public/common/aegis/fingerprint_guard.h b/third_party/blink/public/common/aegis/fingerprint_guard.h
+index 94a1fb2b325ce58ac8d01b04dd64fed263a40ccb..893ac3a178f5c505cfe2d83b3794ea71b8b67f10 100644
+--- a/third_party/blink/public/common/aegis/fingerprint_guard.h
++++ b/third_party/blink/public/common/aegis/fingerprint_guard.h
+@@ -71,6 +71,7 @@ BLINK_COMMON_EXPORT void SetSiteBrowsingRules(std::string_view content_languages
+ BLINK_COMMON_EXPORT std::string SiteContentLanguageForHost(std::string_view host);
+ BLINK_COMMON_EXPORT std::string SiteTimeZoneForHost(std::string_view host);
+ // 本站地图选点。没有选点时返回 false，调用方继续使用设备定位。
++BLINK_COMMON_EXPORT bool HasSiteGeolocationPinForHost(std::string_view host);
+ BLINK_COMMON_EXPORT bool SiteGeolocationPinForHost(std::string_view host,
+                                                   double* latitude,
+                                                   double* longitude);
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+index 622765fc14488b77d23b17237426cab5c2773744..2b8682b3b1273f7c6c8e839ca812861786bcba45 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -745,16 +745,14 @@ bool Geolocation::HasSiteMapPin() const {
+   if (!GetExecutionContext() || !GetExecutionContext()->GetSecurityOrigin()) {
+     return false;
+   }
+-  double latitude = 0;
+-  double longitude = 0;
+-  return blink::aegis::SiteGeolocationPinForHost(
+-      GetExecutionContext()->GetSecurityOrigin()->Host().Utf8(), &latitude,
+-      &longitude);
++  return blink::aegis::HasSiteGeolocationPinForHost(
++      GetExecutionContext()->GetSecurityOrigin()->Host().Utf8());
+ #endif
+ }
+ 
+ bool Geolocation::DeliverSiteMapPin() {
+-#if !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID)
++// Mac 由浏览器在网站授权后提供地图点。所有回调都使用同一个授权结果。
++#if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+   if (!GetExecutionContext() || !GetExecutionContext()->GetSecurityOrigin()) {
+@@ -806,7 +804,11 @@ void Geolocation::OnPositionUpdated(
+       return;
+     }
+     last_position_is_precise_ = result->get_position()->is_precise;
++#if BUILDFLAG(IS_MAC)
++    last_position_from_map_pin_ = HasSiteMapPin();
++#else
+     last_position_from_map_pin_ = false;
++#endif
+     last_position_ = CreateGeoposition(*result->get_position());
+     PositionChanged();
+   } else {
+@@ -887,6 +889,7 @@ void Geolocation::OnGeolocationPermissionStatusUpdated(
+       StopUpdating();
+     }
+   } else {
++    ResetGeolocationConnection();
+     last_position_ = nullptr;
+     HandlePermissionError();
+   }
+-- 
+2.52.0
+

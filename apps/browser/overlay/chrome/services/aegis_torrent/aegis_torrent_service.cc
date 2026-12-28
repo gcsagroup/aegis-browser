@@ -11,6 +11,9 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/unguessable_token.h"
 #include "build/build_config.h"
 #include "chrome/services/aegis_torrent/torrent_safety.h"
@@ -25,8 +28,14 @@
 #include "libtorrent/settings_pack.hpp"
 #include "libtorrent/torrent_flags.hpp"
 #include "libtorrent/torrent_status.hpp"
+#include "libtorrent/torrent_info.hpp"
+#if BUILDFLAG(IS_MAC)
 #include "sandbox/mac/seatbelt_extension.h"
 #include "sandbox/mac/seatbelt_extension_token.h"
+#elif BUILDFLAG(IS_WIN)
+#include "base/files/file.h"
+#include "base/win/access_token.h"
+#endif
 
 namespace aegis::torrent {
 namespace {
@@ -78,16 +87,67 @@ struct AegisTorrentService::State {
   struct Task {
     std::string name;
     libtorrent::torrent_handle handle;
+    bool checking_magnet = false;
+    bool enable_dht = false;
+    std::string metadata_error;
+#if BUILDFLAG(IS_MAC)
     std::unique_ptr<sandbox::SeatbeltExtension> destination_extension;
+#endif
   };
 
   std::unique_ptr<libtorrent::session> session;
   std::unordered_map<std::string, Task> tasks;
+  base::RepeatingTimer monitor;
+
+  // 元数据来自节点。检查完整的原始文件树后才能接收文件内容。
+  void CheckMetadata(Task& task) {
+    auto info = task.handle.torrent_file();
+    if (!info || !info->is_valid()) {
+      return;
+    }
+    const auto section = info->info_section();
+    std::vector<uint8_t> bytes = {'d', '4', ':', 'i', 'n', 'f', 'o'};
+    bytes.insert(bytes.end(), section.begin(), section.end());
+    bytes.push_back('e');
+    const auto preview = ValidateTorrentBytes(bytes);
+    task.checking_magnet = false;
+    if (!preview.ok) {
+      task.metadata_error = preview.error;
+      task.handle.pause();
+      return;
+    }
+    task.handle.unset_flags(libtorrent::torrent_flags::upload_mode);
+  }
+
+  // 不依赖下载页轮询。用户关掉面板后，任务完成也须停止做种。
+  void Monitor() {
+    for (auto& [id, task] : tasks) {
+      if (!task.handle.is_valid() || !task.metadata_error.empty()) {
+        continue;
+      }
+      const auto status = task.handle.status();
+      if (task.checking_magnet && status.has_metadata) {
+        CheckMetadata(task);
+      }
+      if (!task.checking_magnet && (status.is_finished || status.is_seeding) &&
+          !(status.flags & libtorrent::torrent_flags::paused)) {
+        task.handle.pause();
+      }
+    }
+  }
 };
 
 AegisTorrentService::AegisTorrentService(
     mojo::PendingReceiver<mojom::AegisTorrentService> receiver)
-    : receiver_(this, std::move(receiver)), state_(std::make_unique<State>()) {}
+    : receiver_(this, std::move(receiver)), state_(std::make_unique<State>()) {
+#if BUILDFLAG(IS_WIN)
+  // 受策略或系统限制未实际进入沙箱时，拒绝解析和传输。
+  auto token = base::win::AccessToken::FromCurrentProcess();
+  if (!token || !token->IsAppContainer()) {
+    receiver_.reset();
+  }
+#endif
+}
 
 AegisTorrentService::~AegisTorrentService() = default;
 
@@ -110,6 +170,8 @@ void AegisTorrentService::EnsureSession(const mojom::TorrentOptions& options) {
   settings.set_bool(libtorrent::settings_pack::enable_natpmp, false);
   settings.set_bool(libtorrent::settings_pack::enable_lsd, false);
   settings.set_bool(libtorrent::settings_pack::enable_dht, options.enable_dht);
+  settings.set_bool(libtorrent::settings_pack::ssrf_mitigation, true);
+  settings.set_int(libtorrent::settings_pack::max_metadata_size, 4 * 1024 * 1024);
   settings.set_int(libtorrent::settings_pack::connections_limit, 80);
   settings.set_int(libtorrent::settings_pack::active_downloads, 3);
   settings.set_int(libtorrent::settings_pack::active_seeds, 0);
@@ -163,6 +225,18 @@ void AegisTorrentService::StartTorrent(
     std::move(callback).Run(false, "download directory permission denied", "");
     return;
   }
+#elif BUILDFLAG(IS_WIN)
+  // 在连接任何节点之前，由目标沙箱实际验证此子目录可创建和删除新文件。
+  {
+    base::File probe(
+        destination.AppendASCII(base::UnguessableToken::Create().ToString()),
+        base::File::FLAG_CREATE | base::File::FLAG_WRITE |
+            base::File::FLAG_DELETE_ON_CLOSE);
+    if (!probe.IsValid()) {
+      std::move(callback).Run(false, "download directory permission denied", "");
+      return;
+    }
+  }
 #endif
 
   libtorrent::error_code error;
@@ -189,6 +263,10 @@ void AegisTorrentService::StartTorrent(
 
   params.flags &= ~libtorrent::torrent_flags::paused;
   params.flags &= ~libtorrent::torrent_flags::auto_managed;
+  if (torrent_data.empty()) {
+    // 禁用自动管理，保持纯元数据模式直到 CheckMetadata 明确放行。
+    params.flags |= libtorrent::torrent_flags::upload_mode;
+  }
   params.save_path = destination.AsUTF8Unsafe();
   params.extensions.push_back(&libtorrent::create_ut_metadata_plugin);
   params.extensions.push_back(&libtorrent::create_smart_ban_plugin);
@@ -218,11 +296,17 @@ void AegisTorrentService::StartTorrent(
   const std::string task_id = base::UnguessableToken::Create().ToString();
   State::Task task;
   task.name = preview.name;
+  task.checking_magnet = torrent_data.empty();
+  task.enable_dht = options->enable_dht;
   task.handle = std::move(handle);
 #if BUILDFLAG(IS_MAC)
   task.destination_extension = std::move(destination_extension);
 #endif
   state_->tasks.emplace(task_id, std::move(task));
+  if (!state_->monitor.IsRunning()) {
+    state_->monitor.Start(FROM_HERE, base::Milliseconds(500), state_.get(),
+                          &State::Monitor);
+  }
   std::move(callback).Run(true, "", task_id);
 }
 
@@ -236,7 +320,16 @@ void AegisTorrentService::GetStatus(const std::string& task_id,
     return;
   }
   const libtorrent::torrent_status status = task->second.handle.status();
-  if (status.is_seeding) {
+  if (task->second.checking_magnet && status.has_metadata) {
+    state_->CheckMetadata(task->second);
+  }
+  if (!task->second.metadata_error.empty()) {
+    result->error = task->second.metadata_error;
+    Cancel(task_id, false, base::BindOnce([](bool) {}));
+    std::move(callback).Run(std::move(result));
+    return;
+  }
+  if (status.is_seeding || status.is_finished) {
     task->second.handle.pause();
   }
   result->found = true;
@@ -294,7 +387,16 @@ void AegisTorrentService::Resume(const std::string& task_id,
                                  ResumeCallback callback) {
   auto task = state_->tasks.find(task_id);
   const bool ok = task != state_->tasks.end() && task->second.handle.is_valid();
+  if (ok && !task->second.metadata_error.empty()) {
+    std::move(callback).Run(false);
+    return;
+  }
   if (ok) {
+    if (task->second.enable_dht) {
+      libtorrent::settings_pack active;
+      active.set_bool(libtorrent::settings_pack::enable_dht, true);
+      state_->session->apply_settings(std::move(active));
+    }
     task->second.handle.resume();
   }
   std::move(callback).Run(ok);
@@ -314,6 +416,7 @@ void AegisTorrentService::Cancel(const std::string& task_id,
   const bool should_reset_session = state_->tasks.empty();
   std::move(callback).Run(true);
   if (should_reset_session) {
+    state_->monitor.Stop();
     state_->session.reset();
   } else {
     state_->session->remove_torrent(

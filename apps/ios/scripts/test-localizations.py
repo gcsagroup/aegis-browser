@@ -50,6 +50,20 @@ def validate_catalog(contract, catalog, probes):
     require(catalog["sourceLanguage"] == "zh-Hans", 'Guard failed: catalog["sourceLanguage"] == "zh-Hans"')
     additions = set(contract.get("languageSelectorAddedKeys", []))
     require(additions == {"语言", "地区版本自动匹配系统语言偏好，地区格式保持系统设置。"}, 'Guard failed: additions == {"语言", "地区版本自动匹配系统语言偏好，地区格式保持系统设置。"}')
+    additions.update(contract["paidAccessAddedKeys"])
+    additions.update(contract["addressProxyAddedKeys"])
+    additions.update(contract["subscriptionQuotaAddedKeys"])
+    additions.update(contract["locationPrivacyAddedKeys"])
+    additions.update(contract["browserReloadAddedKeys"])
+    additions.update(contract["markdownInputAddedKeys"])
+    additions.update(contract["ocrMarkdownAddedKeys"])
+    additions.update(contract["websiteAccelerationAddedKeys"])
+    additions.update(contract["deviceEnrollmentAddedKeys"])
+    additions.update(contract["siteEnvironmentAddedKeys"])
+    additions.update(contract["filePreviewAddedKeys"])
+    additions.update(contract["pageWatchAddedKeys"])
+    additions.update(contract["sitePrivacyAddedKeys"])
+    additions.update(contract["webApplicationAddedKeys"])
     require(additions <= set(strings), 'Guard failed: additions <= set(strings)')
     require(len(strings) == contract["catalogKeyCount"] + len(additions), 'Guard failed: len(strings) == contract["catalogKeyCount"] + len(additions)')
     require(digest(sorted(set(strings) - additions)) == contract["catalogInventorySHA256"], "Catalog key inventory changed")
@@ -90,8 +104,29 @@ def validate_catalog(contract, catalog, probes):
             require(strings[key]["localizations"][locale]["stringUnit"]["value"] == literal, (locale, key, "Literal regression"))
 
 
+def validate_feature_catalog(catalog, locales):
+    """界面、下载和同步等独立字符串表与主应用使用相同的基础语言。"""
+    require(catalog["sourceLanguage"] == "zh-Hans" and catalog["strings"], "缺少简中源表")
+    for key, entry in catalog["strings"].items():
+        translations = entry["localizations"]
+        missing = locales - translations.keys()
+        require(not missing, (key, "缺少语言", sorted(missing)))
+        fields = FORMAT.findall(translations["zh-Hans"]["stringUnit"]["value"])
+        for locale, translation in translations.items():
+            unit = translation["stringUnit"]
+            require(unit["state"] == "translated" and unit["value"].strip(), (key, locale, "译文为空或未确认"))
+            require(FORMAT.findall(unit["value"]) == fields, (key, locale, "格式参数不匹配"))
+
+
+def validate_feature_catalogs(contract):
+    for name in ("AccessTestNode", "BTDownloads", "Interface", "LinkBookmarkSync", "UIExtras"):
+        path = ROOT / "AegisApp" / f"{name}.xcstrings"
+        validate_feature_catalog(json.loads(path.read_text()), set(contract["resourceLocales"]))
+
+
 def validate_sources(contract, catalog, probes):
     validate_catalog(contract, catalog, probes)
+    validate_feature_catalogs(contract)
     locales = set(contract["resourceLocales"])
     for locale, expected in contract["preservedInfoPlistPrefixes"].items():
         content = (ROOT / f"AegisApp/{locale}.lproj/InfoPlist.strings").read_bytes()
@@ -101,7 +136,17 @@ def validate_sources(contract, catalog, probes):
         require(plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans", 'Guard failed: plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans"')
         for locale in locales:
             values = plist(ROOT / target / f"{locale}.lproj/InfoPlist.strings")
-            expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "Markdown 文档"} if target == "AegisApp" else {"CFBundleDisplayName"}
+            expected = {"CFBundleDisplayName"}
+            if target == "AegisApp":
+                expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription",
+                            "Markdown 文档", "文件预览"}
+                # 新增系统文件类型时，所有含中文的名称都必须有相应的本地化条目。
+                info = plist(ROOT / target / "Info.plist")
+                for group, field in [("CFBundleDocumentTypes", "CFBundleTypeName"),
+                                     ("UTImportedTypeDeclarations", "UTTypeDescription")]:
+                    expected.update(item[field] for item in info.get(group, []) if re.search("[一-龥]", item.get(field, "")))
+                if locale not in {"zh-Hans", "zh-Hant", "ja"}:
+                    require(not re.search("[一-龥]", values.get("文件预览", "")), (target, locale, "文件预览"))
             require(set(values) == expected and all(values.values()), (target, locale))
 
 
@@ -149,11 +194,53 @@ def validate_agent_errors(contract):
                 require(value != translations["en"]["stringUnit"]["value"], (key, language))
 
 
+def validate_project_regions(project, locales):
+    # Project regions cover every target, not just the main App's fallback catalog.
+    # AgentKit owns explicit regional translations, independently validated against
+    # requestedLocales; do not admit arbitrary locales by merely unioning raw input.
+    contract = json.loads((FIXTURES / "coverage.json").read_text())
+    require(set(locales) == set(contract["resourceLocales"]), "Unexpected main resource locale contract")
+    validate_agent_errors(contract)
+    agent = json.loads((ROOT / "AgentKit/AgentErrors.xcstrings").read_text())
+    agent_locales = {locale for entry in agent["strings"].values() for locale in entry["localizations"]}
+    require(agent_locales == set(contract["requestedLocales"]), "Unexpected AgentKit resource locales")
+    objects = project["objects"]
+    target = next(value for value in objects.values()
+                  if value.get("isa") == "PBXNativeTarget" and value.get("name") == "AgentKit")
+    phases = [objects[key] for key in target["buildPhases"]
+              if objects[key]["isa"] == "PBXResourcesBuildPhase"]
+    require(any(objects[objects[key]["fileRef"]].get("path") == "AgentErrors.xcstrings"
+                for phase in phases for key in phase["files"]), "Unbundled AgentErrors.xcstrings: AgentKit")
+    target_locales = {"Aegis": set(locales), "ShareExtension": set(locales),
+                      "SafariWebExtension": set(locales), "AgentKit": agent_locales}
+    expected = {"Base"}.union(*target_locales.values())
+    require(set(objects[project["rootObject"]]["knownRegions"]) == expected,
+            "Project knownRegions must equal the approved target resource locale union")
+
+
+def is_web_extension_locale_folder(reference):
+    if reference.get("isa") != "PBXFileReference" or reference.get("lastKnownFileType") != "folder":
+        return False
+    # Preserve the original group-relative reference and accept only XcodeGen's
+    # exact project-root form, never an arbitrary path with a matching basename.
+    return (reference.get("path"), reference.get("sourceTree")) in {
+        ("_locales", "<group>"),
+        ("SharedWebExtension/_locales", "SOURCE_ROOT"),
+    }
+
+
 def validate_project(locales):
     project = plist(ROOT / "Aegis.xcodeproj/project.pbxproj")
     objects = project["objects"]
-    require(set(objects[project["rootObject"]]["knownRegions"]) == set(locales) | {"Base"}, 'Guard failed: set(objects[project["rootObject"]]["knownRegions"]) == set(locales) | {"Base"}')
+    validate_project_regions(project, locales)
     require(objects[project["rootObject"]]["developmentRegion"] == "zh-Hans", 'Guard failed: objects[project["rootObject"]]["developmentRegion"] == "zh-Hans"')
+    main_group = objects[objects[project["rootObject"]]["mainGroup"]]
+    app_group = next(objects[key] for key in main_group["children"]
+                     if objects[key].get("path") == "AegisApp" and objects[key]["isa"] == "PBXGroup")
+    shared_catalog_refs = {key for key in app_group["children"]
+                           if objects[key].get("path") == "Localizable.xcstrings"
+                           and objects[key].get("sourceTree") == "<group>"}
+    require(len(shared_catalog_refs) == 1, "Expected one AegisApp/Localizable.xcstrings reference")
     for target, folder in [("Aegis", "AegisApp"), ("ShareExtension", "ShareExtension"), ("SafariWebExtension", "SafariWebExtension")]:
         target_object = next(v for v in objects.values() if v["isa"] == "PBXNativeTarget" and v["name"] == target)
         phase = next(objects[key] for key in target_object["buildPhases"] if objects[key]["isa"] == "PBXResourcesBuildPhase")
@@ -165,14 +252,17 @@ def validate_project(locales):
         for key in objects[variant_id]["children"]:
             require((ROOT / folder / objects[key]["path"]).is_file(), 'Guard failed: (ROOT / folder / objects[key]["path"]).is_file()')
         if target in {"Aegis", "ShareExtension"}:
-            require(any(objects[key].get("path") == "Localizable.xcstrings" for key in refs), 'Guard failed: any(objects[key].get("path") == "Localizable.xcstrings" for key in refs)')
+            catalog_refs = {key for key in refs
+                            if pathlib.PurePosixPath(objects[key].get("path", "")).name == "Localizable.xcstrings"}
+            require(catalog_refs == shared_catalog_refs, f"{target} must bundle AegisApp/Localizable.xcstrings")
         notice_refs = [key for key in refs if objects[key].get("path") == "ThirdPartyNotices.txt"]
         require(len(notice_refs) == (1 if target == "Aegis" else 0), f"Acknowledgements must belong to the main App: {target}")
         if target == "Aegis":
             sources = next(objects[key] for key in target_object["buildPhases"] if objects[key]["isa"] == "PBXSourcesBuildPhase")
             require(any(objects[objects[key]["fileRef"]].get("path") == "ThirdPartyNoticesView.swift" for key in sources["files"]), 'Guard failed: any(objects[objects[key]["fileRef"]].get("path") == "ThirdPartyNoticesView.swift" for key in sources["files"])')
         if target in {"Aegis", "SafariWebExtension"}:
-            require(any(objects[key].get("path") == "_locales" and objects[key].get("lastKnownFileType") == "folder" for key in refs), 'Guard failed: any(objects[key].get("path") == "_locales" and objects[key].get("lastKnownFileType") == "folder" for key in refs)')
+            require(any(is_web_extension_locale_folder(objects[key]) for key in refs),
+                    f"Missing exact WebExtension locale folder reference: {target}")
     helper_targets = set()
     for value in objects.values():
         if value["isa"] != "PBXNativeTarget":
@@ -208,9 +298,6 @@ def exercise_bundles(work, contract, catalog):
     info = {"CFBundleIdentifier": "test.aegis.localizations", "CFBundleDevelopmentRegion": "zh-Hans",
             "CFBundleExecutable": "bundle-probe", "CFBundlePackageType": "APPL"}
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
-    subprocess.run(["/usr/bin/xcrun", "xcstringstool", "compile", str(ROOT / "AegisApp/Localizable.xcstrings"),
-                    "--output-directory", str(resources)], check=True, shell=False)
-    require({p.stem for p in resources.glob("*.lproj")} == set(contract["resourceLocales"]), 'Guard failed: {p.stem for p in resources.glob("*.lproj")} == set(contract["resourceLocales"])')
     for target in ["AegisApp", "ShareExtension", "SafariWebExtension"]:
         bundle = work / f"{target}.bundle"
         bundle.mkdir()
@@ -220,6 +307,16 @@ def exercise_bundles(work, contract, catalog):
         (bundle / "Info.plist").write_bytes(plistlib.dumps(system_info))
         for path in (ROOT / target).glob("*.lproj"):
             shutil.copytree(path, bundle / path.name)
+    share = work / "ShareExtension.bundle"
+    catalog_path = ROOT / "AegisApp/Localizable.xcstrings"
+    expected_locales = set(contract["resourceLocales"])
+    for output in (resources, share):
+        subprocess.run(["/usr/bin/xcrun", "xcstringstool", "compile", str(catalog_path),
+                        "--output-directory", str(output)], check=True, shell=False)  # nosec B603 - fixed xcrun tool, fixture-owned paths.
+        directories = {p.stem for p in output.glob("*.lproj")}
+        require(directories == expected_locales, f"Unexpected localization directories in {output}")
+        tables = {p.parent.stem for p in output.glob("*.lproj/Localizable.strings")}
+        require(tables == expected_locales, f"Unexpected catalog locales in {output}")
     hostile = work / "Hostile.bundle"
     hostile.mkdir()
     (hostile / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -227,10 +324,17 @@ def exercise_bundles(work, contract, catalog):
         directory = hostile / f"{locale}.lproj"
         directory.mkdir()
         (directory / "Localizable.strings").write_bytes(plistlib.dumps({"安心浏览，清楚掌控。": '<script> & " \''}))
+    expected_tables = {
+        locale: {key: entry["localizations"][locale]["stringUnit"]["value"]
+                 for key, entry in catalog["strings"].items()}
+        for locale in contract["resourceLocales"]
+    }
+    for locale, table in expected_tables.items():
+        compiled = plist(share / f"{locale}.lproj/Localizable.strings")
+        require(compiled == table, f"ShareExtension/{locale}: compiled catalog differs from source")
+        print(f"PASS ShareExtension/{locale}: {len(table)} compiled entries match source", flush=True)
     expected = work / "expected.json"
-    expected.write_text(json.dumps({locale: {key: entry["localizations"][locale]["stringUnit"]["value"]
-                                            for key, entry in catalog["strings"].items()}
-                                    for locale in contract["resourceLocales"]}, ensure_ascii=False))
+    expected.write_text(json.dumps(expected_tables, ensure_ascii=False))
     executable = app / "Contents/MacOS/bundle-probe"
     executable.parent.mkdir()
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-swift-version", "6", "-D", "DEBUG",
@@ -256,16 +360,23 @@ def exercise_bundles(work, contract, catalog):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-dir", type=pathlib.Path, help="new directory for retained test artifacts")
+    parser.add_argument("--catalogs-only", action="store_true", help="仅检查七张词表，支持非 Apple 构建机")
     args = parser.parse_args()
+    contract = json.loads((FIXTURES / "coverage.json").read_text())
+    catalog = json.loads((ROOT / "AegisApp/Localizable.xcstrings").read_text())
+    probes = json.loads((FIXTURES / "literal-probes.json").read_text())
+    if args.catalogs_only:
+        validate_catalog(contract, catalog, probes)
+        validate_feature_catalogs(contract)
+        validate_agent_errors(contract)
+        print("七张 iOS 词表的源文件检查通过")
+        return
     if args.work_dir:
         args.work_dir.mkdir(parents=True, exist_ok=False)
         work = args.work_dir.resolve()
     else:
         work = pathlib.Path(tempfile.mkdtemp(prefix="aegis-ios-localization-", dir="/tmp"))
     print(f"Artifacts: {work}", flush=True)
-    contract = json.loads((FIXTURES / "coverage.json").read_text())
-    catalog = json.loads((ROOT / "AegisApp/Localizable.xcstrings").read_text())
-    probes = json.loads((FIXTURES / "literal-probes.json").read_text())
     validate_sources(contract, catalog, probes)
     verify_regression_detection(contract, catalog, probes)
     validate_project(contract["resourceLocales"])

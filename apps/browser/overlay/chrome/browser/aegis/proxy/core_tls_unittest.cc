@@ -1,9 +1,12 @@
 // Copyright 2026 GCSA
 #include "chrome/browser/aegis/proxy/core_tls.h"
 
+#include "build/build_config.h"
+#if !BUILDFLAG(IS_WIN)
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#endif
 
 #include <array>
 #include <cerrno>
@@ -22,6 +25,7 @@
 namespace aegis::proxy {
 namespace {
 
+#if !BUILDFLAG(IS_WIN)
 using Status = CoreTlsSocket::Status;
 
 bool MakePair(std::array<base::ScopedFD, 2>& out) {
@@ -31,13 +35,15 @@ bool MakePair(std::array<base::ScopedFD, 2>& out) {
   out[0].reset(fds[0]);
   out[1].reset(fds[1]);
   for (auto& fd : out) {
-    const int enabled = 1;
     if (fcntl(fd.get(), F_SETFD, FD_CLOEXEC) ||
-        fcntl(fd.get(), F_SETFL, O_NONBLOCK) ||
-        setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled,
-                   sizeof(enabled))) {
+        fcntl(fd.get(), F_SETFL, O_NONBLOCK))
       return false;
-    }
+#if BUILDFLAG(IS_MAC)
+    const int enabled = 1;
+    if (setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled,
+                   sizeof(enabled)))
+      return false;
+#endif
   }
   return true;
 }
@@ -51,6 +57,8 @@ void DriveRelay(CoreRelayPair& relay) {
   if (poll(fds, 2, 1) >= 0)
     relay.Pump(fds[0].revents, fds[1].revents);
 }
+
+#endif
 
 TEST(CoreTlsTest, CurrentGuardRejectsUnnegotiatedFrontCertificateField) {
   wire::Control control;
@@ -100,6 +108,15 @@ TEST(CoreTlsTest, KeysAreDistinctAndOnlyBackendIdentityExportsConfig) {
   OPENSSL_cleanse(pem.data(), pem.size());
 }
 
+TEST(CoreTlsTest, InvalidSocketCannotStartHandshake) {
+  auto identity = CoreTlsIdentity::Generate(CoreTlsIdentity::Role::kBackend,
+                                            base::Time::Now());
+  ASSERT_TRUE(identity);
+  EXPECT_FALSE(CoreTlsSocket::Connect(net::kInvalidSocket,
+                                      identity->certificate_der()));
+}
+
+#if !BUILDFLAG(IS_WIN)
 TEST(CoreTlsTest, WrongBackendCannotCompleteClientFacingHandshake) {
   const auto now = base::Time::Now();
   auto front = CoreTlsIdentity::Generate(CoreTlsIdentity::Role::kFront, now);
@@ -415,6 +432,8 @@ TEST(CoreTlsTest, TruncatedBackendRecordAbortsEstablishedFrontend) {
   EXPECT_EQ(Status::kFailed, eof.status);
   EXPECT_EQ(0, eof.count);
 }
+
+#endif
 
 // Actual wire preflight/fill only; not deployment or currentness evidence.
 TEST(CoreTlsTest, V2BinaryCertificateSurvivesRetainedFill) {

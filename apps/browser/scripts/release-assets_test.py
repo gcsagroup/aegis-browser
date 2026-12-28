@@ -117,10 +117,16 @@ class ReleaseAssetsTests(unittest.TestCase):
             self.local()
 
     def test_version_downgrade_and_noncanonical(self):
-        for version in ('2.0.0.105', '2.0.0.104', '02.0.0.106', '154.0.8037', '2.0.0.2147483648'):
+        for version in ('2.0.0.105', '2.0.0.104', '02.0.0.106', '154.0.8037'):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 self.manifest['productVersion'] = version
                 self.local()
+
+    def test_version_range_matches_legacy_android_client(self):
+        self.assertEqual(module.version_tuple('2147483647.0.0.106'), (2147483647, 0, 0, 106))
+        for version in ('2147483648.0.0.382', '2.0.0.2147483648'):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, '客户端范围'):
+                module.version_tuple(version)
 
     def test_wrong_asset_name(self):
         self.manifest['assets'][0]['name'] = '../../fake.dmg'

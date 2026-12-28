@@ -1,0 +1,140 @@
+From c34633b31c838629982769c993942e569ca89d54 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 19:15:34 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=94=A8=20159=20=E5=9C=B0=E5=9D=80?=
+ =?UTF-8?q?=E6=A0=8F=E5=BC=B9=E7=AA=97=E6=BF=80=E6=B4=BB=E5=88=A4=E6=96=AD?=
+ =?UTF-8?q?=E5=B9=B6=E8=A1=A5=E9=BD=90=E7=99=BB=E5=BD=95=E4=BF=A1=E6=81=AF?=
+ =?UTF-8?q?=E6=A0=8F=E4=BE=9D=E8=B5=96=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20453?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/signin/BUILD.gn                      |  1 +
+ chrome/browser/ui/signin/signin_view_controller.cc     |  1 +
+ .../ui/views/omnibox/omnibox_popup_aim_presenter.cc    | 10 ----------
+ .../ui/views/omnibox/omnibox_popup_aim_presenter.h     |  1 -
+ chrome/browser/ui/views/omnibox/omnibox_popup_host.h   |  2 +-
+ .../ui/views/omnibox/omnibox_popup_presenter_base.cc   |  8 ++++++++
+ .../ui/views/omnibox/omnibox_popup_presenter_base.h    |  2 +-
+ chrome/browser/ui/webui/help/aegis_github_update.h     |  4 ++--
+ 8 files changed, 14 insertions(+), 15 deletions(-)
+
+diff --git a/chrome/browser/ui/signin/BUILD.gn b/chrome/browser/ui/signin/BUILD.gn
+index 512df730866e3bda31cc2be4aa24f90eb095027b..d9caee6be415c340bc5fecb1651008a4a2285958 100644
+--- a/chrome/browser/ui/signin/BUILD.gn
++++ b/chrome/browser/ui/signin/BUILD.gn
+@@ -131,6 +131,7 @@ source_set("impl") {
+       "//chrome/browser/ui/views/profiles:badged_profile_photo",
+       "//chrome/browser/ui/views/profiles:dice_web_signin_interception_bubble_view",
+       "//chrome/browser/ui/web_applications",
++      "//components/infobars/content",
+       "//components/pref_registry",
+       "//components/user_education/common",
+       "//ui/views",
+diff --git a/chrome/browser/ui/signin/signin_view_controller.cc b/chrome/browser/ui/signin/signin_view_controller.cc
+index 0de0ebdaa22fc746baf1f21601eb0369c9e65b63..da9159a21107639dbcef7af57da5838a5602a99d 100644
+--- a/chrome/browser/ui/signin/signin_view_controller.cc
++++ b/chrome/browser/ui/signin/signin_view_controller.cc
+@@ -82,6 +82,7 @@
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
++#include "components/infobars/content/content_infobar_manager.h"
+ #include "components/signin/core/browser/account_preview_data_service.h"
+ #include "components/signin/public/base/account_consistency_method.h"
+ #include "components/signin/public/identity_manager/accounts_mutator.h"
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
+index 0fcc508dded72b3d4adde4f6949895c5817173f7..51ec5862f3bd09d70beec740fccb2f05ced3c1ed 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
+@@ -109,16 +109,6 @@ bool OmniboxPopupAimPresenter::
+              OmniboxPopupState::kAim;
+ }
+ 
+-bool OmniboxPopupAimPresenter::IsBrowserOrPopupActive() const {
+-  if (GetWidget()->IsActive()) {
+-    return true;
+-  }
+-  auto* location_bar_widget = delegate().GetLocationBarWidget();
+-  auto* browser_widget =
+-      location_bar_widget ? location_bar_widget->GetTopLevelWidget() : nullptr;
+-  return browser_widget && browser_widget->IsActive();
+-}
+-
+ void OmniboxPopupAimPresenter::RequestFocusAfterPermissionPromptDismissed() {
+   pending_permission_focus_restore_.Cancel();
+   if (IsBrowserOrPopupActive()) {
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
+index e7fd048a3574682995b39edc474fd9a7058b1f28..eb90d608aa32d0561c01bf2f9c89c52b6e3f30f8 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
+@@ -77,7 +77,6 @@ class OmniboxPopupAimPresenter
+   void OnDidChangeFocus(views::View* focused_before,
+                         views::View* focused_now) override;
+ 
+-  bool IsBrowserOrPopupActive() const;
+   void RestorePermissionPromptFocusIfActive();
+ 
+   // Focus the popup and then its composebox input.
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_host.h b/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
+index 186d83c38a675274af2c46686b8cf58331eed493..fa258e636836b878897c62a76cb9ffe5e749797b 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
+@@ -25,7 +25,7 @@ class OmniboxPopupHost {
+   virtual ~OmniboxPopupHost() = default;
+ 
+   // 非窗口宿主没有权限提示的焦点和回滚状态。
+-  virtual OmniboxPopupPresenterBase* AsPopupPresenter() { return nullptr; }
++  virtual OmniboxPopupPresenterBase* AsPopupPresenter();
+ 
+   // Shows the WebUI.
+   virtual void Show() = 0;
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+index 470faeb47840e08a1dc2181f282fa90cdb1d4896..3050e6207a39e551e17dc51652cedfd2b1b64699 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+@@ -1055,6 +1055,14 @@ views::Widget* OmniboxPopupPresenterBase::GetBrowserWidget() {
+   return widget ? widget->GetTopLevelWidget() : nullptr;
+ }
+ 
++OmniboxPopupPresenterBase* OmniboxPopupHost::AsPopupPresenter() {
++  return nullptr;
++}
++
++OmniboxPopupPresenterBase* OmniboxPopupPresenterBase::AsPopupPresenter() {
++  return this;
++}
++
+ bool OmniboxPopupPresenterBase::IsBrowserOrPopupActive() {
+   views::Widget* browser_widget = GetBrowserWidget();
+   if (!browser_widget) {
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
+index 0853110e6479f22f154a7702ab14f47e4c85b33d..7a2a70309b77fff23cad2fee2b6e8326d7f07266 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
+@@ -123,7 +123,7 @@ class OmniboxPopupPresenterBase
+ 
+   // Tells whether the popup widget exists.
+   bool IsShown() const override;
+-  OmniboxPopupPresenterBase* AsPopupPresenter() override { return this; }
++  OmniboxPopupPresenterBase* AsPopupPresenter() override;
+   static OmniboxPopupPresenterBase* FromPopupView(OmniboxPopupView* popup);
+ 
+   bool IsBrowserOrPopupActive() override;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index dc3e47973d09f341922c0a962af4d0dc8d26647d..1f1281121988548eaa7b95db3f0194cc8c9d0364 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.452";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (452)";
++inline constexpr char kProductVersion[] = "12.0.0.453";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (453)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

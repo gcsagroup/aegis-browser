@@ -24,10 +24,9 @@ p { color: var(--muted); }
 .section-heading h2 { flex: 1; }
 label { display: block; margin: 10px 0; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 8px 0; }
-input:not([type=checkbox]), select, textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
+input:not([type=checkbox]), textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
 textarea { display: block; width: 100%; resize: vertical; }
 #source { font: 13px/1.6 ui-monospace, monospace; tab-size: 2; }
-input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: middle; }
 button, .file, summary { font: inherit; cursor: pointer; }
 button, .file { padding: 8px 14px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); }
 button:hover, .file:hover { background: light-dark(#f1f3f4, #303134); }
@@ -40,8 +39,45 @@ button.danger { color: light-dark(#b3261e, #f2b8b5); }
 .file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 #notice { white-space: pre-wrap; padding: 10px 0; margin: 0; min-height: 34px; color: var(--muted); }
 #notice:empty { display: none; }
-#scope { overflow-wrap: anywhere; margin: 6px 0; }
-#private { margin-bottom: 0; }
+/* 网页选择器在详情和编辑器内共用，状态提示只占用本区域的高度。 */
+.target-summary label { margin: 0; }
+.target-summary p { margin: 8px 0 0; overflow-wrap: anywhere; }
+.target-summary p:empty { display: none; }
+#runtime-results { margin-top: 16px; border-top: 1px solid var(--settings-border); padding-top: 16px; }
+#runtime { margin-bottom: 12px; }
+/* 更多操作使用触发按钮作为隐式锚点，靠近窗口边缘时翻转到可见一侧。 */
+#script-more { display: inline-flex; align-items: center; gap: 10px; }
+#script-more::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#editor-actions:has(:popover-open) #script-more::after { transform: translateY(2px) rotate(225deg); }
+#script-actions {
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  margin: 6px 0;
+  padding: 4px;
+  min-width: min(160px, 90vw);
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--settings-border);
+  border-radius: 10px;
+  box-shadow: var(--settings-card-shadow);
+  background: var(--settings-paper);
+}
+#script-actions > button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  color: var(--settings-text);
+  font-weight: 400;
+}
 .item { border-bottom: 1px solid var(--line); padding: 14px 0; }
 .item:first-child { padding-top: 0; }
 .item:last-child { border: 0; padding-bottom: 0; }
@@ -71,8 +107,22 @@ input[type=checkbox] { flex: none; }
 @media (max-width: 650px) {
   body { padding: 16px; }
   section { padding: 16px; margin: 16px 0; }
-  input:not([type=checkbox]), select, textarea { font-size: 16px; }
+  input:not([type=checkbox]), textarea { font-size: 16px; }
 }
 @media (pointer: coarse) {
-  button, .file, summary, input:not([type=checkbox]), select { min-height: 44px; }
+  button, .file, summary, input:not([type=checkbox]) { min-height: 44px; }
 }
+
+.script-review { margin-block: 10px; }
+.script-review pre {
+  color: var(--settings-text, CanvasText);
+  background: var(--settings-soft, Canvas);
+  max-height: 15rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border-radius: 8px;
+}
+#editor :is(textarea, pre) { scroll-margin-block: 68px; }
+#editor :is(button, summary, textarea):focus-visible { outline: 2px solid var(--settings-accent, Highlight); outline-offset: 2px; }

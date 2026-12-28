@@ -19,8 +19,20 @@ enum class Phase : unsigned {
   kInstalling,
   kConfiguring,
   kFinishing,
-  kRollingBack
+  kRollingBack,
+  // 仅传递启动提示，安装结果仍由 setup 的退出状态决定。
+  kManualLaunch
 };
+// setup 在用户确认后按清理顺序报告阶段；该枚举仅用于本进程展示，不写入安装
+// IPC。
+enum class UninstallStage {
+  kPreparing,
+  kRegistration,
+  kFiles,
+  kProfile,
+  kFinishing
+};
+
 struct Progress {
   Phase phase = Phase::kPreparing;
   int percent = -1;
@@ -93,7 +105,7 @@ class ProgressChannel {
   void Write(Phase phase, int percent) const {
     if (!packet_ ||
         static_cast<unsigned>(phase) >
-            static_cast<unsigned>(Phase::kRollingBack) ||
+            static_cast<unsigned>(Phase::kManualLaunch) ||
         percent < -1 || percent > 99)
       return;
     DWORD value = 0xa6010000u | (static_cast<unsigned>(phase) << 8) |
@@ -110,7 +122,7 @@ class ProgressChannel {
     unsigned phase = (value >> 8) & 255;
     unsigned percent = value & 255;
     if ((value & 0xffff0000u) != 0xa6010000u ||
-        phase > static_cast<unsigned>(Phase::kRollingBack) ||
+        phase > static_cast<unsigned>(Phase::kManualLaunch) ||
         (percent > 99 && percent != 255))
       return false;
     *progress = {static_cast<Phase>(phase),

@@ -1,0 +1,160 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=chrome://resources/cr_elements/cr_hidden_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_nav_menu_item_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_shared_vars.css.js
+ * #import=../settings_vars.css.js
+ * #include=cr-hidden-style-lit cr-icons-lit cr-nav-menu-item-style-lit
+ * #css_wrapper_metadata_end */
+
+:host {
+  box-sizing: border-box;
+  display: block;
+  padding-bottom: 5px;
+  padding-top: 8px;
+}
+
+:host-context([settings-refresh-2026]) .cr-nav-menu-item {
+  --cr-nav-menu-item-content-height: 20px;
+  line-height: var(--cr-nav-menu-item-content-height);
+  padding-block: 14px;
+  padding-inline-end: 24px;
+  padding-inline-start: 16px;
+
+  /* Colors */
+  --cr-nav-menu-item-background-color-selected: var(--color-settings-nav-menu-item-background);
+  --cr-nav-menu-item-color: var(--color-settings-nav-menu-item-foreground);
+  --cr-nav-menu-item-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
+  --cr-nav-menu-item-icon-color: var(--color-settings-nav-menu-item-icon);
+  --cr-nav-menu-item-icon-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
+}
+
+/* 选中背景与点击区域共用圆角，两侧留白在左右书写方向下保持对称。 */
+#menu .cr-nav-menu-item {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 44px;
+  padding-block: 10px;
+  margin-block: 1px;
+  border-radius: 12px;
+  margin-inline: 8px;
+  padding-inline-start: 16px;
+}
+
+#menu .cr-nav-menu-item[selected] {
+  font-weight: 600;
+}
+
+#menu .cr-nav-menu-item:focus {
+  outline: none;
+}
+
+/* 键盘移动使用行底色提示位置，路由选中态仍由菜单组件管理。 */
+#menu .cr-nav-menu-item:focus-visible:not([selected]) {
+  background-color: var(--cr-nav-menu-item-background-color-hover);
+}
+
+:host([collapsed]) #menu .cr-nav-menu-item {
+  margin-inline: 4px;
+  padding-inline-start: 12px;
+}
+
+@media (forced-colors: active) {
+  #menu .cr-nav-menu-item:focus-visible .menu-label {
+    text-decoration: underline;
+  }
+}
+
+:host-context([settings-refresh-2026]) .cr-nav-menu-item cr-icon {
+  height: var(--cr-nav-menu-item-content-height);
+  width: var(--cr-nav-menu-item-content-height);
+  margin-inline-end: 16px;
+}
+
+:host * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+#menu {
+  color: var(--google-grey-700);
+  display: flex;
+  flex-direction: column;
+  min-width: fit-content;
+}
+
+:host-context([settings-refresh-2026]) #menu {
+  min-width: initial;
+}
+
+#extensionsLink > .cr-icon {
+  height: var(--cr-icon-size);
+  margin-inline-end: 14px;  /* 16px - 2px from margin for outline. */
+  width: var(--cr-icon-size);
+}
+
+.menu-separator {
+  /* Per bettes@, this is different from the other separator lines. */
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  margin-bottom: 8px;
+  margin-top: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #menu {
+    color: var(--cr-primary-text-color);
+  }
+
+  .menu-separator {
+    border-bottom: var(--cr-separator-line);  /* override */
+  }
+}
+
+.menu-label {
+  pointer-events: none;
+}
+
+:host-context([settings-refresh-2026]) .menu-label {
+  opacity: 1;
+  transition: opacity var(--settings-menu-label-fade-collapse-time) ease
+      var(--settings-menu-width-collapse-time);
+  white-space: nowrap;
+  will-change: opacity;
+}
+
+:host-context([settings-refresh-2026]):host([collapsed]) .menu-label {
+  transition-delay: 0ms;
+  opacity: 0;
+}
+
+#menu .menu-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#menu .child {
+  min-height: 36px;
+  margin-inline-start: 26px;
+  /* 从父项文字起再缩进一级，保留整行的点击范围。 */
+  padding-inline-start: 56px;
+  padding-block: 6px;
+  font-size: .94em;
+}
+
+#menu .category[active-group] {
+  font-weight: 600;
+}
+
+:host([collapsed]) #menu .category[active-group] {
+  background-color: var(--cr-nav-menu-item-background-color-selected);
+}
+
+#menu .cr-nav-menu-item:focus-visible {
+  outline: 2px solid var(--cr-focus-outline-color);
+  outline-offset: -2px;
+}

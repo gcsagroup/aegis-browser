@@ -8,6 +8,28 @@ final class BrowserKitTests: XCTestCase {
     private let bookmarkZID = UUID(uuidString: "00000000-0000-4000-8000-000000000003")!
     private let bookmarkAlphaID = UUID(uuidString: "00000000-0000-4000-8000-000000000004")!
 
+    func testClosingStandardWindowReleasesSessionAndRemovesOpenTab() async throws {
+        weak var releasedSession: BrowserSession?
+        weak var releasedTab: BrowserTab?
+        let id: UUID
+        do {
+            let session = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+            let tab = try XCTUnwrap(session.activeTab)
+            id = tab.id
+            releasedSession = session
+            releasedTab = tab
+            XCTAssertTrue(BrowserSession.openTabs().contains { $0.id == id })
+        }
+        // Initialization can still be loading the window's WebExtensions.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while releasedSession != nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(releasedSession)
+        XCTAssertNil(releasedTab)
+        XCTAssertFalse(BrowserSession.openTabs().contains { $0.id == id })
+    }
+
     func testAddressNormalization() {
         XCTAssertEqual(BrowserSession.normalizedURL(from: "aegis://research")?.absoluteString, "aegis://research")
         XCTAssertEqual(BrowserSession.normalizedURL(from: "example.com")?.absoluteString, "https://example.com")
@@ -15,6 +37,20 @@ final class BrowserKitTests: XCTestCase {
             BrowserSession.normalizedURL(from: "隐私 浏览")?.host,
             "duckduckgo.com"
         )
+    }
+
+    func testDomainWithPortUsesHTTPSWithoutRewritingExplicitSchemes() throws {
+        for address in ["example.com:8443/status", "Example.com:443?q=1#top", "example.com:65535"] {
+            let url = try XCTUnwrap(BrowserSession.normalizedURL(from: address))
+            XCTAssertEqual(url, BrowserSession.normalizedURL(from: "https://" + address))
+            XCTAssertEqual(BrowserNavigationPolicy.evaluate(url).kind, .allow)
+        }
+        for input in ["ftp://example.com:8443/status", "custom.app://example.com:8443",
+                      "example.com:0", "example.com:65536", "example.com:8443@example.com:443"] {
+            let url = try XCTUnwrap(BrowserSession.normalizedURL(from: input))
+            XCTAssertEqual(url, URL(string: input))
+            XCTAssertEqual(BrowserNavigationPolicy.evaluate(url).kind, .blocked)
+        }
     }
 
     func testPrivateProfileUsesNonPersistentStoreAndAllowsExplicitAssistant() {

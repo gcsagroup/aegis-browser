@@ -1,0 +1,20 @@
+{
+  "intl": {
+    "accept_languages": "en-US,en",
+    "selected_languages": "en-US,en"
+  },
+  "aegis": {
+    "site_content_languages": {
+      "alpha.test": "ja",
+      "beta.test": "de-DE",
+      "shop.alpha.test": "fr-FR",
+      "us.alpha.test": "en-US",
+      "uk.alpha.test": "en-GB",
+      "follow.alpha.test": ""
+    },
+    "site_time_zones": {
+      "shop.alpha.test": "Europe/Berlin",
+      "beta.test": "Asia/Tokyo"
+    }
+  }
+}

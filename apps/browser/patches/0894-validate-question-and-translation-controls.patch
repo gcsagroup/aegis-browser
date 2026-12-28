@@ -1,0 +1,109 @@
+From 09bbead610492b723b7f7e19204a9c1ec9abbbeb Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 16:54:40 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A0=B8=E5=AF=B9=E7=BD=91=E9=A1=B5=E9=97=AE?=
+ =?UTF-8?q?=E7=AD=94=E4=B8=8E=E7=BF=BB=E8=AF=91=E7=95=8C=E9=9D=A2=E7=8A=B6?=
+ =?UTF-8?q?=E6=80=81=EF=BC=8C=E6=94=B6=E7=AA=84=E9=87=91=E9=A2=9D=E5=92=8C?=
+ =?UTF-8?q?=E5=B9=B4=E9=BE=84=E5=8C=B9=E9=85=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts       | 13 ++++++++-----
+ .../resources/aegis_agent/reading_workspace.ts      |  6 +++---
+ .../ui/webui/aegis_agent/reading_workspace.cc       |  2 +-
+ 3 files changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 32439bac85b38e7d939056fe6a8dc9fc5e6d877e..6780cb48151495c0a2a2e86cce5883c668e3564c 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -268,7 +268,9 @@ function initializeQuestions(separate = false) {
+   function paint() {
+     const draft = stage === 'draft';
+     const waiting = stage === 'reading' || stage === 'sending' || stage === 'source';
+-    const ready = snapshot?.agentEnabled && snapshot.modelConfigured && !configure;
++    const modelName = snapshot?.agentEnabled && snapshot.modelConfigured && !configure ?
++        snapshot.modelName : null;
++    const ready = modelName !== null;
+     element('question-editor').hidden = !draft && stage !== 'source';
+     plain.setAttribute('aria-pressed', String(!sourceId && stage !== 'source'));
+     page.setAttribute('aria-pressed', String(!!sourceId || stage === 'source'));
+@@ -281,11 +283,11 @@ function initializeQuestions(separate = false) {
+     if (draft) {
+       recipient.textContent = !ready ?
+           t('可先起草，不会自动发送。', 'Draft now. Nothing sends automatically.', '可先起草，不會自動傳送。') :
+-          snapshot!.modelName + ' · ' + (sourceId ?
++          modelName + ' · ' + (sourceId ?
+               t('问题和预览正文', 'Question and previewed text', '問題和預覽正文') :
+               t('仅问题', 'Question only', '只含問題'));
+     }
+-    action.disabled = waiting || (draft && !!ready && !input.value.trim());
++    action.disabled = waiting || (draft && ready && !input.value.trim());
+     action.textContent = stage === 'review' ? t('确认发送', 'Confirm and send', '確認傳送') :
+         stage === 'answer' ? t('继续提问', 'Ask another question', '繼續提問') :
+         stage === 'sending' ? t('正在回答…', 'Waiting for reply…', '正在回答…') :
+@@ -369,7 +371,7 @@ function initializeQuestions(separate = false) {
+     }
+   }
+ 
+-  plain.onclick = () => reset();
++  plain.onclick = () => { reset(); };
+   page.onclick = () => { reset(); void request('source'); };
+   input.oninput = () => { notice.textContent = ''; paint(); };
+   back.onclick = () => {
+@@ -443,7 +445,8 @@ function initializeQuestions(separate = false) {
+         }
+       }
+       if (!task || taskMode) this.suspend();
+-      element('title').closest('header')!.hidden = !task;
++      const header = element('title').closest('header');
++      if (header) header.hidden = !task;
+       view.hidden = !task || taskMode;
+       advanced.hidden = !task;
+       advanced.textContent = taskMode ? t('返回问答', 'Back to questions', '返回問答') :
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 5452ed33deb5f5d54786c40ca814c19f8374b8da..dc71b032832c358d07517a687b04227aca3ff8d0 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -78,7 +78,7 @@ function clarifyChildAge(source: string, text: string): string {
+   const age = source.match(/(?:^|[.!?]\s+)(?:children|kids)\s+under\s+([1-9]\d?)(?=\s+(?:enter|travel|ride|stay|pay|receive|get|visit|eat|can|may|are)\b)/i);
+   if (!age || /\b(?:no|not|never|unless|except|without|exclude\w*|only|or|nor|between)\b|n['’]t\b/i.test(source) ||
+       /[不未禁非除無无限]|以下含|及以下/.test(text)) return text;
+-  const numbers = source.replace(/[$£€¥]\s*\d+(?:[.,]\d+)?/g, '').match(/\d+/g);
++  const numbers = source.replace(/[$£€¥]\s*\d+[.,]\d+|[$£€¥]\s*\d+/g, '').match(/\d+/g);
+   if (numbers?.length !== 1 || numbers[0] !== age[1] ||
+       text.match(/[岁歲]/g)?.length !== 1) return text;
+   const boundary = /(^|[。！？；，]\s*)([1-9]\d?)\s*岁\s*以下的?(?=儿童|孩子|孩童|小童)/u;
+@@ -244,7 +244,7 @@ export class ReadingWorkspace {
+           progress => { this.localProgress(status, progress); });
+       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
+       result.push(...batch.translations.map((text, index) =>
+-          direction === 'en-zh' ? clarifyChildAge(paragraphs[index] ?? '', text) : text));
++          direction === 'en-zh' ? clarifyChildAge(paragraphs.at(index) ?? '', text) : text));
+     }
+     return result;
+   }
+@@ -268,7 +268,7 @@ export class ReadingWorkspace {
+             '已關閉翻譯，模型服務可能已收到請求。'));
+         message.setAttribute('role', 'status');
+         document.querySelector('main')?.prepend(message);
+-        window.setTimeout(() => message.remove(), 6500);
++        window.setTimeout(() => { message.remove(); }, 6500);
+       }
+     };
+     const heading = node('div');
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index d5a03e5c576198b4b5e8a5c7b410c3a9cf9e9a49..830d49fe645e9a0ac5aa722455df78f422ec3cf5 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -1116,7 +1116,7 @@ void AegisReadingWorkspace::Question(const std::string& request,
+           : "用提问语言直接回答问题。没有附带网页，不假设能访问浏览器或执行操作。",
+       input, base::BindOnce(
+           [](base::WeakPtr<AegisReadingWorkspace> self, Callback done,
+-             bool ok, std::string error, std::string output) {
++             bool ok, std::string /*error*/, std::string output) {
+             if (!self) return;
+             if (!ok || output.empty() || !base::IsStringUTF8(output) ||
+                 output.size() > 2 * kMaxText ||

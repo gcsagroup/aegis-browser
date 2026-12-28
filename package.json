@@ -13,7 +13,10 @@
     "ci:check-public-diff": "node ./scripts/ci/check-public-diff.mjs",
     "quality:static": "node ./scripts/dev/run-static-checks.mjs",
     "test:static": "node --test ./scripts/dev/tests/*.test.mjs",
-    "quality:fast": "corepack pnpm run lint && corepack pnpm --filter @gcsa-aegis/core typecheck && corepack pnpm --filter @gcsa-aegis/core test && corepack pnpm --filter @gcsa-aegis/browser test:scripts && corepack pnpm --filter @gcsa-aegis/browser test:agent-ui && corepack pnpm --filter @gcsa-aegis/browser test:enhancements && corepack pnpm --filter @gcsa-aegis/browser test:local-model && node ./scripts/check-repo-contracts.mjs && corepack pnpm --filter @gcsa-aegis/core build && corepack pnpm run test:access-metering",
+    "quality:locales": "node --experimental-strip-types --test apps/assistant/tests/ui-catalog.test.ts && python3 -B apps/ios/scripts/test-localizations.py --catalogs-only",
+    "quality:fast": "corepack pnpm run lint && corepack pnpm run quality:locales && corepack pnpm --filter @gcsa-aegis/core typecheck && corepack pnpm --filter @gcsa-aegis/core test && corepack pnpm --filter @gcsa-aegis/browser test:scripts && corepack pnpm --filter @gcsa-aegis/browser test:agent-ui && corepack pnpm --filter @gcsa-aegis/browser test:enhancements && corepack pnpm --filter @gcsa-aegis/browser test:local-model && node ./scripts/check-repo-contracts.mjs && corepack pnpm --filter @gcsa-aegis/core build && corepack pnpm run test:access-metering && corepack pnpm run test:access-account && corepack pnpm run test:access-account-macos",
+    "test:access-account": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s services/access_account/tests -v",
+    "test:access-account-macos": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s apps/browser/tests/access-account -v",
     "test:access-metering": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s prototypes/access-metering -p 'test_*.py' -v",
     "contracts:check": "node ./scripts/check-repo-contracts.mjs",
     "threat-feeds:compile": "pnpm --filter @gcsa-aegis/core compile-threat-feeds",
@@ -40,23 +43,31 @@
     "browser:verify:fingerprint-runtime": "pnpm --filter @gcsa-aegis/browser verify:fingerprint-runtime",
     "browser:verify:miner-runtime": "pnpm --filter @gcsa-aegis/browser verify:miner-runtime",
     "browser:verify:multisite-runtime": "pnpm --filter @gcsa-aegis/browser verify:multisite-runtime",
+    "browser:verify:storage-partition": "pnpm --filter @gcsa-aegis/browser verify:storage-partition",
+    "browser:verify:site-language": "pnpm --filter @gcsa-aegis/browser verify:site-language",
+    "browser:verify:web-battery": "pnpm --filter @gcsa-aegis/browser verify:web-battery",
     "browser:status": "pnpm --filter @gcsa-aegis/browser status",
     "test": "pnpm --filter @gcsa-aegis/core test",
     "lint": "eslint \"packages/core/src/**/*.ts\" \"scripts/ci/**/*.mjs\" --max-warnings 0",
     "lint:static": "eslint \"packages/core/src/**/*.ts\" \"scripts/ci/**/*.mjs\" \"scripts/dev/**/*.mjs\" \"scripts/check-repo-contracts.mjs\" \"apps/browser/scripts/**/*.mjs\" \"apps/ios/scripts/**/*.mjs\" \"apps/ios/Tests/**/*.mjs\" \"apps/ios/SharedWebExtension/*.js\" \"packages/core/scripts/**/*.mjs\" \"packages/core/src/script-risk/evaluation/*.mjs\" --max-warnings 0",
     "typecheck": "pnpm --filter @gcsa-aegis/core typecheck",
-    "quality:other-platforms": "corepack pnpm --filter @gcsa-aegis/browser test:android-target && corepack pnpm --filter @gcsa-aegis/browser test:android-ui && corepack pnpm --filter @gcsa-aegis/browser test:scripts:android && corepack pnpm --filter @gcsa-aegis/browser test:winrm-model-relay"
+    "quality:android": "corepack pnpm --filter @gcsa-aegis/browser test:android-target && corepack pnpm --filter @gcsa-aegis/browser test:android-ui && corepack pnpm --filter @gcsa-aegis/browser test:scripts:android",
+    "quality:windows": "corepack pnpm --filter @gcsa-aegis/browser test:winrm-model-relay",
+    "quality:linux": "node --test scripts/ci/platform-tests/kcov-fixture.test.mjs scripts/ci/tests/shell-coverage.test.mjs",
+    "quality:other-platforms": "corepack pnpm run quality:android && corepack pnpm run quality:windows"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
-    "@eslint/js": "9.39.3",
+    "@eslint/js": "10.0.1",
     "c8": "12.0.0",
-    "eslint": "10.13.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-security": "4.2.1",
     "eslint-plugin-security-node": "1.1.4",
-    "jsdom": "30.1.3",
-    "typescript-eslint": "8.72.1",
+    "jsdom": "31.0.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
     "yaml": "2.9.1"
   }
 }

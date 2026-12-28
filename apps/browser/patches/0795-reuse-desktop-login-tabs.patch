@@ -1,0 +1,638 @@
+From 72a0a642f4fe089a20168a64ee51d44b3163f2a1 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 15:42:35 +0800
+Subject: [PATCH] Reuse the active browser login across desktop entry points
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+头像、盾牌和设置在当前标签中直接打开门户，同一窗口已有登录时仅聚焦。取消加载后释放原标签，入口不可用时原地重试，不把普通网站视为登录回执。
+---
+ chrome/browser/aegis/BUILD.gn                 |   1 +
+ .../aegis/aegis_ui_handler_unittest.cc        | 128 ++++++++++++++++--
+ chrome/browser/resources/aegis/account.js     |  23 +++-
+ .../settings/aegis_page/aegis_page.ts         |   2 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   5 +-
+ .../ui/webui/aegis/link_account_handler.cc    |   4 +-
+ .../ui/webui/aegis/link_browser_login.cc      |  91 ++++++++++---
+ .../ui/webui/aegis/link_browser_login.h       |   6 +-
+ .../browser/ui/webui/aegis/link_login_tab.cc  |  42 ++++--
+ .../browser/ui/webui/aegis/link_login_tab.h   |   9 +-
+ chrome/common/aegis/link_account.h            |   3 +
+ 11 files changed, 258 insertions(+), 56 deletions(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 3c6f110c1276485407a434c4f69ff6b3985509d5..017cab44b505f4f97314fc3379175485c63f9510 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -656,6 +656,7 @@ test("aegis_browser_unittests") {
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/webui/aegis",
+       "//chrome/browser/ui/webui/aegis:link_browser_login",
++      "//chrome/browser/ui/webui/aegis:link_login_tab",
+       "//chrome/browser/ui/webui/aegis_agent",
+       "//chrome/browser/ui/webui/aegis_agent:impl",
+       "//chrome/common/aegis",
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index 4807709f9d97605d50c889d40705c0977911b09c..bbb54799f99581708f4a19a3a0ffa3999b64bd1e 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -35,6 +35,7 @@
+ #include "chrome/browser/ui/webui/aegis/aegis_ui.h"
+ #include "chrome/browser/ui/webui/aegis/link_account_handler.h"
+ #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "chrome/common/aegis/pref_names.h"
+ #include "chrome/test/base/browser_with_test_window_test.h"
+@@ -55,6 +56,7 @@
+ #include "content/public/test/test_renderer_host.h"
+ #include "content/public/test/test_web_ui.h"
+ #include "content/public/test/web_contents_tester.h"
++#include "net/base/net_errors.h"
+ #include "net/test/embedded_test_server/embedded_test_server.h"
+ #include "net/test/embedded_test_server/http_response.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+@@ -161,6 +163,20 @@ class TestLinkAccountHandler : public LinkAccountHandler {
+   using content::WebUIMessageHandler::set_web_ui;
+ };
+ 
++// 模拟账号和代理设置共用的原生消息，验证完整的页面授权及标签选择逻辑。
++void RequestLogin(content::WebContents* source) {
++  content::TestWebUI web_ui;
++  web_ui.set_web_contents(source);
++  TestLinkAccountHandler handler;
++  handler.set_web_ui(&web_ui);
++  handler.RegisterMessages();
++  base::ListValue args;
++  args.Append("login-test");
++  args.Append("login");
++  args.Append(base::DictValue());
++  web_ui.HandleReceivedMessage("aegisLinkAccount", args);
++}
++
+ // 详情是可回访的历史条目。只有显式登录消息启动门户，其他设置路由无权发起。
+ TEST_F(AegisUIHandlerTest, SettingsSignInRequiresAnActionAndKeepsTheDetailPage) {
+   // 保留真实设置路由，避免构造依赖搜索服务的完整 SettingsUI。
+@@ -172,16 +188,7 @@ TEST_F(AegisUIHandlerTest, SettingsSignInRequiresAnActionAndKeepsTheDetailPage)
+     tester->NavigateAndCommit(GURL(page));
+     auto& controller = tab->GetController();
+     EXPECT_FALSE(controller.GetPendingEntry());
+-    content::TestWebUI web_ui;
+-    web_ui.set_web_contents(tab.get());
+-    TestLinkAccountHandler handler;
+-    handler.set_web_ui(&web_ui);
+-    handler.RegisterMessages();
+-    base::ListValue args;
+-    args.Append("login-test");
+-    args.Append("login");
+-    args.Append(base::DictValue());
+-    web_ui.HandleReceivedMessage("aegisLinkAccount", args);
++    RequestLogin(tab.get());
+     bool supported = GURL(page) == GURL(link::kSettingsPage);
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+     supported |= GURL(page) == GURL(link::kProxyPage);
+@@ -192,13 +199,112 @@ TEST_F(AegisUIHandlerTest, SettingsSignInRequiresAnActionAndKeepsTheDetailPage)
+     }
+     ASSERT_TRUE(controller.GetPendingEntry());
+     EXPECT_EQ("/login/browser", controller.GetPendingEntry()->GetURL().path());
+-    EXPECT_TRUE(link::IsBrowserLoginInProgress(tab.get()));
++    EXPECT_EQ(link::BrowserLoginState::kInProgress,
++              link::GetBrowserLoginState(tab.get()));
+     content::NavigationSimulator::CreateFromPending(controller)->Commit();
+     ASSERT_TRUE(controller.CanGoBack());
+     EXPECT_EQ(GURL(page), controller.GetEntryAtOffset(-1)->GetURL());
+   }
+ }
+ 
++// 未提交的导航也归本窗口所有，切换入口不应打断在途加载或清空表单。
++TEST_F(AegisUIHandlerTest, LoginReusesPendingAndCommittedTabsAcrossEntryPoints) {
++  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
++  AddTab(browser(), GURL(link::kSettingsPage));
++  auto* tabs = browser()->GetTabStripModel();
++  auto* account = tabs->GetActiveWebContents();
++  const GURL original("https://example.test/");
++  AddTab(browser(), original);
++  auto* login = tabs->GetActiveWebContents();
++  link::OpenBrowserLoginTab(browser());
++  ASSERT_EQ(2, tabs->count());
++  ASSERT_EQ(login, tabs->GetActiveWebContents());
++  auto& controller = login->GetController();
++  ASSERT_TRUE(controller.GetPendingEntry());
++  ASSERT_EQ("/login/browser", controller.GetPendingEntry()->GetURL().path());
++  const int entry = controller.GetPendingEntry()->GetUniqueID();
++  tabs->ActivateTabAt(tabs->GetIndexOfWebContents(account));
++  RequestLogin(account);
++  EXPECT_EQ(login, tabs->GetActiveWebContents());
++  EXPECT_FALSE(account->GetController().GetPendingEntry());
++  ASSERT_TRUE(controller.GetPendingEntry());
++  EXPECT_EQ(entry, controller.GetPendingEntry()->GetUniqueID());
++  content::NavigationSimulator::CreateFromPending(controller)->Commit();
++  ASSERT_TRUE(controller.CanGoBack());
++  EXPECT_EQ(original, controller.GetEntryAtOffset(-1)->GetURL());
++  const GURL form = login->GetLastCommittedURL();
++  ASSERT_TRUE(link::IsBrowserLoginCredential(login, form));
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  NavigateAndCommit(account, GURL(link::kProxyPage));
++  tabs->ActivateTabAt(tabs->GetIndexOfWebContents(account));
++  RequestLogin(account);
++  EXPECT_EQ(login, tabs->GetActiveWebContents());
++  EXPECT_FALSE(account->GetController().GetPendingEntry());
++#endif
++  link::OpenBrowserLoginTab(browser());
++  EXPECT_EQ(2, tabs->count());
++  EXPECT_FALSE(controller.GetPendingEntry());
++
++  // 离开原生流程后，即使手动访问同一地址也不能接管该标签。
++  NavigateAndCommit(login, original);
++  NavigateAndCommit(login, form);
++  EXPECT_FALSE(link::IsBrowserLoginCredential(login, form));
++  tabs->ActivateTabAt(tabs->GetIndexOfWebContents(account));
++  link::OpenBrowserLoginTab(browser());
++  EXPECT_EQ(2, tabs->count());
++  EXPECT_EQ(account, tabs->GetActiveWebContents());
++  ASSERT_TRUE(account->GetController().GetPendingEntry());
++  EXPECT_EQ(form, account->GetController().GetPendingEntry()->GetURL());
++}
++
++// 用户中止从设置发起的初次加载后，头像登录不能聚焦尚未离开的设置页。
++TEST_F(AegisUIHandlerTest, CancelledLoginDoesNotCaptureTheNextMenuAction) {
++  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
++  AddTab(browser(), GURL(link::kSettingsPage));
++  auto* tabs = browser()->GetTabStripModel();
++  auto* account = tabs->GetActiveWebContents();
++  RequestLogin(account);
++  content::NavigationSimulator::CreateFromPending(account->GetController())
++      ->Fail(net::ERR_ABORTED);
++  EXPECT_EQ(link::BrowserLoginState::kInactive,
++            link::GetBrowserLoginState(account));
++  AddTab(browser(), GURL("https://example.test/"));
++  auto* active = tabs->GetActiveWebContents();
++  link::OpenBrowserLoginTab(browser());
++  EXPECT_EQ(active, tabs->GetActiveWebContents());
++  ASSERT_TRUE(active->GetController().GetPendingEntry());
++  EXPECT_EQ("/login/browser",
++            active->GetController().GetPendingEntry()->GetURL().path());
++}
++
++// 登录入口被错误的站点自动跳转时，只能在原页重试，不能作为登录成功回执。
++TEST_F(AegisUIHandlerTest, LoginHomeRedirectKeepsOneUnprivilegedRetryTab) {
++  content::ScopedWebUIConfigRegistration account{GURL(link::kPage)};
++  AddTab(browser(), GURL("https://example.test/"));
++  auto* tabs = browser()->GetTabStripModel();
++  link::OpenBrowserLoginTab(browser());
++  auto* login = tabs->GetActiveWebContents();
++  auto& controller = login->GetController();
++  content::NavigationSimulator::CreateFromPending(controller)->Commit();
++  const GURL form = login->GetLastCommittedURL();
++  auto redirect = content::NavigationSimulator::CreateRendererInitiated(
++      form.Resolve("/"), login->GetPrimaryMainFrame());
++  redirect->SetHasUserGesture(false);
++  redirect->CommitSameDocument();
++  ASSERT_TRUE(controller.GetPendingEntry());
++  EXPECT_EQ(GURL(link::kLoginUnavailablePage),
++            controller.GetPendingEntry()->GetURL());
++  content::NavigationSimulator::CreateFromPending(controller)->Commit();
++  EXPECT_FALSE(link::TakeCompletedBrowserLogin(login));
++  EXPECT_FALSE(link::IsBrowserLoginCredential(login, form));
++  AddTab(browser(), GURL("https://other.test/"));
++  link::OpenBrowserLoginTab(browser());
++  EXPECT_EQ(2, tabs->count());
++  EXPECT_EQ(login, tabs->GetActiveWebContents());
++  ASSERT_TRUE(controller.GetPendingEntry());
++  EXPECT_EQ(form, controller.GetPendingEntry()->GetURL());
++}
++
+ // 工作区恢复需要可编辑的标签栏；保留原测试窗口的明确覆盖。
+ class WorkspaceTestWindow : public TestBrowserWindow {
+  public:
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 0c44f6bb42385159054a188639e3ef2e8b834dfd..dc78707290f6405108219e5cd66ea3a946928c53 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -163,8 +163,12 @@ function renderSelection() {
+   updateAttention();
+ }
+ const welcomeWindow = !embedded && await call("isWelcomeWindow");
+-// 普通旧入口替换为原生设置路由，专用窗口和后台任务继续使用原有文档及存储。
+-const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search &&
++// 入口加载失败时仅显示本地重试操作。切回标签不会把当前站点当作可用的账号门户。
++const loginUnavailable = !embedded && !location.search && location.hash === "#login-unavailable";
++// 只有普通旧账号地址需要进入设置。登录书签即使切到其他标签也不再跳转。
++const legacyAccount = !embedded && !welcomeWindow && !background && !location.search;
++const directSignin = legacyAccount && location.hash === "#signin";
++const redirectToSettings = legacyAccount && !directSignin && !loginUnavailable &&
+   location.hash !== "#login-recovery";
+ let user,
+   busy = false;
+@@ -173,7 +177,7 @@ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+ // 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
+-if (!welcomeWindow && menuView() !== "signout") {
++if (!welcomeWindow && !loginUnavailable && !directSignin && menuView() !== "signout") {
+   document.body.classList.add("settings-surface", "account-settings");
+   const back = el("account-back");
+   back.title = tr("back");
+@@ -219,6 +223,7 @@ function show(account) {
+ }
+ // 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
+ async function refresh(mode = "identity") {
++  if (loginUnavailable || directSignin) return;
+   const expected = user?.epoch;
+   if (busy) return;
+   busy = true;
+@@ -384,9 +389,15 @@ document.addEventListener("visibilitychange", () => {
+ // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+ // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+ if (redirectToSettings) {
+-  // 旧版头像菜单和书签的显式登录意图也直接交给浏览器，不再途经设置页。
+-  if (location.hash === "#signin") await call("login");
+-  else location.replace("chrome://settings/aegisLink");
++  location.replace("chrome://settings/aegisLink");
++} else if (directSignin) {
++  await call("login");
++  // 已有登录表单时，原书签页仍可手动切回该表单，不会自动夺回焦点。
++  show(null);
++} else if (loginUnavailable) {
++  show(null);
++  feedback("network");
++  el("login").textContent = tr("retry");
+ } else if (dedicatedSignout) {
+   document.body.classList.add("signout-window");
+   void openSignoutDialog({ call, zh, traditional });
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 0fa422313b8ca8598d197487f9d14dccd1f79382..399b261cb820b645353ba725193ffdfeb5bc7fad 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -396,7 +396,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   protected reloadPage_() { location.reload(); }
+ 
+-  /** 两个访客页面都在当前标签启动原生登录，后退可回到发起操作的详情。 */
++  /** 账号和代理共用窗口内的登录标签。首次从详情页登录时，后退仍能回到该详情。 */
+   protected async onSigninClick_(event: Event) {
+     const button = event.currentTarget as HTMLButtonElement;
+     if (!this.needsSignin_ || button.disabled) return;
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 692d3d39e6ba2b496e4c5c58904a5251e19d01ba..9db04fed3e068f462164288b4d6f8039fee3d734 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -53,7 +53,7 @@ if (!is_android) {
+     }
+   }
+ 
+-  # 菜单负责打开标签，登录回执和密码管理继续由独立的登录流程处理。
++  # 菜单和设置共用窗口内的标签查找，回执与凭据判断不依赖标签栏。
+   source_set("link_login_tab") {
+     sources = [
+       "link_login_tab.cc",
+@@ -61,9 +61,9 @@ if (!is_android) {
+     ]
+     deps = [
+       ":link_browser_login",
+-      "//chrome/browser/profiles:profile",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/tabs:tab_strip",
++      "//components/tabs:public",
+       "//content/public/browser",
+     ]
+   }
+@@ -212,6 +212,7 @@ source_set("aegis") {
+       ":link_browser_login",
+       ":link_configuration",
+       ":link_first_run_choice",
++      ":link_login_tab",
+       ":link_signout_dialog",
+       "//chrome/browser/autofill",
+       "//chrome/browser/bookmarks",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index e14d817b940979103572a6b94876f602a1c58fff..16cf761d775d9952445d1b66176298a9c84195ec 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/webui/aegis/link_collections.h"
+ #include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
+ #include "chrome/browser/ui/webui/aegis/link_history.h"
++#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
+ #include "chrome/browser/ui/webui/aegis/link_session.h"
+@@ -351,8 +352,9 @@ void LinkAccountHandler::Fetch(std::string callback,
+ }
+ 
+ void LinkAccountHandler::StartLogin(const base::Value& callback) {
++  // 切换标签或离开 WebUI 前先应答，所有入口都直接进入同一原生登录流程。
+   ResolveJavascriptCallback(callback, base::Value(true));
+-  aegis::link::BeginBrowserLogin(web_ui()->GetWebContents());
++  aegis::link::OpenBrowserLoginFrom(web_ui()->GetWebContents());
+ }
+ 
+ void LinkAccountHandler::Received(std::string action,
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 2b4b7384e430f00446465bef08859c4e4aa856f9..2ce022dde0fa4de890fc95fd6f6e12d3c9b216d4 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -2,6 +2,7 @@
+ #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
+ 
+ #include <algorithm>
++#include <cstdint>
+ #include <string>
+ #include <utility>
+ 
+@@ -26,6 +27,8 @@
+ #include "url/origin.h"
+ 
+ namespace {
++using aegis::link::BrowserLoginState;
++
+ // 专用页面仅提供账号登录；是否来自原生操作仍由当前标签的 LoginReturn 状态判定。
+ constexpr char kLoginPath[] = "/login/browser";
+ constexpr char kEntry[] = "/login/browser#aegis-native";
+@@ -39,6 +42,20 @@ bool IsPortalForm(const GURL& url) {
+          (url.path() == kLoginPath || url.path() == kRegisterPath);
+ }
+ 
++// 本机开发端口可能被其他站点占用，导致登录入口被路由器自动改回首页。
++// 只处理固定入口的自动跳转，用户主动访问首页、返回历史或离站时应释放标签。
++bool RedirectedToPortalHome(content::NavigationHandle& nav) {
++  if (nav.IsHistory() || nav.GetURL().GetWithoutRef() != Portal()) {
++    return false;
++  }
++  const auto& chain = nav.GetRedirectChain();
++  if (nav.WasServerRedirect() && !chain.empty() && IsPortalForm(chain.front())) {
++    return true;
++  }
++  return nav.IsRendererInitiated() && !nav.HasUserGesture() &&
++         IsPortalForm(nav.GetPreviousPrimaryMainFrameURL());
++}
++
+ // 授权地址由门户表单发起。仅记住其声明的本门户回调路径，不保存授权码、state 或第三方地址。
+ std::string SocialCallbackPath(const GURL& authorization) {
+   std::string redirect;
+@@ -67,20 +84,29 @@ class LoginReturn : public content::WebContentsObserver,
+                     public content::WebContentsUserData<LoginReturn> {
+  public:
+   void Begin() {
++    if (state_ == BrowserLoginState::kInProgress) {
++      return;
++    }
+     request_.reset();
+     social_callback_path_.clear();
+     at_social_landing_ = false;
+-    waiting_ = true;
+     completed_ = false;
+     submitted_here_ = false;
+-    // 旧书签只表达登录意图。设置详情是可独立访问的页面，应保留在返回历史里。
++    // 重试不堆叠错误页面，普通网页和设置详情仍保留在返回历史里。
+     content::NavigationController::LoadURLParams login(Portal().Resolve(kEntry));
+     login.should_replace_current_entry =
++        state_ == BrowserLoginState::kRecovery ||
+         web_contents()->GetLastCommittedURL() == GURL(aegis::link::kSigninPage);
++    state_ = BrowserLoginState::kInProgress;
+     login.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
+-    web_contents()->GetController().LoadURLWithParams(login);
++    auto navigation = web_contents()->GetController().LoadURLWithParams(login);
++    if (navigation) {
++      entry_navigation_id_ = navigation->GetNavigationId();
++    } else {
++      state_ = BrowserLoginState::kInactive;
++    }
+   }
+-  bool in_progress() const { return waiting_; }
++  BrowserLoginState state() const { return state_; }
+   // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
+   void DidStartNavigation(content::NavigationHandle* nav) override {
+     if (nav->IsInPrimaryMainFrame() && request_) {
+@@ -88,7 +114,17 @@ class LoginReturn : public content::WebContentsObserver,
+     }
+   }
+   void DidFinishNavigation(content::NavigationHandle* nav) override {
+-    if (!nav->IsInPrimaryMainFrame() || !nav->HasCommitted()) {
++    if (!nav->IsInPrimaryMainFrame()) {
++      return;
++    }
++    // 初次请求被取消时仍停在原页。只释放这次入口，表单内取消的其他导航不影响复用。
++    if (nav->GetNavigationId() == entry_navigation_id_) {
++      entry_navigation_id_ = 0;
++      if (!nav->HasCommitted()) {
++        state_ = BrowserLoginState::kInactive;
++      }
++    }
++    if (!nav->HasCommitted()) {
+       return;
+     }
+     const auto& url = nav->GetURL();
+@@ -97,11 +133,23 @@ class LoginReturn : public content::WebContentsObserver,
+     const bool login_page =
+         url::Origin::Create(url) == url::Origin::Create(Portal()) &&
+         (url.path() == kLoginPath || url.path().starts_with("/login/browser/"));
+-    if (waiting_) {
+-      waiting_ = !nav->IsErrorPage() && ContinueLogin(
+-          *nav, login_page || url == Portal().Resolve("/account"));
+-      if (!waiting_) {
++    if (state_ == BrowserLoginState::kRecovery &&
++        url != GURL(aegis::link::kLoginRecoveryPage) &&
++        url != GURL(aegis::link::kLoginUnavailablePage)) {
++      state_ = BrowserLoginState::kInactive;
++      completed_ = false;
++    }
++    if (state_ == BrowserLoginState::kInProgress) {
++      if (nav->IsErrorPage() ||
++          !ContinueLogin(*nav, login_page || url == Portal().Resolve("/account"))) {
++        state_ = BrowserLoginState::kInactive;
+         social_callback_path_.clear();
++        if ((nav->IsErrorPage() && login_page) || RedirectedToPortalHome(*nav)) {
++          // 入口失败与成功回执核验失败不同，不能据此提交凭据或完成登录。
++          submitted_here_ = false;
++          ShowRecovery(aegis::link::kLoginUnavailablePage);
++          return;
++        }
+       } else if (IsPortalForm(url)) {
+         submitted_here_ = true;
+       }
+@@ -112,11 +160,11 @@ class LoginReturn : public content::WebContentsObserver,
+       submitted_here_ = false;
+       completed_ = false;
+     }
+-    if (!waiting_ || nav->IsErrorPage()) {
++    if (state_ != BrowserLoginState::kInProgress) {
+       return;
+     }
+     // 新门户只改变成功回执的片段。旧门户仍可返回固定账号地址。
+-    // 完成信号自身不携带身份，普通标签手动输入地址也没有 waiting_。
++    // 地址不携带身份，手动打开同一地址的标签没有正在进行的原生登录。
+     if (url != Portal().Resolve("/login/browser/success#aegis-complete") &&
+         url != Portal().Resolve("/login/browser/registered#aegis-complete") &&
+         url != Portal().Resolve("/account")) {
+@@ -133,6 +181,15 @@ class LoginReturn : public content::WebContentsObserver,
+   bool TakeCompletion() { return std::exchange(completed_, false); }
+ 
+  private:
++  // 只替换本次失败的导航，保留原来的设置页和登录标签的归属。
++  void ShowRecovery(const char* page) {
++    state_ = BrowserLoginState::kRecovery;
++    content::NavigationController::LoadURLParams recovery{GURL(page)};
++    recovery.should_replace_current_entry = true;
++    recovery.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
++    web_contents()->GetController().LoadURLWithParams(recovery);
++  }
++
+   // 普通登录留在门户内。OAuth 可经多个 HTTPS 页面，只有经过原回调的服务端
+   // 重定向才能接回本次登录；返回后仍须等待专用回执并独立核验 Profile 会话。
+   bool ContinueLogin(content::NavigationHandle& nav, bool portal_login_page) {
+@@ -207,7 +264,7 @@ class LoginReturn : public content::WebContentsObserver,
+     auto* tab = web_contents();
+     if (!tab || tab->GetLastCommittedURL() != receipt)
+       return;
+-    waiting_ = false;
++    state_ = BrowserLoginState::kInactive;
+     auto* profile = Profile::FromBrowserContext(tab->GetBrowserContext());
+     const auto* info = loader->ResponseInfo();
+     const int code = info && info->headers ? info->headers->response_code() : 0;
+@@ -223,15 +280,15 @@ class LoginReturn : public content::WebContentsObserver,
+     if (code == 401 || code == 403 || data)
+       aegis::link::ClearSession(profile);
+     completed_ = true;
+-    tab->GetController().LoadURL(GURL(aegis::link::kLoginRecoveryPage), content::Referrer(),
+-                                 ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
++    ShowRecovery(aegis::link::kLoginRecoveryPage);
+   }
+ 
+   friend class content::WebContentsUserData<LoginReturn>;
+   explicit LoginReturn(content::WebContents* tab)
+       : content::WebContentsObserver(tab),
+         content::WebContentsUserData<LoginReturn>(*tab) {}
+-  bool waiting_ = false;
++  BrowserLoginState state_ = BrowserLoginState::kInactive;
++  int64_t entry_navigation_id_ = 0;
+   bool submitted_here_ = false;
+   bool completed_ = false;
+   bool at_social_landing_ = false;
+@@ -248,9 +305,9 @@ void BeginBrowserLogin(content::WebContents* tab) {
+   LoginReturn::CreateForWebContents(tab);
+   LoginReturn::FromWebContents(tab)->Begin();
+ }
+-bool IsBrowserLoginInProgress(content::WebContents* tab) {
++BrowserLoginState GetBrowserLoginState(content::WebContents* tab) {
+   auto* login = LoginReturn::FromWebContents(tab);
+-  return login && login->in_progress();
++  return login ? login->state() : BrowserLoginState::kInactive;
+ }
+ bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form) {
+   auto* login = LoginReturn::FromWebContents(tab);
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.h b/chrome/browser/ui/webui/aegis/link_browser_login.h
+index e09c4d5fcfb59419fb91d97a43cc98271c2b06de..d1e0011cea1bdf9814f48e7f7b49cb9640d04ad6 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.h
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.h
+@@ -8,8 +8,10 @@ class WebContents;
+ namespace aegis::link {
+ // 打开固定门户，成功回执留在前台，由原生窗口核验会话后直接完成登录。
+ void BeginBrowserLogin(content::WebContents* tab);
+-// 头像菜单仅复用该标签仍在进行的原生登录，手动访问同源网页不会被选中。
+-bool IsBrowserLoginInProgress(content::WebContents* tab);
++// 只有浏览器发起的登录可以被复用。恢复页只允许显式重试，不接受登录回执。
++enum class BrowserLoginState { kInactive, kInProgress, kRecovery };
++// 查询指定标签的原生登录状态，普通网页即使地址相同也返回 kInactive。
++BrowserLoginState GetBrowserLoginState(content::WebContents* tab);
+ // 密码管理器在展示保存或更新提示前用此函数核对本次凭据的来源。
+ bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form);
+ // 后台核验失败后，原生恢复页重试成功时消费一次性返回标记。
+diff --git a/chrome/browser/ui/webui/aegis/link_login_tab.cc b/chrome/browser/ui/webui/aegis/link_login_tab.cc
+index 866002f3fefd9104fa5f56a74e07f2526e0b64f9..637bb50b9ab0bf0e8bb8f739cd66ef3a1e36c353 100644
+--- a/chrome/browser/ui/webui/aegis/link_login_tab.cc
++++ b/chrome/browser/ui/webui/aegis/link_login_tab.cc
+@@ -1,27 +1,41 @@
+-// 头像和盾牌共用登录入口。只有原生流程标记的标签可以复用。
++// 头像、盾牌和设置只复用当前窗口中原生流程标记的标签，不按门户网址猜测。
+ #include "chrome/browser/ui/webui/aegis/link_login_tab.h"
+ 
+-#include <utility>
+-
+-#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ 
+ namespace aegis::link {
+-void OpenBrowserLoginTab(BrowserWindowInterface* browser) {
+-  auto* tabs = browser->GetTabStripModel();
+-  for (int i = 0; i < tabs->count(); ++i) {
+-    if (IsBrowserLoginInProgress(tabs->GetWebContentsAt(i))) {
+-      tabs->ActivateTabAt(i);
++void OpenBrowserLoginFrom(content::WebContents* source) {
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(source);
++  auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (browser) {
++    auto* tabs = browser->GetTabStripModel();
++    for (int i = 0; i < tabs->count(); ++i) {
++      auto* contents = tabs->GetWebContentsAt(i);
++      const auto state = GetBrowserLoginState(contents);
++      if (state == BrowserLoginState::kInactive) {
++        continue;
++      }
++      if (contents != tabs->GetActiveWebContents()) {
++        tabs->ActivateTabAt(i);
++      }
++      // 显式登录可以在失败的标签中重试。已有表单或第三方授权只聚焦。
++      if (state == BrowserLoginState::kRecovery) {
++        BeginBrowserLogin(contents);
++      }
+       return;
+     }
+   }
+-  auto contents = content::WebContents::Create(
+-      content::WebContents::CreateParams(browser->GetProfile()));
+-  auto* login_tab = contents.get();
+-  tabs->AppendWebContents(std::move(contents), true);
+-  BeginBrowserLogin(login_tab);
++  // 首启窗口没有标签栏，使用原 WebContents 才能保留其启动回调。
++  BeginBrowserLogin(source);
++}
++
++void OpenBrowserLoginTab(BrowserWindowInterface* browser) {
++  if (auto* active = browser->GetTabStripModel()->GetActiveWebContents()) {
++    OpenBrowserLoginFrom(active);
++  }
+ }
+ }  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_login_tab.h b/chrome/browser/ui/webui/aegis/link_login_tab.h
+index ebcb2a14e2a7cdacc26132b83d361dea6b63c394..9dd7babafc21220a19d6402dcea22de6a72de21b 100644
+--- a/chrome/browser/ui/webui/aegis/link_login_tab.h
++++ b/chrome/browser/ui/webui/aegis/link_login_tab.h
+@@ -1,11 +1,16 @@
+-// 桌面菜单的显式登录入口，标签的查找和创建均限于调用方所在的窗口。
++// 桌面菜单和账号 WebUI 共用窗口内的原生登录标签，不跨窗口或资料查找。
+ #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_LOGIN_TAB_H_
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_LOGIN_TAB_H_
+ 
+ class BrowserWindowInterface;
++namespace content {
++class WebContents;
++}
+ 
+ namespace aegis::link {
+-// 激活该窗口正在进行的原生登录，或保留原标签并从新标签直接打开门户。
++// 头像和盾牌从当前标签直接登录，后退可回到原页。
+ void OpenBrowserLoginTab(BrowserWindowInterface* browser);
++// 复用同窗已有的原生登录，否则在来源页直接打开门户。首启窗口独立处理。
++void OpenBrowserLoginFrom(content::WebContents* source);
+ }  // namespace aegis::link
+ #endif
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index fef04935c38712e4abd7a5c8a99c01400795e4a5..9975655338b7f474048071a24ad462203ee0663c 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -12,6 +12,9 @@ inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync"
+ inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";
+ // 回执校验失败后提供手动重试；恢复页不能自动重新发起登录。
+ inline constexpr char kLoginRecoveryPage[] = "chrome://aegis/account.html#login-recovery";
++// 未到达登录表单时，仅展示本地重试入口，不访问错误站点的会话接口。
++inline constexpr char kLoginUnavailablePage[] =
++    "chrome://aegis/account.html#login-unavailable";
+ // Chromium 的单例标签匹配会忽略片段，用查询区分各菜单入口。
+ inline constexpr char kPortalProfilePage[] =
+     "chrome://aegis/account.html?view=portal-profile";

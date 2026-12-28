@@ -16,6 +16,10 @@
 #endif
 #include "mojo/public/cpp/bindings/receiver.h"
 
+namespace content {
+class WebContents;
+}
+
 class AegisAgentPageHandler;
 
 class AegisAgentUI;
@@ -34,6 +38,9 @@ class AegisAgentUIConfig : public AegisAgentUIConfigBase {
   ~AegisAgentUIConfig() override;
 
   bool IsWebUIEnabled(content::BrowserContext* browser_context) override;
+#if BUILDFLAG(IS_WIN)
+  bool ShouldHandleURL(const GURL& url) override;
+#endif
 };
 
 class AegisAgentUI : public AegisAgentUIControllerBase,
@@ -41,6 +48,11 @@ class AegisAgentUI : public AegisAgentUIControllerBase,
  public:
   explicit AegisAgentUI(content::WebUI* web_ui);
   ~AegisAgentUI() override;
+
+#if BUILDFLAG(IS_WIN)
+  static void SetReadingHost(content::WebContents* contents,
+                             base::WeakPtr<Embedder> host);
+#endif
 
   void BindInterface(
       mojo::PendingReceiver<aegis_agent::mojom::PageHandlerFactory> receiver);

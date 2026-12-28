@@ -1,0 +1,288 @@
+From 80d8d1f9f0504f680c3146d1f1cc23157c16687c Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:40:56 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../access/access_core_log_disk_unittest.cc   |  26 +++++
+ chrome/browser/resources/aegis/aegis.ts       |  24 +++--
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 101 ++++++++++++------
+ 3 files changed, 106 insertions(+), 45 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_core_log_disk_unittest.cc b/chrome/browser/aegis/access/access_core_log_disk_unittest.cc
+index c8bf790beb5675433e82f47dde7664a8b6246789..ab90b2525d201b1c8be261856208f62e7c8925b3 100644
+--- a/chrome/browser/aegis/access/access_core_log_disk_unittest.cc
++++ b/chrome/browser/aegis/access/access_core_log_disk_unittest.cc
+@@ -79,6 +79,32 @@ TEST_F(AccessCoreLogDiskTest,
+   EXPECT_TRUE(restored_private->Snapshot().starts_with(private_text + "\n"));
+   EXPECT_NE(restored_private->Snapshot().find("new.example"), history.npos);
+ }
++TEST_F(AccessCoreLogDiskTest, ShareSnapshotSurvivesAppendButNotPolicyChangeOrClear) {
++  auto store = Open();
++  environment_.RunUntilIdle();
++  store->Add(0, 0, Entry("shown.example"), {});
++  const auto [preview, version] = store->ViewSnapshot();
++  EXPECT_EQ(preview, std::string(kTime) + "from [redacted] accepted shown.example:443");
++
++  // 确认期间的新记录不能混入原压缩包，也不能让原预览失效。
++  store->Add(0, 0, Entry("later.example"), {});
++  EXPECT_NE(store->Snapshot().find("later.example"), std::string::npos);
++  EXPECT_EQ(preview.find("later.example"), std::string::npos);
++  EXPECT_TRUE(store->CanShare(version));
++
++  store->SetProtectedValues({"shown.example"});
++  EXPECT_FALSE(store->CanShare(version));
++  const auto [filtered, filtered_version] = store->ViewSnapshot();
++  EXPECT_EQ(filtered.find("shown.example"), std::string::npos);
++  ASSERT_TRUE(store->CanShare(filtered_version));
++  store->Clear();
++  EXPECT_FALSE(store->CanShare(filtered_version));
++  EXPECT_TRUE(store->Snapshot().empty());
++  environment_.RunUntilIdle();
++  EXPECT_EQ(store->disk_status(), Status::kReady);
++  EXPECT_FALSE(base::PathExists(Regular()));
++}
++
+ TEST_F(AccessCoreLogDiskTest, ClearAndNoneDefeatOlderRestoreAndQueuedWrites) {
+   auto regular = Open();
+   auto priv = Open(Scope::kPrivate);
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index eb255ece099efb9d20adb9f1138d6fa5e13756d0..f3d4da93ed1aa56995dded43c03742527574cb68 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1778,18 +1778,20 @@ const embeddedSettings = window.parent !== window &&
+ let settingsRequestId = 0;
+ const settingsRequests = new Map<string, {resolve: (value: unknown) => void, reject: (reason: Error) => void, timer: number}>();
+ let settingsStatusListener: ((status: AegisStatus) => void)|undefined;
++function focusSettingsControl(target: unknown) {
++  if (!embeddedSettings) return;
++  const id = settingsSection === 'privacy' && target === 'fingerprint' ?
++      'fingerprint' : settingsSection === 'ai' && target === 'enable' ?
++      'browser-agent' : '';
++  if (id) requestAnimationFrame(() => {
++    const control = getRequiredElement(id);
++    if (!control.checkVisibility()) return;
++    control.focus({preventScroll: true});
++    control.scrollIntoView({block: 'center'});
++  });
++}
++
+ if (embeddedSettings) {
+-  function focusSettingsControl(target: unknown) {
+-    const id = settingsSection === 'privacy' && target === 'fingerprint' ?
+-        'fingerprint' : settingsSection === 'ai' && target === 'enable' ?
+-        'browser-agent' : '';
+-    if (id) requestAnimationFrame(() => {
+-      const control = getRequiredElement(id);
+-      if (!control.checkVisibility()) return;
+-      control.focus({preventScroll: true});
+-      control.scrollIntoView({block: 'center'});
+-    });
+-  }
+   document.body.dataset['settings'] = settingsSection;
+   window.addEventListener('message', event => {
+     if (event.source !== parent || event.origin !== 'chrome://settings') return;
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index e95b960b7a7ba2b981c760527232ab667904b118..1c86103180561215dd77bd341655a647685ce16c 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -20,6 +20,7 @@
+ #include "base/functional/callback_helpers.h"
+ #include "base/i18n/time_formatting.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
+@@ -1013,8 +1014,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void Expand(const std::string& key) {
+     if (!expanded_.erase(key)) expanded_.insert(key);
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+-    if (key == "core-logs")
++    if (key == "core-logs") {
+       log_share_confirmation_.reset();
++      log_clear_requested_ = false;
++    }
+ #endif
+     RefreshSoon();
+   }
+@@ -3031,9 +3034,12 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+            base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
+                                std::string("core-logs")));
+     if (!expanded_.contains("core-logs")) return;
+-    AddLabel(parent, Copy(u"普通和隐私浏览日志分开保存在本机磁盘，退出后仍保留最近 128 条，可能包含隐私浏览的目标地址。清除日志或选择 none 可删除当前模式的历史。分享前请检查内容，接收者可保留副本。",
+-        u"Regular and private logs are saved separately on this device. The latest 128 entries survive quitting and may contain private browsing destinations. Clear logs or choose none to delete this mode’s history. Review before sharing; recipients can keep a copy.",
+-        u"一般和私密瀏覽日誌分開儲存在本機磁碟，結束後仍保留最近 128 筆，可能包含私密瀏覽的目標位址。清除日誌或選擇 none 可刪除目前模式的歷史。分享前請檢查內容，接收者可保留副本。"));
++    AddLabel(parent, browser_->GetProfile()->IsOffTheRecord()
++        ? Copy(u"隐私浏览日志", u"Private browsing logs", u"私密瀏覽日誌")
++        : Copy(u"普通浏览日志", u"Regular browsing logs", u"一般瀏覽日誌"));
++    AddLabel(parent, Copy(u"两种模式的日志分开保存在本机，退出后仍保留最近 128 条。清除日志或选择 none 只删除当前模式的历史，不会删除已保存或已分享的副本。",
++        u"Regular and private logs are saved separately on this device. The latest 128 entries survive quitting. Clear logs or choose none to delete this mode’s history. Saved and shared copies remain.",
++        u"兩種模式的日誌分開儲存在本機，結束後仍保留最近 128 筆。清除日誌或選擇 none 只會刪除目前模式的歷史，不會刪除已儲存或已分享的副本。"));
+     AddLabel(parent, Copy(u"当前级别：", u"Level: ", u"目前層級：") +
+                      base::UTF8ToUTF16(controller->core_logs()->Level()));
+     AddLabel(parent, Copy(u"提高详细程度需重新启动代理核心；降低级别立即过滤。",
+@@ -3043,6 +3049,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       Button(parent, base::UTF8ToUTF16(level),
+           base::BindRepeating([](AegisPageBubble* self, std::string level) {
+             if (!self->Valid()) return;
++            self->log_clear_requested_ = false;
+             if (auto* controller = self->AccessBubble()) controller->SetCoreLogLevel(level);
+             self->RefreshSoon();
+           }, base::Unretained(this), std::string(level)));
+@@ -3050,6 +3057,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     using DiskStatus = aegis::access::AccessCoreLogStore::DiskStatus;
+     log_disk_status_ = controller->core_logs()->disk_status();
+     if (log_disk_status_ == DiskStatus::kError) {
++      log_clear_requested_ = false;
+       AddLabel(parent, Copy(u"磁盘操作失败，历史记录可能仍在磁盘上。请检查磁盘空间和权限，再次清除可重试。",
+           u"A disk operation failed. History may still be on disk. Check space and permissions. Clear logs again to retry deletion.",
+           u"磁碟操作失敗，歷史記錄可能仍在磁碟上。請檢查磁碟空間和權限，再次清除可重試。"));
+@@ -3058,37 +3066,49 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     } else if (log_disk_status_ == DiskStatus::kClearing) {
+       AddLabel(parent, Copy(u"正在删除磁盘记录…", u"Deleting saved logs…", u"正在刪除磁碟記錄…"));
+     }
+-      Button(parent, Copy(u"清除日志", u"Clear logs", u"清除日誌"),
+-          base::BindRepeating([](AegisPageBubble* self) {
+-            if (!self->Valid()) return;
+-            if (auto* c = self->AccessBubble(); c && c->CanViewCoreLogs()) c->core_logs()->Clear();
+-            self->RefreshSoon();
+-          }, base::Unretained(this)));
+-    const auto [text, version] = controller->core_logs()->ViewSnapshot();
++    Button(parent, Copy(u"清除日志", u"Clear logs", u"清除日誌"),
++        base::BindRepeating([](AegisPageBubble* self) {
++          if (!self->Valid()) return;
++          if (auto* c = self->AccessBubble(); c && c->CanViewCoreLogs()) {
++            self->log_share_confirmation_.reset();
++            self->log_clear_requested_ = true;
++            c->core_logs()->Clear();
++          }
++          self->RefreshSoon();
++        }, base::Unretained(this)));
++    const auto [latest, version] = controller->core_logs()->ViewSnapshot();
+     log_view_version_ = version;
+     if (log_share_confirmation_ &&
+-        (text.empty() || log_share_confirmation_->second != version)) {
++        (latest.empty() || log_share_confirmation_->second != version)) {
+       log_share_confirmation_.reset();
+     }
++    // 追加记录不会使已审核的快照失效。确认时摘要和正文必须与即将导出的副本一致。
++    const std::string& text = log_share_confirmation_ ?
++        log_share_confirmation_->first : latest;
++    if (log_clear_requested_ && log_disk_status_ == DiskStatus::kReady) {
++      AddLabel(parent, Copy(u"已清除当前模式的历史日志。", u"Log history cleared for this mode.",
++                            u"已清除目前模式的歷史日誌。"));
++    }
+     if (text.empty()) {
+-      AddLabel(parent, Copy(u"暂无日志", u"No log entries", u"目前沒有日誌"));
++      if (!log_clear_requested_ && log_disk_status_ == DiskStatus::kReady)
++        AddLabel(parent, Copy(u"暂无日志", u"No log entries", u"目前沒有日誌"));
+     } else {
+-      // 快照已按行校验时间并过滤敏感值。数量、大小与时间只从即将分享的同一份正文读取。
+-      const auto count = std::count(text.begin(), text.end(), '\n') + 1;
+-      const auto last = text.rfind('\n');
+-      const auto first_time = base::UTF8ToUTF16(text.substr(0, 19));
+-      const auto last_time = base::UTF8ToUTF16(
+-          text.substr(last == std::string::npos ? 0 : last + 1, 19));
+-      AddLabel(parent, base::NumberToString16(count) +
++      // 已校验的日期时间以固定宽度年月日开头。多路日志可能乱序到达。
++      const auto lines = base::SplitStringPiece(
++          text, "\n", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
++      const auto [first, last] = std::minmax_element(lines.begin(), lines.end());
++      const auto first_time = base::UTF8ToUTF16(first->substr(0, 19));
++      const auto last_time = base::UTF8ToUTF16(last->substr(0, 19));
++      AddLabel(parent, base::NumberToString16(lines.size()) +
+           Copy(u" 条记录 · 压缩前 ", u" entries · before compression ",
+                u" 筆記錄 · 壓縮前 ") + base::NumberToString16(text.size()) +
+           Copy(u" 字节", u" bytes", u" 位元組"));
+       AddLabel(parent, first_time == last_time ? first_time :
+                        first_time + u" – " + last_time);
+       AddLabel(parent, Copy(
+-          u"已过滤敏感字段，目标地址仍可能可见。请检查下方内容。",
+-          u"Sensitive fields are filtered. Destinations may still be visible. Review the text below.",
+-          u"已過濾敏感欄位，目標位址仍可能可見。請檢查下方內容。"));
++          u"已隐藏来源地址、网址路径和查询参数。目标域名、IP 和端口仍可能可见。请检查下方内容。",
++          u"Source addresses, URL paths and query parameters are hidden. Destination domains, IP addresses and ports may still be visible. Review the text below.",
++          u"已隱藏來源位址、網址路徑和查詢參數。目標網域、IP 和連接埠仍可能可見。請檢查下方內容。"));
+       AddLabel(parent, base::UTF8ToUTF16(text))->SetSelectable(true);
+       if (!log_share_confirmation_) {
+ #if BUILDFLAG(IS_WIN)
+@@ -3100,19 +3120,20 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+             base::BindRepeating([](AegisPageBubble* self, std::string preview, uint64_t version) {
+               if (!self->Valid()) return;
+               self->log_notice_.clear();
++              self->log_clear_requested_ = false;
+               self->log_share_confirmation_.emplace(std::move(preview), version);
+               self->RefreshSoon();
+             }, base::Unretained(this), text, version));
+       } else {
+ #if BUILDFLAG(IS_WIN)
+-        AddLabel(parent, Copy(u"此压缩包可能包含普通或隐私浏览的目标地址。确认保存到你选择的目录？",
+-            u"This archive may contain regular or private browsing destinations. Save it to a folder you choose?",
+-            u"此壓縮檔可能包含一般或私密瀏覽的目標位址。確認儲存到你選擇的資料夾？"));
++        AddLabel(parent, Copy(u"仅导出上面预览的日志。确认保存到你选择的目录？",
++            u"Save just the logs shown above to a folder you choose?",
++            u"只匯出上方預覽的日誌。確認儲存到你選擇的資料夾？"));
+         const auto confirm_action = Copy(u"确认导出", u"Confirm export", u"確認匯出");
+ #else
+-        AddLabel(parent, Copy(u"此压缩包可能包含普通或隐私浏览的目标地址。确认分享给可信的接收方？",
+-            u"This archive may contain regular or private browsing destinations. Share it with a trusted recipient?",
+-            u"此壓縮檔可能包含一般或私密瀏覽的目標位址。確認分享給可信的接收方？"));
++        AddLabel(parent, Copy(u"仅分享上面预览的日志。确认分享给可信的接收方？",
++            u"Share just the logs shown above with a trusted recipient?",
++            u"只分享上方預覽的日誌。確認分享給可信的接收方？"));
+         const auto confirm_action = Copy(u"确认分享", u"Confirm share", u"確認分享");
+ #endif
+         Button(parent, confirm_action,
+@@ -3125,8 +3146,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                }, base::Unretained(this)));
+       }
+     }
+-    Button(parent, Copy(u"刷新日志", u"Refresh logs", u"重新整理日誌"),
+-           base::BindRepeating(&AegisPageBubble::RefreshSoon, base::Unretained(this)));
++    if (!log_share_confirmation_) {
++      Button(parent, Copy(u"刷新日志", u"Refresh logs", u"重新整理日誌"),
++          base::BindRepeating([](AegisPageBubble* self) {
++            self->log_clear_requested_ = false;
++            self->RefreshSoon();
++          }, base::Unretained(this)));
++    }
+     if (!log_notice_.empty()) AddLabel(parent, log_notice_);
+   }
+   void ConfirmCoreLogShare() {
+@@ -3142,13 +3168,19 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+             if (!self || result == ShareResult::kCompleted)
+               return;
+             if (result == ShareResult::kCleanupFailed) {
+-              self->log_notice_ = Copy(u"临时压缩日志未能删除。下次分享前会重试清理。",
+-                  u"The temporary archive could not be deleted. Cleanup will be retried before the next share.",
+-                  u"暫存壓縮日誌未能刪除。下次分享前會重試清理。");
++              self->log_notice_ = Copy(u"未能删除临时压缩日志。下次生成压缩包前会重试清理。",
++                  u"The temporary archive could not be deleted. Cleanup will be retried before creating another archive.",
++                  u"無法刪除暫存壓縮日誌。下次建立壓縮檔前會重試清理。");
+             } else {
++#if BUILDFLAG(IS_WIN)
++              self->log_notice_ = Copy(u"未能导出日志，请检查保存位置和写入权限后重试。",
++                  u"Could not export logs. Check the destination and write permissions, then try again.",
++                  u"無法匯出日誌，請檢查儲存位置和寫入權限後重試。");
++#else
+               self->log_notice_ = Copy(u"未能分享日志，请重试。",
+                   u"Could not share the logs. Try again.",
+                   u"未能分享日誌，請重試。");
++#endif
+             }
+             self->RefreshSoon();
+           }, weak_.GetWeakPtr()));
+@@ -3867,6 +3899,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   raw_ptr<views::Label> quota_freshness_ = nullptr;
+   std::optional<std::string> configured_node_id_;
+   std::u16string log_notice_;
++  bool log_clear_requested_ = false;
+   std::optional<std::pair<std::string, uint64_t>> log_share_confirmation_;
+   uint64_t log_view_version_ = 0;
+   std::optional<aegis::access::AccessCoreLogStore::DiskStatus> log_disk_status_;

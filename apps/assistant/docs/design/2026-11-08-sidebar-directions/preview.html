@@ -1,0 +1,103 @@
+<div id="assistant-ux-directions" class="viz-carousel viz-dotted-background" aria-label="Aegis 助手两种交互方向" data-previous-label="上一种" data-next-label="下一种">
+  <section data-variant="轻量精修" aria-label="保留底部共享的轻量精修方案"><div class="aegis-ux" data-layout="bottom"></div></section>
+  <section data-variant="资料置顶" aria-label="资料范围置顶的方案" hidden><div class="aegis-ux" data-layout="top"></div></section>
+</div>
+<style>
+#assistant-ux-directions .aegis-ux{--au-bg:light-dark(#fbfcfd,#202226);--au-fg:light-dark(#20272e,#eceff4);--au-muted:light-dark(#5c6672,#adb7c3);--au-line:light-dark(#e4e8ee,#3b414b);--au-surface:light-dark(#ffffff,#292d33);--au-soft:light-dark(#edf0f4,#343a43);--au-accent:light-dark(#2456b7,#a7c3ff);--au-radius:16px;box-sizing:border-box;color:var(--au-fg);background:var(--au-bg);border:1px solid var(--au-line);border-radius:var(--au-radius);font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;max-width:520px;margin:12px auto 0;min-height:570px;display:flex;flex-direction:column;overflow:hidden;text-align:left}
+#assistant-ux-directions .aegis-ux *{box-sizing:border-box}
+#assistant-ux-directions .aegis-ux [hidden]{display:none!important}
+#assistant-ux-directions .aegis-ux button{font:inherit;color:inherit;border:0;background:transparent;padding:6px 8px;border-radius:7px;display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:32px}
+#assistant-ux-directions .aegis-ux button:hover{background:var(--au-soft)}
+#assistant-ux-directions .aegis-ux button:disabled{opacity:.5}
+#assistant-ux-directions .aegis-ux svg{width:16px;height:16px;flex:none}
+#assistant-ux-directions .au-head{display:flex;gap:8px;align-items:center;padding:13px 14px;border-bottom:1px solid var(--au-line)}
+#assistant-ux-directions .au-title{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+#assistant-ux-directions .au-demo{font-size:11px;color:var(--au-muted);padding:5px 20px 0}
+#assistant-ux-directions .au-context{margin:8px 13px 0;border-bottom:1px solid var(--au-line);padding-bottom:6px;display:flex;flex-wrap:wrap;gap:2px;align-items:center}
+#assistant-ux-directions .au-context span{font-size:12px;color:var(--au-muted);padding-right:4px}
+#assistant-ux-directions .au-context button{font-size:12px;background:var(--au-soft);min-height:29px}
+#assistant-ux-directions .au-main{padding:20px;flex:1;min-width:0}
+#assistant-ux-directions .au-question{margin:0 0 22px auto;max-width:88%;width:max-content;background:var(--au-soft);padding:10px 15px;border-radius:18px;overflow-wrap:anywhere}
+#assistant-ux-directions .au-answer p{margin:0 0 14px}
+#assistant-ux-directions .au-answer strong{font-weight:600}
+#assistant-ux-directions .au-ref{font-size:12px!important;color:var(--au-accent)!important;min-height:26px!important;padding:1px 5px!important;background:var(--au-soft)!important;vertical-align:baseline}
+#assistant-ux-directions .au-actions{display:flex;align-items:center;gap:5px;margin-top:15px;color:var(--au-muted);font-size:12px}
+#assistant-ux-directions .au-subtle{font-size:12px;color:var(--au-muted)}
+#assistant-ux-directions .au-pane h3{font-size:15px;font-weight:600;margin:14px 0 6px}
+#assistant-ux-directions .au-pane p{margin:6px 0 13px}
+#assistant-ux-directions .au-quote{border-left:2px solid var(--au-line);padding-left:12px;color:var(--au-muted)}
+#assistant-ux-directions .au-source-row{padding:10px 0;border-bottom:1px solid var(--au-line)}
+#assistant-ux-directions .au-source-row button{padding-left:0;justify-content:flex-start;color:var(--au-accent)}
+#assistant-ux-directions .au-foot{margin:0 11px 11px;background:var(--au-surface);border:1px solid var(--au-line);border-radius:var(--au-radius);padding:7px;box-shadow:0 2px 7px #00000007}
+#assistant-ux-directions .au-scope{width:100%;justify-content:flex-start!important;font-size:12px!important}
+#assistant-ux-directions .au-scope .au-chevron{margin-left:auto}
+#assistant-ux-directions .au-options,#assistant-ux-directions .au-shared{padding:3px 5px 8px;border-bottom:1px solid var(--au-line);margin-bottom:6px}
+#assistant-ux-directions .au-option{display:flex;align-items:center;gap:7px;padding:6px 0;font-size:12px}
+#assistant-ux-directions .au-option label{display:flex;align-items:center;gap:7px;flex:1}
+#assistant-ux-directions .au-inputrow{display:flex;gap:5px;align-items:center;min-width:0}
+#assistant-ux-directions .au-inputrow input{background:transparent;border:0;color:inherit;font:inherit;padding:8px 2px;width:100%;min-width:0}
+#assistant-ux-directions .au-inputrow input::placeholder{color:var(--au-muted)}
+#assistant-ux-directions .au-send{border-radius:50%!important;background:var(--au-soft)!important}
+#assistant-ux-directions .au-history input{font:inherit;background:var(--au-surface);color:inherit;border:1px solid var(--au-line);border-radius:7px;padding:8px;width:100%;margin:13px 0}
+#assistant-ux-directions .au-history .au-history-row{display:block;width:100%;text-align:left;justify-content:flex-start;padding:10px 8px}
+#assistant-ux-directions .au-notice{font-size:12px;color:var(--au-muted);padding:0 2px 8px}
+@media(pointer:coarse){#assistant-ux-directions .aegis-ux button{min-height:44px}#assistant-ux-directions .au-ref{min-height:36px!important}#assistant-ux-directions .au-inputrow input{font-size:16px}}
+@media(max-width:390px){#assistant-ux-directions .au-main{padding:16px}#assistant-ux-directions .au-head{padding:11px}#assistant-ux-directions .aegis-ux{min-height:600px}}
+</style>
+<script>
+(function(){
+  const root=document.getElementById('assistant-ux-directions');
+  if(!root)return;
+  root.querySelectorAll('.aegis-ux').forEach((app,index)=>{
+    const top=app.dataset.layout==='top';
+    const state={radius:16,compact:true};
+    app.setAttribute('aria-label',top?'资料置顶布局':'轻量精修布局');
+    const fields=`<div class="au-shared" hidden></div><div class="au-options" hidden><div class="au-subtle">添加参考标签页</div><div class="au-option"><label><input type="checkbox" checked data-page="产品说明">产品说明 · 当前标签页</label></div><div class="au-option"><label><input type="checkbox" checked data-page="技术规格">技术规格</label></div><div class="au-subtle">更改范围不删除本轮已经读取的资料。</div></div>`;
+    app.innerHTML=`<header class="au-head"><i data-lucide="shield" aria-hidden="true"></i><div class="au-title">网页资料整理</div><button class="cursor-interaction" data-action="history" aria-label="查找对话"><i data-lucide="history" aria-hidden="true"></i></button></header>
+      <div class="au-demo">概念预览 · 示例资料</div>
+      ${top?'<div class="au-context"><span>本次资料</span><button class="cursor-interaction" data-action="scope"><i data-lucide="file-text" aria-hidden="true"></i>产品说明</button><button class="cursor-interaction" data-action="scope"><i data-lucide="file-text" aria-hidden="true"></i>技术规格</button></div>':''}
+      <main class="au-main"><section data-pane="chat"><p class="au-question">帮我整理这两个资料页</p><div class="au-answer"><p>这两页各有侧重，可以按<strong>使用场景、技术条件</strong>来整理。</p><p><strong>产品说明</strong>适合先确认用途和操作方式。<button class="au-ref cursor-interaction" data-action="source" data-source="产品说明" aria-label="查看产品说明的原文依据">产品说明</button></p><p><strong>技术规格</strong>适合核对兼容性与使用限制。<button class="au-ref cursor-interaction" data-action="source" data-source="技术规格" aria-label="查看技术规格的原文依据">技术规格</button></p><p>建议先用第一份判断是否适合，再用第二份检查能否接入。</p></div><div class="au-actions"><button class="cursor-interaction" data-action="sources"><i data-lucide="book-open" aria-hidden="true"></i>本轮依据 2</button></div></section>
+      <section class="au-pane" data-pane="source" hidden><button class="cursor-interaction" data-action="back"><i data-lucide="chevron-left" aria-hidden="true"></i>返回对话</button><h3 class="au-source-title">本轮依据</h3><div class="au-source-content"></div></section>
+      <section class="au-pane au-history" data-pane="history" hidden><button class="cursor-interaction" data-action="back"><i data-lucide="chevron-left" aria-hidden="true"></i>返回对话</button><h3>查找对话</h3><input aria-label="概念预览的聊天搜索" placeholder="试试“资料”或“整理”"><div class="au-history-results"><button class="au-history-row cursor-interaction" data-action="back">网页资料整理<br><span class="au-subtle">帮我整理这两个资料页</span></button></div><p class="au-history-empty au-subtle" hidden>没有找到相关聊天。</p></section></main>
+      <footer class="au-foot">${!top?'<button class="au-scope cursor-interaction" data-action="scope" aria-expanded="false"><i data-lucide="files" aria-hidden="true"></i><span class="au-scope-label">正在共享 2 个标签页</span><i class="au-chevron" data-lucide="chevron-down" aria-hidden="true"></i></button>':''}${fields}<div class="au-inputrow"><button class="cursor-interaction" data-action="add" aria-label="添加参考资料" aria-expanded="false"><i data-lucide="plus" aria-hidden="true"></i></button><input aria-label="概念预览输入框" placeholder="继续提问…"><button class="au-send cursor-interaction" data-action="demo" aria-label="预览发送"><i data-lucide="arrow-up" aria-hidden="true"></i></button></div><div class="au-notice" role="status" hidden>这是交互示意，不会发送消息或调用模型。</div></footer>`;
+    const show=which=>app.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==which);
+    const content=app.querySelector('.au-source-content');
+    function source(name){
+      app.querySelector('.au-source-title').textContent=name;
+      content.replaceChildren();
+      const kind=document.createElement('p');kind.className='au-subtle';kind.textContent='共享网页 · 本轮读取的示例快照';
+      const quote=document.createElement('p');quote.className='au-quote';quote.textContent=name==='技术规格'?'“本文列出了兼容性要求与使用限制。”':'“本文介绍了适用场景与基本操作方式。”';
+      const note=document.createElement('p');note.className='au-subtle';note.textContent='当前共享列表可以变化，本轮引用仍对应当时读取的内容。';
+      content.append(kind,quote,note);show('source');
+    }
+    app.addEventListener('click',event=>{
+      const button=event.target.closest('button[data-action]');if(!button)return;
+      switch(button.dataset.action){
+        case 'back':show('chat');break;
+        case 'history':show('history');break;
+        case 'source':source(button.dataset.source);break;
+        case 'sources':app.querySelector('.au-source-title').textContent='本轮依据';content.innerHTML='<div class="au-source-row"><div class="au-subtle">共享网页 · 本轮快照</div><button class="cursor-interaction" data-action="source" data-source="产品说明">产品说明</button></div><div class="au-source-row"><div class="au-subtle">共享网页 · 本轮快照</div><button class="cursor-interaction" data-action="source" data-source="技术规格">技术规格</button></div>';show('source');break;
+        case 'scope':{const panel=app.querySelector('.au-shared');panel.hidden=!panel.hidden;app.querySelector('.au-options').hidden=true;app.querySelector('[data-action="add"]').setAttribute('aria-expanded','false');app.querySelectorAll('[data-action="scope"]').forEach(b=>b.setAttribute('aria-expanded',String(!panel.hidden)));break;}
+        case 'add':{const panel=app.querySelector('.au-options');panel.hidden=!panel.hidden;app.querySelector('.au-shared').hidden=true;app.querySelectorAll('[data-action="scope"]').forEach(b=>b.setAttribute('aria-expanded','false'));button.setAttribute('aria-expanded',String(!panel.hidden));break;}
+        case 'remove':{const box=[...app.querySelectorAll('input[data-page]')].find(b=>b.dataset.page===button.dataset.page);box.checked=false;syncShared();break;}
+        case 'demo':app.querySelector('.au-notice').hidden=false;break;
+      }
+    });
+    function syncShared(){
+      const selected=[...app.querySelectorAll('input[data-page]:checked')].map(b=>b.dataset.page);
+      const label=app.querySelector('.au-scope-label');if(label)label.textContent=selected.length===1?'正在共享“'+selected[0]+'”标签页':selected.length?'正在共享 '+selected.length+' 个标签页':'本次没有共享网页';
+      app.querySelectorAll('.au-context button').forEach(b=>b.hidden=!selected.includes(b.textContent.trim()));
+      const panel=app.querySelector('.au-shared');panel.replaceChildren();
+      if(!selected.length){const empty=document.createElement('p');empty.className='au-subtle';empty.textContent='还没有共享页面，请通过＋添加。';panel.append(empty);}
+      selected.forEach(name=>{const row=document.createElement('div');row.className='au-option';const text=document.createElement('span');text.textContent=name;text.style.flex='1';const remove=document.createElement('button');remove.className='cursor-interaction';remove.dataset.action='remove';remove.dataset.page=name;remove.textContent='×';remove.setAttribute('aria-label','取消共享'+name);row.append(text,remove);panel.append(row);});
+    }
+    app.querySelectorAll('input[data-page]').forEach(box=>box.addEventListener('change',syncShared));syncShared();
+    app.querySelector('.au-history input').addEventListener('input',event=>{
+      const term=event.target.value.trim();const found=!term||'网页资料整理 帮我整理这两个资料页'.includes(term);
+      app.querySelector('.au-history-results').hidden=!found;app.querySelector('.au-history-empty').hidden=found;
+    });
+    const render=()=>{app.style.setProperty('--au-radius',state.radius+'px');app.querySelector('.au-main').style.padding=state.compact?'18px':'24px';};render();
+    if(globalThis.Tweak){const tweak=new Tweak({container:app,onChange:render});tweak.addSlider(state,'radius',{label:'圆角',min:8,max:22,unit:'px'});tweak.addToggle(state,'compact',{label:'紧凑间距'});}
+  });
+})();
+</script>

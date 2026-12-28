@@ -1,0 +1,49 @@
+# 账号内核供门户和原生使用，密码库仅在显式选择的原生构建中可用。
+[package]
+name = "aegis-link-opaque"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 桌面静态库独立编译，网页账号构建不链接原生 ABI。
+[workspace]
+members = ["bridge"]
+default-members = ["."]
+resolver = "3"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# 只有显式选择 Link 门户构建才使用正式账号协议域，隔离夹具不能当作线上客户端。
+link-account = []
+link-vault = ["link-account", "dep:ed25519-dalek", "dep:base64", "dep:serde_json"]
+
+[dependencies]
+opaque-ke = { version = "=5.0.0-pre.0", default-features = false }
+p256 = { version = "0.14", default-features = false, features = ["oprf"] }
+sha2 = "0.11"
+rand = { version = "0.10", features = ["sys_rng"], default-features = false }
+scrypt = { version = "0.12", default-features = false, features = ["alloc"] }
+hybrid-array = "0.4"
+zeroize = "1.8"
+subtle = "2.6"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+wasm-bindgen = "=0.2.130"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ed25519-dalek = { version = "2.2", features = ["zeroize"], optional = true }
+base64 = { version = "0.22", optional = true }
+serde_json = { version = "1", optional = true }
+aes-gcm = "0.10"
+hkdf = "0.12"
+sha2_10 = { package = "sha2", version = "0.10" }
+
+[dev-dependencies]
+hex = "0.4"
+
+[[example]]
+name = "vault_roundtrip"
+required-features = ["link-vault"]

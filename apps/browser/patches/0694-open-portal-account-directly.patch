@@ -1,0 +1,53 @@
+From 4ad3552f62e740c0a6ff3f62cf44c9316dfc2fa0 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@aegis.invalid>
+Date: Thu, 10 Dec 2026 16:40:32 +0800
+Subject: [PATCH] Open the portal account overview directly from the profile
+ menu
+
+---
+ chrome/browser/ui/views/profiles/BUILD.gn             | 1 +
+ chrome/browser/ui/views/profiles/profile_menu_view.cc | 5 +++--
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 7eeec7ac314cf5ec456d97c504ade958c5c9a75b..ef348d70f1d937fdea20f28a5a4dd07d9397b8f4 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -438,6 +438,7 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/ui/views:color_provider_browser_helper",
+       "//chrome/browser/ui/views/controls",
+       "//chrome/browser/ui/web_applications",
++      "//chrome/browser/ui/webui/aegis:link_configuration",
+       "//chrome/browser/ui/webui/aegis:link_login_tab",
+       "//chrome/browser/ui/webui/aegis:link_signout_dialog",
+       "//chrome/browser/ui/webui/signin",
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index a01e81517d2981a77e798aff455d6c5e856dda46..4d88daa8a024c4fa3aac667cae82a9be882533b2 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -78,6 +78,7 @@
+ #include "chrome/common/aegis/link_account.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/webui/aegis/link_login_tab.h"
++#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "components/prefs/pref_service.h"
+@@ -120,7 +121,7 @@
+ 
+ namespace {
+ 
+-// 菜单只读取本机显示缓存；打开账号操作后仍由 WebUI 核验当前门户会话。
++// 本机缓存只决定是否显示账号菜单；门户根据当前 Profile 的会话决定能否访问账号。
+ bool HasAegisAccount(Profile& profile) {
+   if (!profile.IsRegularProfile() || profile.IsOffTheRecord() || profile.IsChild() ||
+       profile.GetPrefs()->GetString(aegis::link::kEmail).empty()) {
+@@ -1265,7 +1266,7 @@ void ProfileMenuView::BuildFeatureButtons() {
+     };
+     BuildAutofillSettingsButton();
+     AddFeatureButton(zh ? u"管理您的 Aegis Link 账号" : u"Manage your Aegis Link account",
+-                     open(aegis::link::kPortalProfilePage), kManageAccountsIcon);
++                     open(AEGIS_LINK_PORTAL_ORIGIN "/account"), kManageAccountsIcon);
+     BuildCustomizeProfileButton();
+     AddFeatureButton(zh ? u"您在 Aegis Browser 中的账号" : u"Your account in Aegis Browser",
+                      open(aegis::link::kSettingsPage), vector_icons::kSettingsIcon);

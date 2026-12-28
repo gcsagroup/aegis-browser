@@ -1,9 +1,22 @@
 import XCTest
+import UIKit
 import WebKit
 @testable import BrowserKit
 
 @MainActor
 final class WorkspaceAndDownloadTests: XCTestCase {
+    private func showTab(_ tab: BrowserTab) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        let view = tab.webView
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        return window
+    }
+
     func testWebsiteDataClearRemovesCookiesAndPreservesBookmarks() async throws {
         let store = BrowserDataStore(persistenceURL: nil)
         _ = store.toggleBookmark(title: "保留收藏", url: URL(string: "https://example.com")!, isPrivate: false)
@@ -20,14 +33,104 @@ final class WorkspaceAndDownloadTests: XCTestCase {
     func testLivePageSnapshotOmitsHiddenAndFormText() async throws {
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
         let tab = try XCTUnwrap(browser.activeTab)
+        let window = try showTab(tab)
+        defer { window.isHidden = true }
         tab.load(URL(string: "http://127.0.0.1:8768/article")!)
         try await waitUntil { tab.url?.path == "/article" && !tab.isLoading }
-        _ = try await tab.webView.evaluateJavaScript("document.querySelector('main').insertAdjacentHTML('beforeend', '<p style=display:none>HIDDEN_SENTINEL</p><input value=FORM_SENTINEL>')")
+        _ = try await tab.webView.evaluateJavaScript("""
+            document.querySelector('main').insertAdjacentHTML('beforeend',
+                '<p style=display:none>HIDDEN_SENTINEL</p><input value=FORM_SENTINEL>' +
+                '<form>CONTROL_MARK</form><div role=button>CONTROL_MARK</div><button>CONTROL_MARK</button>' +
+                '<header translate=no>CONTROL_MARK</header><small class=notranslate>CONTROL_MARK</small>' +
+                '<div role=toolbar>CONTROL_MARK</div><p>Children under 12 enter free.</p>')
+        """)
         let snapshot = try await tab.snapshot()
         XCTAssertTrue(snapshot.text.contains("12 公顷"))
         XCTAssertFalse(snapshot.text.contains("HIDDEN_SENTINEL"))
         XCTAssertFalse(snapshot.text.contains("FORM_SENTINEL"))
+        XCTAssertFalse(snapshot.text.contains("CONTROL_MARK"))
+        XCTAssertTrue(snapshot.text.contains("Children under 12 enter free."))
         tab.stop()
+    }
+
+    func testPageTranslationOnlyMutatesUnchangedVisibleText() async throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let tab = try XCTUnwrap(browser.activeTab)
+        let window = try showTab(tab)
+        defer { window.isHidden = true; browser.closeWindow() }
+        tab.load(URL(string: "http://127.0.0.1:8768/article")!)
+        try await waitUntil { tab.url?.path == "/article" && !tab.isLoading }
+        let view = tab.webView
+        _ = try await view.evaluateJavaScript("""
+            document.body.insertAdjacentHTML("beforeend",
+                '<div hidden>SECRET</div><div contenteditable>SECRET</div><div translate=NO>SECRET</div><form>SECRET</form>' +
+                '<div class="notranslate"><span>SECRET</span></div><div role=searchbox>SECRET</div><div role=combobox>SECRET</div>' +
+                '<math><mi>SECRET</mi></math><datalist><option>SECRET</option></datalist>');
+            window.originalLink = document.querySelector('a'); true;
+        """)
+        let draft = try await tab.pageTranslation()
+        XCTAssertFalse(draft.segments.joined().contains("SECRET"))
+        XCTAssertFalse(draft.segments.joined().contains("private form text"))
+        _ = try await view.evaluateJavaScript("document.querySelector('p').textContent = '内容变化'")
+        do { try await tab.checkPageTranslation(draft, applying: draft.segments.map { _ in "错位" }); XCTFail("已变更") }
+        catch { XCTAssertTrue(error is PageSnapshotError) }
+        let changed = try await tab.pageTranslation()
+        _ = try await view.evaluateJavaScript("document.querySelector('h1').className = 'notranslate'")
+        do { try await tab.checkPageTranslation(changed); XCTFail("新增的禁译标记应阻止发送") }
+        catch { XCTAssertTrue(error is PageSnapshotError) }
+        _ = try await view.evaluateJavaScript("document.querySelector('h1').className = ''")
+        let page = try await tab.pageTranslation()
+        try await tab.checkPageTranslation(page)
+        let output = page.segments.map { "<b>" + $0 + "</b>" }
+        try await tab.checkPageTranslation(page, applying: output, language: "English")
+        XCTAssertTrue(tab.hasPageTranslation)
+        let record = try await tab.translatedReading()
+        XCTAssertEqual(record.text, page.segments.joined(separator: "\n"))
+        XCTAssertEqual(record.translation, output.joined(separator: "\n"))
+        XCTAssertEqual(record.translationLanguage, "English")
+        let inert = try await view.evaluateJavaScript("""
+            document.querySelector('h1').textContent === '<b>城市绿地观察</b>' && !document.querySelector('b') &&
+            window.originalLink === document.querySelector('a') && !window.restorePage && !window.pageDraft
+        """)
+        XCTAssertTrue(inert as? Bool == true)
+        _ = try await view.evaluateJavaScript("document.querySelector('p').firstChild.data = '新鲜内容'")
+        do { _ = try await tab.translatedReading(); XCTFail("正文已变化，不应返回过期译文") }
+        catch { XCTAssertTrue(error is PageSnapshotError) }
+        try await tab.restorePageTranslation()
+        let restored = try await view.evaluateJavaScript("""
+            document.querySelector('h1').textContent === '城市绿地观察' &&
+            document.querySelector('p').textContent === '新鲜内容' && window.originalLink === document.querySelector('a')
+        """)
+        XCTAssertTrue(restored as? Bool == true)
+        XCTAssertFalse(tab.hasPageTranslation)
+        let old = try await tab.pageTranslation()
+        tab.reload()
+        try await waitUntil { tab.url?.path == "/article" && !tab.isLoading }
+        do { try await tab.checkPageTranslation(old, applying: output); XCTFail("同地址新页面不能沿用旧快照") }
+        catch { XCTAssertTrue(error is PageSnapshotError) }
+    }
+
+    func testLongPageTranslationIsCompleteOrRejectedBeforeSending() async throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let tab = try XCTUnwrap(browser.activeTab)
+        let window = try showTab(tab)
+        defer { window.isHidden = true; browser.closeWindow() }
+        tab.load(URL(string: "http://127.0.0.1:8768/long-article")!)
+        try await waitUntil { tab.url?.path == "/long-article" && !tab.isLoading }
+        let view = tab.webView
+        let page = try await tab.pageTranslation()
+        XCTAssertEqual(page.segments.filter { $0 == "合成长页面滚动验收。" }.count, 150)
+        try await tab.checkPageTranslation(page, applying: page.segments.indices.map { "Segment " + String($0) })
+        let translated = try await view.evaluateJavaScript("document.querySelector('main').lastElementChild.textContent")
+        XCTAssertEqual(translated as? String, "Segment 152")
+        try await tab.restorePageTranslation()
+        let original = try await view.evaluateJavaScript("document.querySelector('main').lastElementChild.textContent")
+        XCTAssertEqual(original as? String, "合成长页面滚动验收。")
+        for text in ["'文'.repeat(24001)", "'<span>文</span>'.repeat(1201)"] {
+            _ = try await view.evaluateJavaScript("document.body.innerHTML = " + text + "; true")
+            do { _ = try await tab.pageTranslation(); XCTFail("不应发送被截断的正文") }
+            catch PageSnapshotError.tooLarge { }
+        }
     }
 
     func testPrivateReadAndBookmarkRequireConsentWithoutHistoryOrSessionLeak() async throws {
@@ -40,6 +143,8 @@ final class WorkspaceAndDownloadTests: XCTestCase {
         let browser = BrowserSession(dataStore: store, windowStore: windows)
         browser.switchProfile(to: .privateMode)
         let tab = try XCTUnwrap(browser.activeTab)
+        let window = try showTab(tab)
+        defer { window.isHidden = true }
         let url = URL(string: "http://127.0.0.1:8768/article?case=private-consent-test")!
         tab.load(url)
         try await waitUntil { tab.url == url && !tab.isLoading }

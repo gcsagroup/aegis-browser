@@ -1,0 +1,340 @@
+From 295d7264e9be321884fd18f955e5957987e2a9b3 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:02:05 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=89=E5=8D=93=E6=8C=89=E9=80=89=E6=8B=A9?=
+ =?UTF-8?q?=E5=90=88=E5=B9=B6=E6=99=AE=E9=80=9A=E5=9C=B0=E5=9D=80=E5=8F=8A?=
+ =?UTF-8?q?=E8=B7=9F=E8=B8=AA=E5=81=8F=E5=A5=BD=EF=BC=8C=E4=BF=9D=E7=95=99?=
+ =?UTF-8?q?=E6=9C=AA=E7=9F=A5=E5=AD=97=E6=AE=B5=E5=92=8C=E6=9C=AA=E9=80=89?=
+ =?UTF-8?q?=E6=95=B0=E6=8D=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/account_bookmark_sync.js  |  86 ++++++++++++--
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   3 +
+ .../ui/webui/aegis/link_account_handler.cc    | 112 +++++++++++++++++-
+ 3 files changed, 189 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 1379ff803025ddbe5a556ca6c61bec3b79488793..198b0cd063ab3b140de9549b6dd922faa492ef77 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -1,4 +1,4 @@
+-// 移动端只追加用户勾选的普通网页，保留云端目录、顺序及未选择的本机内容。
++// 移动端仅传输用户勾选的普通资料，保留云端目录、顺序及未选择的本机内容。
+ import { collectionCall } from "./account_version.js";
+ 
+ const limit = 2 * 1024 * 1024;
+@@ -148,13 +148,41 @@ function collectionPlan(kind, local, tree) {
+   return {upload: additions(left, right), download: additions(right, left)};
+ }
+ 
++// 同一地址标识冲突时保持两份原值。设置单独按方向选取，不能同时写到两端。
++async function personalPlan(call, input, local, tree) {
++  for (const rows of [local, tree])
++    requireValid(rows && typeof rows === "object" && !Array.isArray(rows));
++  if (input.collection === "settings") {
++    const key = "enable_do_not_track";
++    requireValid(typeof local[key] === "boolean" &&
++      (!Object.hasOwn(tree, key) || typeof tree[key] === "boolean"));
++    const value = local[key], other = tree[key];
++    return {
++      upload: value === other ? [] : [{id: "send", key, value}],
++      download: value === other || other === undefined ? [] : [{id: "receive", key, value: other}],
++    };
++  }
++  const additions = (left, right) => Object.entries(left).filter(([key]) => !Object.hasOwn(right, key));
++  const send = additions(local, tree), receive = additions(tree, local);
++  const all = [...send, ...receive];
++  requireValid(all.length <= 512 && all.every(([key, value]) =>
++    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key) &&
++    typeof value === "string" && value.length <= 65536));
++  const labels = await call("collectionProfile", {...input, preview: Object.fromEntries(all)});
++  const describe = ([id, value]) => {
++    requireValid(typeof labels[id] === "string");
++    return {id, value, title: labels[id], url: "···" + id.slice(-8)};
++  };
++  return {upload: send.map(describe), download: receive.map(describe)};
++}
++
+ async function verifyAccount(call, user) {
+   const identity = await call("session");
+   requireValid(identity.id === user.id && identity.origin === user.origin, "signin");
+ }
+ 
+ export async function compareBookmarks(call, user, collection = "bookmark_tree") {
+-  requireValid(["bookmark_tree", "reading_list", "history_tabs"].includes(collection));
++  requireValid(["bookmark_tree", "reading_list", "history_tabs", "addresses", "settings"].includes(collection));
+   const bookmarks = collection === "bookmark_tree";
+   const input = { account: user.id, collection };
+   await verifyAccount(call, user);
+@@ -171,7 +199,9 @@ export async function compareBookmarks(call, user, collection = "bookmark_tree")
+   } else {
+     tree = await crypt(call, user, collection, remote.envelope);
+   }
+-  const diff = bookmarks ? mobilePlan(local, tree) : collectionPlan(collection, local, tree);
++  const diff = bookmarks ? mobilePlan(local, tree) :
++    ["settings", "addresses"].includes(collection) ? await personalPlan(call, input, local, tree) :
++    collectionPlan(collection, local, tree);
+   return { local, remote, tree, account: user.id, origin: user.origin, collection, ...diff };
+ }
+ 
+@@ -187,7 +217,8 @@ export async function commitBookmarks(call, user, preview, selected) {
+   const upload = current.upload.filter(row => selected.has(row.id));
+   const download = current.download.filter(row => selected.has(row.id));
+   requireValid(upload.length + download.length === selected.size && selected.size > 0);
+-  const entries = rows => Object.fromEntries(rows.map(row => [row.id, row.value]));
++  requireValid(collection !== "settings" || selected.size === 1);
++  const entries = rows => Object.fromEntries(rows.map(row => [collection === "settings" ? row.key : row.id, row.value]));
+   if (upload.length) {
+     if (bookmarks) current.tree.mobile.push(...upload);
+     else Object.assign(collection === "history_tabs" ? current.tree.visits : current.tree, entries(upload));
+@@ -221,10 +252,27 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+     ["bookmark_tree", t("收藏", "Bookmarks", "收藏")],
+     ["history_tabs", t("历史记录", "History", "歷史記錄")],
+     ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
++    ["addresses", t("自动填充地址", "Autofill addresses", "自動填入地址")],
++    ["settings", t("隐私设置", "Privacy settings", "隱私設定")],
+   ]) add(picker, "option", name).value = kind;
+-  const hint = add(panel, "p", t("只添加勾选的项目，不删除或覆盖已有内容。历史记录不含查询参数和片段，阅读清单只同步网页、标题和已读状态。",
+-    "Only selected items are added. History omits queries and fragments. Reading list sync includes URLs, titles and read status only.",
+-    "只加入勾選的項目，不刪除或覆寫現有內容。歷史記錄不含查詢參數及片段，閱讀清單只同步網頁、標題與已讀狀態。"));
++  const hint = add(panel, "p");
++  function describeCollection() {
++    const hints = {
++      bookmark_tree: t("只添加勾选的收藏，不覆盖或删除已有项目。", "Only selected bookmarks are added. Existing items are kept.", "只加入勾選的收藏，不覆寫或刪除現有項目。"),
++      history_tabs: t("仅添加所选历史，不含网址查询参数和片段。", "Only selected visits are added, without queries or fragments.", "僅加入所選歷史，不含網址查詢參數和片段。"),
++      reading_list: t("仅添加不含查询参数或片段的新链接，带标题和首次同步时的已读状态，不传正文和批注。",
++        "Adds new links without queries or fragments, including the title and initial read status. Text and annotations stay local.",
++        "僅加入不含查詢參數或片段的新連結，帶標題和首次同步時的已讀狀態，不傳內文和註解。"),
++      addresses: t("仅添加勾选的完整地址卡片，可能包括姓名、电话和邮箱。预览已脱敏。已有地址保留。",
++        "Selected address cards include contact details such as name, phone and email. Previews are masked. Existing addresses are kept.",
++        "僅加入勾選的完整地址卡片，可能包括姓名、電話和信箱。預覽已隱藏個人資訊。現有地址保留。"),
++      settings: t("仅同步“请勿跟踪”。选择一个方向，将替换接收端的该项设置。",
++        "Sync only Do Not Track. Choose one direction to replace that setting at the destination.",
++        "僅同步「不要追蹤」。選擇一個方向，將取代接收端的該項設定。"),
++    };
++    hint.textContent = hints[picker.value];
++  }
++  describeCollection();
+   hint.className = "meta";
+   const compare = add(panel, "button", t("比较所选资料", "Compare", "比較所選資料"));
+   const status = add(panel, "p");
+@@ -250,12 +298,20 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+     for (const item of items) {
+       const label = add(add(options, "p"), "label");
+       const input = add(label, "input");
+-      input.type = "checkbox";
++      const settings = plan.collection === "settings";
++      input.type = settings ? "radio" : "checkbox";
++      if (settings) input.name = "privacy-sync-direction";
+       input.onchange = () => {
++        if (settings) selected.clear();
+         if (input.checked) selected.add(item.id);
+         else selected.delete(item.id);
+         save.disabled = !selected.size;
+       };
++      if (settings) {
++        add(label, "bdi", item.value ? t("请勿跟踪 · 开启", "Do Not Track · On", "不要追蹤 · 開啟")
++          : t("请勿跟踪 · 关闭", "Do Not Track · Off", "不要追蹤 · 關閉"));
++        continue;
++      }
+       add(label, "bdi", item.title);
+       if (item.detail !== undefined) {
+         const detail = typeof item.detail === "string" ? item.detail
+@@ -294,7 +350,8 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+       status.textContent = empty ? t("没有可以添加的项目。", "No items to add.", "沒有可加入的項目。")
+         : current.email + " · " + current.origin;
+       rows(t("加密上传", "Encrypt and upload", "加密上傳"), plan.upload);
+-      rows(t("添加到本机", "Add to this device", "加入本機"), plan.download);
++      rows(plan.collection === "settings" ? t("应用到本机", "Apply to this device", "套用到本機")
++        : t("添加到本机", "Add to this device", "加入本機"), plan.download);
+       save.disabled = true;
+       save.hidden = empty;
+     } catch (error) {
+@@ -310,10 +367,16 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+       if (valid()) compare.disabled = picker.disabled = false;
+     }
+   }
+-  picker.onchange = clear;
++  picker.onchange = () => { clear(); describeCollection(); };
+   compare.onclick = () => run(false);
+   save.onclick = () => {
+-    if (plan && selected.size && window.confirm(t("确认同步到此账号？", "Sync with this account?", "確認同步到此帳號？") +
++    const question = picker.value === "addresses" ?
++      t("同步完整地址和联系信息？", "Sync full addresses and contact details?", "同步完整地址及聯絡資料？") :
++      picker.value === "settings" ? (selected.has("send") ?
++        t("用本机设置替换账号的“请勿跟踪”设置？", "Replace the account’s Do Not Track setting?", "以本機設定取代帳號的「不要追蹤」設定？") :
++        t("替换本机的“请勿跟踪”设置？", "Replace Do Not Track on this device?", "取代本機的「不要追蹤」設定？")) :
++      t("确认同步到此账号？", "Sync with this account?", "確認同步到此帳號？");
++    if (plan && selected.size && window.confirm(question +
+         "\n" + user.email + "\n" + user.origin)) void run(true);
+   };
+   signal.addEventListener("abort", () => { clear(); panel.remove(); }, {once: true});
+@@ -322,6 +385,7 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+     if (user?.id !== next?.id || user?.origin !== next?.origin) {
+       clear();
+       picker.value = "bookmark_tree";
++      describeCollection();
+     }
+     user = next;
+     panel.hidden = !user?.id;
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 5507768543d31399c9c1d145e04689eca6517a3b..1220227cf83324a45cd80f9d9c47905aa6747f75 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -117,6 +117,9 @@ source_set("aegis") {
+       "aegis_android_file_preview.h",
+     ]
+     deps += [
++      "//chrome/browser/autofill",
++      "//components/autofill/core/browser",
++      "//components/sync",
+       "//chrome/browser/bookmarks",
+       "//chrome/browser/history",
+       "//chrome/browser/reading_list",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 529488666e1e68d5092a4ce240f14e15044d24c1..bc3f00bd8b27689eca24a879d4f7315aa1ca1e75 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -53,6 +53,13 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <set>
++#include "base/strings/string_util.h"
++#include "chrome/browser/autofill/personal_data_manager_factory.h"
++#include "chrome/common/pref_names.h"
++#include "components/autofill/core/browser/data_manager/personal_data_manager.h"
++#include "components/autofill/core/browser/webdata/addresses/autofill_profile_sync_util.h"
++#include "components/sync/protocol/entity_data.h"
++#include "components/sync/protocol/entity_specifics.pb.h"
+ #include <vector>
+ #include "base/strings/string_number_conversions.h"
+ #include "base/time/time.h"
+@@ -156,6 +163,102 @@ std::optional<base::ListValue> MobileBookmarks(Profile* profile,
+   return base::ListValue();
+ }
+ 
++// 普通地址只允许增加，禁止删除或覆盖本机现有地址。云端数据先按桌面格式验证，再生成预览。
++using LocalAddress = autofill::AutofillProfile;
++std::optional<LocalAddress> ParseLinkAddress(const std::string& key,
++                                             const base::Value& value) {
++  std::string bytes;
++  sync_pb::AutofillProfileSpecifics address;
++  if (!base::Uuid::ParseLowercase(key).is_valid() || !value.is_string() ||
++      value.GetString().size() > 65536 ||
++      !base::Base64Decode(value.GetString(), &bytes) ||
++      !address.ParseFromString(bytes) || address.guid() != key ||
++      !base::IsStringASCII(address.address_home_country()) ||
++      !autofill::IsAutofillProfileSpecificsValid(address))
++    return std::nullopt;
++  auto row = autofill::CreateAutofillProfileFromValidSpecifics(address);
++  if (row.guid() != key || row.record_type() != LocalAddress::RecordType::kLocalOrSyncable)
++    return std::nullopt;
++  return row;
++}
++
++std::optional<base::DictValue> LinkAddresses(Profile* profile,
++                                             const base::DictValue& input) {
++  auto* personal = autofill::PersonalDataManagerFactory::GetForBrowserContext(profile);
++  if (!personal)
++    return std::nullopt;
++  auto& manager = personal->address_data_manager();
++  if (!manager.has_initial_load_finished() || !manager.IsAutofillProfileEnabled() ||
++      manager.IsAwaitingPendingAddressChanges())
++    return std::nullopt;
++
++  base::DictValue current;
++  for (const auto* item : manager.GetProfilesByRecordType(
++           LocalAddress::RecordType::kLocalOrSyncable)) {
++    auto data = autofill::CreateEntityDataFromAutofillProfile(*item);
++    if (!data)
++      return std::nullopt;
++    current.Set(item->guid(), base::Base64Encode(
++        data->specifics.autofill_profile().SerializeAsString()));
++  }
++  if (input.contains("preview")) {
++    const auto* preview = input.FindDict("preview");
++    if (!preview || preview->size() > 512 || input.contains("append"))
++      return std::nullopt;
++    base::DictValue labels;
++    for (const auto [key, value] : *preview) {
++      auto row = ParseLinkAddress(key, value);
++      if (!row)
++        return std::nullopt;
++      // 预览不显示电话、邮箱、姓名或详细门牌号。
++      auto city = row->GetRawInfo(autofill::ADDRESS_HOME_CITY);
++      auto postal = row->GetRawInfo(autofill::ADDRESS_HOME_ZIP);
++      if (postal.size() > 3)
++        city += u" · ***" + postal.substr(postal.size() - 3);
++      labels.Set(key, base::UTF16ToUTF8(city.substr(0, 100)));
++    }
++    return labels;
++  }
++  if (!input.contains("append"))
++    return current;
++  const auto* expected = input.FindDict("expected");
++  const auto* append = input.FindDict("append");
++  if (!expected || current != *expected || !append || append->size() > 512)
++    return std::nullopt;
++  std::vector<LocalAddress> additions;
++  for (const auto [key, value] : *append) {
++    auto row = ParseLinkAddress(key, value);
++    if (!row || manager.GetProfileByGUID(key) || current.contains(key))
++      return std::nullopt;
++    additions.push_back(std::move(*row));
++  }
++  for (const auto& row : additions)
++    manager.AddProfile(row);
++  return base::DictValue();
++}
++
++// 只同步两端共用且允许用户修改的布尔偏好。桌面专用字段保留在原信封中。
++std::optional<base::DictValue> LinkSettings(Profile* profile,
++                                           const base::DictValue& input) {
++  auto* service = profile->GetPrefs();
++  const auto* pref = service->FindPreference(prefs::kEnableDoNotTrack);
++  if (!pref || !pref->IsUserModifiable() || !pref->GetValue()->is_bool())
++    return std::nullopt;
++  base::DictValue current;
++  current.Set(prefs::kEnableDoNotTrack, pref->GetValue()->GetBool());
++  if (!input.contains("append"))
++    return current;
++  const auto* expected = input.FindDict("expected");
++  const auto* patch = input.FindDict("append");
++  if (!expected || current != *expected || !patch || patch->size() != 1)
++    return std::nullopt;
++  const auto value = patch->FindBool(prefs::kEnableDoNotTrack);
++  if (!value.has_value())
++    return std::nullopt;
++  service->SetBoolean(prefs::kEnableDoNotTrack, *value);
++  return base::DictValue();
++}
++
+ // 历史和阅读清单只允许追加。应用前重新读取本机快照，不提供删除、批量替换入口。
+ bool SyncPage(const GURL& url) {
+   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
+@@ -406,7 +509,13 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+                 weak_.GetWeakPtr(), callback.GetString(), user_id_, input.Clone()), &history_tasks_);
+         return;
+       }
+-      auto rows = kind == "reading_list" ? ReadingLinks(profile, input) : std::nullopt;
++      std::optional<base::DictValue> rows;
++      if (kind == "reading_list")
++        rows = ReadingLinks(profile, input);
++      else if (kind == "addresses")
++        rows = LinkAddresses(profile, input);
++      else if (kind == "settings")
++        rows = LinkSettings(profile, input);
+       if (!rows) {
+         RejectJavascriptCallback(callback, base::Value("conflict"));
+         return;
+@@ -425,6 +534,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     }
+     if (action == "bookmarkProfile" ||
+         (kind != "bookmark_tree" && kind != "history_tabs" && kind != "reading_list" &&
++         kind != "addresses" && kind != "settings" &&
+          !(kind == "bookmarks" && action == "read"))) {
+       RejectJavascriptCallback(callback, base::Value("invalid"));
+       return;

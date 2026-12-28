@@ -1,0 +1,69 @@
+# Thin deployment of official DocsGPT 1.1.0, Linux amd64. No vendor source fork.
+name: aegis-document-research
+x-reader: &reader
+  image: arc53/docsgpt@sha256:71b50fba41a44a044af080e6cfe215f89e964aeb8409b280db4c344108fb534c
+  platform: linux/amd64
+  environment:
+    AUTH_TYPE: session_jwt
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set an independent JWT signing key}
+    INTERNAL_KEY: ${INTERNAL_KEY:?Set an independent internal key}
+    ENCRYPTION_SECRET_KEY: ${ENCRYPTION_SECRET_KEY:?Set an independent encryption key}
+    RESEARCH_MODEL_TOKEN: ${RESEARCH_MODEL_TOKEN:?Set the model credential or an explicit local-no-auth placeholder}
+    POSTGRES_URI: postgresql://docsgpt:${POSTGRES_PASSWORD:?Set the database password}@postgres:5432/docsgpt
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    CACHE_REDIS_URL: redis://redis:6379/2
+    WORKER_API_URL: http://backend:7091
+    API_URL: http://backend:7091
+    SERVE_UI: "false"
+    LLM_PROVIDER: openai_compatible
+    LLM_NAME: ${RESEARCH_MODEL_ID:?Set the installed research model ID}
+    MODELS_CONFIG_DIR: /research/models
+    DEFAULT_CHAT_TOOLS: "none"
+    BACKGROUND_JOBS_ENABLED: "false"
+    AUTO_RESUME_ENABLED: "false"
+    MONITORS_ENABLED: "false"
+    OCR_ENABLED: "false"
+    OCR_ATTACHMENTS_ENABLED: "false"
+  volumes:
+    - inputs:/app/inputs
+    - indexes:/app/indexes
+    - vectors:/app/vectors
+    - ./models:/research/models:ro
+services:
+  postgres:
+    image: postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30
+    environment:
+      POSTGRES_USER: docsgpt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the database password}
+      POSTGRES_DB: docsgpt
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U docsgpt -d docsgpt]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  redis:
+    image: redis@sha256:3f9c6e23ed6bea3b41d0ef709fc164c1a0b7c00d5a21a60e0e9c33ada5496881
+  migrate:
+    <<: *reader
+    command: [python, -m, docsgpt, migrate]
+    depends_on:
+      postgres: { condition: service_healthy }
+  backend:
+    <<: *reader
+    ports: ["127.0.0.1:18103:7091"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+  worker:
+    <<: *reader
+    command: [celery, -A, docsgpt.app.celery, worker, -l, INFO, -Q, "docsgpt,parsing,embeddings,ingest,analytics", --concurrency=2]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+volumes:
+  db: {}
+  inputs: {}
+  indexes: {}
+  vectors: {}

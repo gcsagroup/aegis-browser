@@ -2,12 +2,21 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import {assert} from 'chrome://resources/js/assert.js';
+import {assert, assertNotReachedCase} from 'chrome://resources/js/assert.js';
 
+import {settingsCatalog} from './aegis_page/settings_catalog.js';
 import {loadTimeData} from './i18n_setup.js';
 import {pageVisibility} from './page_visibility.js';
 import type {SettingsRoutes} from './router.js';
 import {Route, Router} from './router.js';
+
+// LINT.IfChange(AiSettingsSection)
+export enum AiSettingsSection {
+  NONE = '',
+  GEMINI = 'gemini',
+  GEMINI_ENTERPRISE = 'geminiEnterprise',
+}
+// LINT.ThenChange(//chrome/browser/glic/public/glic_provider_spec.h:AiSettingsSection)
 
 /**
  * Add all of the child routes that originate from the privacy route,
@@ -54,11 +63,13 @@ function addPrivacyChildRoutes(r: Partial<SettingsRoutes>) {
     r.SITE_SETTINGS_CAPTURED_SURFACE_CONTROL =
         r.SITE_SETTINGS.createChild('capturedSurfaceControl');
   }
-  // <if expr="is_chromeos">
+  // <if expr="enable_smart_card">
   if (loadTimeData.getBoolean('enableSmartCardReadersContentSetting')) {
     r.SITE_SETTINGS_SMART_CARD_READERS =
         r.SITE_SETTINGS.createChild('smartCardReaders');
   }
+  // </if>
+  // <if expr="is_chromeos">
   if (loadTimeData.getBoolean('enableWebPrintingContentSetting')) {
     r.SITE_SETTINGS_WEB_PRINTING = r.SITE_SETTINGS.createChild('webPrinting');
   }
@@ -125,7 +136,7 @@ function addPrivacyChildRoutes(r: Partial<SettingsRoutes>) {
       r.SITE_SETTINGS.createChild('automaticFullScreen');
   if (loadTimeData.getBoolean('enableWebAppInstallation')) {
     r.SITE_SETTINGS_WEB_APP_INSTALLATION =
-        r.SITE_SETTINGS.createChild('webApplications');
+        r.SITE_SETTINGS.createChild('webAppInstallations');
   }
   if (loadTimeData.getBoolean('enableLocalNetworkAccessSetting')) {
     r.SITE_SETTINGS_LOCAL_NETWORK = r.SITE_SETTINGS.createChild('localNetwork');
@@ -135,21 +146,63 @@ function addPrivacyChildRoutes(r: Partial<SettingsRoutes>) {
 }
 
 /**
+ * Add all of the child routes that originate from the people/home route.
+ */
+function addSharedPeopleRoutes(r: Partial<SettingsRoutes>, parent: Route) {
+  const showGoogleServicesSettings =
+      loadTimeData.getBoolean('showGoogleServicesSettings');
+  if (showGoogleServicesSettings &&
+      loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos')) {
+    r.ACCOUNT = parent.createChild('/account');
+    r.GOOGLE_SERVICES = parent.createChild('/googleServices');
+  }
+  // <if expr="not is_chromeos">
+  if (showGoogleServicesSettings) {
+    r.SIGN_OUT = parent.createChild('/signOut');
+    r.SIGN_OUT.isNavigableDialog = true;
+  }
+  r.IMPORT_DATA = parent.createChild('/importData');
+  r.IMPORT_DATA.isNavigableDialog = true;
+  r.MANAGE_PROFILE = parent.createChild('/manageProfile');
+  // </if>
+
+  if (showGoogleServicesSettings) {
+    r.SYNC = parent.createChild('/syncSetup');
+    r.SYNC_ADVANCED = r.SYNC.createChild('/syncSetup/advanced');
+  }
+}
+
+/**
  * Adds Route objects for each path.
  */
 function createRoutes(): SettingsRoutes {
   const r: Partial<SettingsRoutes> = {};
+  const isSettingsRefresh2026Enabled =
+      loadTimeData.getString('settingsRefresh2026') !== '';
 
   // Root page.
   r.BASIC = new Route('/');
+  if (isSettingsRefresh2026Enabled) {
+    r.BASIC.section = 'home';
+  }
   r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
+  if (loadTimeData.getBoolean('aegisLinkAvailable')) {
+    r.AEGIS_LINK = r.AEGIS.createSection('/aegisLink', 'aegisLink', 'Aegis Link');
+  }
   r.AEGIS_ENHANCEMENTS = r.AEGIS.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
+  r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
+  if (loadTimeData.getBoolean('aegisProxyAvailable')) {
+    r.AEGIS_PROXY = r.AEGIS.createSection('/aegisProxy', 'aegisProxy', loadTimeData.getString('aegisProxyTitle'));
+  } else if (r.AEGIS_LINK) {
+    r.AEGIS_NETWORK = r.AEGIS.createSection('/aegisNetwork', 'aegisNetwork', loadTimeData.getString('aegisNetworkTitle'));
+  }
   r.AEGIS_READING = r.AEGIS.createSection('/aegisReading', 'aegisReading', loadTimeData.getString('aegisReadingTitle'));
   r.AEGIS_GESTURES = r.AEGIS.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
   r.AEGIS_PRIVACY = r.AEGIS.createSection('/aegisPrivacy', 'aegisPrivacy', loadTimeData.getString('aegisPrivacyTitle'));
   r.AEGIS_AI = r.AEGIS.createSection('/aegisAi', 'aegisAi', loadTimeData.getString('aegisAiTitle'));
   r.AEGIS_EXPERIMENTS = r.AEGIS.createSection('/aegisExperiments', 'aegisExperiments', loadTimeData.getString('aegisExperimentsTitle'));
   r.AEGIS_DOWNLOADS = r.AEGIS.createSection('/aegisDownloads', 'aegisDownloads', loadTimeData.getString('aegisDownloadsTitle'));
+  r.AEGIS_OCR = r.AEGIS.createSection('/aegisOcr', 'aegisOcr', loadTimeData.getString('aegisOcrTitle'));
   r.AEGIS_TOOLS = r.AEGIS.createSection('/aegisTools', 'aegisTools', loadTimeData.getString('aegisToolsTitle'));
 
   r.ABOUT = r.BASIC.createSection(
@@ -164,30 +217,14 @@ function createRoutes(): SettingsRoutes {
 
   const visibility = pageVisibility || {};
 
-  if (visibility.people !== false) {
+  if (isSettingsRefresh2026Enabled) {
+    if (visibility.home !== false) {
+      addSharedPeopleRoutes(r, r.BASIC);
+    }
+  } else if (visibility.people !== false) {
     r.PEOPLE = r.BASIC.createSection(
         '/people', 'people', loadTimeData.getString('peoplePageTitle'));
-    const showGoogleServicesSettings =
-        loadTimeData.getBoolean('showGoogleServicesSettings');
-    if (showGoogleServicesSettings &&
-        loadTimeData.getBoolean('replaceSyncPromosWithSignInPromos')) {
-      r.ACCOUNT = r.PEOPLE.createChild('/account');
-      r.GOOGLE_SERVICES = r.PEOPLE.createChild('/googleServices');
-    }
-    // <if expr="not is_chromeos">
-    if (showGoogleServicesSettings) {
-      r.SIGN_OUT = r.PEOPLE.createChild('/signOut');
-      r.SIGN_OUT.isNavigableDialog = true;
-    }
-    r.IMPORT_DATA = r.PEOPLE.createChild('/importData');
-    r.IMPORT_DATA.isNavigableDialog = true;
-    r.MANAGE_PROFILE = r.PEOPLE.createChild('/manageProfile');
-    // </if>
-
-    if (showGoogleServicesSettings) {
-      r.SYNC = r.PEOPLE.createChild('/syncSetup');
-      r.SYNC_ADVANCED = r.SYNC.createChild('/syncSetup/advanced');
-    }
+    addSharedPeopleRoutes(r, r.PEOPLE);
   }
 
   if (visibility.ai !== false && loadTimeData.getBoolean('showAiPage')) {
@@ -196,17 +233,26 @@ function createRoutes(): SettingsRoutes {
     if (loadTimeData.getBoolean('enableAiModeSearchSetting')) {
       r.AI_MODE_SEARCH = r.AI.createChild('/ai/aiModeSearch');
     }
-    if (loadTimeData.getBoolean('showHistorySearchControl')) {
-      r.HISTORY_SEARCH = r.AI.createChild('/ai/historySearch');
-    }
     if (loadTimeData.getBoolean('showComposeControl')) {
       r.OFFER_WRITING_HELP = r.AI.createChild('/ai/helpMeWrite');
     }
-    if (loadTimeData.getBoolean('showGlicSettings')) {
-      r.GEMINI = r.AI.createChild('/ai/gemini');
-      if (loadTimeData.getBoolean('actorLoginFederatedLoginSupportEnabled')) {
-        r.GEMINI_LOGIN = r.GEMINI.createChild('/ai/gemini/login');
-      }
+    const aiSettingsSection = loadTimeData.getString(
+        'aiSettingsSection') as AiSettingsSection;
+    switch (aiSettingsSection) {
+      case AiSettingsSection.NONE:
+        break;
+      case AiSettingsSection.GEMINI:
+        r.GEMINI = r.AI.createChild('/ai/gemini');
+        if (loadTimeData.getBoolean(
+                'actorLoginFederatedLoginSupportEnabled')) {
+          r.GEMINI_LOGIN = r.GEMINI.createChild('/ai/gemini/login');
+        }
+        break;
+      case AiSettingsSection.GEMINI_ENTERPRISE:
+        r.GEMINI_ENTERPRISE = r.AI.createChild('/ai/geminienterprise');
+        break;
+      default:
+        assertNotReachedCase(aiSettingsSection);
     }
     if (loadTimeData.getBoolean('showAiSuggestionsControl')) {
       r.AI_SUGGESTIONS = r.AI.createChild('/ai/suggestions');
@@ -220,6 +266,11 @@ function createRoutes(): SettingsRoutes {
     if (loadTimeData.getBoolean('showDictationControl')) {
       r.DICTATION = r.AI.createChild('/ai/dictation');
     }
+    // <if expr="_google_chrome">
+    if (loadTimeData.getBoolean('showOnDeviceAiAdvancedSettings')) {
+      r.ON_DEVICE_AI = r.AI.createChild('/ai/onDeviceAi');
+    }
+    // </if>
   }
 
   if (visibility.appearance !== false) {
@@ -260,14 +311,14 @@ function createRoutes(): SettingsRoutes {
   }
 
   // <if expr="not is_chromeos">
-  if (visibility.defaultBrowser !== false) {
+  if (!isSettingsRefresh2026Enabled && visibility.defaultBrowser !== false) {
     r.DEFAULT_BROWSER = r.BASIC.createSection(
         '/defaultBrowser', 'defaultBrowser',
         loadTimeData.getString('defaultBrowser'));
   }
   // </if>
 
-  if (visibility.onStartup !== false) {
+  if (!isSettingsRefresh2026Enabled && visibility.onStartup !== false) {
     r.ON_STARTUP = r.BASIC.createSection(
         '/onStartup', 'onStartup', loadTimeData.getString('onStartup'));
   }
@@ -279,13 +330,12 @@ function createRoutes(): SettingsRoutes {
     r.LANGUAGES = r.ADVANCED.createSection(
         '/languages', 'languages',
         loadTimeData.getString('languagesPageTitle'));
-    r.SPELL_CHECK = r.LANGUAGES.createSection('/spellCheck', 'languages');
     // <if expr="not is_chromeos and not is_macosx">
-    r.EDIT_DICTIONARY = r.SPELL_CHECK.createChild('/editDictionary');
+    r.EDIT_DICTIONARY = r.LANGUAGES.createChild('/editDictionary');
     // </if>
   }
 
-  if (visibility.downloads !== false) {
+  if (!isSettingsRefresh2026Enabled && visibility.downloads !== false) {
     r.DOWNLOADS = r.ADVANCED.createSection(
         '/downloads', 'downloads',
         loadTimeData.getString('downloadsPageTitle'));
@@ -300,14 +350,24 @@ function createRoutes(): SettingsRoutes {
     // </if>
   }
 
+  if (isSettingsRefresh2026Enabled && visibility.general !== false) {
+    r.GENERAL = r.ADVANCED.createSection(
+        '/general', 'general', loadTimeData.getString('generalPageTitle'));
+    r.RESET_DIALOG = r.GENERAL.createChild('/resetProfileSettings');
+    r.RESET_DIALOG.isNavigableDialog = true;
+    r.TRIGGERED_RESET_DIALOG =
+        r.GENERAL.createChild('/triggeredResetProfileSettings');
+    r.TRIGGERED_RESET_DIALOG.isNavigableDialog = true;
+  }
+
   // <if expr="not is_chromeos">
-  if (visibility.system !== false) {
+  if (!isSettingsRefresh2026Enabled && visibility.system !== false) {
     r.SYSTEM = r.ADVANCED.createSection(
         '/system', 'system', loadTimeData.getString('systemPageTitle'));
   }
   // </if>
 
-  if (visibility.reset !== false) {
+  if (!isSettingsRefresh2026Enabled && visibility.reset !== false) {
     r.RESET = r.ADVANCED.createSection(
         '/reset', 'reset', loadTimeData.getString('resetPageTitle'));
     r.RESET_DIALOG = r.RESET.createChild('/resetProfileSettings');
@@ -353,19 +413,23 @@ window.addEventListener('popstate', function() {
 
 export let routes: SettingsRoutes = Router.getInstance().getRoutes();
 
-// Returns the "effective" route when at chrome://settings/.
+// 搜索与菜单只列出实际注册、且允许当前资料使用的页面。
+export function getSettingsCatalog() {
+  const router = Router.getInstance();
+  return settingsCatalog(loadTimeData.getString('aegisLocale'), path => {
+    if (path === '/aegisExperiments' && !loadTimeData.getBoolean('aegisAgentAvailable')) return false;
+    if (path === '/people' && !loadTimeData.getBoolean('showPeopleSettings')) return false;
+    if (path === '/aegisAi#enable' && loadTimeData.getBoolean('aegisAssistantRuntime')) return false;
+    if (path === '/aegisAi#api-key' && !loadTimeData.getBoolean('aegisAssistantRuntime') &&
+        !loadTimeData.getBoolean('aegisAgentAvailable')) return false;
+    if (path === '/aegisAi#vision' && !loadTimeData.getBoolean('aegisAssistantRuntime')) return false;
+    if (path === 'chrome://extensions') return pageVisibility?.extensions !== false;
+    return path.startsWith('chrome://') || !!router.getRouteForPath(path.split('#')[0]);
+  });
+}
+
+// 左栏和窄屏抽屉是唯一目录。首页直接展示可离线编辑的隐私设置。
 export function getTopLevelRoute(): Route {
-  if (!loadTimeData.getBoolean('isGuest') &&
-      loadTimeData.getBoolean('showPeopleSettings')) {
-    return routes.PEOPLE;
-  }
-
-  let guestTopLevelRoute = loadTimeData.getBoolean('isGuest') ?
-      routes.SEARCH :
-      routes.PRIVACY;
-  // <if expr="is_chromeos">
-  guestTopLevelRoute = routes.PRIVACY;
-  // </if>
-
-  return guestTopLevelRoute;
+  return Router.getInstance().getQueryParameters().get('search') ?
+      routes.AEGIS : routes.AEGIS_PRIVACY;
 }

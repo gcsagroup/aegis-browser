@@ -1,0 +1,161 @@
+From fcfdade556a190286a17e8ae1608e68b82161274 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:54:49 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=E8=AE=BE=E7=BD=AE=E8=8F=9C=E5=8D=95?=
+ =?UTF-8?q?=E5=92=8C=E6=90=9C=E7=B4=A2=E4=BA=8B=E4=BB=B6=E4=BF=9D=E7=95=99?=
+ =?UTF-8?q?=E7=BB=84=E4=BB=B6=E4=B8=8A=E4=B8=8B=E6=96=87?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../settings/settings_menu/settings_menu.ts   |  8 ++---
+ .../settings/settings_ui/settings_ui.ts       | 36 +++++++++----------
+ 2 files changed, 22 insertions(+), 22 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+index 0a202d9aee1138e36d60cc4f89d88b2ae7e310b6..bfbc84bc66fee7c82b418ee163856d0d15810f40 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+@@ -129,7 +129,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+    * Prevent clicks on sidebar items from navigating. These are only links for
+    * accessibility purposes, taps are handled separately.
+    */
+-  protected onLinkClick_(event: Event) {
++  protected readonly onLinkClick_ = (event: Event) => {
+     const link = (event.target as HTMLElement).closest('a');
+     if (!link) return;
+     if (link.id === 'extensionsLink') {
+@@ -138,7 +138,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+     }
+     if (link.id === 'autofill') this.onAutofillClick_();
+     event.preventDefault();
+-  }
++  };
+ 
+   /**
+    * Keeps both menus in sync. `path` needs to come from
+@@ -149,7 +149,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+     this.$.menu.selected = path;
+   }
+ 
+-  protected onIronActivate_(event: CustomEvent<{selected: string}>) {
++  protected readonly onIronActivate_ = (event: CustomEvent<{selected: string}>) => {
+     const path = event.detail.selected;
+     this.metricsBrowserProxy_.recordSettingsNavCategoryClicked();
+ 
+@@ -167,7 +167,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+       event.preventDefault();
+       this.currentRouteChanged(Router.getInstance().currentRoute);
+     }
+-  }
++  };
+ 
+   protected onExtensionsLinkClick_() {
+     chrome.metricsPrivate.recordUserAction(
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+index a4f5ecde2dfe8b76ef79002ce7aa54a160a591d3..a89015cfcf9dff2c35554b6d4592a63aba89e73a 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+@@ -279,7 +279,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
+   /**
+    * Handles the 'search-changed' event fired from the toolbar.
+    */
+-  protected onSearchChanged_(e: CustomEvent<string>) {
++  protected readonly onSearchChanged_ = (e: CustomEvent<string>) => {
+     if (this.isSettingsSearch2026Enabled_) {
+       this.lastSearchQuery_ = e.detail;
+       return;
+@@ -309,12 +309,12 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     if (router.getQueryParameters().get('search') !== (query || null)) {
+       this.$.toolbar.getSearchField().setValue(this.lastSearchQuery_, true);
+     }
+-  }
++  };
+ 
+   /**
+    * Handles the 'search-finished' event fired from settings-main.
+    */
+-  protected onSearchFinished_(e: CustomEvent<SearchFinishedDetail>) {
++  protected readonly onSearchFinished_ = (e: CustomEvent<SearchFinishedDetail>) => {
+     assert(!this.isSettingsSearch2026Enabled_);
+     this.searchMetricsRecorder_.onSearchFinished(
+         e.detail.query, e.detail.matchCount);
+@@ -328,33 +328,33 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     this.searchResult_ = null;
+     link.focus({preventScroll: true});
+     this.restorePosition_(result.top);
+-  }
++  };
+ 
+   /**
+    * Handles the 'search-result-interaction' event fired from settings-main.
+    */
+-  protected onSearchResultInteraction_() {
++  protected readonly onSearchResultInteraction_ = () => {
+     assert(!this.isSettingsSearch2026Enabled_);
+     this.searchMetricsRecorder_.onSearchResultInteraction();
+-  }
++  };
+ 
+   /**
+    * Called when a section is selected.
+    */
+-  protected onIronActivate_() {
++  protected readonly onIronActivate_ = () => {
+     this.$.drawer.close();
+-  }
++  };
+ 
+-  protected onSettingsHomeClick_(event: MouseEvent) {
++  protected readonly onSettingsHomeClick_ = (event: MouseEvent) => {
+     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+         event.metaKey || event.shiftKey || event.altKey) return;
+     event.preventDefault();
+     Router.getInstance().navigateTo(routes.AEGIS, undefined, true);
+-  }
++  };
+ 
+-  protected onCrToolbarMenuClick_() {
++  protected readonly onCrToolbarMenuClick_ = () => {
+     this.$.drawer.toggle();
+-  }
++  };
+ 
+   /**
+    * When this is called, The drawer animation is finished, and the dialog no
+@@ -364,7 +364,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
+    * used to scroll the container, and pressing tab focuses a component in
+    * settings.
+    */
+-  protected onMenuClose_() {
++  protected readonly onMenuClose_ = () => {
+     if (!this.$.drawer.wasCanceled()) {
+       // If a navigation happened, SettingsMain handles focusing the
+       // corresponding section.
+@@ -378,20 +378,20 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     listenOnce(this.$.container, ['blur', 'pointerdown'], () => {
+       this.$.container.removeAttribute('tabindex');
+     });
+-  }
++  };
+ 
+   protected getLeftMenuHidden_(): boolean {
+     // 分类包含子项。窄窗口始终使用带完整标签和键盘导航的原生抽屉。
+     return this.narrow_;
+   }
+ 
+-  protected onToolbarNarrowChanged_(e: CustomEvent<{value: boolean}>) {
++  protected readonly onToolbarNarrowChanged_ = (e: CustomEvent<{value: boolean}>) => {
+     this.narrow_ = e.detail.value;
+-  }
++  };
+ 
+-  protected onToolbarSpinnerActiveChanged_(e: CustomEvent<{value: boolean}>) {
++  protected readonly onToolbarSpinnerActiveChanged_ = (e: CustomEvent<{value: boolean}>) => {
+     this.toolbarSpinnerActive_ = e.detail.value;
+-  }
++  };
+ 
+   private onNarrowChanged_() {
+     if (this.$.drawer.open && !this.narrow_) {

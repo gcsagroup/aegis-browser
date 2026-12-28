@@ -44,6 +44,50 @@ class NoticePackageTests(unittest.TestCase):
     def test_generated_files_match_current_licenses_and_swift_package_pins(self):
         notices.check_outputs()
 
+    def test_access_runtime_keeps_additional_terms_with_their_components(self):
+        expected = {
+            "github.com/apernet/quic-go ": [b"Ross Oreto"],
+            "github.com/juju/ratelimit ": [
+                notices.read(notices.ROOT, "scripts/licenses/geosite/xtls-gpl-3.0.txt").rstrip(),
+                b"GNU LESSER GENERAL PUBLIC LICENSE",
+            ],
+            "github.com/klauspost/compress ": [b"Yann Collet", b"Finite State Entropy (BSD terms)"],
+            "github.com/refraction-networking/utls ": [
+                b"Psiphon Inc.", b"Copyright 2024 The quic-go Authors", b"quic-go (MIT terms)",
+                b"Copyright 2022 uTLS Authors", b"Copyright 2023 The uTLS Authors", b"Copyright 2017 Google Inc.",
+            ],
+            "golang.zx2c4.com/wireguard ": [b"WireGuard LLC"],
+            "google.golang.org/protobuf ": [
+                b"Copyright 2008 Google Inc.", b"Redistributions in binary form",
+                b"Copyright 2008 Google LLC", b"Copyright 2023 Google Inc.",
+            ],
+            "Go ": [b"Sun Microsystems", b"Lucent Technologies", b"Vita Nuova Holdings"],
+        }
+        delimiter = "\n" + "=" * 72 + "\n"
+        for platform in ("ios", "macos"):
+            sections = notices.render_access_runtime(platform).split(delimiter)[1:]
+            for name, texts in expected.items():
+                with self.subTest(platform=platform, component=name):
+                    section = next(part for part in sections if part.startswith(name)).encode()
+                    for license_text in texts:
+                        self.assertIn(license_text, section)
+
+    def test_historical_ipa_notice_supplement_stays_bound_to_its_published_digest(self):
+        path = "scripts/licenses/history/ios-1.0.4-9-access.txt"
+        report = notices.read(notices.ROOT, "THIRD_PARTY_NOTICES.md").decode()
+        pinned_digest = re.search(rf"\({re.escape(path)}\)\.\nThe supplement has SHA-256 `([0-9a-f]{{64}})`", report)
+        self.assertIsNotNone(pinned_digest)
+        supplement = notices.read(notices.ROOT, path)
+        self.assertEqual(hashlib.sha256(supplement).hexdigest(), pinned_digest[1])
+        self.assertIn(b"51122e62d34f09248140e364416d1251dbfa3cb5e6bbd609d85e890c6a60ce40", supplement)
+
+    def test_ios_geosite_notices_distinguish_data_from_encoder_license(self):
+        generated = notices.render("ios").decode("utf-8")
+        self.assertIn("GeoSite standard data — sources and licenses", generated)
+        self.assertIn("GFWList data — LGPL-2.1", generated)
+        self.assertIn("https://github.com/gfwlist/gfwlist", generated)
+        self.assertNotIn("GeoSite — MIT", generated)
+
     @unittest.skipUnless(shutil.which("swift"), "Swift is required to exercise the iOS notice parser")
     def test_ios_component_parser_preserves_every_section_and_byte(self):
         # Compile the actual Foundation-only model from the view file, avoiding
@@ -52,9 +96,11 @@ class NoticePackageTests(unittest.TestCase):
         model = view.split("struct ThirdPartyNoticesDocument {", 1)[1].split(
             "\nstruct ThirdPartyNoticesView:", 1)[0]
         generated = notices.render("ios")
-        self.assertEqual(len(generated), 188442)
         expected_sources = re.findall(rb"^Source file: (.+)$", generated, re.MULTILINE)
-        self.assertEqual(len(expected_sources), 25)
+        self.assertIn(b"scripts/licenses/sdk-licenses/mbprogresshud.txt", expected_sources)
+        inherited = notices.read(notices.ROOT, f"{notices.ACCESS}/v2fly-domain-list-community.txt")
+        self.assertEqual(hashlib.sha256(inherited).hexdigest(), "b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2")
+        self.assertIn(b"LICENSE-inherited\n\n" + inherited.rstrip() + b"\n", generated)
         program = "import Foundation\nstruct ThirdPartyNoticesDocument {" + model + r'''
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let text = String(decoding: data, as: UTF8.self)
@@ -83,7 +129,7 @@ let expandedText = ([expandedIntroduction] + document.notices.map(\.text))
 let expanded = ThirdPartyNoticesDocument(text: expandedText)
 precondition(expanded.introduction == expandedIntroduction && expanded.fullText == expandedText)
 precondition(expanded.presentedIntroduction == document.presentedIntroduction + extraIntroduction)
-precondition(expanded.presentedNotices.count == 24)
+precondition(expanded.presentedNotices.count == document.notices.count - 1)
 for unfamiliar in ["Custom introduction\n\n" + rights,
                    "GCSA Aegis — Third-party licenses and acknowledgements (additional terms)\n" + rights,
                    "Before the title\n" + generatedTitle + rights, ""] {
@@ -93,7 +139,7 @@ for unfamiliar in ["Custom introduction\n\n" + rights,
 
 // Presentation is a projection; all legal bytes survive header removal.
 let presented = document.presentedNotices
-precondition(presented.count == 24)
+precondition(presented.count == document.notices.count - 1)
 let identities = ["markdown-it", "DOMPurify", "markdown-it-task-lists", "acorn", "highlight.js"]
 let inventory = document.notices[0].generatedHeader!.content
 let entries = inventory.components(separatedBy: "\n").dropFirst().prefix(5)
@@ -119,6 +165,31 @@ for notice in document.notices.dropFirst(6) {
     precondition(item.body == notice.generatedHeader!.content)
 }
 precondition(presented.contains { $0.body.contains("Source snapshot: https://github.com/publicsuffix/list/blob/") })
+precondition(presented.contains { $0.title.contains("Xray-core") && $0.body.contains("Mozilla Public License Version 2.0") })
+precondition(presented.contains { $0.title.contains("libXray") && $0.body.contains("MIT License") })
+precondition(presented.contains {
+    $0.title == "google.golang.org/protobuf v1.36.12"
+        && $0.body.contains("Copyright (c) 2018 The Go Authors.")
+})
+precondition(presented.contains {
+    $0.title.hasPrefix("github.com/xtls/reality ")
+        && $0.body.contains("https://github.com/XTLS/REALITY/tree/")
+        && $0.body.contains("Upstream LICENSE-Go:")
+})
+precondition(presented.contains {
+    $0.title == "GeoSite standard data — sources and licenses"
+        && $0.body.contains("The unmodified standard geosite.dat is shipped in the iOS app.")
+        && $0.body.contains("https://github.com/XTLS/Xray-rules-dat/releases/tag/20261203192555")
+        && $0.body.contains("GFWList data — LGPL-2.1")
+})
+precondition(presented.contains {
+    $0.title == "V2Fly Domain List Community and inherited GeoSite tools — MIT"
+        && $0.body.contains("71449413dd268821143695c5bf3720545f392e63/LICENSE-inherited")
+        && $0.body.contains("Copyright (c) 2018-2019 V2Ray")
+})
+precondition(presented.contains {
+    $0.title == "GFWList data — LGPL-2.1" && $0.body.contains("GNU LESSER GENERAL PUBLIC LICENSE")
+})
 precondition(!presented.contains { $0.body.contains("Source file:") })
 
 func replacingSection(_ index: Int, with replacement: String) -> String {
@@ -281,6 +352,63 @@ print("Validated \(document.notices.count) notice sections and \(data.count) ori
             with self.assertRaisesRegex(ValueError, "Symlink"):
                 notices.install_macos(app)
             self.assertEqual(sorted(p.name for p in outside.iterdir()), ["marker"])
+
+    def test_bundled_macos_core_requires_matching_sources_and_includes_runtime_notices(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "Aegis.app"
+            resources = app / "Contents/Resources"
+            core = resources / "AegisAlphaAccess/xray"
+            core.parent.mkdir(parents=True)
+            core.write_bytes(b"fixture Xray")
+            with self.assertRaisesRegex(ValueError, "no matching license and source record"):
+                notices.install_macos(app)
+            real_read = notices.read
+            lock_path = f"{notices.MAC_CORE}/owned-core-lock.json"
+            inventory_path = f"{notices.ACCESS}/go-runtime.json"
+            lock = json.loads(real_read(notices.ROOT, lock_path))
+            lock["artifact"]["sha256"] = hashlib.sha256(core.read_bytes()).hexdigest()
+            fixture_lock = json.dumps(lock).encode()
+
+            def read_fixture(root, path):
+                if path == lock_path:
+                    return fixture_lock
+                if path == inventory_path:
+                    inventory = json.loads(real_read(root, path))
+                    inventory["macosLockSha256"] = hashlib.sha256(fixture_lock).hexdigest()
+                    return json.dumps(inventory).encode()
+                return real_read(root, path)
+
+            # Exercise the complete package path with a small fixture executable.
+            with patch.object(notices, "read", side_effect=read_fixture):
+                notices.install_macos(app)
+            bundled = (resources / "AegisThirdPartyNotices.txt").read_bytes()
+            self.assertIn(b"Patch, source lock and build instructions:", bundled)
+            self.assertIn(b"Copyright (c) 2018 The Go Authors.", bundled)
+
+            product = Path(temp) / "older-product"
+            product.mkdir()
+            route_path = "apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt"
+
+            def read_older_product(root, path):
+                if root == product and path in (notices.MAC_OUTPUT, route_path):
+                    return b"older product material\n"
+                return read_fixture(root, path)
+
+            with patch.object(notices, "read", side_effect=read_older_product):
+                notices.install_macos(app, product, verified_product=True)
+            supplemental = bundled[len(real_read(notices.ROOT, notices.MAC_OUTPUT)):]
+            self.assertEqual((resources / "AegisThirdPartyNotices.txt").read_bytes(),
+                             b"older product material\n" + supplemental)
+            self.assertEqual((resources / "AegisLibtorrentRouteSource.txt").read_bytes(), b"older product material\n")
+
+            def read_different_lock(root, path):
+                if root == product and path == lock_path:
+                    return fixture_lock + b"\n"
+                return read_older_product(root, path)
+
+            with patch.object(notices, "read", side_effect=read_different_lock):
+                with self.assertRaisesRegex(ValueError, "no matching license and source record"):
+                    notices.install_macos(app, product, verified_product=True)
 
 
 if __name__ == "__main__":

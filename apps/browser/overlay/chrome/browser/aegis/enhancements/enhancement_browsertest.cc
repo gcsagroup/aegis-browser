@@ -1,5 +1,7 @@
 // Copyright 2026 GCSA
 // 浏览器进程验收：真实文档注入、授权撤销与无特权 Markdown 渲染。
+#include <utility>
+
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -8,10 +10,12 @@
 #include "base/test/bind.h"
 #include "base/test/run_until.h"
 #include "base/test/test_future.h"
+#include "build/build_config.h"
+#include "chrome/browser/aegis/file_preview.h"
 #include "chrome/browser/aegis/enhancements/enhancement_store.h"
 #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
@@ -75,8 +79,17 @@ class EnhancementBrowserTest : public InProcessBrowserTest {
     store_ = EnhancementStore::Get(browser()->GetProfile());
     ASSERT_TRUE(base::test::RunUntil([&] { return store_->ready(); }));
   }
+  void TearDownOnMainThread() override {
+    if (markdown_directory_.IsValid()) {
+      base::ScopedAllowBlockingForTesting allow_blocking;
+      EXPECT_TRUE(markdown_directory_.Delete());
+    }
+    // Profile 随浏览器关闭而销毁，测试夹具必须提前释放对其存储的引用。
+    store_ = nullptr;
+    InProcessBrowserTest::TearDownOnMainThread();
+  }
   content::WebContents* contents() {
-    return browser()->tab_strip_model()->GetActiveWebContents();
+    return browser()->GetTabStripModel()->GetActiveWebContents();
   }
   std::string Mutate(base::DictValue request) {
     base::test::TestFuture<std::string> result;
@@ -100,6 +113,34 @@ class EnhancementBrowserTest : public InProcessBrowserTest {
     return EnhancementField(
         store_->state().FindList("scripts")->back().GetDict(), "id");
   }
+  enum class DropTarget { kPage, kToolbar, kViewer };
+
+  void DropLocalFile(const base::FilePath& path,
+                     DropTarget target = DropTarget::kPage) {
+    auto* frame = contents()->GetPrimaryMainFrame();
+    if (target == DropTarget::kViewer) {
+      frame = content::ChildFrameAt(frame, 0);
+      ASSERT_TRUE(frame);
+    }
+    auto* widget = frame->GetRenderWidgetHost();
+    const auto bounds = widget->GetView()->GetViewBounds();
+    const gfx::PointF client(bounds.width() / 2,
+                             target == DropTarget::kToolbar ? 18 : bounds.height() / 2);
+    const gfx::PointF screen(bounds.x() + client.x(), bounds.y() + client.y());
+    content::DropData data;
+    data.operation = ui::mojom::DragOperation::kCopy;
+    data.filenames.emplace_back(path, path.BaseName());
+    widget->FilterDropData(&data);
+    base::test::TestFuture<ui::mojom::DragOperation, bool> entered;
+    widget->DragTargetDragEnter(data, client, screen,
+        blink::DragOperationsMask::kDragOperationEvery, 0, entered.GetCallback());
+    ASSERT_TRUE(entered.Wait());
+    base::test::TestFuture<ui::mojom::DragOperation, bool> moved;
+    widget->DragTargetDragOver(client, screen,
+        blink::DragOperationsMask::kDragOperationEvery, 0, moved.GetCallback());
+    ASSERT_TRUE(moved.Wait());
+    widget->DragTargetDrop(data, client, screen, 0, base::DoNothing());
+  }
   void ExpectMarkdownPreview() {
     ASSERT_TRUE(base::test::RunUntil([&] {
       return contents()->GetLastCommittedURL() ==
@@ -120,6 +161,7 @@ class EnhancementBrowserTest : public InProcessBrowserTest {
     )JS"));
     EXPECT_EQ("undefined", content::EvalJs(frame, "typeof window.unsafe"));
   }
+  base::ScopedTempDir markdown_directory_;
   raw_ptr<EnhancementStore> store_ = nullptr;
 };
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
@@ -252,55 +294,132 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
   helper->RunMenu(menu, denied.GetCallback());
   EXPECT_TRUE(denied.Get().Find("error"));
 }
+// 从实际响应识别原文；HTML 的文件名和查询参数都不能单独触发阅读入口。
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, MarkdownReaderSourceResponses) {
+  net::EmbeddedTestServer server;
+  server.RegisterRequestHandler(base::BindLambdaForTesting(
+      [](const net::test_server::HttpRequest& request)
+          -> std::unique_ptr<net::test_server::HttpResponse> {
+        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+        const std::string& path = request.relative_url;
+        if (path.starts_with("/plain/"))
+          response->set_content_type("text/plain");
+        else if (path == "/raw")
+          response->set_content_type("text/markdown");
+        else if (path == "/legacy")
+          response->set_content_type("text/markdown; charset=GBK");
+        else if (path == "/alternate")
+          response->set_content_type("text/x-markdown");
+        else
+          response->set_content_type("text/html");
+        response->set_content(path == "/legacy" ? "# \xD6\xD0\xCE\xC4"
+                                                : "# 中文");
+        return response;
+      }));
+  ASSERT_TRUE(server.Start());
+  for (const auto& [path, readable] : {
+           std::pair{"/plain/README.MD?version=1", true},
+           std::pair{"/plain/notes.markdown", true}, std::pair{"/raw", true},
+           std::pair{"/alternate", true}, std::pair{"/legacy", true},
+           std::pair{"/rendered/README.md", false},
+           std::pair{"/plain/notes.txt?name=README.md", false}}) {
+    SCOPED_TRACE(path);
+    ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), server.GetURL(path)));
+    auto* helper = EnhancementTabHelper::FromWebContents(contents());
+    ASSERT_TRUE(helper);
+    if (readable) {
+      EXPECT_EQ("# 中文",
+                content::EvalJs(contents(), "document.body.textContent"));
+      ASSERT_TRUE(base::test::RunUntil(
+          [&] { return helper->MarkdownReaderURL().is_valid(); }));
+    } else {
+      EXPECT_TRUE(helper->MarkdownReaderURL().is_empty());
+    }
+  }
+}
+
 // 使用真实文件和浏览器导航，不能仅向预览框架直接注入待渲染文本。
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
                        MarkdownFirstBrowserOpenRendersWithoutReload) {
-  base::ScopedTempDir directory;
-  ASSERT_TRUE(directory.CreateUniqueTempDir());
-  const auto path = directory.GetPath().AppendASCII("first.MARKDOWN");
-  ASSERT_TRUE(base::WriteFile(path,
-      "# 首次打开\n\n<script>window.unsafe=1</script>"));
+  base::FilePath path;
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(markdown_directory_.CreateUniqueTempDir());
+    path = markdown_directory_.GetPath().AppendASCII("first.MARKDOWN");
+    ASSERT_TRUE(base::WriteFile(path,
+        "# 首次打开\n\n<script>window.unsafe=1</script>"));
+  }
   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), net::FilePathToFileURL(path)));
   ExpectMarkdownPreview();
 }
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
                        MarkdownFirstLocalLinkRendersWithoutReload) {
-  base::ScopedTempDir directory;
-  ASSERT_TRUE(directory.CreateUniqueTempDir());
-  const auto path = directory.GetPath().AppendASCII("first.md");
-  const auto page = directory.GetPath().AppendASCII("open.html");
-  ASSERT_TRUE(base::WriteFile(path, "# 首次打开"));
-  ASSERT_TRUE(base::WriteFile(page,
-      "<!doctype html><a id='open' href='first.md'>打开</a>"));
+  base::FilePath path;
+  base::FilePath page;
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(markdown_directory_.CreateUniqueTempDir());
+    path = markdown_directory_.GetPath().AppendASCII("first.md");
+    page = markdown_directory_.GetPath().AppendASCII("open.html");
+    ASSERT_TRUE(base::WriteFile(path, "# 首次打开"));
+    ASSERT_TRUE(base::WriteFile(page,
+        "<!doctype html><a id='open' href='first.md'>打开</a>"));
+  }
   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), net::FilePathToFileURL(page)));
   ASSERT_TRUE(content::ExecJs(contents(), "document.querySelector('#open').click()"));
   ExpectMarkdownPreview();
+  auto* helper = EnhancementTabHelper::FromWebContents(contents());
+  ASSERT_TRUE(helper);
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  ASSERT_TRUE(content::HistoryGoBack(contents()));
+  EXPECT_EQ(net::FilePathToFileURL(page), contents()->GetLastCommittedURL());
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  // 前进和刷新只恢复原预览，不重新读取已变化的本地文件。
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(base::WriteFile(path, "# 文件已变化"));
+  }
+  ASSERT_TRUE(content::HistoryGoForward(contents()));
+  ExpectMarkdownPreview();
+  content::TestNavigationObserver reload(contents());
+  contents()->GetController().Reload(content::ReloadType::NORMAL, false);
+  reload.Wait();
+  ExpectMarkdownPreview();
+  // 手选另一份文档只在当前页面显示，不能让刷新再次显示上一份原文。
+  EXPECT_EQ("second.md", content::EvalJs(contents(), R"JS(
+    (async () => {
+      const input = document.getElementById('file');
+      const data = new DataTransfer();
+      data.items.add(new File(['# 第二份'], 'second.md'));
+      input.files = data.files;
+      await input.onchange();
+      return document.getElementById('document-title').textContent;
+    })()
+  )JS"));
+  EXPECT_EQ("#file", content::EvalJs(contents(), "location.hash"));
+  content::TestNavigationObserver after_switch(contents());
+  contents()->GetController().Reload(content::ReloadType::NORMAL, false);
+  after_switch.Wait();
+  EXPECT_TRUE(helper->TakeMarkdown().empty());
+  EXPECT_EQ(true, content::EvalJs(contents(), R"JS(
+    !document.getElementById('start').hidden &&
+        document.getElementById('workspace').hidden
+  )JS"));
+  ASSERT_TRUE(content::HistoryGoBack(contents()));
+  EXPECT_EQ(net::FilePathToFileURL(page), contents()->GetLastCommittedURL());
 }
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
                        MarkdownFirstFileDropRendersWithoutReload) {
-  base::ScopedTempDir directory;
-  ASSERT_TRUE(directory.CreateUniqueTempDir());
-  const auto path = directory.GetPath().AppendASCII("first.md");
-  ASSERT_TRUE(base::WriteFile(path, "# 首次打开"));
+  base::FilePath path;
+  {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    ASSERT_TRUE(markdown_directory_.CreateUniqueTempDir());
+    path = markdown_directory_.GetPath().AppendASCII("first.md");
+    ASSERT_TRUE(base::WriteFile(path, "# 首次打开"));
+  }
   ASSERT_TRUE(ui_test_utils::NavigateToURL(
       browser(), embedded_test_server()->GetURL("/page")));
-  auto* widget = contents()->GetPrimaryMainFrame()->GetRenderWidgetHost();
-  const auto bounds = widget->GetView()->GetViewBounds();
-  const gfx::PointF client(bounds.width() / 2, bounds.height() / 2);
-  const gfx::PointF screen(bounds.CenterPoint());
-  content::DropData data;
-  data.operation = ui::mojom::DragOperation::kCopy;
-  data.filenames.emplace_back(path, path.BaseName());
-  widget->FilterDropData(&data);
-  base::test::TestFuture<ui::mojom::DragOperation, bool> entered;
-  widget->DragTargetDragEnter(data, client, screen,
-      blink::DragOperationsMask::kDragOperationEvery, 0, entered.GetCallback());
-  ASSERT_TRUE(entered.Wait());
-  base::test::TestFuture<ui::mojom::DragOperation, bool> moved;
-  widget->DragTargetDragOver(client, screen,
-      blink::DragOperationsMask::kDragOperationEvery, 0, moved.GetCallback());
-  ASSERT_TRUE(moved.Wait());
-  widget->DragTargetDrop(data, client, screen, 0, base::DoNothing());
+  DropLocalFile(path);
   ExpectMarkdownPreview();
 }
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
@@ -330,9 +449,18 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
             content::EvalJs(
                 frame,
                 "document.querySelector('#document img').getAttribute('src')"));
-  EXPECT_EQ(
-      false,
-      content::EvalJs(frame, "AegisMarkdown.load({text:'x'.repeat(2097153)})"));
+  EXPECT_EQ(true, content::EvalJs(
+                      frame, "AegisMarkdown.load({text:'# 长文\\n\\n' + "
+                             "'x'.repeat(3 * 1024 * 1024) + "
+                             "'\\n\\n## 末尾'})"));
+  EXPECT_EQ("末尾", content::EvalJs(
+                        frame, "document.querySelector('#document h2').textContent"));
+  EXPECT_EQ(false, content::EvalJs(
+                       frame, "AegisMarkdown.load({text:'é'.repeat(8 * 1024 * "
+                              "1024) + 'x'})"));
+  EXPECT_EQ(true, content::EvalJs(
+                      frame, "document.getElementById('notice').textContent"
+                             ".includes('16 MiB')"));
 }
 
 // Use the in-process browser test's trusted WebContents access. The production
@@ -394,13 +522,13 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
   ASSERT_FALSE(original_document.empty());
   ASSERT_FALSE(original_tab.empty());
   ASSERT_NE(ui_test_utils::NavigateToURLWithDisposition(
-                browser(), b_url, WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                browser(), b_url, WindowOpenDisposition::kNewForegroundTab,
                 ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP),
             nullptr);
   auto* b = contents();
   ASSERT_NE(ui_test_utils::NavigateToURLWithDisposition(
-                browser(), GURL("chrome://aegis/enhancements.html"),
-                WindowOpenDisposition::NEW_FOREGROUND_TAB,
+                browser(), GURL("chrome://settings/aegisScripts"),
+                WindowOpenDisposition::kNewForegroundTab,
                 ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP),
             nullptr);
   auto* page = contents();
@@ -412,7 +540,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
     EXPECT_EQ(true, content::EvalJs(weak_page.get(), R"JS(
       (() => {
         window.confirm = () => true;
-        document.getElementById('back-list')?.click();
+        window.__managerRoot?.querySelector('#back-list')?.click();
         return true;
       })()
     )JS"));
@@ -431,9 +559,21 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         const check = () => predicate() ? resolve() : setTimeout(check, 10);
         check();
       });
+      // 从实际设置窗口定位编辑器，保留浏览器设置的 Shadow DOM 封装。
+      const findManager = root => {
+        const manager = root.querySelector('settings-aegis-page[mode="scripts"]')?.shadowRoot;
+        if (manager) return manager;
+        for (const element of root.querySelectorAll('*')) {
+          if (element.shadowRoot) {
+            const found = findManager(element.shadowRoot);
+            if (found) return found;
+          }
+        }
+      };
+      await waitFor(() => (window.__managerRoot = findManager(document)));
       await waitFor(() => [$1, $2].every(url =>
-        [...document.querySelectorAll('#tabs option')].some(o => o.title === url)));
-      const tabs = document.getElementById('tabs');
+        [...window.__managerRoot.querySelectorAll('#tabs option')].some(o => o.title === url)));
+      const tabs = window.__managerRoot.querySelector('#tabs');
       const options = [...tabs.options];
       window.__mac02 = {
         requests: [], responses: [], confirmations: [], held: null,
@@ -444,8 +584,8 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
       const state = window.__mac02;
       tabs.value = state.a;
       tabs.dispatchEvent(new Event('change'));
-      document.getElementById('new').click();
-      document.getElementById('source').value = state.source;
+      window.__managerRoot.querySelector('#new').click();
+      window.__managerRoot.querySelector('#source').value = state.source;
       const metadata = AegisEnhancementsCore.parse(state.source);
       if (![ $1, $2 ].every(url =>
           AegisEnhancementsCore.applies(metadata, url, true, false)))
@@ -471,7 +611,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         }
         return state.originalSend(name, args);
       };
-      document.getElementById('trial').click();
+      window.__managerRoot.querySelector('#trial').click();
       await waitFor(() => state.held !== null);
       if (state.confirmations.length !== 1 ||
           !state.confirmations[0].includes($1) ||
@@ -485,7 +625,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
   if (change == "selection") {
     ASSERT_EQ(true, content::EvalJs(page, R"JS(
       (() => {
-        const tabs = document.getElementById('tabs');
+        const tabs = window.__managerRoot.querySelector('#tabs');
         tabs.value = __mac02.b;
         tabs.dispatchEvent(new Event('change'));
         return true;
@@ -507,7 +647,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
               EnhancementField(a_helper->Snapshot(), "document"));
   } else if (change == "closed") {
     content::WebContentsDestroyedWatcher closed(a);
-    browser()->tab_strip_model()->CloseWebContents(a, /*close_types=*/0);
+    browser()->GetTabStripModel()->CloseWebContents(a, /*close_types=*/0);
     closed.Wait();
     a = nullptr;
     a_helper = nullptr;
@@ -524,17 +664,17 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         held.args[1].source = '';
       state.releasedSave = structuredClone(held.args[1]);
       state.originalSend(held.name, held.args);
-      await state.waitFor(() => !document.getElementById('trial').disabled);
+      await state.waitFor(() => !window.__managerRoot.querySelector('#trial').disabled);
       const saved = state.responses.find(reply => reply.id === held.args[0]);
       if (!saved || saved.success !== true)
         throw Error('Missing successful native transport response');
       const nativeError = typeof saved.response.error === 'string'
         ? saved.response.error : saved.response.error?.message;
       const trials = state.requests.filter(request => request.op === 'trial');
-      const notice = document.getElementById('notice').textContent;
+      const notice = window.__managerRoot.querySelector('#notice').textContent;
       if ($1 === 'save_error') {
         if (nativeError !== '脚本元数据、网址或权限不受支持。' ||
-            notice !== nativeError || trials.length !== 0)
+            notice !== AegisI18n.t(nativeError) || trials.length !== 0)
           throw Error('Expected the injected native save validation failure');
       } else {
         if (nativeError || !saved.response.scripts?.some(script =>
@@ -578,6 +718,86 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
             store_->state().FindList("scripts")->size());
   CaptureEvidence(page, change);
 }
+
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, LocalFilePreviewUsesUntrustedFrame) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("first.TXT");
+  ASSERT_TRUE(base::WriteFile(path, "文件查看器的离线样本"));
+  auto* tab = contents();
+  content::NavigationController::LoadURLParams params(net::FilePathToFileURL(path));
+  tab->GetController().LoadURLWithParams(params);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    auto* frame = content::ChildFrameAt(tab->GetPrimaryMainFrame(), 0);
+    return tab->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage) &&
+           frame && frame->GetLastCommittedURL() == GURL("chrome-untrusted://aegis-files/viewer.html");
+  }));
+  auto* frame = content::ChildFrameAt(tab->GetPrimaryMainFrame(), 0);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return content::EvalJs(frame, "document.body.innerText.includes('文件查看器的离线样本')") == true;
+  }));
+  EXPECT_EQ("undefined", content::EvalJs(frame, "typeof window.chrome?.send"));
+  EXPECT_FALSE(TakeFilePreview(*tab));
+}
+
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, FileDropFromWebsiteAndPreviewKeepsSystemOriginal) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("dropped.pptx");
+  ASSERT_TRUE(base::WriteFile(path, "presentation fallback"));
+  for (DropTarget target :
+       {DropTarget::kPage, DropTarget::kToolbar, DropTarget::kViewer}) {
+    SCOPED_TRACE(static_cast<int>(target));
+    const GURL source = target == DropTarget::kPage
+                            ? embedded_test_server()->GetURL("/page")
+                            : GURL(kFilePreviewPage);
+    ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), source));
+    DropLocalFile(path, target);
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      return contents()->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage) &&
+             contents()->GetLastCommittedURL().has_ref() && !contents()->IsLoading();
+    }));
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      return content::EvalJs(contents(), "document.querySelector('#external')?.hidden === false") == true;
+    }));
+  }
+}
+
+// 即使 Chromium 将 Office MIME 分类为下载，也要在生成副本前打开查看页。
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, LocalOfficeFileOpensViewerInsteadOfDownloading) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("damaged.xlsx");
+  ASSERT_TRUE(base::WriteFile(path, "invalid-office-payload"));
+  auto* tab = contents();
+  tab->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(
+      net::FilePathToFileURL(path)));
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return tab->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage);
+  }));
+}
+
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, FilePreviewGrantRequiresOwningTabAndDocument) {
+  auto* tab = contents();
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("sample.xlsx");
+  EXPECT_FALSE(PrepareFilePreview(*tab, path, "../sample.xlsx").is_valid());
+  const GURL viewer = PrepareFilePreview(*tab, path, "sample.xlsx");
+  ASSERT_TRUE(viewer.is_valid());
+  EXPECT_FALSE(TakeFilePreview(*tab));
+  std::unique_ptr<content::WebContents> other = content::WebContents::Create(
+      content::WebContents::CreateParams(tab->GetBrowserContext()));
+  EXPECT_FALSE(TakeFilePreview(*other));
+  EXPECT_EQ(std::string::npos, viewer.spec().find("sample.xlsx"));
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(NativeTargets,
                          EnhancementTrialConsentBrowserTest,

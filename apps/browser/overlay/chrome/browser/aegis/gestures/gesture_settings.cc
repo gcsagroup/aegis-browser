@@ -16,21 +16,33 @@ bool IsGestureSettingsPage(const GURL& url) {
            (url.path() == "/" && url.query().starts_with("search="))));
 }
 
+// 设置预览与原生轨迹使用同一份动作文案，偏好中仍然只保存动作 ID。
+const char* GestureAction::DisplayLabel(std::string_view locale) const {
+  if (!locale.starts_with("zh")) {
+    return english;
+  }
+  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
+             ? traditional
+             : label;
+}
+
 const std::vector<GestureAction>& GestureActions() {
   static const base::NoDestructor<std::vector<GestureAction>> actions({
-      {"back", "后退", false},
-      {"forward", "前进", false},
-      {"scroll_up", "向上滚动", false},
-      {"scroll_down", "向下滚动", false},
-      {"reload", "刷新", false},
-      {"close_tab", "关闭当前标签", false},
-      {"restore_tab", "恢复关闭的标签", false},
-      {"previous_tab", "左侧标签", false},
-      {"next_tab", "右侧标签", false},
-      {"pdf_previous", "PDF 上一页", true},
-      {"pdf_next", "PDF 下一页", true},
-      {"pdf_width", "PDF 适合宽度", true},
-      {"pdf_page", "PDF 适合整页", true},
+      {"back", "后退", "Back", "返回", false},
+      {"forward", "前进", "Forward", "前進", false},
+      {"scroll_up", "向上滚动", "Scroll up", "向上捲動", false},
+      {"scroll_down", "向下滚动", "Scroll down", "向下捲動", false},
+      {"reload", "刷新", "Reload", "重新載入", false},
+      {"close_tab", "关闭当前标签", "Close current tab", "關閉目前分頁", false},
+      {"restore_tab", "恢复关闭的标签", "Reopen closed tab",
+       "重新開啟已關閉的分頁", false},
+      {"previous_tab", "左侧标签", "Tab to the left", "左側分頁", false},
+      {"next_tab", "右侧标签", "Tab to the right", "右側分頁", false},
+      {"pdf_previous", "PDF 上一页", "Previous PDF page", "PDF 上一頁", true},
+      {"pdf_next", "PDF 下一页", "Next PDF page", "PDF 下一頁", true},
+      {"pdf_width", "PDF 适合宽度", "Fit PDF to width", "PDF 符合寬度", true},
+      {"pdf_page", "PDF 适合整页", "Fit PDF to page", "PDF 顯示整頁", true},
   });
   return *actions;
 }

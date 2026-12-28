@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><title>存储探针</title><script>
+// 此函数在真实浏览器 iframe 内执行。每个接口分别捕获错误，防止某一项被拒绝掩盖其他结果。
+async function probe(key, marker, cookieEcho) {
+  const {document, location} = globalThis;
+  const output = new Map();
+  async function record(name, action) {
+    try {
+      output.set(name, {value: (await action()) ?? null});
+    } catch (error) {
+      output.set(name, {error: String(error.name)});
+    }
+  }
+  for (const [name, suffix] of [['cookie', ''], ['partitionedCookie', '; Partitioned']]) {
+    await record(name, () => {
+      const cookie = `${key}_${name}`;
+      if (marker) document.cookie = `${cookie}=${marker}; Path=/; SameSite=None; Secure${suffix}`;
+      return document.cookie.split(/;\s*/).find(item => item.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
+    });
+  }
+  const response = await fetch(cookieEcho, {credentials: 'include', cache: 'no-store'});
+  if (!response.ok) throw new Error('未取得请求中的 Cookie');
+  const {cookieHTTP, partitionedCookieHTTP} = await response.json();
+  output.set('cookieHTTP', cookieHTTP);
+  output.set('partitionedCookieHTTP', partitionedCookieHTTP);
+  await record('localStorage', () => {
+    if (marker) globalThis.localStorage.setItem(key, marker);
+    return globalThis.localStorage.getItem(key);
+  });
+  await record('indexedDB', async () => {
+    // 等写事务提交后再打开独立读事务。
+    const db = await new Promise((done, fail) => {
+      const request = globalThis.indexedDB.open(key, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('markers');
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => fail(request.error);
+    });
+    const readMarker = async () => {
+      if (marker) await new Promise((done, fail) => {
+        const tx = db.transaction('markers', 'readwrite');
+        tx.oncomplete = done;
+        tx.onabort = () => fail(tx.error);
+        tx.objectStore('markers').put(marker, key);
+      });
+      return await new Promise((done, fail) => {
+        const request = db.transaction('markers').objectStore('markers').get(key);
+        request.onsuccess = () => done(request.result);
+        request.onerror = () => fail(request.error);
+      });
+    };
+    return readMarker().finally(() => db.close());
+  });
+  await record('cacheStorage', async () => {
+    const cache = await globalThis.caches.open(key);
+    const url = new URL(`/${key}`, location.origin);
+    if (marker) await cache.put(url, new Response(marker));
+    return (await cache.match(url))?.text();
+  });
+  return Object.fromEntries(output);
+}
+
+(async () => {
+  const url = new URL(location.href);
+  url.pathname = url.pathname.replace('/frame/', '/scenario/');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('无法读取本轮存储探针参数');
+  const {key, marker, cookiePath, parentOrigin} = await response.json();
+  const row = await probe(key, marker, cookiePath);
+  parent.postMessage(row, parentOrigin);
+})();
+</script>

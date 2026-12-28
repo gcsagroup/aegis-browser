@@ -1,5 +1,6 @@
 import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
+import security from 'eslint-plugin-security';
 
 const ciNodeGlobals = {
   Buffer: 'readonly',
@@ -30,6 +31,7 @@ const nodeGlobals = {
   fetch: 'readonly',
   navigator: 'readonly',
   performance: 'readonly',
+  queueMicrotask: 'readonly',
   setImmediate: 'readonly',
   setInterval: 'readonly',
   setTimeout: 'readonly',
@@ -56,7 +58,55 @@ const localNodeScriptFiles = [
 
 export default tseslint.config(
   {
+    files: [
+      "apps/browser/scripts/run-android-java-coverage-emulator_test.mjs",
+      "scripts/ci/android-delivery-bot.mjs",
+      "scripts/ci/android-operator.mjs",
+      "scripts/ci/ios-delivery-bot.mjs",
+      "scripts/ci/ios-operator.mjs",
+      "scripts/ci/macos-operator.mjs",
+      "scripts/ci/fill-platform-route-defaults.mjs",
+      "scripts/ci/platform-impact.mjs",
+      "apps/browser/scripts/ios-access-phase1-evidence.mjs",
+      "apps/browser/scripts/ios-access-phase1-evidence_test.mjs",
+      "apps/browser/scripts/macos-access-phase1-evidence.mjs",
+      "apps/ios/scripts/simulator-input-manifest.mjs",
+      "apps/ios/scripts/test-simulator-input-evidence.mjs",
+      "scripts/ci/platform-tests/kcov-fixture.test.mjs",
+      "scripts/dev/compile-geosite.mjs",
+      "packages/core/src/script-risk/evaluation/blind-protocol.test.ts"
+],
+    plugins: {security},
+    // Codacy enables this plugin independently. Register it so scoped,
+    // reasoned Codacy suppressions can also be parsed by the local ESLint gate.
+    linterOptions: {reportUnusedDisableDirectives: false},
+  },
+  {
     ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '.artifacts/**'],
+  },
+  {
+    files: [
+      'apps/browser/scripts/access-account-usage_test.mjs',
+      'apps/browser/scripts/access-options-ui_test.mjs',
+      'apps/browser/scripts/aegis-link-sync_test.mjs',
+      'scripts/dev/link_vault_profiles.mjs',
+    ],
+    plugins: {security},
+    rules: {'security/detect-non-literal-fs-filename': 'error'},
+  },
+  // 仅在安装相应浏览器对象的测试中声明这些全局变量。
+  {
+    files: ['apps/browser/scripts/aegis-link-sync_test.mjs'],
+    languageOptions: {globals: {localStorage: 'readonly'}},
+  },
+  {
+    files: ['apps/browser/scripts/downloads-settings-events_test.mjs'],
+    languageOptions: {globals: {
+      customElements: 'readonly',
+      document: 'readonly',
+      HTMLSelectElement: 'readonly',
+      window: 'readonly',
+    }},
   },
   {
     files: ['scripts/ci/**/*.mjs'],

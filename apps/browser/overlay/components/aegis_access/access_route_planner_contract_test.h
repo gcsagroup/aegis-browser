@@ -265,6 +265,47 @@ inline void RunSiteProxyRuleGroupContractTests(
                 GroupValidationError::kInvalidGroup);
 
   group = ValidGroup();
+  group.contract_version = 0;
+  ExpectUnknown(observer, "zero binding contract version", group,
+                ValidMembers(AccessMode::kProxy),
+                GroupValidationError::kInvalidGroup);
+
+  group = ValidGroup();
+  group.core_id.clear();
+  ExpectUnknown(observer, "empty binding core id", group,
+                ValidMembers(AccessMode::kProxy),
+                GroupValidationError::kInvalidGroup);
+
+  // Structural validation preserves future contract_version / core_id so
+  // storage can keep protection intent fail-closed; compatibility evaluation
+  // explicitly flags them as requiring rebind instead of falling back to Xray.
+  group = ValidGroup();
+  group.contract_version = 2;
+  ExpectGroup(observer, "future contract version structurally preserved",
+              TestOwner(), &group, ValidMembers(AccessMode::kProxy),
+              GroupPresence::kPresent, GroupSelection::kEnabled,
+              GroupValidationError::kNone);
+  observer.Expect(
+      EvaluateSiteBindingCompatibility(group.contract_version, group.core_id) ==
+          SiteBindingCompatibility::kRequiresRebindUnsupportedVersion,
+      "future contract version requires rebind");
+
+  group = ValidGroup();
+  group.core_id = "sing-box";
+  ExpectGroup(observer, "unknown core id structurally preserved", TestOwner(),
+              &group, ValidMembers(AccessMode::kProxy), GroupPresence::kPresent,
+              GroupSelection::kEnabled, GroupValidationError::kNone);
+  observer.Expect(
+      EvaluateSiteBindingCompatibility(group.contract_version, group.core_id) ==
+          SiteBindingCompatibility::kRequiresRebindUnsupportedCore,
+      "unknown core id requires rebind");
+  observer.Expect(
+      EvaluateSiteBindingCompatibility(kCurrentSiteBindingContractVersion,
+                                       kDefaultSiteBindingCoreId) ==
+          SiteBindingCompatibility::kCompatible,
+      "v1 xray binding compatible");
+
+  group = ValidGroup();
   OwnershipKey other_owner = TestOwner();
   other_owner.profile_token = "profile-other.example";
   ExpectGroup(observer, "external owner mismatch", other_owner, &group,

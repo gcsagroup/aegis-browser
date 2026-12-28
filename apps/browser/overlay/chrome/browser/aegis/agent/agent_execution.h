@@ -40,6 +40,8 @@ struct AgentCompletionSummary {
   std::vector<std::string> unfinished_items;
   std::vector<AgentTranslationSegment> translation_segments;
   std::vector<AgentResearchComparison> research_comparisons;
+  // 只记录本机插入的待保存提示。模型和持久化记录都不能设置此字段。
+  std::string pending_research_save;
 };
 
 struct AgentExecutionEvidence {
@@ -60,7 +62,8 @@ void RetainLatestAgentResearchObservation(
 bool AgentSummaryNeedsTextReview(std::string_view summary);
 AgentModelToolDefinition BuildReviewSummaryToolDefinition();
 bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
-                                 const AgentModelEvent *event);
+                                 const AgentModelEvent *event,
+                                 std::string_view ui_locale = {});
 
 // 研究模型没有保存权限；保存状态只能由用户操作后的原生存储回执确认。
 bool AgentResearchCompletionClaimsSave(const AgentCompletionSummary& completion);
@@ -68,8 +71,9 @@ bool AgentResearchCompletionClaimsSave(const AgentCompletionSummary& completion)
 void NormalizeAgentResearchSaveContent(AgentCompletionSummary* completion,
                                       const AgentTask& task);
 void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
-                                      const AgentTask& task,
-                                      bool saved);
+                                       const AgentTask& task,
+                                       bool saved,
+                                       std::string_view ui_locale = {});
 
 // 原生下载回执投影给界面的有限字段，不包含路径、凭据或模型身份判断。
 base::DictValue BuildAgentDownloadEvidence(
@@ -90,25 +94,29 @@ void NormalizeAgentDownloadCompletion(
     std::string_view user_goal,
     const AgentTaskScope& scope,
     base::span<const AgentExecutionEvidence> history,
-    base::span<const AgentExecutionEvidence> page_history = {});
+    base::span<const AgentExecutionEvidence> page_history = {},
+    std::string_view ui_locale = {});
 
 // 分组的数量来自原生回读；模型声称“三个”不能替代实际只分组一个的结果。
 void NormalizeAgentTabGroupCompletion(
     AgentCompletionSummary* completion,
     const AgentTask& task,
-    base::span<const AgentExecutionEvidence> history);
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale = {});
 
 // 关闭结果取本任务原生回读；模型不能复述关闭前的列表作为当前状态。
 void NormalizeAgentTabCloseCompletion(
     AgentCompletionSummary* completion,
     const AgentTask& task,
-    base::span<const AgentExecutionEvidence> history);
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale = {});
 
 // history 仅接收本任务通过权限、批准与写入后回读核验的工具回执。
 void NormalizeAgentBookmarkApplyCompletion(
     AgentCompletionSummary* completion,
     const AgentTask& task,
-    base::span<const AgentExecutionEvidence> history);
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale = {});
 
 // 原文范围在生成译文前独立确定，并绑定完整的目标、文档身份和原文。
 struct AgentTranslationSelection {
@@ -241,7 +249,8 @@ bool NormalizeAgentCompletionSourcesForEvidence(
 void NormalizeAgentBookmarkCheckCompletion(
     AgentCompletionSummary* completion,
     base::span<const AgentExecutionEvidence> evidence_history,
-    bool preserve_verified_content = false);
+    bool preserve_verified_content = false,
+    std::string_view ui_locale = {});
 
 // A checkout summary is accepted only when its arithmetic and source node
 // references match the browser's latest bounded observation. The observation

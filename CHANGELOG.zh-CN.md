@@ -6,13 +6,21 @@
 
 软件包、历史 iOS 开发候选和源码预览各自使用独立于 App Store 的版本号。
 
+## Aegis 12.0（桌面构建 451） · 2026-12-15
+
+- 站点面板按隐私保护、本站代理和网站增强分组。城市、地区语言（如 `en-US`）、位置、时区、指纹和 User Agent 集中管理。手机保留底部地址栏和操作区。
+- 重新整理设置与搜索入口。AI 助手分开展示提问、资料、模型与任务，填写模板后可以撤销。修复小屏键盘遮挡和部分非中文界面混入中文的问题。
+- Android 新增 UserJS 管理、网站授权、自动执行与 AI 脚本草稿。改进文档预览和阅读操作，为 Windows、Android、iOS 接入 BT 与磁力下载。
+- macOS 构建和打包统一核对 Developer ID，检查嵌套组件权限、强化运行时及签名时间戳。
+- 本条记录四端源码变更。各端验收范围见[功能对照](docs/platform-features.zh-CN.md)和[界面复验](docs/audit/v12-ui-followup-2026-12-15.zh-CN.md)。本次仅提供 macOS Apple 芯片测试包，未经 Apple 公证，不推送自动更新。
+
 ## iOS / iPadOS 1.0.2 · 维护更新
 
 - 基于已发布的 1.0.1（构建 20）维护线 `releases/ios/1.0` 准备本版，不纳入此后 main 上的其他功能。
 - 语言菜单改为地区选项。跟随系统仍排在最前，其后为简体中文、繁体中文（台湾、香港）、英语（美国、英国），然后是其余语言。已保存的语言选择会保留，并继续使用系统的日期与数字格式。
 - 本版送审资料中的技术支持与隐私政策网址为 https://www.gcsa.com 。
 - 已从 `releases/ios/1.0`（`c012851d`）打包并上传 Release 1.0.2（构建 18），Apple 处理完成且状态为 VALID。[打包与上传](https://github.com/gcsagroup/aegis-browser/actions/runs/43296000198)
-- 已将构建 18 提交 App Review。App Store Connect 显示 WAITING_FOR_REVIEW，并采用手动发布。
+- 已将构建 18 提交 App Review。提交时，App Store Connect 记录为 WAITING_FOR_REVIEW，发布方式为手动。
 
 ## iOS / iPadOS 1.0.1 · TestFlight
 

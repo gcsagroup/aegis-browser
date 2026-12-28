@@ -1,7 +1,369 @@
 # Copyright 2026 GCSA
 # Intended path: chrome/browser/aegis/access/BUILD.gn
 
+import("//build/buildflag_header.gni")
+import("//chrome/browser/aegis/access/alpha_access.gni")
 import("//testing/test.gni")
+
+buildflag_header("access_buildflags") {
+  header = "access_buildflags.h"
+  allow_dev_files = !is_official_build
+  flags = [
+    "AEGIS_DEV_LOCAL_NODE_ALLOWED=$allow_dev_files",
+    "AEGIS_ACCESS_PRODUCT_CHANNEL=\"$aegis_access_product_channel\"",
+    "AEGIS_ACCESS_INTERNAL_OPTIONS=$aegis_access_internal_options",
+    "AEGIS_PRIVATE_TEST_NODE_ENABLED=$aegis_private_test_node_enabled",
+    "AEGIS_BETA_TEST_NODE_ENABLED=$aegis_beta_test_node_enabled",
+  ]
+}
+
+if (aegis_private_test_node_enabled) {
+  private_binary = "xray"
+  if (is_win) {
+    private_binary = "xray.exe"
+  }
+  private_channel = "alpha"
+  private_dir = aegis_alpha_test_resources_dir
+  if (aegis_beta_test_node_enabled) {
+    private_channel = "beta"
+    private_dir = aegis_beta_test_resources_dir
+  }
+
+  # Both variants overwrite the same three resources. This also keeps the
+  # normal-build guard effective for output directories reused across channels.
+  action("alpha_access_resource_files") {
+    script = "prepare_alpha_access_resources.py"
+    inputs = [
+      "$private_dir/core-manifest.json",
+      "$private_dir/node.json",
+      "$private_dir/$private_binary",
+    ]
+    outputs = [
+      "$root_out_dir/AegisAlphaAccess/core-manifest.json",
+      "$root_out_dir/AegisAlphaAccess/node.json",
+      "$root_out_dir/AegisAlphaAccess/$private_binary",
+    ]
+    args = [
+      "--channel",
+      private_channel,
+      "--binary",
+      private_binary,
+      "--source-dir",
+      rebase_path(private_dir, root_build_dir),
+      "--output-dir",
+      rebase_path("$root_out_dir/AegisAlphaAccess", root_build_dir),
+    ]
+  }
+
+  if (is_mac) {
+    bundle_data("alpha_access_bundle_data") {
+      sources = get_target_outputs(":alpha_access_resource_files")
+      outputs =
+          [ "{{bundle_resources_dir}}/AegisAlphaAccess/{{source_file_part}}" ]
+      public_deps = [ ":alpha_access_resource_files" ]
+    }
+  }
+} else {
+  action("alpha_test_resource_guard") {
+    script = "verify_no_alpha_access_resources.py"
+    inputs = get_target_outputs(":access_buildflags")
+    outputs = [ "$target_gen_dir/alpha_test_resources_absent.stamp" ]
+    deps = [ ":access_buildflags" ]
+    args = [
+      "--output-dir",
+      rebase_path(root_out_dir, root_build_dir),
+      "--stamp",
+      rebase_path(outputs[0], root_build_dir),
+    ]
+  }
+}
+
+if (is_mac) {
+  action("verify_access_build_identity") {
+    script = "verify_access_build_identity.py"
+    deps = [ "//chrome:chrome_app_plist" ]
+    plist_dir = get_label_info("//chrome:chrome_app_plist", "target_gen_dir")
+    inputs = [ "$plist_dir/chrome_app_plist_tweaked.plist" ]
+    outputs = [ "$target_gen_dir/access_build_identity_verified.stamp" ]
+    args = [ "--plist", rebase_path(inputs[0], root_build_dir),
+             "--product-channel", aegis_access_product_channel,
+             "--internal-options", "$aegis_access_internal_options",
+             "--chrome-branded", "$is_chrome_branded",
+             "--stamp", rebase_path(outputs[0], root_build_dir) ]
+  }
+}
+
+source_set("access_build_channel") {
+  sources = [
+    "access_build_channel.cc",
+    "access_build_channel.h",
+  ]
+  deps = [
+    ":access_buildflags",
+    "//chrome/common:channel_info",
+    "//components/version_info:channel",
+  ]
+  public_deps = [ "//components/aegis_access:access_options_capability" ]
+  if (is_mac) {
+    deps += [ ":verify_access_build_identity" ]
+  }
+}
+
+source_set("access_core_log") {
+  sources = [
+    "access_core_log.cc",
+    "access_core_log.h",
+    "access_core_log_store.cc",
+    "access_core_log_store.h",
+  ]
+  if (is_mac) {
+    sources += [
+      "access_core_log_disk.cc",
+      "access_core_log_disk.h",
+    ]
+  }
+  public_deps = [ "//base" ]
+  if (is_win) {
+    sources += [
+      "access_core_log_disk.h",
+      "access_core_log_disk_win.cc",
+    ]
+    deps = [ ":access_private_files_win" ]
+  }
+}
+
+if (is_win) {
+  source_set("access_private_files_win") {
+    sources = [
+      "access_private_files_win.cc",
+      "access_private_files_win.h",
+    ]
+    public_deps = [ "//base" ]
+  }
+}
+
+source_set("access_local_core_manager") {
+  sources = [ "access_local_core_manager.h" ]
+  public_deps = [ ":access_core_log" ]
+  public_deps += [ "//components/aegis_access:aegis_access" ]
+  if (is_mac) {
+    sources += [ "access_local_core_manager.cc" ]
+    public_deps += [ ":access_internal_test_core_mac" ]
+  } else if (is_win) {
+    sources += [
+      "access_local_core_manager.cc",
+      "access_local_core_win.cc",
+      "access_local_core_win.h",
+    ]
+  } else {
+    sources += [ "access_local_core_manager_unavailable.cc" ]
+  }
+  deps = [
+    ":access_build_channel",
+    ":access_buildflags",
+    "//base",
+    "//crypto",
+    "//net",
+    "//url",
+  ]
+  if (is_mac || is_win) {
+    deps += [ ":access_core_log_archive" ]
+  }
+  if (is_win) {
+    deps += [ ":access_private_files_win" ]
+  }
+  if (aegis_private_test_node_enabled) {
+    data_deps = [ ":alpha_access_resource_files" ]
+  } else {
+    data_deps = [ ":alpha_test_resource_guard" ]
+  }
+}
+
+test("access_local_core_unavailable_unittests") {
+  sources = [
+    "access_local_core_manager.h",
+    "access_local_core_manager_unavailable.cc",
+    "access_local_core_manager_unavailable_unittest.cc",
+  ]
+  deps = [
+    ":access_core_log",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//components/aegis_access:aegis_access",
+    "//net",
+    "//testing/gtest",
+  ]
+  if (is_mac) {
+    deps += [ ":access_internal_test_core_mac" ]
+  }
+}
+
+test("access_local_core_manager_unittests") {
+  if (is_mac) {
+    sources = [
+      "access_core_log_disk_unittest.cc",
+      "access_core_log_unittest.cc",
+      "access_internal_core_manager_mac_unittest.cc",
+      "access_local_core_manager_unittest.cc",
+      "//components/aegis_access/access_test_node_test_fixture.h",
+    ]
+  } else if (is_win) {
+    sources = [
+      "access_core_log_disk_win_unittest.cc",
+      "access_local_core_win_unittest.cc",
+      "access_log_export_dialog_win_unittest.cc",
+    ]
+  } else {
+    sources = [ "access_local_core_manager_unavailable_unittest.cc" ]
+  }
+  deps = [
+    ":access_build_channel",
+    ":access_buildflags",
+    ":access_local_core_manager",
+    "//base",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//crypto",
+    "//net",
+    "//testing/gtest",
+  ]
+  if (is_mac) {
+    deps += [
+      ":access_core_log_archive",
+      "//third_party/zlib/google:compression_utils",
+    ]
+    data_deps = [ ":access_local_core_test_child" ]
+  } else if (is_win) {
+    deps += [
+      ":access_core_log_archive",
+      ":access_log_export_dialog_win",
+      ":access_private_files_win",
+    ]
+    libs = [
+      "ole32.lib",
+      "shell32.lib",
+    ]
+    data_deps = [ ":access_local_core_win_test_child" ]
+  }
+}
+
+if (is_win) {
+  source_set("access_log_export_dialog_win") {
+    sources = [
+      "access_log_export_dialog_win.cc",
+      "access_log_export_dialog_win.h",
+    ]
+    public_deps = [ "//base" ]
+  }
+}
+
+if (is_win) {
+  executable("access_local_core_win_test_child") {
+    testonly = true
+    sources = [ "access_local_core_win_test_child.cc" ]
+    deps = [ "//base" ]
+    # 夹具通过真实 Winsock 套接字验证最小环境可用，不进行外部网络访问。
+    libs = [ "ws2_32.lib" ]
+  }
+}
+
+if (is_mac || is_win) {
+  source_set("access_core_log_archive") {
+    sources = [
+      "access_core_log_share.cc",
+      "access_core_log_share.h",
+    ]
+    deps = [
+      "//base",
+      "//third_party/zlib/google:compression_utils",
+    ]
+    if (is_win) {
+      deps += [ ":access_private_files_win" ]
+    }
+  }
+}
+
+if (is_mac) {
+  executable("access_local_core_test_child") {
+    testonly = true
+    sources = [ "access_local_core_test_child.cc" ]
+    deps = [ "//base" ]
+  }
+}
+
+# 桌面端 的导航和请求工厂直接读持久化绑定，不能依赖会反向使用导航代码的弹窗控制器。
+if (is_mac || is_win) {
+  source_set("access_strict_site_proxy_mac") {
+    sources = [
+      "access_strict_site_proxy_mac.cc",
+      "access_strict_site_proxy_mac.h",
+    ]
+    deps = [
+      ":access_site_intent",
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//net",
+      "//url",
+    ]
+  }
+}
+
+source_set("access_navigation_retry_tab_helper") {
+  sources = [
+    "access_navigation_retry_tab_helper.cc",
+    "access_navigation_retry_tab_helper.h",
+  ]
+  public_deps = [
+    ":access_navigation_retry_state",
+    "//base",
+    "//content/public/browser",
+  ]
+  deps = [
+    "//components/error_page/content/browser",
+    "//ui/base",
+  ]
+  if (is_mac || is_win) {
+    deps += [ ":access_strict_site_proxy_mac" ]
+  }
+}
+
+test("access_navigation_retry_tab_helper_unittests") {
+  sources = [ "access_navigation_retry_tab_helper_unittest.cc" ]
+  deps = [
+    ":access_navigation_retry_tab_helper",
+    "//components/error_page/content/browser",
+    "//content/test:run_all_unittests",
+    "//content/test:test_support",
+    "//net",
+    "//testing/gtest",
+  ]
+  data_deps = [ "//content/shell:pak" ]
+}
+
+source_set("access_navigation_retry_state") {
+  sources = [
+    "access_navigation_retry_state.cc",
+    "access_navigation_retry_state.h",
+  ]
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+  deps = [ "//net" ]
+}
+
+test("access_navigation_retry_state_unittests") {
+  sources = [ "access_navigation_retry_state_unittest.cc" ]
+  deps = [
+    ":access_navigation_retry_state",
+    "//base/test:run_all_unittests",
+    "//net",
+    "//testing/gtest",
+  ]
+}
 
 source_set("access_browser_request_adapter") {
   sources = [
@@ -9,6 +371,7 @@ source_set("access_browser_request_adapter") {
     "access_browser_request_adapter.h",
   ]
   deps = [
+    ":access_build_channel",
     ":access_network_context_transport",
     "//base",
     "//chrome/browser/aegis",
@@ -55,7 +418,11 @@ source_set("access_network_context_transport") {
     "access_network_context_transport.cc",
     "access_network_context_transport.h",
   ]
-  public_deps = [ "//components/aegis_access:policy_publication_ack_tracker" ]
+  public_deps = [
+    ":access_private_context_client",
+    "//components/aegis_access:policy_publication_ack_tracker",
+    "//content/public/browser",
+  ]
   deps = [
     "//base",
     "//chrome/browser/aegis:profile_support",
@@ -93,9 +460,13 @@ source_set("access_proxying_url_loader_factory") {
   ]
   deps = [
     ":access_browser_request_adapter",
+    ":access_navigation_retry_tab_helper",
     ":access_network_context_transport",
+    ":access_private_context_client",
     ":access_published_request_runtime",
     ":access_request_dispatch_state",
+    ":access_service_coordinator",
+    ":access_site_proxy_bubble",
     "//base",
     "//chrome/browser/aegis:profile_support",
     "//chrome/browser/profiles:profile",
@@ -103,11 +474,15 @@ source_set("access_proxying_url_loader_factory") {
     "//components/aegis_access:published_request_runtime",
     "//content/public/browser",
     "//mojo/public/cpp/bindings",
+    "//mojo/public/cpp/system",
     "//net",
     "//services/network/public/cpp",
     "//services/network/public/mojom",
     "//url",
   ]
+  if (is_mac || is_win) {
+    deps += [ ":access_strict_site_proxy_mac" ]
+  }
 }
 
 source_set("access_rule_store") {
@@ -115,11 +490,13 @@ source_set("access_rule_store") {
     "access_rule_store.cc",
     "access_rule_store.h",
   ]
-  deps = [
+  public_deps = [
     "//base",
     "//components/aegis_access",
-    "//net",
     "//sql",
+  ]
+  deps = [
+    "//net",
     "//url",
   ]
 }
@@ -135,7 +512,7 @@ source_set("access_published_request_runtime") {
     ":access_proxy_selection_generation_source",
     "//base",
     "//chrome/browser/aegis:profile_support",
-    "//chrome/browser/net:impl",
+    "//chrome/browser/net",
     "//chrome/browser/profiles:profile",
     "//content/public/browser",
   ]
@@ -152,6 +529,9 @@ source_set("access_service_coordinator") {
     "access_service_coordinator.h",
   ]
   deps = [
+    ":access_async_rule_store",
+    ":access_build_channel",
+    ":access_identity_generation_source",
     ":access_proxy_selection_generation_source",
     ":access_published_request_runtime",
     ":access_request_dispatch_state",
@@ -167,22 +547,206 @@ source_set("access_service_coordinator") {
   ]
 }
 
-test("access_service_coordinator_unittests") {
-  sources = [ "access_service_coordinator_unittest.cc" ]
+source_set("access_site_intent") {
+  sources = [
+    "access_site_intent.cc",
+    "access_site_intent.h",
+  ]
+  public_deps = [
+    ":access_rule_store",
+    "//components/aegis_access",
+  ]
   deps = [
+    "//base",
+    "//net",
+    "//url",
+  ]
+}
+
+test("access_site_intent_unittests") {
+  sources = [ "access_site_intent_unittest.cc" ]
+  deps = [
+    ":access_site_intent",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
+source_set("access_site_proxy_session") {
+  sources = [
+    "access_site_proxy_fault_fixture.cc",
+    "access_site_proxy_fault_fixture.h",
+    "access_site_proxy_phase1_evidence_fixture.cc",
+    "access_site_proxy_phase1_evidence_fixture.h",
+    "access_site_proxy_session.cc",
+    "access_site_proxy_session.h",
+  ]
+  public_deps = [
+    ":access_site_intent",
+    ":access_site_proxy_bubble_model",
+    "//base",
+    "//components/aegis_access",
+    "//components/aegis_access:request_ownership_registry",
+  ]
+}
+
+test("access_site_proxy_session_unittests") {
+  sources = [ "access_site_proxy_session_unittest.cc" ]
+  deps = [
+    ":access_site_proxy_session",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
+source_set("access_site_proxy_bubble_model") {
+  sources = [
+    "access_site_proxy_bubble_model.cc",
+    "access_site_proxy_bubble_model.h",
+  ]
+  public_deps = [
+    ":access_site_intent",
+    "//url",
+  ]
+  deps = [ "//base" ]
+}
+
+source_set("access_site_proxy_bubble") {
+  sources = [
+    "access_site_proxy_bubble_controller.cc",
+    "access_site_proxy_bubble_controller.h",
+  ]
+  deps = [
+    ":access_build_channel",
+    ":access_buildflags",
+    ":access_identity_generation_source",
+    ":access_local_core_manager",
     ":access_network_context_transport",
-    ":access_published_request_runtime",
     ":access_proxy_selection_generation_source",
-    "//mojo/public/cpp/bindings",
-    "//services/network/public/mojom",
+    ":access_published_request_runtime",
+    ":access_rule_store",
     ":access_service_coordinator",
+    ":access_site_dev_allow_block_panel",
+    ":access_site_intent",
+    ":access_site_proxy_bubble_model",
+    ":access_site_proxy_session",
+    "//base",
+    "//chrome/browser/aegis:prefs",
+    "//chrome/browser/aegis:profile_support",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common:channel_info",
+    "//chrome/common/aegis",
+    "//components/aegis_access",
+    "//components/prefs",
+    "//components/version_info:channel",
+    "//content/public/browser",
+    "//url",
+  ]
+  if (is_mac || is_win) {
+    deps += [
+      ":access_core_log_archive",
+      "//chrome/browser/lifetime:termination_notification",
+    ]
+  }
+  if (is_mac) {
+    deps += [
+      ":access_options_service",
+      ":access_strict_site_proxy_mac",
+      "//third_party/blink/public/mojom:android_mojo_bindings",
+    ]
+  }
+  if (is_win) {
+    sources += [
+      "access_log_export_win.cc",
+      "access_log_export_win.h",
+    ]
+    deps += [
+      ":access_strict_site_proxy_mac",
+      ":access_log_export_dialog_win",
+      "//ui/views",
+    ]
+    libs = [ "ole32.lib" ]
+  }
+
+  if (is_mac) {
+    deps += [
+      "//chrome/common/aegis",
+    ]
+  }
+}
+
+test("access_site_proxy_bubble_unittests") {
+  sources = [ "access_site_proxy_bubble_model_unittest.cc" ]
+  deps = [
+    ":access_site_proxy_bubble_model",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+  ]
+}
+
+source_set("access_site_dev_allow_block_panel") {
+  sources = [
+    "access_site_dev_allow_block_panel.cc",
+    "access_site_dev_allow_block_panel.h",
+  ]
+  deps = [
+    ":access_site_intent",
+    ":access_site_proxy_bubble_model",
+    "//base",
+    "//components/version_info:channel",
+    "//url",
+  ]
+}
+
+test("access_site_dev_allow_block_panel_unittests") {
+  sources = [ "access_site_dev_allow_block_panel_unittest.cc" ]
+  deps = [
+    ":access_site_dev_allow_block_panel",
+    "//base/test:run_all_unittests",
+    "//testing/gtest",
+    "//url",
+  ]
+}
+
+test("access_service_coordinator_unittests") {
+  sources = [
+    "access_service_coordinator_unittest.cc",
+    "access_site_proxy_product_unittest.cc",
+  ]
+  deps = [
+    ":access_async_rule_store",
+    ":access_browser_request_adapter",
+    ":access_build_channel",
+    ":access_buildflags",
+    ":access_navigation_retry_tab_helper",
+    ":access_network_context_transport",
+    ":access_proxy_selection_generation_source",
+    ":access_proxying_url_loader_factory",
+    ":access_published_request_runtime",
+    ":access_service_coordinator",
+    ":access_site_proxy_bubble",
     "//build:chromeos_buildflags",
+    "//chrome/browser/net:impl",
     "//chrome/browser/profiles:test_support",
     "//chrome/test:test_support",
     "//chrome/test:test_support_unit",
+    "//chrome/test/base:chrome_render_view_host_test_harness",
+    "//components/prefs",
+    "//components/proxy_config",
     "//content/test:test_support",
+    "//mojo/public/cpp/bindings",
+    "//services/network:test_support",
+    "//services/network/public/mojom",
     "//testing/gtest",
   ]
+  if (is_mac || is_win) {
+    deps += [ ":access_strict_site_proxy_mac" ]
+  }
+  if (is_mac) {
+    sources += [ "//components/aegis_access/access_test_node_test_fixture.h" ]
+    deps += [ ":access_options_service" ]
+  }
+  data_deps = [ "//content/shell:pak" ]
 }
 
 test("access_browser_request_adapter_unittests") {
@@ -209,9 +773,9 @@ test("access_request_dispatch_state_unittests") {
   sources = [ "access_request_dispatch_state_unittest.cc" ]
   deps = [
     ":access_request_dispatch_state",
+    "//chrome/browser/profiles:test_support",
     "//chrome/test:test_support",
     "//chrome/test:test_support_unit",
-    "//chrome/browser/profiles:test_support",
     "//content/test:test_support",
     "//testing/gtest",
   ]
@@ -244,22 +808,39 @@ test("access_proxy_selection_generation_source_unittests") {
 }
 
 test("access_network_context_transport_unittests") {
-  sources = [ "access_network_context_transport_unittest.cc" ]
+  sources = [
+    "access_network_context_transport_unittest.cc",
+    "access_private_publication_unittest.cc",
+  ]
   deps = [
-    "//content/test:test_support",
     ":access_network_context_transport",
-    "//chrome/test:test_support",
-    "//chrome/test:test_support_unit",
+    ":access_private_context_client",
     "//base/test:test_support",
     "//chrome/browser/profiles:test_support",
+    "//chrome/test:test_support",
+    "//chrome/test:test_support_unit",
     "//components/aegis_access",
+    "//content/test:test_support",
     "//mojo/public/cpp/bindings",
     "//net",
     "//services/network:network_service",
+    "//services/network:test_support",
     "//services/network/public/mojom",
     "//testing/gtest",
     "//url",
   ]
+  if (is_mac) {
+    deps += [
+      ":access_build_channel",
+      ":access_proxying_url_loader_factory",
+      ":access_service_coordinator",
+      "//chrome/browser/net:impl",
+      "//components/prefs",
+      "//components/proxy_config",
+      "//mojo/public/cpp/system",
+      "//services/network/public/cpp",
+    ]
+  }
 }
 
 test("access_rule_store_unittests") {
@@ -279,14 +860,190 @@ test("access_rule_store_unittests") {
 test("access_published_request_runtime_unittests") {
   sources = [ "access_published_request_runtime_unittest.cc" ]
   deps = [
-    "//content/test:test_support",
     ":access_network_context_transport",
     ":access_published_request_runtime",
-    "//chrome/test:test_support",
-    "//chrome/test:test_support_unit",
     "//base/test:test_support",
     "//chrome/browser/profiles:test_support",
+    "//chrome/test:test_support",
+    "//chrome/test:test_support_unit",
+    "//content/test:test_support",
     "//services/network/public/mojom",
     "//testing/gtest",
   ]
+}
+
+source_set("access_private_context_client") {
+  sources = [
+    "access_private_context_client.cc",
+    "access_private_context_client.h",
+  ]
+  public_deps = [
+    "//base",
+    "//components/aegis_access",
+    "//components/aegis_access:access_prepared_listener",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/network/public/mojom",
+  ]
+}
+
+source_set("access_async_rule_store") {
+  sources = [
+    "access_async_rule_store.cc",
+    "access_async_rule_store.h",
+  ]
+  public_deps = [
+    ":access_rule_store",
+    "//base",
+  ]
+}
+
+test("access_async_rule_store_unittests") {
+  sources = [ "access_async_rule_store_unittest.cc" ]
+  deps = [
+    ":access_async_rule_store",
+    ":access_site_intent",
+    "//base/test:run_all_unittests",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}
+
+source_set("access_options_store") {
+  sources = [
+    "access_options_store.cc",
+    "access_options_store.h",
+    "access_test_profile_config.cc",
+    "access_test_profile_config.h",
+  ]
+  public_deps = [
+    ":access_rule_store",
+    "//components/aegis_access:access_options_capability",
+    "//components/aegis_access:access_inbound_preferences",
+  ]
+  deps = [ "//crypto" ]
+}
+test("access_options_store_unittests") {
+  sources = [ "access_options_store_unittest.cc" ]
+  deps = [ ":access_options_store", "//base/test:run_all_unittests",
+           "//base/test:test_support", "//testing/gtest" ]
+}
+
+source_set("access_test_node_native_config") {
+  sources = [ "access_test_node_native_config.cc", "access_test_node_native_config.h" ]
+  public_deps = [
+    "//components/aegis_access:access_inbound_preferences",
+    "//components/aegis_access:access_test_node",
+    "//components/aegis_access:aegis_access",
+  ]
+  deps = [ "//base" ]
+}
+
+test("access_test_node_native_config_unittests") {
+  sources = [
+    "access_test_node_native_config_unittest.cc",
+    "//components/aegis_access/access_test_node_test_fixture.h",
+  ]
+  deps = [ ":access_test_node_native_config", "//base/test:run_all_unittests",
+           "//testing/gtest" ]
+}
+
+if (is_mac) {
+  source_set("access_owned_listener_mac") {
+    sources = [ "access_owned_listener_mac.cc", "access_owned_listener_mac.h" ]
+    public_deps = [ "//base" ]
+  }
+  test("access_owned_listener_mac_unittests") {
+    sources = [ "access_owned_listener_mac_unittest.cc" ]
+    deps = [ ":access_owned_listener_mac", "//base/test:run_all_unittests",
+             "//base/test:test_support", "//testing/gtest" ]
+  }
+
+  source_set("access_test_node_vault_mac") {
+    sources = [
+      "access_test_node_vault_mac.h",
+      "access_test_node_vault_mac.mm",
+    ]
+    public_deps = [
+      "//base",
+      "//components/aegis_access:access_test_node",
+    ]
+    deps = [
+      ":access_test_node_native_config",
+      "//crypto",
+    ]
+    frameworks = [
+      "Foundation.framework",
+      "LocalAuthentication.framework",
+      "Security.framework",
+    ]
+  }
+
+  source_set("access_internal_test_core_mac") {
+    sources = [ "access_internal_test_core_mac.cc", "access_internal_test_core_mac.h" ]
+    public_deps = [
+      ":access_owned_listener_mac",
+      ":access_test_node_vault_mac",
+      "//components/aegis_access:access_inbound_preferences",
+      "//components/aegis_access:access_options_capability",
+      "//components/aegis_access:aegis_access",
+      "//url",
+    ]
+    deps = [ ":access_test_node_native_config", "//crypto", "//third_party/boringssl" ]
+  }
+  test("access_internal_test_core_mac_unittests") {
+    sources = [
+      "access_internal_test_core_mac_unittest.cc",
+      "//components/aegis_access/access_test_node_test_fixture.h",
+    ]
+    deps = [ ":access_internal_test_core_mac", "//base/test:run_all_unittests",
+             "//base/test:test_support", "//testing/gtest", "//crypto" ]
+  }
+
+  test("access_test_node_vault_mac_unittests") {
+    sources = [
+      "access_test_node_vault_mac_unittest.cc",
+      "//components/aegis_access/access_test_node_test_fixture.h",
+    ]
+    deps = [
+      ":access_test_node_vault_mac",
+      "//base/test:run_all_unittests",
+      "//testing/gtest",
+    ]
+  }
+
+  source_set("access_test_node_qr_mac") {
+    sources = [
+      "access_test_node_qr_mac.h",
+      "access_test_node_qr_mac.mm",
+    ]
+    frameworks = [
+      "Foundation.framework",
+      "ImageIO.framework",
+      "Vision.framework",
+    ]
+    public_deps = [ "//components/aegis_access:access_test_node" ]
+  }
+}
+
+source_set("access_options_service") {
+  sources = [ "access_options_service.cc", "access_options_service.h" ]
+  public_deps = [ ":access_options_store" ]
+  deps = [ ":access_build_channel", ":access_service_coordinator", "//chrome/browser/aegis:profile_support",
+           "//chrome/browser/profiles:profile", "//content/public/browser" ]
+  if (is_mac) {
+    deps += [ ":access_test_node_qr_mac", "//crypto" ]
+    public_deps += [ ":access_test_node_vault_mac", ":access_local_core_manager" ]
+  }
+}
+
+test("access_options_service_unittests") {
+  sources = [
+    "access_options_service_unittest.cc",
+    "//components/aegis_access/access_test_node_test_fixture.h",
+  ]
+  deps = [ ":access_options_service", ":access_service_coordinator",
+           ":access_build_channel", "//chrome/test:test_support_unit",
+           "//base/test:test_support", "//chrome/test:test_support",
+           "//content/test:test_support", "//testing/gtest" ]
 }

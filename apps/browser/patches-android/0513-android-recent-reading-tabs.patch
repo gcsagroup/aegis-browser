@@ -1,0 +1,166 @@
+From c4c54bc4f1113e15a8012939ebf9e63c278466d3 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:41:03 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=98=85=E8=AF=BB=E5=B7=A5=E4=BD=9C=E5=8C=BA?=
+ =?UTF-8?q?=E4=BF=9D=E7=95=99=E5=BD=93=E5=89=8D=E5=92=8C=E6=9C=80=E8=BF=91?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=E7=9A=84=E5=8F=AF=E7=94=A8=E6=A0=87=E7=AD=BE?=
+ =?UTF-8?q?=E5=B9=B6=E8=AF=B4=E6=98=8E=E4=B8=8A=E9=99=90=EF=BC=8C=E5=8D=87?=
+ =?UTF-8?q?=E7=BA=A7=E4=B8=BA=20490?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/resources/aegis_agent/agent.html  |  1 +
+ .../aegis_agent/reading_workspace.ts          |  2 +
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |  4 ++
+ .../ui/webui/aegis_agent/reading_workspace.cc | 40 +++++++++++++++++--
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 5 files changed, 45 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index 2304ba5c636904047bec0abf04ce864b67e040f6..561a504cea7a7396464628d498778ea475d4e46e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -35,6 +35,7 @@
+         <h2 id="reading-title">$i18n{readingLibrary}</h2>
+         <p class="help">$i18n{readingHelp}</p>
+         <button id="reading-refresh" type="button">$i18n{readingRefresh}</button>
++        <p id="reading-tab-limit" class="help" hidden>$i18n{readingTabLimit}</p>
+         <div id="reading-tabs" class="research-sources"></div>
+         <p class="help">$i18n{readingSelection}</p>
+         <label for="reading-group">$i18n{readingGroup}</label>
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 2b70dd8262f35b5620eb6b96963c12f91c7b4abf..b768910cb542de2b52f02cb36b0764b9eed3955c 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -12,6 +12,7 @@ interface ReadingRecord {
+ }
+ interface ReadingState {
+   records?: ReadingRecord[]; revision?: string;
++  tabsLimited?: boolean;
+   tabs?: Array<{id: number, title: string, url: string}>;
+   draft?: ReadingRecord; canTranslate?: boolean; pageApplied?: boolean;
+   destination?: string; model?: string;
+@@ -185,6 +186,7 @@ export class ReadingWorkspace {
+       }
+       if (state.tabs) {
+         this.selected.clear();
++        element('tab-limit').hidden = !state.tabsLimited;
+         element('tabs').replaceChildren();
+         if (this.pageTranslation) {
+           if (state.tabs.length !== 1) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index b3fa97890081955683e0abff3aefb1d0e7f4c673..f5e2f6b0fab1d0f5078c4cd2a7624b29849904fd 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -242,6 +242,10 @@ void AddStrings(content::WebUIDataSource *source) {
+       "譯文與原文相同，網頁未改動。請檢查目標語言或更換翻譯方式。");
+   add("readingTranslationUnavailable", "Translation unavailable: check privacy AI, model settings, permission and source page. Use local translation for PDF.", "无法翻译：请检查隐私 AI、模型设置、发送授权和来源页面。PDF 可使用本机翻译。", "無法翻譯：請檢查隱私 AI、模型設定、傳送授權和來源頁面。PDF 可使用本機翻譯。");
+   add("readingFull", "Storage is full or fields are invalid. Check quote and text limits.", "资料库已满或内容格式不符，请检查引文和长度限制。", "資料庫已滿或內容格式不符，請檢查引文和長度限制。");
++  add("readingTabLimit",
++      "Showing the 100 most recently used eligible tabs in tab order. To include another tab, open it and refresh this list.",
++      "仅显示最近使用的 100 个可用标签，按原顺序排列。如需选择其他标签，请先切换到该标签，再刷新列表。",
++      "僅顯示最近使用的 100 個可用分頁，依原順序排列。如需選取其他分頁，請先切換至該分頁，再重新整理清單。");
+   add("readingSelection", "Select 1–16 tabs to save, exactly 2 to split, or 1 to read.", "暂存需选择 1–16 个标签，分屏需 2 个，读取需 1 个。", "暫存需選取 1–16 個分頁，分割需 2 個，讀取需 1 個。");
+   add("readingStorage", "Encrypted storage unavailable or unreadable. Existing data was not overwritten.", "加密存储不可用或无法读取，原有资料未被覆盖。", "加密儲存無法使用或讀取，原有資料未被覆寫。");
+   add("title", "GCSA Aegis AI Assistant", "GCSA Aegis AI 助手",
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index d8eb1acf941be6c46b4f93d7131f653b09355ad6..28c7f7c4d2c30173d77a6ae2b2a3a0a59756cec5 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -3,7 +3,9 @@
+ 
+ #include <algorithm>
+ #include <set>
++#include <tuple>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/base64.h"
+ #include "base/functional/bind.h"
+@@ -14,6 +16,7 @@
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
+ #include "base/uuid.h"
+ #include "chrome/browser/aegis/aegis_profile_support.h"
+ #include "chrome/browser/aegis/aegis_service.h"
+@@ -43,6 +46,7 @@
+ namespace {
+ constexpr size_t kMaxStore = 2 * 1024 * 1024;
+ constexpr size_t kMaxText = 32768;
++constexpr size_t kMaxReadingTabs = 100;
+ 
+ // 网页中的节点及原始空白只保存在当前文档的隔离环境里。模型与本机都只能返回文本。
+ constexpr char kPageText[] = R"js((id => {
+@@ -428,14 +432,41 @@ void AegisReadingWorkspace::Dispatch(
+   }
+   if (op == "list") {
+     listed_tabs_.clear();
+-    base::ListValue values;
+-    for (auto* tab : tabs->GetAllTabs()) {
+-      if (values.size() >= 100 || tab->GetProfile() != profile_ ||
+-          !AllowedUrl(tab->GetURL())) continue;
++    const auto all_tabs = tabs->GetAllTabs();
++    const auto* active = tabs->GetActiveTab();
++    struct Candidate {
++      bool active;
++      base::Time last_active;
++      size_t index;
++    };
++    std::vector<Candidate> eligible;
++    for (size_t i = 0; i < all_tabs.size(); ++i) {
++      auto* tab = all_tabs[i];
++      if (tab->GetProfile() != profile_ || !AllowedUrl(tab->GetURL())) continue;
+       if (page_translation_ &&
+           (!tab->GetContents() ||
+            source_document_.AsRenderFrameHostIfValid() !=
+                tab->GetContents()->GetPrimaryMainFrame())) continue;
++      eligible.push_back({tab == active,
++                          all_tabs.size() > kMaxReadingTabs
++                              ? tab->GetLastActiveTime()
++                              : base::Time(),
++                          i});
++    }
++    const bool limited = eligible.size() > kMaxReadingTabs;
++    if (limited) {
++      // 保留当前页和最近使用的页面。时间相同时优先右侧新标签，再恢复原顺序。
++      std::partial_sort(eligible.begin(), eligible.begin() + kMaxReadingTabs,
++                        eligible.end(), [](const Candidate& a, const Candidate& b) {
++                          return std::tie(a.active, a.last_active, a.index) >
++                                 std::tie(b.active, b.last_active, b.index);
++                        });
++      eligible.resize(kMaxReadingTabs);
++      std::ranges::sort(eligible, {}, &Candidate::index);
++    }
++    base::ListValue values;
++    for (const auto& entry : eligible) {
++      auto* tab = all_tabs[entry.index];
+       const int id = tab->GetHandle().raw_value();
+       listed_tabs_.emplace(id, tab->GetURL());
+       values.Append(base::DictValue().Set("id", id)
+@@ -445,6 +476,7 @@ void AegisReadingWorkspace::Dispatch(
+     }
+     auto state = State();
+     state.Set("tabs", std::move(values));
++    state.Set("tabsLimited", limited);
+     if (pending_local_pdf_) {
+       pending_local_pdf_ = false;
+       state.Set("draft", draft_.Clone());
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index dbda442c1a6901c7fc9a7de61997fd4aad7aa956..42d1b9dce4f43482e668d63bb2973195a9c752a4 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.489";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (489)";
++inline constexpr char kProductVersion[] = "12.0.0.490";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (490)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

@@ -1,0 +1,128 @@
+From 10b7bab1cb1f85b70218bab92fffc49015c3cd51 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 23:09:48 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20BT=20=E5=BC=BA=E5=88=B6=E4=BD=BF?=
+ =?UTF-8?q?=E7=94=A8=E4=BB=BB=E5=8A=A1=E6=B2=99=E7=AE=B1=E5=B9=B6=E6=A0=B8?=
+ =?UTF-8?q?=E9=AA=8C=E5=AD=90=E8=BF=9B=E7=A8=8B=E4=BB=A4=E7=89=8C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  1 -
+ chrome/browser/aegis/aegis_torrent_client.cc  |  4 +--
+ .../aegis/aegis_torrent_win_browsertest.cc    | 28 +++++++++++++++++++
+ .../service_host/service_process_host_impl.cc |  8 ++++++
+ 4 files changed, 37 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 02a913ba7d2aa167c61112682de15296daa705f1..e51b94dd440d07fd996b3e08b73f75b407f8d347 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -358,7 +358,6 @@ source_set("aegis") {
+     ]
+     deps += [
+       "//chrome/browser/aegis/access:access_private_files_win",
+-      "//chrome/browser/net",
+       "//components/constrained_window",
+       "//sandbox/policy",
+       "//ui/base",
+diff --git a/chrome/browser/aegis/aegis_torrent_client.cc b/chrome/browser/aegis/aegis_torrent_client.cc
+index 22873130cdcf69eb7480be11d529c9d6cfd08466..88f0678762f8ca602b0e4bf171995e34d645018b 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.cc
++++ b/chrome/browser/aegis/aegis_torrent_client.cc
+@@ -13,7 +13,6 @@
+ #include "base/task/thread_pool.h"
+ #include "base/unguessable_token.h"
+ #include "chrome/browser/aegis/aegis_torrent_destination_win.h"
+-#include "chrome/browser/net/system_network_context_manager.h"
+ #include "content/public/common/content_switches.h"
+ #include "sandbox/policy/features.h"
+ #include "sandbox/policy/switches.h"
+@@ -139,8 +138,7 @@ bool AegisTorrentClient::IsSupported() {
+   const auto* command = base::CommandLine::ForCurrentProcess();
+   return !command->HasSwitch(sandbox::policy::switches::kNoSandbox) &&
+          !command->HasSwitch(switches::kSingleProcess) &&
+-         sandbox::policy::features::IsNetworkSandboxSupported() &&
+-         SystemNetworkContextManager::IsNetworkSandboxEnabled();
++         sandbox::policy::features::IsNetworkSandboxSupported();
+ #else
+   return true;
+ #endif
+diff --git a/chrome/browser/aegis/aegis_torrent_win_browsertest.cc b/chrome/browser/aegis/aegis_torrent_win_browsertest.cc
+index fb26ec75e1720c89a154f0d8ffb55ce3ed95b643..eb30119aab0bf8128eb7547a4f2f5750498c3eb1 100644
+--- a/chrome/browser/aegis/aegis_torrent_win_browsertest.cc
++++ b/chrome/browser/aegis/aegis_torrent_win_browsertest.cc
+@@ -5,11 +5,35 @@
+ #include "base/files/scoped_temp_dir.h"
+ #include "base/test/test_future.h"
+ #include "base/threading/thread_restrictions.h"
++#include "base/win/access_token.h"
+ #include "chrome/test/base/in_process_browser_test.h"
++#include "content/public/browser/service_process_host.h"
++#include "content/public/browser/service_process_info.h"
+ #include "content/public/test/browser_test.h"
+ 
+ namespace aegis {
+ 
++namespace {
++
++void ExpectSandboxedProcesses(size_t minimum) {
++  size_t count = 0;
++  for (const auto& service :
++       content::ServiceProcessHost::GetRunningProcessInfo()) {
++    if (!service.IsService<mojom::AegisTorrentService>() ||
++        !service.GetProcess().IsRunning()) {
++      continue;
++    }
++    const auto token =
++        base::win::AccessToken::FromProcess(service.GetProcess().Handle());
++    ASSERT_TRUE(token);
++    EXPECT_TRUE(token->IsAppContainer());
++    ++count;
++  }
++  EXPECT_GE(count, minimum);
++}
++
++}  // namespace
++
+ class AegisTorrentWinBrowserTest : public InProcessBrowserTest {};
+ 
+ // 不使用公网、外部 Tracker 或绕过沙箱的测试开关。
+@@ -31,6 +55,8 @@ IN_PROC_BROWSER_TEST_F(AegisTorrentWinBrowserTest, SandboxedDownloads) {
+   client->ValidateMagnet(magnet, preview.GetCallback());
+   ASSERT_TRUE(preview.Take()->ok);
+ 
++  ExpectSandboxedProcesses(1);
++
+   for (bool use_magnet : {false, true}) {
+     auto options = mojom::TorrentOptions::New();
+     options->enable_dht = false;
+@@ -45,6 +71,8 @@ IN_PROC_BROWSER_TEST_F(AegisTorrentWinBrowserTest, SandboxedDownloads) {
+     auto [success, error, id] = result.Take();
+     ASSERT_TRUE(success) << error;
+     ASSERT_FALSE(id.empty());
++    // 保持预览进程及独立的任务进程，并从浏览器侧核对实际令牌。
++    ExpectSandboxedProcesses(2);
+     EXPECT_EQ(client->CurrentTaskId("regular"), id);
+     base::test::TestFuture<mojom::TorrentStatusPtr> status;
+     client->GetStatus("regular", id, status.GetCallback());
+diff --git a/content/browser/service_host/service_process_host_impl.cc b/content/browser/service_host/service_process_host_impl.cc
+index de03ca6ba7c35f73669b5e605721b7d743798a25..e0fa399328f09a1c8be007d1c7fe457cb64b3dce 100644
+--- a/content/browser/service_host/service_process_host_impl.cc
++++ b/content/browser/service_host/service_process_host_impl.cc
+@@ -47,6 +47,14 @@ bool ShouldEnableSandbox(sandbox::mojom::Sandbox sandbox) {
+ void LaunchServiceProcess(mojo::GenericPendingReceiver receiver,
+                           ServiceProcessHost::Options service_options,
+                           sandbox::mojom::Sandbox sandbox) {
++#if BUILDFLAG(IS_WIN)
++  // 普通网络服务允许回退到无沙箱模式，BT 进程始终要求独立的网络沙箱。
++  if (receiver.interface_name().value() == "aegis.mojom.AegisTorrentService") {
++    if (sandbox != sandbox::mojom::Sandbox::kNetwork) {
++      return;
++    }
++  } else
++#endif
+   if (!ShouldEnableSandbox(sandbox)) {
+     sandbox = sandbox::mojom::Sandbox::kNoSandbox;
+   }

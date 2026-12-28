@@ -8,6 +8,7 @@ import type {SettingsDownloadsPageElement} from './downloads_page.js';
 
 export function getHtml(this: SettingsDownloadsPageElement) {
   return html`<!--_html_template_start_-->
+<link rel="stylesheet" href="aegis/settings_shared.css">
 <settings-section ?hidden="${this.aegisOnly}" page-title="$i18n{downloadsPageTitle}"
     class="cr-centered-card-container">
   <div class="cr-row first">
@@ -29,13 +30,10 @@ export function getHtml(this: SettingsDownloadsPageElement) {
         label="$i18n{changeDownloadLocation}"
         aria-labelledby="locationLabel defaultDownloadPath"
         @click="${this.onChangeDownloadsPathClick_}"
-        pref-key="download.default_directory"
-        end-justified>
+        pref-key="download.default_directory" end-justified>
     </controlled-button>
   </div>
-  <settings-toggle-button
-      class="hr"
-      pref-key="download.prompt_for_download"
+  <settings-toggle-button class="hr" pref-key="download.prompt_for_download"
       label="$i18n{promptForDownload}">
   </settings-toggle-button>
   ${this.autoOpenDownloads_ ? html`
@@ -49,16 +47,20 @@ export function getHtml(this: SettingsDownloadsPageElement) {
     </div>
   ` : ''}
   ${this.downloadBubblePartialViewControlledByPref_ ? html`
-    <settings-toggle-button id="showDownloadsToggle"
-        class="hr"
+    <settings-toggle-button id="showDownloadsToggle" class="hr"
         pref-key="download_bubble.partial_view_enabled"
         label="$i18n{showDownloadsWhenFinished}">
     </settings-toggle-button>
   ` : ''}
+  <cr-link-row id="downloadEnhancements" class="hr" using-slotted-label
+      sub-label="$i18n{aegisDownloadsDescription}"
+      role-description="$i18n{subpageArrowRoleDescription}"
+      @click="${this.onDownloadEnhancementsClick_}">
+    <a slot="label" href="/aegisDownloads" tabindex="-1">$i18n{aegisDownloadsTitle}</a>
+  </cr-link-row>
 </settings-section>
-  <div class="cr-row" ?hidden="${this.aegisOnly}"><a href="/aegisDownloads">${this.aegisStrings_.link}</a></div>
   <p role="status" aria-live="polite" ?hidden="${!this.aegisOnly}">${this.aegisSaveStatus_}</p>
-  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
+  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_ || !this.aegisSaveStatus_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
   <settings-section page-title="${this.aegisStrings_.title}"
       class="cr-centered-card-container" ?hidden="${!this.aegisOnly || !this.aegisSettingsReady_}">
     <div class="cr-row first">

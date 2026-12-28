@@ -1,0 +1,118 @@
+From f316e2295a51343e35e17be602eee663be59620b Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 19:34:51 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=99=90=E5=AE=9A=E8=AE=BE=E7=BD=AE=E9=A1=B5?=
+ =?UTF-8?q?=E8=BE=85=E5=8A=A9=E5=87=BD=E6=95=B0=E5=B9=B6=E8=A1=A5=E9=BD=90?=
+ =?UTF-8?q?=E5=B7=A5=E4=BD=9C=E5=8C=BA=E4=BC=9A=E8=AF=9D=E6=B5=8B=E8=AF=95?=
+ =?UTF-8?q?=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA=20455?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/actor/ui/actor_overlay_handler_unittest.cc | 10 ++++++++++
+ .../actor/ui/test_support/fake_actor_overlay_page.cc   |  4 ++++
+ .../actor/ui/test_support/fake_actor_overlay_page.h    |  5 +++++
+ chrome/browser/ui/webui/help/aegis_github_update.h     |  4 ++--
+ chrome/browser/ui/webui/settings/settings_ui.cc        |  2 ++
+ 5 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/actor/ui/actor_overlay_handler_unittest.cc b/chrome/browser/actor/ui/actor_overlay_handler_unittest.cc
+index 9d166ab3c83266064128ea4e7014b80a5572da00..5a26748df7014c8ec28f42a601b123ed83876e03 100644
+--- a/chrome/browser/actor/ui/actor_overlay_handler_unittest.cc
++++ b/chrome/browser/actor/ui/actor_overlay_handler_unittest.cc
+@@ -100,6 +100,16 @@ TEST_F(ActorOverlayHandlerTest, GetCurrentBorderGlowVisibility) {
+   EXPECT_FALSE(future.Take());
+ }
+ 
++TEST_F(ActorOverlayHandlerTest, SetAndClearWorkspaceControlEpoch) {
++  handler_->SetWorkspaceControlEpoch("epoch-1");
++  fake_page_.FlushForTesting();
++  EXPECT_EQ(fake_page_.workspace_control_epoch(), "epoch-1");
++
++  handler_->SetWorkspaceControlEpoch("");
++  fake_page_.FlushForTesting();
++  EXPECT_TRUE(fake_page_.workspace_control_epoch().empty());
++}
++
+ TEST_F(ActorOverlayHandlerTest, SetScrimBackground) {
+   handler_->SetOverlayBackground(true);
+   fake_page_.FlushForTesting();
+diff --git a/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.cc b/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.cc
+index c8c56d23e2999a663f5c222432b67ef434c5b44f..454df21da995a2fe23e411992070f9ccbe0bced1 100644
+--- a/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.cc
++++ b/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.cc
+@@ -60,4 +60,8 @@ void FakeActorOverlayPage::SetCursorChip(const std::string& text) {
+   cursor_chip_text_ = text;
+   cursor_chip_call_count_++;
+ }
++
++void FakeActorOverlayPage::SetWorkspaceControlEpoch(const std::string& epoch) {
++  workspace_control_epoch_ = epoch;
++}
+ }  // namespace actor::ui
+diff --git a/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.h b/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.h
+index b33688a4825a1e117884c9564c2a0c4a6d67787d..c042953b7974580e6e6c10a7da9e40da8bafe3d6 100644
+--- a/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.h
++++ b/chrome/browser/actor/ui/test_support/fake_actor_overlay_page.h
+@@ -38,6 +38,7 @@ class FakeActorOverlayPage : public mojom::ActorOverlayPage {
+   void SetTheme(mojom::ThemePtr theme) override;
+   void TriggerClickAnimation(TriggerClickAnimationCallback callback) override;
+   void SetCursorChip(const std::string& text) override;
++  void SetWorkspaceControlEpoch(const std::string& epoch) override;
+ 
+   // Test accessors
+   bool is_scrim_background_visible() const {
+@@ -56,6 +57,9 @@ class FakeActorOverlayPage : public mojom::ActorOverlayPage {
+   }
+   const std::string& cursor_chip_text() const { return cursor_chip_text_; }
+   int cursor_chip_call_count() const { return cursor_chip_call_count_; }
++  const std::string& workspace_control_epoch() const {
++    return workspace_control_epoch_;
++  }
+ 
+  private:
+   mojo::Receiver<mojom::ActorOverlayPage> receiver_{this};
+@@ -69,6 +73,7 @@ class FakeActorOverlayPage : public mojom::ActorOverlayPage {
+   int trigger_click_animation_call_count_ = 0;
+   std::string cursor_chip_text_;
+   int cursor_chip_call_count_ = 0;
++  std::string workspace_control_epoch_;
+ };
+ 
+ }  // namespace actor::ui
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 3adc45ccdd9293642ddf1845600dd831c6b2dbb8..6a9486c65e743118cd2d02ace15561ecac723f51 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.454";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (454)";
++inline constexpr char kProductVersion[] = "12.0.0.455";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (455)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 6808bf4e8d3e9ff224681fafda8b2a47578184a4..fe203874181df819696f02f5d41eae01b5644caa 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -238,6 +238,7 @@
+ 
+ namespace settings {
+ 
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
+ namespace {
+ 
+ std::string_view GetAiSettingsSection(
+@@ -252,6 +253,7 @@ std::string_view GetAiSettingsSection(
+ }
+ 
+ }  // namespace
++#endif
+ 
+ using optimization_guide::UserVisibleFeatureKey;
+ 

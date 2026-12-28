@@ -1,0 +1,953 @@
+From d38b1d6108d6b2632e524ca2a174770e8c4f6de8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:42:41 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A0=B8=E5=AF=B9=E5=B9=B4=E9=BE=84=E7=A5=A8?=
+ =?UTF-8?q?=E4=BB=B7=EF=BC=8C=E7=BB=9F=E4=B8=80=E6=9D=A5=E6=BA=90=E9=80=89?=
+ =?UTF-8?q?=E6=8B=A9=E3=80=81=E9=98=85=E8=AF=BB=E5=BA=93=E5=92=8C=E8=AF=91?=
+ =?UTF-8?q?=E6=96=87=E5=AF=B9=E7=85=A7=EF=BC=8C=E6=9E=84=E5=BB=BA=20547?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../agent/aegis_agent_service_unittest.cc     |   1 +
+ chrome/browser/aegis/reading_translation.h    |  21 ++-
+ chrome/browser/resources/aegis/aegis.html     |   2 +-
+ chrome/browser/resources/aegis/aegis.ts       |   4 +-
+ .../resources/aegis/mobile_settings.ts        |   2 +-
+ .../browser/resources/aegis_agent/agent.css   |  29 ++++
+ .../browser/resources/aegis_agent/agent.html  |  10 ++
+ chrome/browser/resources/aegis_agent/agent.ts | 130 ++++++++++++++++--
+ .../resources/aegis_agent/mobile_settings.ts  |   4 +-
+ .../aegis_agent/reading_workspace.ts          |  93 ++++++++++---
+ chrome/browser/ui/toolbar/app_menu_model.cc   |  45 +++++-
+ .../aegis_agent/aegis_agent_side_panel.cc     |   3 +
+ .../ui/webui/aegis_agent/aegis_agent.mojom    |   1 +
+ .../aegis_agent/aegis_agent_page_handler.cc   |   9 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc |  63 ++++++++-
+ .../ui/webui/aegis_agent/reading_workspace.h  |   3 +-
+ .../ui/webui/help/aegis_github_update.h       |   6 +-
+ 17 files changed, 372 insertions(+), 54 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+index 0c0c176802790d983e31f2321b39d518d84adb6b..98c9d112ec52028d9e10a262fb8a033ff333a55d 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+@@ -3503,6 +3503,7 @@ TEST_F(AegisAgentServiceTest, ManualTakeoverRejectsUnsolicitedFinalPolicyReceipt
+ class MonitorSnapshotPage : public aegis_agent::mojom::Page {
+  public:
+   void OnPageTranslation(bool) override {}
++  void OnAskCurrentPage(int32_t) override {}
+   void OnSnapshotChanged(aegis_agent::mojom::TaskSnapshotPtr snapshot) override {
+     snapshots.push_back(std::move(snapshot));
+   }
+diff --git a/chrome/browser/aegis/reading_translation.h b/chrome/browser/aegis/reading_translation.h
+index cb61307ab8db832885bd61de6e81100ae4a966e3..33745d9f42bf00d052af395cec21d3079cc2b366 100644
+--- a/chrome/browser/aegis/reading_translation.h
++++ b/chrome/browser/aegis/reading_translation.h
+@@ -11,6 +11,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+ #if BUILDFLAG(IS_WIN)
++#include "chrome/browser/aegis/question_panel.h"
+ #include "chrome/browser/ui/side_panel/side_panel_registry.h"
+ #endif
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+@@ -23,6 +24,7 @@
+ namespace aegis {
+ 
+ inline constexpr int kTranslateInReading = 40315;
++inline constexpr int kReadCurrentPage = 40317;
+ inline constexpr char kPageTranslationPref[] = "aegis.page_translation_method";
+ 
+ inline bool CanTranslateInReading(content::WebContents* contents) {
+@@ -36,11 +38,15 @@ inline bool CanTranslateInReading(content::WebContents* contents) {
+ }
+ 
+ // 菜单只授权当前文档一次。侧栏已经打开时立即通知，冷启动时由 ShowUI 消费。
++enum class PageAction { kAsk, kTranslate, kRead };
++
+ struct ReadingTranslationRequest final : base::SupportsUserData::Data {
+-  explicit ReadingTranslationRequest(content::WebContents* contents)
+-      : document(contents->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
++  explicit ReadingTranslationRequest(content::WebContents* contents, PageAction action)
++      : action(action),
++        document(contents->GetPrimaryMainFrame()->GetWeakDocumentPtr()),
+         url(contents->GetLastCommittedURL()),
+         expires(base::TimeTicks::Now() + base::Seconds(30)) {}
++  const PageAction action;
+   content::WeakDocumentPtr document;
+   GURL url;
+   base::TimeTicks expires;
+@@ -52,7 +58,7 @@ inline auto& PageTranslationRequests() {
+   return *requests;
+ }
+ 
+-inline void TranslateInReading(content::WebContents* contents) {
++inline void OpenPageAction(content::WebContents* contents, PageAction action) {
+   if (!CanTranslateInReading(contents)) return;
+   auto* tab = tabs::TabInterface::MaybeGetFromContents(contents);
+   if (!tab || !tab->IsActivated()) return;
+@@ -61,7 +67,8 @@ inline void TranslateInReading(content::WebContents* contents) {
+   // 已译页面先提供还原。未翻译时再由侧栏选中默认方式。
+   if (auto* panel = SidePanelUI::From(browser)) {
+ #if BUILDFLAG(IS_WIN)
+-    constexpr auto entry = SidePanelEntryId::kAegisReading;
++    const auto entry = action == PageAction::kAsk ? AssistantEntry()
++                                                 : SidePanelEntryId::kAegisReading;
+     auto* registry = SidePanelRegistry::From(browser);
+     if (!registry || !registry->GetEntryForKey(SidePanelEntryKey(entry))) {
+       return;
+@@ -70,11 +77,15 @@ inline void TranslateInReading(content::WebContents* contents) {
+     constexpr auto entry = SidePanelEntryId::kAegisAgent;
+ #endif
+     contents->SetUserData(&PageTranslationRequests(),
+-                          std::make_unique<ReadingTranslationRequest>(contents));
++                          std::make_unique<ReadingTranslationRequest>(contents, action));
+     panel->Show(entry);
+     PageTranslationRequests().Notify(browser);
+   }
+ }
+ 
++inline void TranslateInReading(content::WebContents* contents) {
++  OpenPageAction(contents, PageAction::kTranslate);
++}
++
+ }  // namespace aegis
+ #endif  // CHROME_BROWSER_AEGIS_READING_TRANSLATION_H_
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index ddbfb5b2454e583f664980bd50326dfc4af24d73..1965972897a52f3017e5489c02e7748d5e4afcb9 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -19,7 +19,7 @@
+           </span>
+         </nav>
+       </header>
+-      <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读工作区"></iframe></section>
++      <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读库"></iframe></section>
+       <pre class="result" id="settings-result" role="status" hidden></pre>
+       <header class="page-header">
+         <img class="brand-mark" src="product_logo.svg" alt="">
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index e157eb4c2b594c11e8b08272962e61eb2a468af6..c5512d669689edb7d712a757a6353dc1fc02e015 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1863,8 +1863,8 @@ document.addEventListener('DOMContentLoaded', () => {
+   if (workspace && ['protection', 'downloads', 'summary', 'reading'].includes(workspace)) {
+     document.body.dataset['workspace'] = workspace;
+     const zh = document.documentElement.lang.startsWith('zh');
+-    const names: Record<string, string> = localeCode() === 'zh-TW' ? {protection: '防護詳情', downloads: '下載中心', summary: '網頁摘要', reading: '閱讀工作區'} : zh ? {protection: '防护详情', downloads: '下载中心', summary: '网页摘要', reading: '阅读工作区'} :
+-        {protection: 'Protection details', downloads: 'Downloads', summary: 'Page summary', reading: 'Reading workspace'};
++    const names: Record<string, string> = localeCode() === 'zh-TW' ? {protection: '防護詳情', downloads: '下載中心', summary: '網頁摘要', reading: '閱讀庫'} : zh ? {protection: '防护详情', downloads: '下载中心', summary: '网页摘要', reading: '阅读库'} :
++        {protection: 'Protection details', downloads: 'Downloads', summary: 'Page summary', reading: 'Reading library'};
+     const title = names[workspace];
+     if (!title) throw Error('缺少工作区标题：' + workspace);
+     getRequiredElement('workspace-title').textContent = title;
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index d04cec73432aef79521127db283083cc8e19ff22..056537e6c2a383d4d40307e9517c4427037c0fa3 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -73,7 +73,7 @@ export function initializeMobileSettings(
+       card.append(description);
+       const actions: Array<[string, string]> = group.id === 'reading' ? [
+         ['reading', text('本机翻译设置', 'Local translation settings', '本機翻譯設定')],
+-        ['workspace', text('打开阅读工作区', 'Open reading workspace', '開啟閱讀工作區')],
++        ['workspace', text('打开阅读库', 'Open reading library', '開啟閱讀庫')],
+       ] : group.id === 'experiments' ? [
+         ['experiments', text('管理实验模型', 'Manage experimental models', '管理實驗模型')],
+       ] : [];
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index e39ba123994c4ded0e2b2db647578d1db39eb483..a7daa96ffbe8421412f071a46548e463be61f1fa 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1487,6 +1487,33 @@ body.asking .hero h1 {
+   color: var(--muted);
+ }
+ 
++#question-raw,
++#question-reference {
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++  max-height: 30dvh;
++  overflow: auto;
++  line-height: 1.6;
++  user-select: text;
++}
++
++#question-choices:not([hidden]) {
++  display: grid;
++  gap: 6px;
++  max-height: 35dvh;
++  overflow-y: auto;
++}
++
++#question-choices button {
++  text-align: start;
++  white-space: normal;
++  overflow-wrap: anywhere;
++}
++
++#question-heading:focus {
++  outline-offset: 3px;
++}
++
+ #question-excerpt {
+   white-space: pre-wrap;
+   margin-top: 10px;
+@@ -1494,6 +1521,8 @@ body.asking .hero h1 {
+   line-height: 1.6;
+ }
+ 
++#question-history summary,
++#question-original summary,
+ #question-citation {
+   cursor: pointer;
+   color: var(--primary);
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index fc56911b4194373bcea54f6a61a7ef1b32b16e8c..2e9eb5afd4c113b6e717afc189972bfbe6048b62 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -31,6 +31,11 @@
+           </div>
+           <p id="question-source" role="status"></p>
+           <button id="question-choose" type="button" hidden></button>
++          <div id="question-choices" hidden></div>
++          <details id="question-history" hidden>
++            <summary id="question-previous"></summary>
++            <div id="question-reference" tabindex="0" dir="auto"></div>
++          </details>
+           <label id="question-label" for="question-input"></label>
+           <textarea id="question-input" rows="4" maxlength="4096"></textarea>
+           <div id="question-suggestions"></div>
+@@ -41,6 +46,10 @@
+           <p id="question-asked" dir="auto" hidden></p>
+           <div id="question-body" tabindex="0" dir="auto"></div>
+           <button id="question-expand" type="button" hidden></button>
++          <details id="question-original" hidden>
++            <summary id="question-disclosure"></summary>
++            <div id="question-raw" tabindex="0" dir="auto"></div>
++          </details>
+           <details id="question-evidence" hidden>
+             <summary id="question-citation"></summary>
+             <div id="question-excerpt" tabindex="0" dir="auto"></div>
+@@ -89,6 +98,7 @@
+         <div id="reading-tabs" class="research-sources"></div>
+         <details id="reading-manage" open>
+           <summary id="reading-tools"></summary>
++          <button id="reading-new-tab" type="button"></button>
+           <p class="help">$i18n{readingHelp}</p>
+           <p class="help">$i18n{readingSelection}</p>
+         <label for="reading-group">$i18n{readingGroup}</label>
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 93a5ea9540944d13444d6d745ca305bbe0fe4686..85fc66bdc2499114b1084bcdfacccc18caf6f4ba 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -238,7 +238,16 @@ function initializeQuestions(separate = false) {
+   const source = element('question-source'), notice = element('question-notice');
+   const paper = element('question-paper'), heading = element('question-heading');
+   const body = element('question-body'), recipient = element('question-recipient');
++  const choices = element('question-choices');
++  const history = element<HTMLDetailsElement>('question-history');
++  const reference = element('question-reference');
++  const original = element<HTMLDetailsElement>('question-original');
++  const raw = element('question-raw');
++  let selected: number|null = null;
+   const t = packText;
++  element('question-previous').textContent = t('上一条回答 · 仅供对照，不会发送',
++      'Previous answer · for reference only, never sent', '上一條回答 · 僅供對照，不會傳送');
++  element('question-disclosure').textContent = t('查看模型原答', 'View model response', '查看模型原答');
+   let generation = 0, stamp = '', sourceId = '', previewId = '', invocation = '';
+   let previousTask = '', taskMode = Boolean(launchGoal), configure = false;
+   let stage: 'draft'|'source'|'reading'|'review'|'sending'|'answer' = 'draft';
+@@ -284,6 +293,8 @@ function initializeQuestions(separate = false) {
+     if (!sourceId) source.textContent = stage === 'source' ?
+         t('正在核对网页…', 'Checking page…', '正在核對網頁…') : '';
+     source.hidden = !source.textContent;
++    history.hidden = !draft || !reference.textContent;
++    original.hidden = stage !== 'answer' || !raw.textContent;
+     fresh.hidden = stage !== 'answer' || !sourceId;
+     asked.hidden = stage !== 'answer';
+     evidence.hidden = asked.hidden || !excerpt.textContent;
+@@ -292,7 +303,8 @@ function initializeQuestions(separate = false) {
+     if (draft) {
+       recipient.textContent = !ready ?
+           t('可先起草，不会自动发送。', 'Draft now. Nothing sends automatically.', '可先起草，不會自動傳送。') :
+-          t('模型 · ', 'Model · ', '模型 · ') + modelName;
++          (sourceId ? t('本次问题＋所选网页 · ', 'Question + selected page · ', '本次問題＋所選網頁 · ') :
++                      t('仅本次问题 · ', 'Question only · ', '僅本次問題 · ')) + modelName;
+     }
+     action.disabled = waiting || (draft && ready && !input.value.trim());
+     action.textContent = stage === 'review' ? t('确认发送', 'Confirm and send', '確認傳送') :
+@@ -314,7 +326,11 @@ function initializeQuestions(separate = false) {
+     sourceId = previewId = '';
+     stage = 'draft';
+     body.textContent = excerpt.textContent = asked.textContent = '';
+-    evidence.open = false;
++    selected = null;
++    choices.replaceChildren();
++    choices.hidden = true;
++    reference.textContent = raw.textContent = '';
++    history.open = original.open = evidence.open = false;
+     choose.hidden = expand.hidden = true;
+     body.classList.remove('expanded');
+     notice.textContent = reason;
+@@ -323,6 +339,7 @@ function initializeQuestions(separate = false) {
+ 
+   async function request(op: 'source'|'preview'|'send') {
+     const ticket = ++generation;
++    choices.hidden = choose.hidden = true;
+     stage = op === 'source' ? 'source' : op === 'preview' ? 'reading' : 'sending';
+     notice.textContent = '';
+     paint();
+@@ -363,7 +380,9 @@ function initializeQuestions(separate = false) {
+         recipient.textContent = sourceId ? source.textContent : plain.textContent;
+         expand.hidden = true;
+         body.classList.remove('expanded');
+-        body.textContent = data.answer;
++        const warning = checkAdmission(asked.textContent || '', excerpt.textContent || '', data.answer);
++        raw.textContent = warning ? data.answer : '';
++        body.textContent = warning || data.answer;
+       }
+       paint();
+       if (op !== 'source') {
+@@ -388,8 +407,42 @@ function initializeQuestions(separate = false) {
+     }
+   }
+ 
+-  choose.onclick = () => {
+-    void proxy.handler.readingCommand('question:' + JSON.stringify({op: 'choose'}));
++  choose.onclick = async () => {
++    const ticket = ++generation;
++    const command = (op: string, tab?: number) =>
++        proxy.handler.readingCommand('question:' + JSON.stringify({op, tab}));
++    try {
++      const reply = await command('choose');
++      if (ticket !== generation) return;
++      if (reply.error) throw Error(reply.error);
++      const {tabs} = JSON.parse(reply.result) as {tabs: Array<{id: number, title: string, host: string}>};
++      choices.replaceChildren();
++      for (const tab of tabs) {
++        const item = document.createElement('button');
++        item.textContent = tab.title ? tab.title + ' · ' + tab.host : tab.host;
++        item.onclick = async () => {
++          if (ticket !== generation || selected !== null) return;
++          selected = tab.id;
++          choices.hidden = true;
++          try {
++            const result = await command('select', tab.id);
++            if (result.error) throw Error(result.error);
++          } catch {
++            if (ticket === generation) { reset(changed); choose.hidden = false; }
++          }
++        };
++        choices.append(item);
++      }
++      const search = document.createElement('button');
++      search.textContent = t('搜索所有标签页', 'Search all tabs', '搜尋所有分頁');
++      search.onclick = () => { choices.hidden = true; void command('search'); };
++      choices.append(search);
++      choices.hidden = choose.hidden = false;
++      notice.textContent = tabs.length ? '' :
++          t('此窗口没有可用网页。', 'No available pages in this window.', '此視窗沒有可用網頁。');
++    } catch {
++      if (ticket === generation) reset(changed);
++    }
+   };
+   expand.onclick = () => {
+     expand.hidden = true;
+@@ -397,9 +450,13 @@ function initializeQuestions(separate = false) {
+     body.focus();
+   };
+   function nextQuestion(keepPage: boolean) {
++    const previous = body.textContent;
+     input.value = '';
+     reset();
+-    if (keepPage) void request('source');
++    if (keepPage) {
++      reference.textContent = previous;
++      void request('source');
++    }
+     input.focus();
+   }
+   fresh.onclick = () => { nextQuestion(false); };
+@@ -435,10 +492,11 @@ function initializeQuestions(separate = false) {
+     }
+   }
+   reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
+-  reading.onclick = () => {
++  reading.onclick = event => {
+     reset();
+     void proxy.handler.readingCommand(JSON.stringify({
+-      op: 'open_tool', tool: 'reading', closeEmpty: !input.value && !snapshot?.taskId,
++      op: 'open_tool', tool: 'reading', ...(event.ctrlKey || event.metaKey ? {newTab: true} : {}),
++      closeEmpty: !input.value && !snapshot?.taskId,
+     }));
+   };
+   advanced.onclick = () => {
+@@ -452,8 +510,19 @@ function initializeQuestions(separate = false) {
+     (taskMode ? element('goal') : input).focus();
+   };
+   return {
++    askPage(tabId: number) {
++      if (snapshot?.activeTabId !== tabId) return;
++      activeView = 'task';
++      taskMode = false;
++      renderView();
++      // 直接入口只选来源，不能覆盖现有回答、确认页或进行中的请求。
++      if (stage === 'draft') {
++        if (snapshot.agentEnabled) { reset(); void request('source'); }
++        input.focus();
++      }
++    },
+     suspend() {
+-      if (stage !== 'draft' || sourceId) reset(stage === 'sending' ? stopped : '');
++      if (stage !== 'draft' || sourceId || selected !== null || !choices.hidden) reset(stage === 'sending' ? stopped : '');
+     },
+     render() {
+       const task = activeView === 'task';
+@@ -463,8 +532,12 @@ function initializeQuestions(separate = false) {
+         const next = JSON.stringify([snapshot.activeTabId, snapshot.activeOrigin,
+           snapshot.modelConnectionRevision, snapshot.agentEnabled, snapshot.modelConfigured]);
+         if (stamp && stamp !== next) {
++          // 仅主动选择的标签可以带回来源。预览前不读取正文。
++          const attach = selected !== null && selected === snapshot.activeTabId && task &&
++              !taskMode && snapshot.agentEnabled && stage === 'draft';
+           configure = false;
+           reset(stage === 'sending' ? stopped : sourceId || previewId ? changed : '');
++          if (attach) void request('source');
+         }
+         stamp = next;
+         // 网页主动唤起时只预选来源并展示草稿，正文仍需用户主动预览。
+@@ -497,6 +570,43 @@ function initializeQuestions(separate = false) {
+   };
+ }
+ 
++// 只核对网页明确给出的成人价和免票年龄。缺乏依据时保留可展开的完整模型原答。
++function checkAdmission(question: string, source: string, answer: string): string {
++  const age = question.match(/\baged?\s+(\d{1,2})\b|\b(\d{1,2})[ -]years?[ -]old\b|(\d{1,2})\s*[岁歲]/i);
++  if (!age || !/admission|ticket|entr(?:y|ance)|enter|free|票|入[场場馆館園园]/i.test(question) ||
++      /\badults?\b|成人|大人/i.test(question)) return '';
++  const boundary = source.match(/(?:children|kids)\s+under\s+(\d{1,2})\s+enter\s+free\b|未[满滿]\s*(\d{1,2})\s*[岁歲](?:的)?(?:儿童|兒童)?(?:免票|免费入场|免費入場)/i);
++  if (question.match(/\baged?\s+\d{1,2}\b|\b\d{1,2}[ -]years?[ -]old\b|\d{1,2}\s*[岁歲]/gi)?.length !== 1 ||
++      /\b(?:unless|except|discounts?|teenagers?|youth|excluding)\b|(?<!\d)\d+\s*(?:[-–—]|through|to)\s*\d+/i.test(source)) return '';
++  const years = Number(age[1] || age[2] || age[3]);
++  if (!boundary || years < Number(boundary[1] || boundary[2]) || years >= 18) return '';
++  const rate = source.match(/[$£€¥]\s*(\d+[.,]\d+|\d+)\s*(?:per|an?)\s+adult\b|成人票[价價]?[为為]?(?:\s*[¥￥]\s*|\s*)(\d+[.,]\d+|\d+)/i);
++  if (!rate) return '';
++  const price = rate[1] || rate[2] || '';
++  // 有独立票价、明确同价规则或其他例外时不代替原文作判断。
++  // 优先匹配完整小数，避免将「￥23.75 元」的小数部分当成第二个票价。
++  if (source.match(/[$£€¥￥]\s*(?:\d+[.,]\d+|\d+)|(?<!\d)(?:\d+[.,]\d+|\d+)\s*(?:元|美元)/g)?.length !== 1 ||
++      /(?:same|adult|full|standard) (?:price|rate|fare)|pay (?:the )?adult|all visitors|except|同价|同價|全票|按成人/i.test(source) ||
++      !answer.includes(price)) return '';
++  const unquoted = answer.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '');
++  const asserted = unquoted.split(/[。！；\n;!?]/).some(line => line.includes(price) &&
++      !/\d\s+per\s+adult\b/i.test(line) &&
++      /票价|票價|费用|費用|需付|支付|应付|應付|花费|收[费費]|需购|须购|买票|購票|中的|costs?|pays?|charged|price|fare/i.test(line) &&
++      !/(?:仅|只|僅)?(?:说明|說明|列出|提到|明确|明確)?(?:了)?成人票(?:价|價)?(?:是|为|為|仅|僅|[，、（(]|[:：]|[ $¥￥\d])|per adult|adult (?:price|ticket|fare)|未说明|未說明|not (?:specified|stated)/i.test(line.split(price)[0] || ''));
++  if (!asserted) return '';
++  // 分别核对免票与赠图的资格，不将模型的首句直接当作核实结果。
++  const map = source.match(/\bvisitors aged (\d{1,2}) and under receive a free (?:pocket )?map\./i);
++  const freeMap = /map|地图|地圖/i.test(question) && map && years <= Number(map[1]);
++  const lead = packText(years + ' 岁不符合免票条件', 'Age ' + years + ' does not qualify for free entry',
++      years + ' 歲不符合免票條件') + (freeMap ?
++          packText('，可领取免费地图。', ', but qualifies for a free map.', '，可領取免費地圖。') :
++          packText('。', '.', '。'));
++  const warning = packText('原文未证实 · 该年龄票价未说明',
++      'Not supported by the source · No price is given for this age',
++      '原文未證實 · 該年齡票價未說明');
++  return lead + '\n\n' + warning;
++}
++
+ function renderView() {
+   const taskView = element('task-view');
+   element('tool-label').textContent = activeView === 'task' ?
+@@ -2799,6 +2909,8 @@ try {
+   bindActions();
+   const reading = new ReadingWorkspace(proxy);
+   if (settingsSection === 'reading') void reading.initializePageMethod();
++  proxy.callbackRouter.onAskCurrentPage.addListener(
++      (tabId: number) => { questions?.askPage(tabId); });
+   proxy.callbackRouter.onPageTranslation.addListener(
+       (active: boolean) => {
+         if (active) questions?.suspend();
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index c2f130ae924489161c7604d5261df9cbf1bc11a9..07746713158dbb836e25ee8ae836b940311e05b3 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -28,8 +28,8 @@ export function initializeMobileAgentSettings(
+     document.body.dataset['mobileSettings'] = 'workspace';
+     const title = document.getElementById('title');
+     const subtitle = document.getElementById('subtitle');
+-    if (!title || !subtitle) throw Error('缺少阅读工作区标题区域');
+-    const workspaceTitle = text('阅读工作区', 'Reading workspace', '閱讀工作區');
++    if (!title || !subtitle) throw Error('缺少阅读库标题区域');
++    const workspaceTitle = text('阅读库', 'Reading library', '閱讀庫');
+     title.textContent = workspaceTitle;
+     document.title = workspaceTitle;
+     subtitle.textContent = text(
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index ac7f98df8d9b49abf2ba2674336e654743b2aee1..b84dded631b365255b263f3559da409806e4659e 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -9,7 +9,7 @@ interface ReadingRecord {
+   id: string; url: string; title: string; kind: string; page: number;
+   text: string; note: string; quote: string; group: string;
+   paragraphs: string[]; translation: string[]; language: string;
+-  archived: boolean; created: string;
++  archived: boolean; created: string; readPage?: boolean;
+ }
+ interface ReadingState {
+   method?: string; translated?: boolean; limited?: boolean;
+@@ -88,6 +88,25 @@ function clarifyChildAge(source: string, text: string): string {
+   return text.replace(boundary, '$1未满$2岁的');
+ }
+ 
++// 仅处理线下导览中的明确设施名。文件、网络和否定语境沿用原译。
++function clarifyAccessibleRoute(source: string, translated: string): string {
++  if (!/\b(?:entrance|museum|visitors?|lifts?|elevators?|wheelchairs?|restrooms?|exhibit|audio guide)\b/i.test(source) ||
++      /\b(?:no|not|never|without|except|server|network|online|website|download|file|login)\b|n['’]t\b/i.test(source)) {
++    return translated;
++  }
++  if (/\baccessible route maps?\b/i.test(source)) {
++    translated = translated.replace(/可(?:访问|进入)的?路线图/g, '无障碍路线图');
++  }
++  if (/\baccessible exits?\b/i.test(source)) {
++    translated = translated.replace(/可(?:访问|进入)的?出口/g, '无障碍出口');
++  }
++  return translated;
++}
++
++function localTranslation(direction: string, source: string, text: string): string {
++  return direction === 'en-zh' ? clarifyAccessibleRoute(source, clarifyChildAge(source, text)) : text;
++}
++
+ export class ReadingWorkspace {
+   private records: ReadingRecord[] = [];
+   private revision = '';
+@@ -130,6 +149,12 @@ export class ReadingWorkspace {
+       }
+     });
+     void this.describeExperiments();
++    const newTab = element('new-tab');
++    newTab.textContent = packText('在新标签页打开阅读库', 'Open library in a new tab', '在新分頁開啟閱讀庫');
++    newTab.hidden = loadTimeData.getBoolean('isAndroid');
++    newTab.onclick = () => {
++      void this.proxy.handler.readingCommand(JSON.stringify({op: 'open_tool', tool: 'reading', newTab: true}));
++    };
+     element('tools').textContent = packText('分屏与标签管理', 'Split view and tabs', '分割畫面與分頁管理');
+     element('filter-title').textContent = packText('搜索与筛选', 'Search and filter', '搜尋與篩選');
+     if (document.body.classList.contains('central-settings')) {
+@@ -245,7 +270,7 @@ export class ReadingWorkspace {
+           progress => { this.localProgress(status, progress); });
+       if (batch.translations?.length !== paragraphs.length) throw Error('invalid_result');
+       result.push(...batch.translations.map((text, index) =>
+-          direction === 'en-zh' ? clarifyChildAge(paragraphs.at(index) ?? '', text) : text));
++          localTranslation(direction, paragraphs.at(index) ?? '', text)));
+     }
+     return result;
+   }
+@@ -258,7 +283,9 @@ export class ReadingWorkspace {
+     card.className = 'card';
+     card.id = 'page-translation';
+     const title = node('h2', packText('翻译网页', 'Translate page', '翻譯網頁'));
+-    const close = node('button', packText('关闭', 'Close', '關閉'));
++    const close = node('button', document.body.classList.contains('reading-workspace-only') ?
++        packText('返回阅读库', 'Back to library', '返回閱讀庫') :
++        packText('返回助手', 'Back to assistant', '返回助手'));
+     let awaitingModel = false;
+     close.onclick = () => {
+       this.pageLocal.cancel();
+@@ -294,11 +321,11 @@ export class ReadingWorkspace {
+       host.className = 'help';
+       heading.after(host);
+       const translatedTitle = title.textContent;
+-      const offerRestore = () => {
++      const offerRestore = (openReader = false) => {
+         title.textContent = translatedTitle;
+         status.textContent = packText('已在原网页显示译文。', 'The translation is on the page.', '已在原網頁顯示譯文。');
+         const restore = node('button', packText('显示原文', 'Show original', '顯示原文'));
+-        restore.className = 'primary';
++        restore.setAttribute('aria-pressed', 'false');
+         restore.onclick = async () => {
+           restore.disabled = true;
+           try {
+@@ -310,8 +337,10 @@ export class ReadingWorkspace {
+           }
+         };
+         const read = node('button', packText('阅读此页', 'Read this page', '閱讀此頁'));
+-        read.onclick = async () => {
+-          read.disabled = true;
++        const compare = node('button', packText('对照原文', 'Compare original', '對照原文'));
++        compare.className = 'primary';
++        const readText = async (originalFirst: boolean) => {
++          read.disabled = compare.disabled = true;
+           try {
+             // 复用本次翻译的原文与译文。核对当前文档后只在本机切换，不改动网页或阅读库。
+             const {reading} = await this.pageCommand({op: 'read', id});
+@@ -322,7 +351,7 @@ export class ReadingWorkspace {
+             const article = node('article');
+             article.dir = 'auto';
+             article.tabIndex = 0;
+-            let original = false;
++            let original = originalFirst;
+             const renderText = () => {
+               const position = article.scrollTop / Math.max(1, article.scrollHeight - article.clientHeight);
+               toggle.textContent = original ? packText('查看译文', 'View translation', '查看譯文') :
+@@ -332,16 +361,18 @@ export class ReadingWorkspace {
+             };
+             toggle.onclick = () => { original = !original; renderText(); };
+             back.onclick = () => { offerRestore(); };
+-            title.textContent = read.textContent;
++            title.textContent = originalFirst ? compare.textContent : read.textContent;
+             choices.replaceChildren(toggle, back, article);
+             status.textContent = '';
+             renderText();
+             article.focus();
+           } catch {
+             status.textContent = label('TextUnavailable');
+-            read.disabled = false;
++            read.disabled = compare.disabled = false;
+           }
+         };
++        read.onclick = () => { void readText(false); };
++        compare.onclick = () => { void readText(true); };
+         const library = node('button', packText('打开阅读库', 'Open reading library', '開啟閱讀庫'));
+         library.onclick = async () => {
+           try {
+@@ -359,10 +390,11 @@ export class ReadingWorkspace {
+             status.textContent = label('Error');
+           }
+         };
+-        choices.replaceChildren(restore, read, library);
++        choices.replaceChildren(compare, read, restore, library);
++        if (openReader) void readText(false);
+         card.scrollIntoView({block: 'nearest'});
+       };
+-      if (state.translated) { offerRestore(); return; }
++      if (state.translated) { offerRestore(record.readPage); return; }
+       if (state.limited) host.append(packText(' · 仅翻译页面前段', ' · First part only', ' · 僅翻譯頁面前段'));
+       const picker = this.methodPicker(false);
+       // “每次询问”只在设置中出现。翻译卡不预选，等用户选择一种翻译方式。
+@@ -498,11 +530,28 @@ export class ReadingWorkspace {
+               method === 'local' ? this.localError(error) : label('TranslationUnavailable');
+         }
+       };
+-      choices.append(field(picker), localDirection, settings, modelTarget, preview, consent,
+-                     configure, start, cancel);
+-      render();
+-      await this.packs.fillDirections(direction, record.text);
+-      if (picker.value === 'local') start.disabled = !direction.value;
++      const showOptions = async () => {
++        title.textContent = translatedTitle;
++        choices.replaceChildren(field(picker), localDirection, settings, modelTarget, preview,
++                                consent, configure, start, cancel);
++        render();
++        await this.packs.fillDirections(direction, record.text);
++        if (picker.value === 'local') start.disabled = !direction.value;
++      };
++      if (record.readPage) {
++        title.textContent = packText('阅读此页', 'Read this page', '閱讀此頁');
++        const article = node('article');
++        article.dir = 'auto';
++        article.tabIndex = 0;
++        article.append(...record.paragraphs.map(line => node('p', line)));
++        const translate = node('button', translatedTitle || '');
++        translate.onclick = () => { void showOptions(); };
++        choices.replaceChildren(translate, article);
++        status.textContent = packText('临时阅读 · 未保存', 'Temporary reading · not saved', '暫時閱讀 · 未儲存');
++        article.focus();
++      } else {
++        await showOptions();
++      }
+     } catch {
+       status.textContent = label('TextUnavailable');
+     }
+@@ -700,7 +749,11 @@ export class ReadingWorkspace {
+         (!notes || !!(r.note.trim() || r.quote.trim())) && matchesReading(r, query));
+     element('found').textContent = matching.length + ' / ' + this.records.length;
+     element('records').replaceChildren();
+-    if (!matching.length) element('records').append(node('p', label('Empty')));
++    if (!matching.length) {
++      const empty = !this.records.length && !query.trim() && !archived && !notes;
++      element('records').append(node('p', empty ?
++          packText('还没有保存的资料', 'No saved items yet', '還沒有儲存的資料') : label('Empty')));
++    }
+     for (const record of matching.slice().reverse()) {
+       const details = node('details');
+       details.className = 'reading-entry';
+@@ -822,7 +875,9 @@ export class ReadingWorkspace {
+           if (!Array.isArray(result.translations) || !result.language) throw new Error('invalid_result');
+           this.localBusy = false;
+           const ok = await this.run({op: 'translate_local', id: record.id, draft, language: result.language,
+-            translation: result.translations, quote: quote.value, note: note.value, group: group.value});
++            translation: result.translations.map((line: string, i: number) =>
++                localTranslation(direction.value, record.paragraphs.at(i) ?? '', line)),
++            quote: quote.value, note: note.value, group: group.value});
+           if (!ok) status.textContent = element('status').textContent;
+         } catch (error) {
+           status.textContent = this.localError(error);
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 5cfec6016b2b6a372881368d4fc7a930e2c986be..8890ad80d8e69d45b95dde7424344e999de1af07 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -1357,11 +1357,23 @@ void AppMenuModel::ExecuteCommand(int command_id, int event_flags) {
+   LogMenuMetrics(command_id);
+ 
+   switch (command_id) {
++    case IDC_SHOW_AEGIS_AGENT: {
++      auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
++      if (IsCommandIdEnabled(command_id) && aegis::CanTranslateInReading(contents)) {
++        aegis::OpenPageAction(contents, aegis::PageAction::kAsk);
++      } else {
++        chrome::ExecuteCommand(browser_, command_id);
++      }
++      break;
++    }
++    case aegis::kReadCurrentPage:
+     case aegis::kTranslateInReading:
+       // 菜单操作与网页右键共用入口，执行前再次核对活动标签和阅读权限。
+       if (IsCommandIdEnabled(command_id)) {
+-        aegis::TranslateInReading(
+-            browser_->GetTabStripModel()->GetActiveWebContents());
++        aegis::OpenPageAction(
++            browser_->GetTabStripModel()->GetActiveWebContents(),
++            command_id == aegis::kReadCurrentPage ? aegis::PageAction::kRead
++                                                   : aegis::PageAction::kTranslate);
+       }
+       break;
+     case IDC_SHOW_BOOKMARK_SIDE_PANEL:
+@@ -2140,6 +2152,7 @@ bool AppMenuModel::IsCommandIdEnabled(int command_id) const {
+   }
+ 
+   switch (command_id) {
++    case aegis::kReadCurrentPage:
+     case aegis::kTranslateInReading:
+       return chrome::IsCommandEnabled(browser_, IDC_AEGIS_MARKDOWN) &&
+              aegis::CanTranslateInReading(
+@@ -2280,8 +2293,18 @@ void AppMenuModel::Build() {
+ 
+   if (aegis::features::IsAgentPanelEnabled() &&
+       IsAegisProfileSupported(browser_->GetProfile())) {
+-    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
+-                                     IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
++    if (aegis::CanTranslateInReading(
++            browser_->GetTabStripModel()->GetActiveWebContents())) {
++      AddItemWithIcon(
++          IDC_SHOW_AEGIS_AGENT,
++          menu_locale == "zh-TW" ? u"詢問此頁"
++          : menu_locale.starts_with("zh") ? u"问此页" : u"Ask about this page",
++          ui::ImageModel::FromVectorIcon(omnibox::kSparkIcon, ui::kColorMenuIcon,
++                                         ui::SimpleMenuModel::kDefaultIconSize));
++    } else {
++      AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
++                                       IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
++    }
+   }
+ 
+   if (aegis::CanTranslateInReading(
+@@ -2293,6 +2316,14 @@ void AppMenuModel::Build() {
+         ui::ImageModel::FromVectorIcon(omnibox::kTranslateIcon,
+                                        ui::kColorMenuIcon,
+                                        ui::SimpleMenuModel::kDefaultIconSize));
++    AddItemWithIcon(
++        aegis::kReadCurrentPage,
++        menu_locale == "zh-TW" ? u"閱讀此頁"
++        : menu_locale.starts_with("zh") ? u"阅读此页" : u"Read this page",
++        ui::ImageModel::FromVectorIcon(
++            features::IsRoundedIconsEnabled() ? kMenuBookIcon
++                                               : kMenuBookChromeRefreshOldIcon,
++            ui::kColorMenuIcon, ui::SimpleMenuModel::kDefaultIconSize));
+   }
+ 
+   AddItemWithStringIdAndVectorIcon(
+@@ -2515,9 +2546,9 @@ void AppMenuModel::Build() {
+   }
+ 
+   AddSeparator(ui::NORMAL_SEPARATOR);
+-  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器設定"
+-           : menu_locale.starts_with("zh") ? u"浏览器设置"
+-                                            : u"Browser settings");
++  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器"
++           : menu_locale.starts_with("zh") ? u"浏览器"
++                                            : u"Browser");
+ 
+ #if !BUILDFLAG(IS_CHROMEOS)
+   sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index be7310ffba0d1f0bc1db85430f1198881c15e9f5..0fc03240b7aa7f7112cc305eeeb2e720276cd85f 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -91,6 +91,8 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+                                 .Resolve(aegis::UseQuestionPanel() ? "?view=questions"
+                                                                    : "?view=reading")),
+         base::NullCallback());
++    // 标题由内容区显示，翻译、阅读时不再叠加固定的助手标题。
++    reading->SetProperty(kShouldShowTitleInSidePanelHeaderKey, false);
+     reading->set_should_show_ephemerally_in_toolbar(false);
+     registry->Register(std::move(reading));
+   }
+@@ -113,6 +115,7 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+   // The assistant owns one in-content header, including a native close button.
+   // Keep Chromium's standard header for the legacy task-oriented panel.
+   if (aegis::assistant::IsAssistantMode()) entry->set_should_show_header(false);
++  entry->SetProperty(kShouldShowTitleInSidePanelHeaderKey, false);
+   registry->Register(std::move(entry));
+ }
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom b/chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom
+index 0bb915e23c888800f44b9105c72aac43b2c037c8..d032fc6efac4b08afe6a533c6f486bddc3989ad0 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent.mojom
+@@ -227,6 +227,7 @@ struct TaskSnapshot {
+ 
+ interface Page {
+   OnPageTranslation(bool active);
++  OnAskCurrentPage(int32 tab_id);
+   OnSnapshotChanged(TaskSnapshot snapshot);
+ };
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index 2492dfbe9ce99ff91fb5666526f94cc730e6bb53..2ef607d992b8053a35c2459c38de9912cbf862af 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -731,8 +731,15 @@ void AegisAgentPageHandler::StartPageTranslation(BrowserWindowInterface* window)
+     return;
+   }
+   // 新菜单操作取代旧任务，旧请求的回调仍需结束，不能占住新卡片。
++  if (request->action == aegis::PageAction::kAsk) {
++    page_translation_.reset();
++    page_->OnPageTranslation(false);
++    page_->OnAskCurrentPage(tab->GetHandle().raw_value());
++    return;
++  }
+   page_translation_ = std::make_unique<AegisReadingWorkspace>(profile_, window);
+-  page_translation_->BindPage(request->document, request->url);
++  page_translation_->BindPage(request->document, request->url,
++                              request->action == aegis::PageAction::kRead);
+   page_->OnPageTranslation(true);
+ #endif
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 18d0b7ea750715ce1b18baa75bf254f91fb16f17..09c3b241f7de5cb225ad44a0d15dfe1e3e4a8ca0 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -212,7 +212,19 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+     }
+ #endif
+     auto weak = weak_factory_.GetWeakPtr();
+-    const bool opened = tabs->OpenTab(GURL(url), tabs->GetTabCount(), true);
++    // 只在同一窗口复用阅读库。切换已有标签不重载，也不替换编辑中的资料。
++    const GURL target(url);
++    bool opened = false;
++    if (tool == "reading" && !parsed->FindBool("newTab").value_or(false)) {
++      for (auto* tab : tabs->GetAllTabs()) {
++        if (tab->GetProfile() == profile_ && tab->GetURL() == target) {
++          opened = true;
++          tabs->ActivateTab(tab->GetHandle());
++          break;
++        }
++      }
++    }
++    if (!opened) opened = tabs->OpenTab(target, tabs->GetTabCount(), true) != nullptr;
+     if (weak) {
+       if (!opened) resume_method_.clear();
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -269,11 +281,13 @@ void AegisReadingWorkspace::Run(const std::string& request, Callback callback) {
+ 
+ // 网页端只保存当前文档的文字节点和原文。隔离环境不向网页提供浏览器接口。
+ void AegisReadingWorkspace::BindPage(content::WeakDocumentPtr document,
+-                                     const GURL& url) {
++                                     const GURL& url,
++                                     bool read_page) {
+   inline_page_ = true;
+   source_document_ = document;
+   source_url_ = url;
+   draft_ = NewEntry(url, "", "web", 0);
++  if (read_page) draft_.Set("readPage", true);
+   captured_at_ = base::TimeTicks::Now();
+ }
+ 
+@@ -1048,7 +1062,50 @@ void AegisReadingWorkspace::Question(const std::string& request,
+   const auto op = Field(*parsed, "op");
+ #if !BUILDFLAG(IS_ANDROID)
+   if (op == "choose") {
+-    // 用浏览器原生标签搜索选择网页，问答面板不需要获取其他标签的标题或网址。
++    // 用户主动选来源时只列出本窗口的普通网页，不读正文或传递完整地址。
++    auto* tabs = TabListInterface::From(browser_);
++    listed_tabs_.clear();
++    preview_id_.clear();
++    question_source_.clear();
++    base::ListValue choices;
++    if (tabs) {
++      for (auto* tab : tabs->GetAllTabs()) {
++        auto* contents = tab->GetContents();
++        if (tab->GetProfile() != profile_ || !aegis::CanTranslateInReading(contents)) continue;
++        const int id = tab->GetHandle().raw_value();
++        const GURL& url = contents->GetLastCommittedURL();
++        listed_tabs_.emplace(id, url);
++        choices.Append(base::DictValue().Set("id", id).Set("host", url.host())
++            .Set("title", aegis::agent::BoundedAgentObservationText(
++                base::UTF16ToUTF8(tab->GetTitle()), 256)));
++        if (choices.size() == 100) break;
++      }
++    }
++    Reply(std::move(callback), base::DictValue().Set("tabs", std::move(choices)));
++    return;
++  }
++  if (op == "select") {
++    auto* tabs = TabListInterface::From(browser_);
++    const auto id = parsed->FindInt("tab");
++    if (tabs && id && listed_tabs_.contains(*id)) {
++      for (auto* tab : tabs->GetAllTabs()) {
++        auto* contents = tab->GetContents();
++        if (tab->GetHandle().raw_value() == *id && tab->GetProfile() == profile_ &&
++            aegis::CanTranslateInReading(contents) &&
++            contents->GetLastCommittedURL() == listed_tabs_.at(*id)) {
++          listed_tabs_.clear();
++          // 切换标签会同步销毁本次问答，先回执。前端仍须等活动标签匹配才绑定来源。
++          const auto handle = tab->GetHandle();
++          Reply(std::move(callback), {});
++          tabs->ActivateTab(handle);
++          return;
++        }
++      }
++    }
++    Reply(std::move(callback), {}, "tabs_changed");
++    return;
++  }
++  if (op == "search") {
+     const bool enabled = chrome::IsCommandEnabled(browser_, IDC_TAB_SEARCH);
+     auto weak = weak_factory_.GetWeakPtr();
+     if (enabled) chrome::ExecuteCommand(browser_, IDC_TAB_SEARCH);
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index f4b701848aa508fd8db4aebcd31c95b385d678ca..28614fae037595f6ce411adf53ec49e25c32e589 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -32,7 +32,8 @@ class AegisReadingWorkspace {
+   using Callback = base::OnceCallback<void(std::string, std::string)>;
+   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
+   ~AegisReadingWorkspace();
+-  void BindPage(content::WeakDocumentPtr document, const GURL& url);
++  void BindPage(content::WeakDocumentPtr document, const GURL& url,
++                bool read_page = false);
+   void Run(const std::string& request, Callback callback);
+   bool ResumeAfterSettings();
+   void Question(const std::string& request, Callback callback);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b9b769be7364a50c4dcf534c098bb32f3456745f..2739d0f24a1c0d812dbf0c44408ea4a62334c1ba 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.544";
+-inline constexpr unsigned kMacInstallSerial = 544;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (544)";
++inline constexpr char kProductVersion[] = "12.0.0.547";
++inline constexpr unsigned kMacInstallSerial = 547;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (547)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

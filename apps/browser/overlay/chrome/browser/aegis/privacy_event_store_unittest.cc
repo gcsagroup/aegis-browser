@@ -41,6 +41,24 @@ TEST(PrivacyEventStoreTest, AggregatesOnlyWithinSameDocumentAndWindow) {
   EXPECT_EQ(2, recent[2].count);
 }
 
+TEST(PrivacyEventStoreTest, KeepsBounceEndpointsPairedAcrossAggregation) {
+  PrivacyEventStore store;
+  auto event = Event("", "middle.test", "bounce", "middle.test", 10);
+  event.details = {"from.test", "to.test"};
+  store.Record(event);
+  store.Record(event);
+  event.details = {"to.test", "from.test"};
+  store.Record(event);
+  event.details.clear();
+  store.Record(event);
+  const auto events = store.Recent();
+  ASSERT_EQ(3u, events.size());
+  EXPECT_TRUE(events[0].details.empty());
+  EXPECT_EQ((std::vector<std::string>{"to.test", "from.test"}), events[1].details);
+  EXPECT_EQ((std::vector<std::string>{"from.test", "to.test"}), events[2].details);
+  EXPECT_EQ(2, events[2].count);
+}
+
 TEST(PrivacyEventStoreTest, FiltersDocumentAndSiteScopedEvents) {
   PrivacyEventStore store;
   store.Record(Event("doc-a", "a.test", "block", "tracker.test", 10));

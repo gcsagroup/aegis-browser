@@ -14,7 +14,9 @@
 #include "base/logging.h"
 #include "base/memory/ref_counted_memory.h"
 #include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/web_contents.h"
 #include "net/base/load_flags.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -26,10 +28,14 @@
 #include "base/strings/string_util.h"
 #include "base/json/json_reader.h"
 #include "ui/base/resource/resource_bundle.h"
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/question_panel.h"
+#endif
 #include "chrome/browser/aegis/aegis_profile_support.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/ui/webui/theme_source.h"
 #endif
@@ -95,6 +101,9 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
         callback_(std::move(callback)) {}
   void Start(network::SharedURLLoaderFactory* factory) {
     downloads_->active[job_] = this;
+    // 慢速下载仍有数据时继续接收。整包上限由发起下载的客户端控制。
+    idle_timer_.Start(FROM_HERE, base::Minutes(10), this,
+                      &TranslationDownload::Cancel);
     loader_->DownloadAsStream(factory, this);
   }
   void Cancel() { Finish(false); }
@@ -103,6 +112,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   ~TranslationDownload() override = default;
   void OnDataReceived(std::string_view chunk, base::OnceClosure resume) override {
     if (chunk.size() > size_ - bytes_.size()) { Finish(false); return; }
+    if (!chunk.empty()) idle_timer_.Reset();
     bytes_.append(chunk);
     std::move(resume).Run();
   }
@@ -115,6 +125,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   void OnRetry(base::OnceClosure retry) override { bytes_.clear(); std::move(retry).Run(); }
   void Finish(bool success) {
     scoped_refptr<TranslationDownload> keep_alive(this);
+    idle_timer_.Stop();
     loader_.reset();
     downloads_->active.erase(job_);
     std::move(callback_).Run(success ? base::MakeRefCounted<base::RefCountedString>(std::move(bytes_)) : nullptr);
@@ -123,6 +134,7 @@ class TranslationDownload : public base::RefCounted<TranslationDownload>,
   std::shared_ptr<TranslationDownloads> downloads_;
   const std::string job_;
   const size_t size_;
+  base::OneShotTimer idle_timer_;
   std::string bytes_;
   content::WebUIDataSource::GotDataCallback callback_;
 };
@@ -172,7 +184,6 @@ void FetchTranslationAsset(scoped_refptr<network::SharedURLLoaderFactory> factor
         policy { cookies_allowed: NO setting: "Only an explicit download action starts a request."
           policy_exception_justification: "Optional user-triggered public asset download." }
       )"));
-  loader->SetTimeoutDuration(base::Minutes(10));
   base::MakeRefCounted<TranslationDownload>(std::move(loader), downloads, job, *size,
       std::move(callback))->Start(factory.get());
 }
@@ -187,6 +198,7 @@ UiLanguage CurrentLanguage() {
   const std::string locale =
       g_browser_process ? g_browser_process->GetApplicationLocale() : "en";
   if (base::StartsWith(locale, "zh-TW") || base::StartsWith(locale, "zh-HK") ||
+      base::StartsWith(locale, "zh-MO") ||
       base::StartsWith(locale, "zh-Hant")) {
     return UiLanguage::kTraditionalChinese;
   }
@@ -274,7 +286,7 @@ void AddStrings(content::WebUIDataSource *source) {
   add("readingQuote", "Highlighted quote (must occur in original)", "高亮引文（必须存在于原文）", "醒目引文（必須存在於原文）");
   add("readingQuoteSelection", "Use selected original text", "使用选中的原文", "使用選取的原文");
   add("readingSave", "Save locally", "保存到本机", "儲存至本機");
-  add("readingTranslate", "Translate with model service", "使用模型服务翻译", "使用模型服務翻譯");
+  add("readingTranslate", "AI translation", "AI 翻译", "AI 翻譯");
   add("readingLanguage", "Translation language", "译文语言", "譯文語言");
   add("readingConsent", "I agree to send the displayed extracted text to this model:", "我同意将当前显示的提取正文发送给此模型：", "我同意將目前顯示的提取正文傳送給此模型：");
   add("readingOriginal", "Extracted original", "已提取原文", "已提取原文");
@@ -292,8 +304,8 @@ void AddStrings(content::WebUIDataSource *source) {
   add("readingFull", "Storage is full or fields are invalid. Check quote and text limits.", "资料库已满或内容格式不符，请检查引文和长度限制。", "資料庫已滿或內容格式不符，請檢查引文和長度限制。");
   add("readingSelection", "Select 1–16 tabs to save, exactly 2 to split, or 1 to read.", "暂存需选择 1–16 个标签，分屏需 2 个，读取需 1 个。", "暫存需選取 1–16 個分頁，分割需 2 個，讀取需 1 個。");
   add("readingStorage", "Encrypted storage unavailable or unreadable. Existing data was not overwritten.", "加密存储不可用或无法读取，原有资料未被覆盖。", "加密儲存無法使用或讀取，原有資料未被覆寫。");
-  add("title", "GCSA Aegis AI Assistant", "GCSA Aegis AI 助手",
-      "GCSA Aegis AI 助手");
+  add("title", "Aegis AI Assistant", "Aegis AI 助手",
+      "Aegis AI 助手");
   add("subtitle", "Tell Aegis the goal. It understands, plans, then acts.",
       "说出目标，Aegis 会先理解、制定计划，再操作浏览器。",
       "說出目標，Aegis 會先理解、制定計畫，再操作瀏覽器。");
@@ -1184,15 +1196,13 @@ void AddStrings(content::WebUIDataSource *source) {
       "已重新讀取結帳資訊，並在最終購買前停止。請核對目前頁面後自行完成或取消"
       "。");
   add("androidPlatformNote",
-      "Android uses a separate task page. Workspaces can be saved and "
-      "restored; window actions depend on device support. BitTorrent is not "
-      "available yet. Scheduled checks require the browser to be running.",
-      "Android "
-      "使用独立任务页，支持工作区保存与恢复；窗口操作取决于设备支持。BT "
-      "下载暂不可用；定时检查需要浏览器保持运行。",
-      "Android "
-      "使用獨立任務頁，支援工作區儲存與還原；視窗操作取決於裝置支援。BT "
-      "下載暫不可用；定時檢查需要瀏覽器保持執行。");
+      "On Android, open the task page to save or restore workspaces. Window "
+      "actions depend on your device. Confirm torrents in Downloads in regular "
+      "mode. Scheduled checks require the browser to be running.",
+      "Android 使用独立任务页，支持保存和恢复工作区。窗口操作取决于设备支持。"
+      "BT 下载需在普通模式的下载中心确认。定时检查需要浏览器保持运行。",
+      "Android 使用獨立任務頁，支援儲存和還原工作區。視窗操作取決於裝置支援。"
+      "BT 下載需在一般模式的下載中心確認。定時檢查需要瀏覽器保持執行。");
   add("merchant", "Merchant", "商家", "商家");
   add("product", "Product", "商品", "商品");
   add("quantity", "Quantity", "数量", "數量");
@@ -1214,10 +1224,43 @@ AegisAgentUIConfig::AegisAgentUIConfig()
 
 AegisAgentUIConfig::~AegisAgentUIConfig() = default;
 
+#if BUILDFLAG(IS_WIN)
+namespace {
+constexpr char kReadingHostKey[] = "aegis.reading.host";
+
+struct ReadingHost final : base::SupportsUserData::Data {
+  base::WeakPtr<TopChromeWebUIController::Embedder> host;
+};
+}  // namespace
+
+void AegisAgentUI::SetReadingHost(content::WebContents* contents,
+                                  base::WeakPtr<Embedder> host) {
+  auto data = std::make_unique<ReadingHost>();
+  data->host = std::move(host);
+  contents->SetUserData(kReadingHostKey, std::move(data));
+}
+
+bool AegisAgentUIConfig::ShouldHandleURL(const GURL& url) {
+  if (!aegis::assistant::IsAssistantMode()) return true;
+  // 独立助手仍接管高级功能。普通问答限定在独立路径，不开放任务页面。
+  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
+  return (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")) ||
+         url == root.Resolve("?view=reading") ||
+         url == root.Resolve("?settings=reading");
+}
+#endif
+
 bool AegisAgentUIConfig::IsWebUIEnabled(
     content::BrowserContext *browser_context) {
   Profile *profile =
       browser_context ? Profile::FromBrowserContext(browser_context) : nullptr;
+  if (aegis::assistant::IsAssistantMode()) {
+#if BUILDFLAG(IS_WIN)
+    if (!aegis::assistant::IsAssistantProfileSupported(profile)) return false;
+#else
+    return false;
+#endif
+  }
   if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
       !aegis::IsAegisProfileSupported(profile)) {
     return false;
@@ -1243,6 +1286,8 @@ AegisAgentUI::AegisAgentUI(content::WebUI *web_ui)
               ->GetURLLoaderFactoryForBrowserProcess(),
           DownloadsForContext(web_ui->GetWebContents()->GetBrowserContext())));
   AddStrings(source);
+  source->AddBoolean("legacyTaskPanel", !aegis::assistant::IsAssistantMode() &&
+                                            aegis::features::IsAgentPanelEnabled());
   source->AddBoolean("isAndroid", BUILDFLAG(IS_ANDROID));
   source->OverrideContentSecurityPolicy(
       network::mojom::CSPDirectiveName::ScriptSrc,
@@ -1283,6 +1328,22 @@ void AegisAgentUI::BindInterface(
 void AegisAgentUI::CreatePageHandler(
     mojo::PendingRemote<aegis_agent::mojom::Page> page,
     mojo::PendingReceiver<aegis_agent::mojom::PageHandler> receiver) {
+#if BUILDFLAG(IS_WIN)
+  // 导航提交时 Chromium 可能已替换初始控制器。只给原生阅读侧栏的
+  // 当前顶层文档恢复宿主，普通标签页和设置中的嵌入页面没有这份引用。
+  auto* contents = web_ui()->GetWebContents();
+  const GURL root(chrome::kChromeUIUntrustedAegisAgentURL);
+  const auto& url = contents->GetLastCommittedURL();
+  if (!embedder() &&
+      web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
+      (url == root.Resolve("?view=reading") ||
+       (aegis::UseQuestionPanel() && url == root.Resolve("?view=questions")))) {
+    auto* data = static_cast<ReadingHost*>(contents->GetUserData(kReadingHostKey));
+    if (data && data->host) {
+      set_embedder(data->host);
+    }
+  }
+#endif
   page_handler_ = std::make_unique<AegisAgentPageHandler>(
       Profile::FromWebUI(web_ui()),
       webui::GetBrowserWindowInterface(web_ui()->GetWebContents()), this,

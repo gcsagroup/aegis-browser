@@ -1,0 +1,98 @@
+From 7966730331da81f132a97041d0c1a77c08fa6fd0 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 19:01:44 +0800
+Subject: [PATCH] Validate Windows Link release inputs and HTTPS redirects
+
+---
+ .../aegis/access/prepare_link_installer.py    | 37 ++++++++++++++++---
+ .../aegis/access/windows_link_core.sha256     |  2 +
+ chrome/installer/mini_installer/BUILD.gn      |  5 ++-
+ 3 files changed, 38 insertions(+), 6 deletions(-)
+ create mode 100644 chrome/browser/aegis/access/windows_link_core.sha256
+
+diff --git a/chrome/browser/aegis/access/prepare_link_installer.py b/chrome/browser/aegis/access/prepare_link_installer.py
+index 2bb7ff3a1fdd3359b917ad06c7cbd892e9e1830d..763fcb4c174b31a2be159b8683ec17fc6ec8e27b 100644
+--- a/chrome/browser/aegis/access/prepare_link_installer.py
++++ b/chrome/browser/aegis/access/prepare_link_installer.py
+@@ -3,17 +3,43 @@ import argparse
+ import hashlib
+ import os
+ from pathlib import Path
++import re
+ import shutil
+ import tempfile
++from urllib.parse import urlsplit
+ import urllib.request
+ import zipfile
+ 
+ 
+ RELEASE = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
+-PINS = {
+-    "xray.exe": "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e",
+-    "LICENSE": "2684de17300e0a434686f1ec7f8af6045207a4b457a3fe04b2b9ce655e7c5d50",
+-}
++
++def read_pins(path):
++    """只接受两个发行文件的 SHA-256 清单；清单不能增加安装路径。"""
++    pins = {}
++    for line in path.read_text(encoding="ascii").splitlines():
++        match = re.fullmatch(r"([0-9a-f]{64})  (xray\.exe|LICENSE)", line)
++        if not match or match[2] in pins:
++            raise ValueError("无效或重复的安装资源摘要")
++        pins[match[2]] = match[1]
++    if pins.keys() != {"xray.exe", "LICENSE"}:
++        raise ValueError("缺少安装资源摘要")
++    return pins
++
++
++PINS = read_pins(Path(__file__).with_name("windows_link_core.sha256"))
++
++
++class ReleaseRedirect(urllib.request.HTTPRedirectHandler):
++    """GitHub 可将固定发行地址重定向到资产 CDN；每一跳都校验 HTTPS 和主机。"""
++
++    def redirect_request(self, req, fp, code, msg, headers, newurl):
++        """拒绝降级、用户信息和非 GitHub 发行主机，最终文件仍须通过摘要校验。"""
++        target = urlsplit(newurl)
++        if (target.scheme != "https" or target.username is not None or
++                target.port not in (None, 443) or target.hostname not in
++                {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}):
++            raise ValueError("发行资源重定向地址不受信任")
++        return super().redirect_request(req, fp, code, msg, headers, newurl)
+ 
+ 
+ def prepare(template, manifest, assets, offline=None):
+@@ -31,7 +57,8 @@ def prepare(template, manifest, assets, offline=None):
+         else:
+             archive = stage / "upstream.zip"
+             # 固定官方发布 URL，只读取两个指定成员；不按压缩包内的路径解压。
+-            with urllib.request.urlopen(RELEASE, timeout=90) as source, archive.open("wb") as dest:
++            opener = urllib.request.build_opener(ReleaseRedirect())
++            with opener.open(RELEASE, timeout=90) as source, archive.open("wb") as dest:
+                 shutil.copyfileobj(source, dest)
+             with zipfile.ZipFile(archive) as source:
+                 for name in PINS:
+diff --git a/chrome/browser/aegis/access/windows_link_core.sha256 b/chrome/browser/aegis/access/windows_link_core.sha256
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bb1b410d5b4f33001884a77766161b41daa8967
+--- /dev/null
++++ b/chrome/browser/aegis/access/windows_link_core.sha256
+@@ -0,0 +1,2 @@
++b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e  xray.exe
++2684de17300e0a434686f1ec7f8af6045207a4b457a3fe04b2b9ce655e7c5d50  LICENSE
+diff --git a/chrome/installer/mini_installer/BUILD.gn b/chrome/installer/mini_installer/BUILD.gn
+index 728c9f1d36ac558a4a7321d1308ec7f2c864e58b..e4993bfa5fe6abb11ff6c0b32708b7f8c9c89c3a 100644
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -207,7 +207,10 @@ if (aegis_private_test_node_enabled) {
+ if (current_cpu == "x64") {
+   action("aegis_link_installer_files") {
+     script = "//chrome/browser/aegis/access/prepare_link_installer.py"
+-    inputs = [ base_release_file ]
++    inputs = [
++      base_release_file,
++      "//chrome/browser/aegis/access/windows_link_core.sha256",
++    ]
+     outputs = [
+       "$target_gen_dir/aegis_link_chrome.release",
+       "$root_out_dir/AegisLink/xray.exe",

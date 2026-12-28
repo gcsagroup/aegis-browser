@@ -1,0 +1,145 @@
+"""覆盖旧资源包、压缩资源、编号漂移和内核不匹配。"""
+
+import gzip
+import importlib.util
+import plistlib
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "resources", Path(__file__).with_name("verify-file-viewer-resources.py"))
+resources = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(resources)
+
+
+class ProductResourceTests(unittest.TestCase):
+    def setUp(self):
+        viewer = resources.VIEWER
+        paths = [p for p in sorted(viewer.rglob("*")) if p.is_file()]
+        paths.extend(viewer.parent / name for name in resources.DESKTOP_SCRIPTS)
+        self.ids = {}
+        self.payload = {}
+        self.header = ""
+        for number, path in enumerate(paths, start=810):
+            name = path.relative_to(viewer.parent).as_posix()
+            self.ids[name] = number
+            key = re.sub("[^A-Z0-9]", "_", name.upper())
+            self.header += f"#define IDR_AEGIS_ENHANCEMENT_{key} {number}\n"
+            raw = path.read_bytes()
+            self.payload[number] = gzip.compress(raw) if name.endswith(".js") else raw
+
+    def test_read_by_generated_id(self):
+        resources.verify(self.header, self.payload, product=True)
+
+    def test_old_package_reports_all_differences(self):
+        del self.payload[self.ids["account_bookmarks.js"]]
+        for name in ("account_sync.js", "markdown.js", "enhancements.js"):
+            self.payload[self.ids[name]] = b"old"
+        with self.assertRaises(SystemExit) as error:
+            resources.verify(self.header, self.payload, product=True)
+        for name in ("account_bookmarks.js", "account_sync.js", "markdown.js", "enhancements.js"):
+            self.assertIn(name, str(error.exception))
+
+    def test_downloads_requires_handler_and_route(self):
+        header = "#define IDR_SETTINGS_SHARED_ROLLUP_JS 47\n#define IDR_SETTINGS_LAZY_LOAD_ROLLUP_JS 98"
+        old = {47: b'"/aegisDownloads" aegisDownloadsDescription', 99: b"onDownloadEnhancementsClick_"}
+        with self.assertRaises(SystemExit):
+            resources.verify_downloads(header, old)
+        resources.verify_downloads(header, {**old, 98: gzip.compress(b"onDownloadEnhancementsClick_")})
+
+    def test_android_rejects_stale_diagnostics_from_an_older_package(self):
+        # 直接从补丁队列取真实文件，旧诊断脚本和新同步脚本混装也要失败。
+        for offset, (name, path) in enumerate(resources.android_resources(product=True), 1500):
+            key = re.sub("[^A-Z0-9]", "_", name.upper())
+            self.ids[name] = offset
+            self.header += f"#define IDR_AEGIS_ACCOUNT_QUOTA_{key} {offset}\n"
+            self.payload[offset] = gzip.compress(path.read_bytes())
+        resources.verify(self.header, self.payload, android=True, product=True)
+        self.payload[self.ids["account_proxy.js"]] = gzip.compress(b"old")
+        with self.assertRaisesRegex(SystemExit, "account_proxy.js"):
+            resources.verify(self.header, self.payload, android=True, product=True)
+
+    def test_android_torrent_library_and_notices(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "AegisAndroid"
+            inputs = out.parent / ".aegis-torrent-input" / out.name
+            inputs.mkdir(parents=True)
+            for suffix, prefix in (("apk", ""), ("aab", "base/")):
+                package = out.parent / ("sample." + suffix)
+                with resources.ZipFile(package, "w") as archive:
+                    for name in ("lib/arm64-v8a/libaegis_torrent.so", "assets/AegisTorrentNotices.txt"):
+                        archive.writestr(prefix + name, name.encode())
+                        (inputs / Path(name).name).write_bytes(name.encode())
+                resources.verify_android_torrent(package, out)
+                for name in ("libaegis_torrent.so", "AegisTorrentNotices.txt"):
+                    path = inputs / name
+                    original = path.read_bytes()
+                    path.write_bytes(b"old")
+                    with self.assertRaisesRegex(SystemExit, name):
+                        resources.verify_android_torrent(package, out)
+                    path.write_bytes(original)
+
+    def test_android_archive_paths_and_ambiguous_modules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk, bundle = (Path(directory) / name for name in ("app.apk", "app.aab"))
+            for file, prefix in ((apk, ""), (bundle, "base/")):
+                with resources.ZipFile(file, "w") as output:
+                    output.writestr(prefix + "assets/resources.pak+123+", b"payload")
+                self.assertEqual(resources.android_pak(file), b"payload")
+            with resources.ZipFile(bundle, "a") as output:
+                output.writestr("extra/assets/resources.pak", b"other")
+            with self.assertRaisesRegex(SystemExit, "唯一"):
+                resources.android_pak(bundle)
+
+    def test_apk_identity_is_read_from_the_manifest(self):
+        data = "package: name='com.gcsa.aegis' versionCode='421' versionName='Ver 11.0 (421)'"
+        expected = {"versionCode": 421, "versionName": "Ver 11.0 (421)"}
+        resources.verify_apk_version(data, expected)
+        for old in ("com.gcsa.aegis", "versionCode='421'", "Ver 11.0"):
+            with self.assertRaisesRegex(SystemExit, "安装版本"):
+                resources.verify_apk_version(data.replace(old, "stale"), expected)
+
+    def test_mac_rejects_mixed_frameworks_and_old_build_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "Aegis Browser.app"
+            versions = bundle / "Contents/Frameworks/Aegis Browser Framework.framework/Versions"
+            pin = "158.0.8127.108"
+            pak = versions / pin / "Resources/resources.pak"
+            pak.parent.mkdir(parents=True)
+            pak.write_bytes(b"test")
+            current = versions / "Current"
+            current.symlink_to(pin)
+            header = (resources.BROWSER / "overlay/chrome/browser/ui/webui/help/aegis_github_update.h").read_text()
+            info = {"CFBundleShortVersionString": pin}
+            for field in ("ProductVersion", "ProductVersionLabel"):
+                info["Aegis" + field] = re.search(r'k' + field + r'\[\] = "([^"]+)";', header)[1]
+            plist = bundle / "Contents/Info.plist"
+            plist.write_bytes(plistlib.dumps(info))
+            self.assertEqual(resources.mac_resources(bundle, pin), pak)
+            old = versions / "158.0.8127.89"
+            old.mkdir()
+            with self.assertRaisesRegex(SystemExit, "框架"):
+                resources.mac_resources(bundle, pin)
+            old.rmdir()
+            current.unlink()
+            current.symlink_to(old.name)
+            with self.assertRaisesRegex(SystemExit, "框架"):
+                resources.mac_resources(bundle, pin)
+            info["AegisProductVersion"] = "stale"
+            plist.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(SystemExit, "产品版本"):
+                resources.mac_resources(bundle, pin)
+
+    def test_stale_kernel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "chrome").mkdir()
+            (src / "chrome/VERSION").write_text("MAJOR=158\nMINOR=0\nBUILD=8127\nPATCH=89\n")
+            with self.assertRaises(SystemExit):
+                resources.verify_source(src, False)
+
+
+if __name__ == "__main__":
+    unittest.main()

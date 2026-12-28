@@ -531,17 +531,17 @@ std::string_view ToolDescription(std::string_view name) {
     return "Control playback without extracting protected media.";
   }
   if (name == "page.save_pdf") {
-    return "Hand off to Chromium's standard print and save UI.";
+    return "Hand off to Aegis's standard print and save UI.";
   }
   if (name == "auth.attempt_login") {
-    return "Ask Chromium password manager to attempt login without exposing "
+    return "Ask the Aegis password manager to attempt login without exposing "
            "credentials.";
   }
   if (name == "auth.fill_otp") {
-    return "Ask Chromium to fill an available OTP without exposing its value.";
+    return "Ask Aegis to fill an available OTP without exposing its value.";
   }
   if (name == "form.fill") {
-    return "Ask Chromium Autofill to fill approved non-payment data.";
+    return "Ask Aegis Autofill to fill approved non-payment data.";
   }
   if (name == "file.upload") {
     return "Hand off to the standard file picker for one explicit upload.";

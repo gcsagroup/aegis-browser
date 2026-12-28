@@ -1,0 +1,126 @@
+From 3c331803ee21105788b73531da7f405040eee097 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:25:43 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E8=B7=A8=E8=AF=AD=E8=A8=80?=
+ =?UTF-8?q?=E7=A1=AE=E8=AE=A4=E5=B7=B2=E4=BF=9D=E5=AD=98=E7=A0=94=E7=A9=B6?=
+ =?UTF-8?q?=E6=97=B6=E5=8F=AA=E7=A7=BB=E9=99=A4=E6=9C=AC=E6=9C=BA=E7=94=9F?=
+ =?UTF-8?q?=E6=88=90=E7=9A=84=E5=BE=85=E5=8A=9E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/agent/agent_execution.cc | 16 +++++--
+ chrome/browser/aegis/agent/agent_execution.h  |  2 +
+ .../aegis/agent/agent_execution_unittest.cc   | 46 +++++++++++++++++++
+ 3 files changed, 59 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/agent_execution.cc b/chrome/browser/aegis/agent/agent_execution.cc
+index aec5110bc13ba3963b2fe64a88f86ce05da2c2a7..d50d6bcb19450019cb9b8a7e44862ac4b2731b3d 100644
+--- a/chrome/browser/aegis/agent/agent_execution.cc
++++ b/chrome/browser/aegis/agent/agent_execution.cc
+@@ -1874,15 +1874,15 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+                                        const AgentTask& task,
+                                        bool saved,
+                                        std::string_view ui_locale) {
+-  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !task.scope().selected_pages_research) {
+     return;
+   }
+-  const std::string_view pending = ui(
+-      "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
+-      "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
+-      "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
+   if (saved) {
++    // 写入期间界面语言可能改变，只消费本机添加过的提示一次。
++    const auto pending = std::exchange(completion->pending_research_save, {});
++    if (pending.empty()) {
++      return;
++    }
+     const auto item = std::ranges::find(completion->unfinished_items, pending);
+     if (item != completion->unfinished_items.end()) {
+       completion->unfinished_items.erase(item);
+@@ -1895,7 +1895,13 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+   }
+   if (completion->outcome == "completed" && RequestsResearchSave(task)) {
+     completion->outcome = "partial";
++    const AgentUiText ui(ui_locale, task.goal());
++    const std::string_view pending = ui(
++        "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
++        "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
++        "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
+     if (!std::ranges::contains(completion->unfinished_items, pending)) {
++      completion->pending_research_save = pending;
+       completion->unfinished_items.emplace_back(pending);
+     }
+   }
+diff --git a/chrome/browser/aegis/agent/agent_execution.h b/chrome/browser/aegis/agent/agent_execution.h
+index 736e6f55e7202e4513d250feaf1e57e7373cbed5..eed383e9e3b3610480ca03716c9e45413ef82191 100644
+--- a/chrome/browser/aegis/agent/agent_execution.h
++++ b/chrome/browser/aegis/agent/agent_execution.h
+@@ -40,6 +40,8 @@ struct AgentCompletionSummary {
+   std::vector<std::string> unfinished_items;
+   std::vector<AgentTranslationSegment> translation_segments;
+   std::vector<AgentResearchComparison> research_comparisons;
++  // 只记录本机插入的待保存提示。模型和持久化记录都不能设置此字段。
++  std::string pending_research_save;
+ };
+ 
+ struct AgentExecutionEvidence {
+diff --git a/chrome/browser/aegis/agent/agent_execution_unittest.cc b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+index eb85fb73d8c9f9efbe7f95c4fb0006581da55560..ed3181dfaf864c4bfc0b8fe228d15e748d536c93 100644
+--- a/chrome/browser/aegis/agent/agent_execution_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+@@ -443,6 +443,52 @@ TEST(AegisAgentExecutionTest, ResearchSaveRequiresNativeReceipt) {
+   EXPECT_EQ(completion.outcome, "completed");
+ }
+ 
++TEST(AegisAgentExecutionTest, ResearchReceiptSurvivesUiLanguageChange) {
++  auto scope = ExecutionScope();
++  scope.selected_pages_research = true;
++  scope.allowed_tab_ids = {7, 8, 9};
++  scope.budgets.max_tabs = 3;
++  ASSERT_TRUE(scope.IsValid());
++  AgentTask task("research", "比较来源并保存研究", AgentMode::kAct, scope);
++  auto check = [&](std::string_view before, std::string_view after) {
++    AgentCompletionSummary result{.outcome = "completed"};
++    UpdateAgentResearchSaveCompletion(&result, task, false, before);
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    const auto pending = result.unfinished_items.front();
++    // 尚无成功回执时不能改写旧提示，也不能因语言变更叠加另一条。
++    UpdateAgentResearchSaveCompletion(&result, task, false, after);
++    EXPECT_EQ(result.outcome, "partial");
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    EXPECT_EQ(result.unfinished_items.front(), pending);
++    auto other = result;
++    other.unfinished_items.push_back("Source 3 is unavailable.");
++    UpdateAgentResearchSaveCompletion(&other, task, true, after);
++    EXPECT_EQ(other.outcome, "partial");
++    ASSERT_EQ(other.unfinished_items.size(), 1u);
++    EXPECT_EQ(other.unfinished_items.front(), "Source 3 is unavailable.");
++    auto duplicate = result;
++    duplicate.unfinished_items.push_back(pending);
++    UpdateAgentResearchSaveCompletion(&duplicate, task, true, after);
++    UpdateAgentResearchSaveCompletion(&duplicate, task, true, before);
++    EXPECT_EQ(duplicate.outcome, "partial");
++    ASSERT_EQ(duplicate.unfinished_items.size(), 1u);
++    EXPECT_EQ(duplicate.unfinished_items.front(), pending);
++    UpdateAgentResearchSaveCompletion(&result, task, true, after);
++    EXPECT_EQ(result.outcome, "completed");
++    EXPECT_TRUE(result.unfinished_items.empty());
++    // 同名外部待办没有原生标记，重复成功回执也不应删除它。
++    result.outcome = "partial";
++    result.unfinished_items.push_back(pending);
++    UpdateAgentResearchSaveCompletion(&result, task, true, before);
++    EXPECT_EQ(result.outcome, "partial");
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    EXPECT_EQ(result.unfinished_items.front(), pending);
++  };
++  check("zh-CN", "en-US");
++  check("en-US", "zh-MO");
++  check("zh-Hant", "zh-CN");
++}
++
+ TEST(AegisAgentExecutionTest,
+      ResearchStorageTodoWaitsForReceiptWithoutStaleSummary) {
+   auto scope = ExecutionScope();

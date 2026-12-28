@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 把 ChromePublic.apk 拷成可侧载的 GCSA-aegis.apk（包名 app.gcsa.aegis）。
+# 把 ChromePublic.apk 拷成可侧载的 GCSA-aegis.apk（包名 com.gcsa.aegis）。
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 SRC="${CHROMIUM_SRC:-$CHROMIUM_ROOT/src}"
 OUT="${OUT_DIR:-$SRC/out/AegisAndroid}"
-VERSION="$(read_pinned_value "$VERSION_FILE" 2>/dev/null || echo "0.0.0")"
-APP_VERSION="${AEGIS_PACKAGE_VERSION:-0.1.0}"
+versions="$(python3 "$ROOT_DIR/scripts/verify-build-source.py" --android-package-inputs versions)"
+read -r VERSION APP_VERSION <<< "$versions"
 DIST_ROOT="${DIST_DIR:-$ROOT_DIR/dist}"
 
 safe_path_component() {
@@ -14,8 +14,12 @@ safe_path_component() {
   [[ "$value" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] && \
     [[ "$value" != *..* ]]
 }
-if ! safe_path_component "$VERSION" || ! safe_path_component "$APP_VERSION"; then
+if ! safe_path_component "${AEGIS_PACKAGE_VERSION:-$APP_VERSION}"; then
   echo "Unsafe Android package version path component." >&2
+  exit 1
+fi
+if [[ "${AEGIS_PACKAGE_VERSION:-$APP_VERSION}" != "$APP_VERSION" ]]; then
+  echo "指定的打包版本与 Android 实际产品版本不一致。" >&2
   exit 1
 fi
 if [[ ! -d "$SRC" || -L "$SRC" ]]; then
@@ -141,7 +145,7 @@ STAGED_APK="$STAGED_ROOT/$APK_NAME"
 STAGED_ALIAS="$STAGED_ROOT/$ALIAS_NAME"
 STAGED_IDENTITY="$STAGED_ROOT/$IDENTITY_NAME"
 cp -p "$APK_SRC" "$STAGED_APK"
-cp -p "$APK_SRC" "$STAGED_ALIAS"
+cp -p "$STAGED_APK" "$STAGED_ALIAS"
 
 identity_args=(
   --phase snapshot
@@ -200,4 +204,4 @@ done
 
 ls -lh "$APK_DST" "$APK_ALIAS" "$IDENTITY" "$IDENTITY.sha256"
 echo "侧载：adb install -r $APK_ALIAS"
-echo "包名：app.gcsa.aegis（Play 预留，见 apps/browser/docs/play-store.md）"
+echo "包名：com.gcsa.aegis（Play 预留，见 apps/browser/docs/play-store.md）"

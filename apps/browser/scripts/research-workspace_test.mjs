@@ -21,8 +21,8 @@ function dom(){return {children:[],events:{},dataset:{},value:'比较事实',dis
 const elements=new Map();const element=id=>{if(!elements.has(id))elements.set(id,dom());return elements.get(id)};
 let fail=false;
 const tabs=Array.from({length:11},(_,i)=>({tabId:i+1,title:i===0?'<script>不要执行</script>':'来源'+i,url:'https://fixture.example/'+i}));
-const ctx=vm.createContext({queueMicrotask: globalThis.queueMicrotask,reportSettingsDraft:()=>{},element,document:{createElement:dom,querySelector:()=>dom()},loadTimeData:{getString:key=>key},
- busy:false,researchTabs:[],selectedResearchTabs:new Set(),proxy:{handler:{listResearchTabs:async()=>{
+const ctx=vm.createContext({queueMicrotask: globalThis.queueMicrotask,reportSettingsDraft:()=>{},element,document:{createElement:dom,querySelector:()=>dom()},loadTimeData:{getString:key=>key,getBoolean:()=>true},packText:zh=>zh,snapshot:{agentEnabled:true,modelConfigured:true},
+ activeView:'task',busy:false,researchTabs:[],selectedResearchTabs:new Set(),proxy:{handler:{listResearchTabs:async()=>{
  if(fail)throw new Error('fixture failure');return {tabs,error:''};}}}});
 vm.runInContext(compile,ctx);
 await ctx.refreshResearchTabs();
@@ -69,14 +69,15 @@ assert.equal(sourceRow.children[6].textContent,'researchSourceUnavailable');
 assert.equal(JSON.stringify(calls.slice(0,2)),JSON.stringify([['saved',0],['saved',0]]));
 // 023 原生验收曾出现预填目标后按钮仍禁用，直到手动编辑才启用。
 // 执行实际 render 与点击回调，保留忙碌/模型未配置时的禁用约束。
-Object.assign(ctx, {creatingTask:false,selectedTaskId:null,taskCreationError:'',
-  snapshot:{taskId:'saved',state:'completed',modelConfigured:true,downloadEvidence:[]},
+Object.assign(ctx, {settingsMode:false,creatingTask:false,selectedTaskId:null,taskCreationError:'',
+  snapshot:{taskId:'saved',state:'completed',agentEnabled:true,modelConfigured:true,downloadEvidence:[]},
   statusTone:()=>'',humanStatus:()=>'',refersToCurrentPage:()=>false,
   renderModel:()=>{},renderTypeSafe:()=>{},renderRoutingObservations:()=>{},renderPlan:()=>{},renderResult:()=>{},renderTimeline:()=>{},
   renderMonitors:()=>{},friendlyError:()=>'',renderCheckoutSummary:()=>{},
   scheduledTaskStatus:()=>false,maybeAutoRun:()=>{}});
 element('automation-goal').value='';ctx.render(ctx.snapshot);
 assert.equal(element('create-automation-button').disabled,true);
+assert.equal(ctx.activeView,'task');
 sourceRow.children[5].events.click();
 assert.equal(ctx.activeView,'automation');
 assert.equal(element('create-automation-button').disabled,false);

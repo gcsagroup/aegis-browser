@@ -11,7 +11,8 @@ jobs:
   ios-coverage:
     name: ios-coverage
     runs-on: macos-26
-    timeout-minutes: 60
+    # 远端单设备完整套件已超过两小时；串行双设备还需保留覆盖率和证据上传时间。
+    timeout-minutes: 360
     env:
       IOS_REPORT_DIR: /tmp/aegis-ios-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -28,9 +29,24 @@ jobs:
         run: node scripts/ci/ios-operator.mjs --context coverage
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Install Go for the locked EmbeddedCore build
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: 安装并校验固定版本 XcodeGen
+        timeout-minutes: 5
+        run: |
+          archive="$RUNNER_TEMP/xcodegen-2.46.0.zip"
+          curl --fail --location --proto '=https' --tlsv1.2 --retry 3 \
+            --output "$archive" https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          printf '%s  %s\n' 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806 "$archive" | shasum -a 256 --check --status
+          unzip -q "$archive" -d "$RUNNER_TEMP/xcodegen-2.46.0"
+          "$RUNNER_TEMP/xcodegen-2.46.0/xcodegen/bin/xcodegen" --version
+          printf '%s\n' "$RUNNER_TEMP/xcodegen-2.46.0/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Run iPhone and iPad tests with Swift coverage
         env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
         run: bash apps/ios/scripts/run-simulator-tests.sh --execute --output-dir "$IOS_REPORT_DIR"
       - name: Upload Swift coverage evidence
         if: ${{ always() }}
@@ -40,6 +56,8 @@ jobs:
           path: |
             ${{ env.IOS_REPORT_DIR }}/*.xcresult
             ${{ env.IOS_REPORT_DIR }}/*-xcodebuild.log
+            ${{ env.IOS_REPORT_DIR }}/build.log
+            ${{ env.IOS_REPORT_DIR }}/fixture.log
             ${{ env.IOS_REPORT_DIR }}/*-summary.json
             ${{ env.IOS_REPORT_DIR }}/*-coverage.json
             ${{ env.IOS_REPORT_DIR }}/*-coverage.txt

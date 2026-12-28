@@ -47,7 +47,7 @@ libtorrent::torrent_handle AddTorrent(
     bool seed_mode) {
   libtorrent::add_torrent_params params;
   params.ti = info;
-  params.save_path = save_path.value();
+  params.save_path = save_path.AsUTF8Unsafe();
   params.flags &= ~libtorrent::torrent_flags::paused;
   params.flags &= ~libtorrent::torrent_flags::auto_managed;
   if (seed_mode) {
@@ -84,7 +84,7 @@ TEST(AegisTorrentTransferTest, DownloadsIdenticalPayloadFromTwoLocalSeeds) {
   libtorrent::create_torrent creator(std::move(files), 16 * 1024,
                                      libtorrent::create_torrent::v1_only);
   libtorrent::error_code error;
-  libtorrent::set_piece_hashes(creator, seed_one.value(), error);
+  libtorrent::set_piece_hashes(creator, seed_one.AsUTF8Unsafe(), error);
   ASSERT_FALSE(error) << error.message();
   std::vector<char> metadata = creator.generate_buf();
   libtorrent::add_torrent_params loaded = libtorrent::load_torrent_buffer(

@@ -7,12 +7,18 @@
 namespace aegis_access {
 namespace {
 
-bool IsComplete(const GenerationTuple& generations) {
-  return generations.policy_generation != 0 &&
-         generations.identity_generation != 0 &&
-         generations.selection_generation != 0 &&
-         generations.network_epoch != 0 &&
-         generations.base_proxy_config_generation != 0;
+bool IsComplete(const RequestOwnershipRecord& record) {
+  const auto& generations = record.generations;
+  if (!generations.policy_generation || !generations.identity_generation ||
+      !generations.network_epoch || !generations.base_proxy_config_generation)
+    return false;
+  switch (record.route) {
+    case RequestOwnershipRoute::kProxy:
+      return generations.selection_generation != 0;
+    case RequestOwnershipRoute::kNative:
+      return generations.selection_generation == 0;
+  }
+  return false;
 }
 
 bool IsKnown(RequestScheme scheme) {
@@ -40,7 +46,7 @@ bool HasExactlyOneAttributionToken(const RequestCancellationSelector& selector) 
 
 bool HasValidRequestMetadata(const RequestOwnershipRecord& record) {
   return !record.request_id.empty() && IsCompleteOwner(record.owner) &&
-         IsComplete(record.generations) && !record.exact_host.empty() &&
+         IsComplete(record) && !record.exact_host.empty() &&
          IsKnown(record.scheme) && record.port != 0;
 }
 
@@ -58,6 +64,9 @@ bool IsValidRecord(const RequestOwnershipRecord& record) {
 }
 
 bool IsValidSelector(const RequestCancellationSelector& selector) {
+  if (selector.website_context &&
+      selector.top_level_site != "http://" + selector.exact_host &&
+      selector.top_level_site != "https://" + selector.exact_host) return false;
   return IsCompleteOwner(selector.owner) &&
          HasExactlyOneAttributionToken(selector) &&
          !selector.top_level_site.empty() && !selector.exact_host.empty() &&
@@ -66,6 +75,11 @@ bool IsValidSelector(const RequestCancellationSelector& selector) {
 
 bool MatchesSelector(const RequestOwnershipRecord& record,
                      const RequestCancellationSelector& selector) {
+  if (selector.website_context) {
+    return record.site_ownership_reliable && record.owner == selector.owner &&
+        (record.top_level_site == "http://" + selector.exact_host ||
+         record.top_level_site == "https://" + selector.exact_host);
+  }
   if (!record.site_ownership_reliable || record.owner != selector.owner ||
       record.top_level_site != selector.top_level_site ||
       record.exact_host != selector.exact_host ||
@@ -87,7 +101,7 @@ bool SameSelector(const RequestCancellationSelector& left,
          left.pending_navigation_token == right.pending_navigation_token &&
          left.top_level_site == right.top_level_site &&
          left.exact_host == right.exact_host && left.scheme == right.scheme &&
-         left.port == right.port;
+         left.port == right.port && left.website_context == right.website_context;
 }
 
 bool IsValidBarrier(const RequestDispatchBarrier& barrier) {
@@ -109,6 +123,10 @@ RequestOwnershipStatus ValidateExpected(
 }
 
 }  // namespace
+
+bool RequestTerminationHandle::WaitsForRemoteTermination() const {
+  return false;
+}
 
 bool IsValidRequestCancellationSelector(
     const RequestCancellationSelector& selector) {
@@ -276,7 +294,8 @@ RequestOwnershipStatus RequestOwnershipRegistry::MarkStreaming(
   if (status != RequestOwnershipStatus::kOk) {
     return status;
   }
-  if (it->second.lifecycle != RequestOwnershipLifecycle::kDispatched) {
+  if (it->second.lifecycle != RequestOwnershipLifecycle::kDispatched ||
+      it->second.termination_pending) {
     return RequestOwnershipStatus::kInvalidLifecycle;
   }
   it->second.lifecycle = RequestOwnershipLifecycle::kStreaming;
@@ -322,6 +341,33 @@ RequestOwnershipTerminalResult RequestOwnershipRegistry::Complete(
   return result;
 }
 
+// static
+RequestOwnershipRegistry::Cancellation
+RequestOwnershipRegistry::PrepareCancellation(Entry& entry) {
+  Cancellation cancellation;
+  if (entry.lifecycle != RequestOwnershipLifecycle::kNew &&
+      !entry.termination_handle && !entry.termination_pending) {
+    cancellation.result.status = RequestOwnershipStatus::kMissingTerminationHandle;
+    return cancellation;
+  }
+
+  cancellation.handle = std::move(entry.termination_handle);
+  if (cancellation.handle) {
+    entry.termination_pending = cancellation.handle->WaitsForRemoteTermination();
+  }
+  auto& result = cancellation.result;
+  result.status = RequestOwnershipStatus::kOk;
+  if (entry.termination_pending) {
+    result.record = entry.record;
+  } else {
+    result.record = std::move(entry.record);
+  }
+  result.previous_lifecycle = entry.lifecycle;
+  result.termination_invoked = !!cancellation.handle;
+  result.termination_pending = entry.termination_pending;
+  return cancellation;
+}
+
 RequestOwnershipTerminalResult RequestOwnershipRegistry::Cancel(
     const std::string& request_id,
     const OwnershipKey& expected_owner,
@@ -334,29 +380,17 @@ RequestOwnershipTerminalResult RequestOwnershipRegistry::Cancel(
     result.status = status;
     return result;
   }
-  if (entry->lifecycle != RequestOwnershipLifecycle::kNew &&
-      !entry->termination_handle) {
-    RequestOwnershipTerminalResult result;
-    result.status = RequestOwnershipStatus::kMissingTerminationHandle;
-    return result;
-  }
 
-  RequestOwnershipTerminalResult result;
-  result.status = RequestOwnershipStatus::kOk;
-  result.record = std::move(entry->record);
-  result.previous_lifecycle = entry->lifecycle;
-  std::unique_ptr<RequestTerminationHandle> termination_handle =
-      std::move(entry->termination_handle);
-
-  // Erase before entering externally owned cancellation code. A reentrant or
-  // late callback can therefore only observe kNotFound, never a half-cancelled
-  // request that could be cancelled or completed twice.
-  entries_.erase(request_id);
-  if (termination_handle) {
-    termination_handle->Terminate();
-    result.termination_invoked = true;
+  Cancellation cancellation = PrepareCancellation(*entry);
+  if (cancellation.result.status == RequestOwnershipStatus::kOk &&
+      !cancellation.result.termination_pending) {
+    entries_.erase(request_id);
   }
-  return result;
+  // The terminal state is visible before calling an externally owned handle.
+  if (cancellation.handle) {
+    cancellation.handle->Terminate();
+  }
+  return std::move(cancellation.result);
 }
 
 RequestOwnershipBatchCancelResult
@@ -367,45 +401,47 @@ RequestOwnershipRegistry::CancelMatchingPageTarget(
   }
   for (const auto& item : entries_) {
     const Entry& entry = item.second;
-    if (!MatchesSelector(entry.record, selector)) {
-      continue;
-    }
-    if (entry.lifecycle != RequestOwnershipLifecycle::kNew &&
-        !entry.termination_handle) {
+    if (MatchesSelector(entry.record, selector) &&
+        entry.lifecycle != RequestOwnershipLifecycle::kNew &&
+        !entry.termination_handle && !entry.termination_pending) {
       return {RequestOwnershipStatus::kMissingTerminationHandle, {}};
     }
   }
-  struct PendingCancellation {
-    RequestOwnershipRecord record;
-    RequestOwnershipLifecycle lifecycle;
-    std::unique_ptr<RequestTerminationHandle> termination_handle;
-  };
-  std::vector<PendingCancellation> pending;
+
+  RequestOwnershipBatchCancelResult result;
+  std::vector<std::unique_ptr<RequestTerminationHandle>> handles;
   for (auto it = entries_.begin(); it != entries_.end();) {
-    if (!MatchesSelector(it->second.record, selector)) {
-      ++it;
+    auto current = it++;
+    if (!MatchesSelector(current->second.record, selector)) {
       continue;
     }
-    pending.push_back(PendingCancellation{
-        std::move(it->second.record), it->second.lifecycle,
-        std::move(it->second.termination_handle)});
-    it = entries_.erase(it);
-  }
-  RequestOwnershipBatchCancelResult result;
-  result.status = RequestOwnershipStatus::kOk;
-  result.cancellations.reserve(pending.size());
-  for (auto& cancellation : pending) {
-    RequestOwnershipTerminalResult terminal;
-    terminal.status = RequestOwnershipStatus::kOk;
-    terminal.record = std::move(cancellation.record);
-    terminal.previous_lifecycle = cancellation.lifecycle;
-    if (cancellation.termination_handle) {
-      cancellation.termination_handle->Terminate();
-      terminal.termination_invoked = true;
+    Cancellation cancellation = PrepareCancellation(current->second);
+    if (!cancellation.result.termination_pending) {
+      entries_.erase(current);
     }
-    result.cancellations.push_back(std::move(terminal));
+    if (cancellation.handle) {
+      handles.push_back(std::move(cancellation.handle));
+    }
+    result.cancellations.push_back(std::move(cancellation.result));
+  }
+  for (const auto& handle : handles) {
+    handle->Terminate();
   }
   return result;
+}
+
+bool RequestOwnershipRegistry::HasPendingTerminations(
+    const RequestCancellationSelector& selector) const {
+  if (!IsValidSelector(selector)) {
+    return false;
+  }
+  for (const auto& item : entries_) {
+    if (item.second.termination_pending &&
+        MatchesSelector(item.second.record, selector)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace aegis_access

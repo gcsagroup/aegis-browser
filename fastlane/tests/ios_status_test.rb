@@ -123,6 +123,68 @@ class IosStatusTest < Minitest::Test
     end
   end
 
+  def visibility_query(&transport)
+    token = Object.new
+    def token.expired? = false
+    def token.text = 'offline-test'
+    api = AegisRelease::AscApi.new(token: token, read_only: true, transport: transport)
+    AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: api)
+  end
+
+  def test_delivery_wait_caps_slow_initial_app_lookup_without_reported_apple_absence
+    calls = []
+    query = visibility_query do |uri, request|
+      calls << [uri.path, request.method]
+      sleep 2
+      flunk 'The initial app lookup should have been interrupted'
+    end
+    result = query.wait_for_delivery_visibility(timeout: 0.1, sleeper: ->(_seconds) { flunk 'No poll sleep expected' })
+    assert_equal({ 'version' => '3.2', 'build' => '69', 'waitOutcome' => 'timed_out',
+                   'waitTimeoutSeconds' => 0.1, 'waitReadIncomplete' => true }, result)
+    assert_equal [['/v1/apps', 'GET']], calls
+  end
+
+  def test_delivery_wait_caps_later_pagination_and_retains_last_completed_inventory
+    app = AegisRelease::IOS_ASC_APPLICATION_ID
+    lookup = 0
+    offset = 0
+    monotonic = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+    calls = []
+    next_page = 'https://api.appstoreconnect.apple.com/v1/builds?cursor=next'
+    query = visibility_query do |uri, request|
+      assert_equal 'GET', request.method
+      calls << uri.path
+      page = case uri.path
+             when '/v1/apps'
+               lookup += 1
+               { 'data' => [{ 'id' => app, 'attributes' => { 'bundleId' => AegisRelease::APP_ID } }] }
+             when '/v1/builds'
+               if uri.query == 'cursor=next'
+                 sleep 2
+                 flunk 'The later inventory page should have been interrupted'
+               end
+               lookup == 1 ? { 'data' => [] } : raw_build.merge('links' => { 'next' => next_page })
+             when "/v1/apps/#{app}/buildUploads"
+               assert_equal 1, lookup
+               { 'data' => [] }
+             else
+               flunk uri.path
+             end
+      { status: 200, body: JSON.generate(page) }
+    end
+    first_observed = Time.utc(2026, 12, 5, 0, 0, 0)
+    started = monotonic.call
+    result = Time.stub(:now, -> { first_observed + lookup - 1 }) do
+      query.wait_for_delivery_visibility(timeout: 1, interval: 0.75, clock: -> { monotonic.call + offset },
+                                         sleeper: ->(seconds) { offset += seconds })
+    end
+    assert_operator monotonic.call - started, :<, 0.9
+    assert_equal [ '/v1/apps', '/v1/builds', "/v1/apps/#{app}/buildUploads", '/v1/apps', '/v1/builds', '/v1/builds' ], calls
+    assert_equal ['timed_out', 1, true], result.values_at('waitOutcome', 'waitTimeoutSeconds', 'waitReadIncomplete')
+    assert_equal [app, first_observed.iso8601, nil, 'NOT_FOUND', []],
+                 result.values_at('appId', 'observedAt', 'buildId', 'processingState', 'uploads')
+  end
+
   def test_missing_forwarded_credentials_fail_before_token_construction_without_echoing_values
     env = { 'AEGIS_ASC_KEY_ID' => 'fixture-id', 'AEGIS_ASC_ISSUER_ID' => 'fixture-issuer', 'AEGIS_ASC_KEY_BASE64' => Base64.strict_encode64('fixture-key') }
     assert_equal 'fixture-key', AegisRelease::BuildStatus.token_options(env).fetch(:key)

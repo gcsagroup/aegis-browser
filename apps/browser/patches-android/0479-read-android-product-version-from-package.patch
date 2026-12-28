@@ -1,0 +1,77 @@
+From fb7a2fd3194cd73f4cfd771c29e1b7ca4a33dfb4 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 23:14:28 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A0=A1=E9=AA=8C=E5=9B=9B=E6=AE=B5=20Android?=
+ =?UTF-8?q?=20=E5=AE=89=E8=A3=85=E5=8C=85=E5=8F=8A=20451=E3=80=81452=20?=
+ =?UTF-8?q?=E5=8D=87=E7=BA=A7=E8=B7=AF=E5=BE=84?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../about_settings/AegisUpdatePolicy.java     | 10 +++++++
+ .../about_settings/AegisUpdatePolicyTest.java | 30 +++++++++++++++++++
+ 2 files changed, 40 insertions(+)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+index 1a64fb4ebbb9dc6adc8545b85dadc5fc3fad1897..6d5f4f62db33129bf936b84d084ecd7df2bdfcf4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+@@ -80,6 +80,16 @@ final class AegisUpdatePolicy {
+         PackageIdentity(String name, @Nullable String version, long code, Set<String> signers) {
+             this.name = name;
+             this.version = fromLabel(version);
++            // 早期安装包展示 Ver A.B (N)，新安装包直接使用四段版本名。
++            if (code >= 2_008_000_000L) {
++                long[] parts = parseVersion(this.version);
++                require(this.version.equals(version) && parts[0] >= 12 && parts[0] <= 99
++                                && parts[1] <= 9 && parts[2] <= 9 && parts[3] > 0 && parts[3] <= 9999,
++                        R.string.aegis_update_version_format);
++                long expected = 2_008_000_000L + (parts[0] - 12) * 1_000_000L
++                        + parts[1] * 100_000L + parts[2] * 10_000L + parts[3];
++                require(code == expected, R.string.aegis_update_version_format);
++            }
+             this.code = code;
+             this.signers = signers;
+         }
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+index 51051ef9cb47ccb07dbb199a545563aba8d9be2a..8a73d35c50c9cd2419b2c8c082aff073570dc951 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+@@ -154,6 +154,36 @@ public class AegisUpdatePolicyTest {
+         }
+     }
+ 
++    @Test
++    public void upgradesLegacyPackagesWithoutChangingSignerOrLosingProductVersion() {
++        Set<String> signers = Set.of("existing-certificate");
++        for (int build : new int[] {451, 452}) {
++            var current = new AegisUpdatePolicy.PackageIdentity(
++                    "com.gcsa.aegis", "Ver 12.0 (" + build + ")", 2007000000L + build, signers);
++            var next = new AegisUpdatePolicy.PackageIdentity(
++                    "com.gcsa.aegis", "12.0.0.453", 2008000453L, signers);
++            AegisUpdatePolicy.verifyPackage(current, next, "12.0.0.453");
++            assertEquals("Ver 12.0 (453)", AegisUpdatePolicy.displayLabel(next.version));
++            assertThrows(AegisUpdatePolicy.Failure.class,
++                    () -> AegisUpdatePolicy.verifyPackage(next, current, current.version));
++        }
++    }
++
++    @Test
++    public void rejectsMismatchedVersionCodesAndAllowsNextPatchToStartAtOne() {
++        Set<String> signers = Set.of("existing-certificate");
++        var last = new AegisUpdatePolicy.PackageIdentity(
++                "com.gcsa.aegis", "12.0.0.9999", 2008009999L, signers);
++        var first = new AegisUpdatePolicy.PackageIdentity(
++                "com.gcsa.aegis", "12.0.1.1", 2008010001L, signers);
++        AegisUpdatePolicy.verifyPackage(last, first, "12.0.1.1");
++        for (String bad : List.of("12.1.0.1", "12.0.1.2", "12.0.1", "12.0.1.0", "12.0.1.10000")) {
++            assertThrows(AegisUpdatePolicy.Failure.class,
++                    () -> new AegisUpdatePolicy.PackageIdentity(
++                            "com.gcsa.aegis", bad, 2008010001L, signers));
++        }
++    }
++
+     @Test
+     public void rejectsMissingPackageVersionName() {
+         assertThrows(AegisUpdatePolicy.Failure.class, () -> AegisUpdatePolicy.fromLabel(null));

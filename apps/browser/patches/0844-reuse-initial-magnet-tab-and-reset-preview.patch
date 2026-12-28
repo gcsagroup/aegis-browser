@@ -1,0 +1,178 @@
+From aabaf3b8cc155905fa8eb14c3968c8d45882db23 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 14:48:59 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=94=A8=E6=96=B0=E7=AA=97=E5=8F=A3?=
+ =?UTF-8?q?=E7=A3=81=E5=8A=9B=E9=93=BE=E6=8E=A5=E7=9A=84=E5=88=9D=E5=A7=8B?=
+ =?UTF-8?q?=E6=A0=87=E7=AD=BE=E5=B9=B6=E6=B8=85=E9=99=A4=E8=BF=87=E6=9C=9F?=
+ =?UTF-8?q?=E9=A2=84=E8=A7=88=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84=E5=BB=BA?=
+ =?UTF-8?q?=20497?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_torrent_client.cc  | 25 ++++++++++++++++---
+ chrome/browser/aegis/aegis_torrent_client.h   |  5 +++-
+ .../browser/chrome_content_browser_client.cc  |  3 ++-
+ .../ui/webui/help/aegis_github_update.h       |  6 ++---
+ .../aegis_downloads/aegis_download_panel.ts   | 15 +++++++++++
+ 5 files changed, 45 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_torrent_client.cc b/chrome/browser/aegis/aegis_torrent_client.cc
+index 0bada44ace9dd0c2c985e74ae37dbf9f9c6e6627..72501ec36865470c1d37c5001029149b2b581038 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.cc
++++ b/chrome/browser/aegis/aegis_torrent_client.cc
+@@ -7,6 +7,8 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/supports_user_data.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/service_process_host.h"
+@@ -40,16 +42,31 @@ struct PendingMagnet final : base::SupportsUserData::Data {
+ };
+ }  // namespace
+ 
+-void OpenMagnetPreview(content::WeakDocumentPtr source, std::string magnet) {
++void OpenMagnetPreview(content::WeakDocumentPtr source,
++                       base::WeakPtr<content::WebContents> target,
++                       std::string magnet) {
+   auto* frame = source.AsRenderFrameHostIfValid();
+-  if (!frame || !frame->IsActive() || !frame->IsInPrimaryMainFrame()) {
++  if (!frame || !frame->IsActive() || !frame->IsInPrimaryMainFrame() ||
++      !target || target->GetBrowserContext() != frame->GetBrowserContext()) {
+     return;
+   }
++  auto* opener = content::WebContents::FromRenderFrameHost(frame);
++  // 新窗口链接已经分配了空标签。只替换这一次初始导航，不覆盖命名窗口的已有网页。
++  bool reuse = target.get() != opener && target->GetController().IsInitialNavigation();
++  if (reuse) {
++    auto* pending = target->GetController().GetPendingEntry();
++    if (pending && pending->GetURL() != GURL(magnet)) {
++      return;
++    }
++  }
++  using Disposition = ui::mojom::WindowOpenDisposition;
+   auto params = content::OpenURLParams::CreateBrowserInitiated(
+-      GURL(kPreviewPage), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
++      GURL(kPreviewPage),
++      reuse ? Disposition::kCurrentTab : Disposition::kNewForegroundTab,
+       ui::PAGE_TRANSITION_LINK);
++  params.should_replace_current_entry = reuse;
+   params.user_gesture = true;
+-  content::WebContents::FromRenderFrameHost(frame)->OpenURL(
++  (reuse ? target.get() : opener)->OpenURL(
+       params, base::BindOnce(&AttachMagnetPreview, std::move(magnet)));
+ }
+ 
+diff --git a/chrome/browser/aegis/aegis_torrent_client.h b/chrome/browser/aegis/aegis_torrent_client.h
+index ec19dfbc2768962511bdefbdf8d9f711a5657a9a..51080df965e064e6f0c6594968e3eb216328f506 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.h
++++ b/chrome/browser/aegis/aegis_torrent_client.h
+@@ -11,6 +11,7 @@
+ #include <vector>
+ 
+ #include "base/files/file_path.h"
++#include "base/memory/weak_ptr.h"
+ #include "base/no_destructor.h"
+ #include "build/build_config.h"
+ #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
+@@ -27,7 +28,9 @@ namespace aegis {
+ inline constexpr size_t kMaxMagnetPreviewBytes = 16 * 1024;
+ 
+ // 仅在新打开的下载页接收一次，链接不进入地址栏或浏览历史。
+-void OpenMagnetPreview(content::WeakDocumentPtr source, std::string magnet);
++void OpenMagnetPreview(content::WeakDocumentPtr source,
++                       base::WeakPtr<content::WebContents> target,
++                       std::string magnet);
+ void AttachMagnetPreview(std::string magnet, content::NavigationHandle& handle);
+ std::string TakeMagnetPreview(content::WebContents& contents);
+ 
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 82a52c441e206b1637bf8b71e2b720b93fb5f948..e873533982e6013dbf3eafe976e213f2fb730b49 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -1391,7 +1391,8 @@ void LaunchURL(
+       // 等原导航退出调用栈后再开标签，避免在页面关闭时继续处理链接。
+       content::GetUIThreadTaskRunner({})->PostTask(
+           FROM_HERE, base::BindOnce(&aegis::OpenMagnetPreview,
+-                                    std::move(initiator_document), url.spec()));
++                                    std::move(initiator_document),
++                                    web_contents->GetWeakPtr(), url.spec()));
+     }
+     return;
+   }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 817713d51cd0c41439f965fddb5ead5dbd6f05f1..7ea3694e866cd7f441c3de0e3b48a4260d762ae5 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.496";
+-inline constexpr unsigned kMacInstallSerial = 496;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (496)";
++inline constexpr char kProductVersion[] = "12.0.0.497";
++inline constexpr unsigned kMacInstallSerial = 497;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (497)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 1be3ff86010fe7f302ca96fbe0c72d84ed855dd9..a138a5004bbaef28f80b024bf7d5d97f2bbc074f 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -267,6 +267,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     this.errorDetails_ = String(error).replace(/^Error:\s*/, '');
+     // 解析器返回固定诊断。普通提示按界面语言展示，技术详情保留原文。
+     const reasons = new Map<string, [string, string, string]>([
++      ['invalid info-hash', [
++        '磁力链接中的文件哈希无效，请检查链接是否完整。',
++        '磁力連結中的檔案雜湊無效，請檢查連結是否完整。',
++        'The magnet link has an invalid info hash. Check that the link is complete.']],
+       ['torrent service disconnected', [
+         '无法连接种子服务。请重试，若仍失败，请检查安装目录是否允许沙箱读取和执行程序。',
+         '無法連線至種子服務。請重試，若仍失敗，請檢查安裝目錄是否允許沙箱讀取和執行程式。',
+@@ -320,6 +324,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
+       return;
+     }
+     this.expanded_ = !this.expanded_;
++    if (!this.expanded_) {
++      this.resetPreview_();
++    }
+   }
+ 
+   private descriptor_(): HTMLInputElement|null {
+@@ -364,7 +371,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     this.resetPreview_();
+   }
+ 
++  private previewRevision_ = 0;
++
+   private resetPreview_() {
++    ++this.previewRevision_;
+     this.requestId_ = '';
+     this.previewKind_ = '';
+     this.previewText_ = '';
+@@ -387,6 +397,7 @@ export class AegisDownloadPanelElement extends CrLitElement {
+             ?.value.trim() ||
+         '';
+     this.resetPreview_();
++    const revision = this.previewRevision_;
+     this.working_ = true;
+     try {
+       if (magnet) {
+@@ -429,6 +440,10 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     } catch (error) {
+       this.previewText_ = this.formatPreviewError_(error);
+     } finally {
++      // 解析期间输入发生变化，旧的名称、文件及下载凭据必须一起丢弃。
++      if (revision !== this.previewRevision_) {
++        this.resetPreview_();
++      }
+       this.working_ = false;
+     }
+   }

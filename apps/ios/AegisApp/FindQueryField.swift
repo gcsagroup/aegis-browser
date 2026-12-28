@@ -9,8 +9,7 @@ struct FindQueryField: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         let _ = localizationLocale
-        controller.field.placeholder = AegisLocalization.string("查找文字")
-        controller.field.accessibilityLabel = controller.field.placeholder
+        controller.field.refreshPlaceholder(AegisLocalization.string("查找文字"))
         controller.text = $text
         if controller.field.text != text, controller.field.markedTextRange == nil { controller.field.text = text }
     }
@@ -33,6 +32,11 @@ struct FindQueryField: UIViewControllerRepresentable {
         override func loadView() {
             field.text = text.wrappedValue
             field.placeholder = AegisLocalization.string("查找文字")
+            // 页内查找需要保留原始大小写和拼写，避免系统建议更改尚未提交的选词。
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.spellCheckingType = .no
+            field.keyboardType = .webSearch
             field.accessibilityIdentifier = "find-text"
             field.font = .preferredFont(forTextStyle: .body)
             field.adjustsFontForContentSizeCategory = true

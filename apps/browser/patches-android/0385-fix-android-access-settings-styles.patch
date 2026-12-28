@@ -1,0 +1,112 @@
+From eafe00d5d8cb515e37d861a86840708b189b5439 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 05:58:11 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=8E=BB=E9=99=A4=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E9=A1=B5=E9=87=8D=E5=A4=8D=E6=A0=B7=E5=BC=8F=E5=B9=B6?=
+ =?UTF-8?q?=E7=BB=9F=E4=B8=80=E9=80=89=E6=8B=A9=E5=99=A8=E5=BC=95=E5=8F=B7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css | 74 +-----------------------
+ 1 file changed, 2 insertions(+), 72 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index e485064c2e2878b560f320a022f2a375279839ef..524144c8b92e90a465c8c4c3ac96660119490596 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -829,76 +829,6 @@ body.mobile-settings-shell {
+   margin-top: 14px;
+ }
+ 
+-.account-quota #plan:empty,
+-.account-quota #planStatus:empty {
+-  display: none;
+-}
+-
+-.account-quota h2 {
+-  margin: 0;
+-  font-size: 1.05rem;
+-  font-weight: 600;
+-  overflow-wrap: anywhere;
+-}
+-
+-.account-quota #directHint {
+-  margin: 6px 0 16px;
+-}
+-
+-.account-quota .account-row {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: 8px 12px;
+-}
+-
+-.account-quota #planStatus {
+-  padding: 3px 10px;
+-  border-radius: 99px;
+-  border: 1px solid var(--line);
+-  color: var(--muted);
+-  font-size: .82rem;
+-}
+-
+-.account-quota #planStatus[data-active='true'] {
+-  border-color: transparent;
+-  background: light-dark(#e6f6ef, #1b443b);
+-  color: light-dark(#087154, #7ae0bb);
+-}
+-
+-.account-quota #plan {
+-  margin: 8px 0 0;
+-}
+-
+-.account-quota .quota-grid {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 12px 16px;
+-  margin: 14px 0 0;
+-  padding: 12px 14px;
+-  border: 1px solid var(--line);
+-  border-radius: 10px;
+-}
+-
+-.account-quota .quota-item {
+-  margin: 0;
+-}
+-
+-.account-quota .quota-item dt {
+-  font-size: .8rem;
+-  color: var(--muted);
+-}
+-
+-.account-quota .quota-item dd {
+-  margin: 4px 0 0;
+-  font-size: 1rem;
+-  font-weight: 600;
+-}
+-
+-.account-quota .account-actions {
+-  margin-top: 14px;
+-}
+-
+ .account-quota .accel-panel {
+   margin-top: 16px;
+   padding-top: 16px;
+@@ -931,11 +861,11 @@ body.mobile-settings-shell {
+   margin: 10px 0 0;
+ }
+ 
+-.account-quota .accel-state[data-state="ready"] {
++.account-quota .accel-state[data-state='ready'] {
+   color: var(--ok, #1b7f4b);
+ }
+ 
+-.account-quota .accel-state[data-state="error"] {
++.account-quota .accel-state[data-state='error'] {
+   color: var(--danger, #c62828);
+ }
+ 
+-- 
+2.43.0
+

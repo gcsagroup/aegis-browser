@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "base/containers/span.h"
+#include "base/numerics/safe_conversions.h"
 #include "net/cert/x509_util.h"
 #include "third_party/boringssl/src/include/openssl/bio.h"
 #include "third_party/boringssl/src/include/openssl/bytestring.h"
@@ -185,9 +186,11 @@ CoreTlsSocket::CoreTlsSocket(bssl::UniquePtr<SSL> ssl, std::string expected_peer
 
 CoreTlsSocket::~CoreTlsSocket() = default;
 
-std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(int fd, SSL_CTX& front) {
+std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(net::SocketDescriptor fd, SSL_CTX& front) {
   bssl::UniquePtr<SSL> ssl(SSL_new(&front));
-  if (!ssl || !SSL_set_fd(ssl.get(), fd))
+  if (!ssl || fd == net::kInvalidSocket ||
+      !base::IsValueInRangeForNumericType<int>(fd) ||
+      !SSL_set_fd(ssl.get(), static_cast<int>(fd)))
     return nullptr;
   SSL_set_early_data_enabled(ssl.get(), 0);
   SSL_set_accept_state(ssl.get());
@@ -195,7 +198,7 @@ std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(int fd, SSL_CTX& front) {
 }
 
 std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Connect(
-    int fd, std::string_view exact_peer_der) {
+    net::SocketDescriptor fd, std::string_view exact_peer_der) {
   if (!ParseExactDer(exact_peer_der))
     return nullptr;
   auto ctx = NewContext();
@@ -205,7 +208,9 @@ std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Connect(
   }
   SSL_CTX_set_custom_verify(ctx.get(), SSL_VERIFY_PEER, VerifyPeer);
   bssl::UniquePtr<SSL> ssl(SSL_new(ctx.get()));
-  if (!ssl || !SSL_set_fd(ssl.get(), fd))
+  if (!ssl || fd == net::kInvalidSocket ||
+      !base::IsValueInRangeForNumericType<int>(fd) ||
+      !SSL_set_fd(ssl.get(), static_cast<int>(fd)))
     return nullptr;
   SSL_set_early_data_enabled(ssl.get(), 0);
   SSL_set_connect_state(ssl.get());

@@ -112,10 +112,14 @@ bool IsValidRule(const AccessPolicyRule& rule,
     return false;
   }
 
-  if (rule.scope == PolicyScope::kSite) {
+  if (rule.scope == PolicyScope::kSite || rule.scope == PolicyScope::kWebsite) {
     if (!IsCanonicalTopLevelSite(rule.top_level_site)) {
       return false;
     }
+    if (rule.scope == PolicyScope::kWebsite &&
+        (rule.include_subdomains ||
+         net::SchemefulSite::Deserialize(rule.top_level_site).GetURL().host() !=
+             rule.destination_host)) return false;
   } else if (rule.scope == PolicyScope::kProfile) {
     if (!rule.top_level_site.empty()) {
       return false;
@@ -155,6 +159,7 @@ struct RuleKey {
   std::string top_level_site;
   std::string destination_host;
   bool include_subdomains;
+  bool strict_site;
   std::vector<RequestScheme> schemes;
   PortScope port_scope;
   std::vector<uint16_t> explicit_ports;
@@ -170,6 +175,7 @@ RuleKey MakeRuleKey(const AccessPolicyRule& rule) {
                  rule.top_level_site,
                  rule.destination_host,
                  rule.include_subdomains,
+                 rule.rule_id.starts_with("strict-site:"),
                  rule.schemes,
                  rule.ports.scope,
                  rule.ports.explicit_ports};
@@ -269,11 +275,12 @@ std::vector<Candidate> MatchingCandidates(
     PolicyScope scope) {
   std::vector<Candidate> result;
   for (const AccessPolicyRule& rule : snapshot.rules) {
-    if (rule.scope != scope ||
-        (scope == PolicyScope::kSite &&
+    if (rule.rule_id.starts_with("strict-site:") || rule.scope != scope ||
+        ((scope == PolicyScope::kSite || scope == PolicyScope::kWebsite) &&
          (!request.site_ownership_reliable() ||
           rule.top_level_site != request.top_level_site())) ||
-        !HostMatches(request, rule) || !Contains(rule.schemes, request.scheme()) ||
+        (scope != PolicyScope::kWebsite && !HostMatches(request, rule)) ||
+        !Contains(rule.schemes, request.scheme()) ||
         !Contains(rule.ports, request.port())) {
       continue;
     }
@@ -334,38 +341,48 @@ PolicyMatchResult Error(PolicyState state, PolicyMatchReason reason,
 
 }  // namespace
 
+PolicyMatchReason ValidateAccessPolicySnapshot(
+    const PublishedAccessPolicySnapshot& snapshot) {
+  if (!IsCompleteOwner(snapshot.owner) || snapshot.policy_generation == 0) {
+    return PolicyMatchReason::kInvalidSnapshot;
+  }
+  for (const AccessPolicyRule& rule : snapshot.rules) {
+    if (!IsValidRule(rule, snapshot.owner)) {
+      return rule.owner != snapshot.owner
+                 ? PolicyMatchReason::kOwnershipMismatch
+                 : PolicyMatchReason::kInvalidRule;
+    }
+  }
+  return HasDuplicateRuleKey(snapshot.rules)
+             ? PolicyMatchReason::kPolicyConflict
+             : PolicyMatchReason::kNone;
+}
+
 PolicyMatchResult EvaluateAccessPolicy(
     const RequestPolicyContext& request,
     const PublishedAccessPolicySnapshot& snapshot) {
-  if (!IsCompleteOwner(snapshot.owner) || snapshot.policy_generation == 0) {
-    return Error(PolicyState::kInvalid,
-                 PolicyMatchReason::kInvalidSnapshot,
-                 snapshot.policy_generation);
+  const auto validation = ValidateAccessPolicySnapshot(snapshot);
+  if (validation == PolicyMatchReason::kInvalidSnapshot) {
+    return Error(PolicyState::kInvalid, validation, snapshot.policy_generation);
   }
   if (request.owner() != snapshot.owner) {
     return Error(PolicyState::kInvalid,
                  PolicyMatchReason::kOwnershipMismatch,
                  snapshot.policy_generation);
   }
-  for (const AccessPolicyRule& rule : snapshot.rules) {
-    if (!IsValidRule(rule, snapshot.owner)) {
-      const PolicyMatchReason reason =
-          rule.owner != snapshot.owner
-              ? PolicyMatchReason::kOwnershipMismatch
-              : PolicyMatchReason::kInvalidRule;
-      return Error(PolicyState::kInvalid, reason,
-                   snapshot.policy_generation);
-    }
-  }
-  if (HasDuplicateRuleKey(snapshot.rules)) {
-    return Error(PolicyState::kConflict,
-                 PolicyMatchReason::kPolicyConflict,
-                 snapshot.policy_generation);
+  if (validation != PolicyMatchReason::kNone) {
+    return Error(validation == PolicyMatchReason::kPolicyConflict
+                     ? PolicyState::kConflict : PolicyState::kInvalid,
+                 validation, snapshot.policy_generation);
   }
 
   std::vector<Candidate> candidates =
       MatchingCandidates(request, snapshot, PolicyScope::kSite);
   PolicyScope selected_scope = PolicyScope::kSite;
+  if (candidates.empty()) {
+    candidates = MatchingCandidates(request, snapshot, PolicyScope::kWebsite);
+    selected_scope = PolicyScope::kWebsite;
+  }
   if (candidates.empty()) {
     candidates = MatchingCandidates(request, snapshot, PolicyScope::kProfile);
     selected_scope = PolicyScope::kProfile;
@@ -398,6 +415,39 @@ PolicyMatchResult EvaluateAccessPolicy(
                            rule.protection_override,
                            snapshot.policy_generation,
                            PolicyMatchReason::kNone};
+}
+
+PolicyMatchResult EvaluateRequiredSiteProxy(
+    const RequestPolicyContext& request,
+    const PublishedAccessPolicySnapshot& snapshot,
+    const GURL& source) {
+  const auto ordinary = EvaluateAccessPolicy(request, snapshot);
+  if (source.is_empty() || ordinary.effective_mode == AccessMode::kReject ||
+      ordinary.policy_state == PolicyState::kInvalid ||
+      ordinary.policy_state == PolicyState::kConflict) {
+    return ordinary;
+  }
+
+  const auto reject = Error(PolicyState::kInvalid,
+                            PolicyMatchReason::kInvalidRule,
+                            snapshot.policy_generation);
+  if (!request.site_ownership_reliable() || !source.SchemeIsHTTPOrHTTPS() ||
+      source != source.DeprecatedGetOriginAsURL()) {
+    return reject;
+  }
+  const std::string id = std::string("strict-site:").append(source.host()).append(":").append(source.scheme());
+  const auto found = std::ranges::find(snapshot.rules, id, &AccessPolicyRule::rule_id);
+  if (found == snapshot.rules.end() || found->scope != PolicyScope::kSite ||
+      found->mode != AccessMode::kProxy || found->include_subdomains ||
+      found->destination_host != source.host() ||
+      found->top_level_site != net::SchemefulSite(source).Serialize() ||
+      !Contains(found->schemes, request.scheme()) ||
+      !Contains(found->ports, request.port())) {
+    return reject;
+  }
+  return {PolicyState::kValid, AccessMode::kProxy, found->scope,
+          found->proxy_group_id, found->rule_id, found->protection_override,
+          snapshot.policy_generation, PolicyMatchReason::kNone};
 }
 
 }  // namespace aegis_access

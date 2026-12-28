@@ -36,7 +36,11 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "regressionScripts": [
+        "scripts/verify-fingerprint-runtime.mjs"
+      ],
+      "additionalChecks": "Android 在相同包的真机验收资料中切换单个来源的防护档位，分别读取网页和 Worker，验证相邻主机不受影响、撤销后恢复默认。"
     },
     {
       "id": "kAegisMinerGuard",
@@ -140,7 +144,24 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "regressionScripts": [
+        "tests/enhancements/android-interface.test.mjs",
+        "tests/enhancements/android-assistant-layout.test.mjs",
+        "scripts/assistant-questions_test.mjs"
+      ],
+      "additionalChecks": "在起始页、普通网页和私密窗口分别检查问答与阅读入口。切换到只问问题后不发送旧正文，发送前核对来源、模型和目标地址。检查取消和换页使旧预览失效。翻译时不得同时展示第二套阅读或任务面板。Android 从网页助手打开任务记录，空输入进入历史，有草稿时原样进入编辑页。追加和撤销模板后核对空格、换行和特殊字符。不得自动提交，刷新或返回不得重放，隐私资料不得泄露草稿。"
+    },
+    {
+      "id": "kAegisLegacyTaskPanel",
+      "name": "Windows 浏览器单包停用旧任务面板",
+      "platforms": ["win-x64"],
+      "nativeTargets": ["browser_tests"],
+      "regressionScripts": ["scripts/ci/assistant_package_test.py"],
+      "testFiltersByPlatform": {
+        "win-x64": ["AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime"]
+      },
+      "additionalChecks": "全新安装和旧版已固定入口升级均不得显示旧任务面板。保留阅读与设置页面。带助手安装包须从已安装快捷方式打开新版侧栏并完成对话，缺少助手组件或归档校验失败时不得交付。"
     },
     {
       "id": "kAegisAgentPageActions",
@@ -149,7 +170,15 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "TabAndSurfaceIds/AegisAgentActorSurfaceBrowserTest.*"
+        ],
+        "win-x64": [
+          "TabAndSurfaceIds/AegisAgentActorSurfaceBrowserTest.*"
+        ]
+      }
     },
     {
       "id": "kAegisAgentBrowserTools",
@@ -158,7 +187,16 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/*"
+        ],
+        "win-x64": [
+          "AllGroupColors/AegisWorkspaceHandlerTest.WorkspaceRoundTripUsesSharedTabInterface/*"
+        ]
+      },
+      "additionalChecks": "在隔离资料内保存并恢复已授权网页工作区，核对路径、查询和片段，排除网址中的用户名和密码。验证未授权来源被拒绝，模型只收到脱敏地址。桌面端另查标签组颜色、顺序和固定状态。"
     },
     {
       "id": "kAegisAgentWebMcp",
@@ -194,6 +232,29 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AccessBrowserRequestAdapterBrowserTest.*",
+          "AccessLoadingPredictorPrefetchBrowserTest.*",
+          "AccessProxyingURLLoaderFactoryBrowserTest.*",
+          "AccessRestoredProxyRuleBrowserTest.*",
+          "AccessProxyingURLLoaderFactorySameFrameBrowserTest.*",
+          "SiteTokenChainingBrowserTest.*"
+        ],
+        "win-x64": [
+          "AccessBrowserRequestAdapterBrowserTest.*",
+          "AccessLoadingPredictorPrefetchBrowserTest.*",
+          "AccessProxyingURLLoaderFactoryBrowserTest.*",
+          "AccessRestoredProxyRuleBrowserTest.*",
+          "AccessProxyingURLLoaderFactorySameFrameBrowserTest.*",
+          "SiteTokenChainingBrowserTest.*"
+        ]
+      },
+      "additionalChecks": "预渲染身份隔离须创建真实非主页面；网站增强的既有 DevTools 会话会阻止默认预渲染，须单独验证这一限制，不能把未创建的页面计为身份隔离通过。Android 在隔离账户验证直连、按站手选节点、自动规则、门户离线恢复和注销撤销，回读每个测试站点的实际出口。使用项目固定的 Go 源码运行账户核心测试。",
+      "regressionScripts": [
+        "scripts/android-website-acceleration_test.py",
+        "scripts/test-aegis-access-native.sh"
       ]
     },
     {
@@ -219,9 +280,63 @@
         ],
         "win-x64": [
           "GoogleServicePromptBrowserTest.*"
+        ],
+        "android-arm64": [
+          "org.chromium.chrome.browser.about_settings.AegisUpdatePolicyTest.rejectsMissingPackageVersionName"
         ]
       },
-      "additionalChecks": "保留原有更新入口全部验收；另验 Google 翻译和登录服务缺凭据提示仅由用户操作触发。"
+      "additionalChecks": "保留原有更新入口全部验收；另验 Google 翻译和登录服务缺凭据提示仅由用户操作触发。 Android 从候选 APK 冷启动，在关于页与版本页分别回读产品版本和 Chromium 内核版本，验证缺少版本名的安装包被拒绝。"
+    },
+    {
+      "id": "macos-sparkle-update",
+      "name": "macOS 旧版手动升级和 Sparkle 后台更新",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "regressionScripts": [
+        "scripts/macos_sparkle_test.py",
+        "scripts/check-chromium-upstream_test.py",
+        "scripts/measure-browser-processes_test.py"
+      ],
+      "additionalChecks": "用仍在使用旧更新协议的客户端从正式渠道下载桥接包，验证 Developer ID、公证、原路径安装和启动。再用带 Sparkle 的旧客户端验证后台下载、用户确认、同路径重启、版本与资料回读，以及新版本继续检查更新。覆盖无更新、断网、缺包、损坏、拒签和拒绝降级，收据须标明实际渠道和产物。 核对四段正式发行版本、预览显示版本和旧版 plist 的内核版本回读，确认升级前后都能查询下一版。"
+    },
+    {
+      "id": "aegis-link-desktop-sync",
+      "name": "Aegis Link 桌面账号登录与资料同步",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "regressionScripts": [
+        "scripts/aegis-link-sync_test.mjs",
+        "scripts/aegis_link_environment_test.py"
+      ],
+      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。密码同步须单独授权。启用原生密码库的 Windows 包还须验证首次保存确认、已同步的相同密码不重复提示、改密前核对版本和会话隔离。",
+      "nativeTargets": [
+        "aegis_browser_unittests",
+        "components_unittests"
+      ],
+      "testFilters": [
+        "HistoryQueryResult.RangeCompletionRequiresExplicitFinalPage",
+        "AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView",
+        "AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage"
+      ]
+    },
+    {
+      "id": "desktop-assistant-workpage",
+      "name": "桌面助手工作页操作与长会话恢复",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "unit_tests"
+      ],
+      "testFilters": [
+        "AssistantConversationTest.*",
+        "AssistantCaptureTest.*"
+      ],
+      "additionalChecks": "用本次安装的浏览器运行助手工作页和会话恢复测试。在隔离资料中验证嵌套编辑器输入、单击命中与遮挡、拖动、窗口归属和跨文档授权失效。中断后继续任务时核对会话、重新确认已撤销的权限，检查已提交动作没有重复执行。"
     },
     {
       "id": "MouseGestures",
@@ -235,6 +350,10 @@
         "AegisGestureSettingsTest.*",
         "AegisGestureBrowserTest.*",
         "*AegisGesturePdfTest.*"
+      ],
+      "nativeTargets": [
+        "aegis_gesture_unittests",
+        "interactive_ui_tests"
       ]
     },
     {
@@ -276,6 +395,35 @@
       "androidAcceptance": "须由 Android 实机验收包装器覆盖已实现行为；桌面浏览器测试不能替代。"
     },
     {
+      "id": "desktop-page-translation",
+      "name": "桌面原网页翻译、唯一入口和原文恢复",
+      "platforms": ["mac-arm64", "win-x64"],
+      "nativeTargets": ["browser_tests"],
+      "testFilters": [
+        "AegisReadingTranslationTest.ParsesOnlyCompleteBatches",
+        "AegisAgentBrowserTest.ReadingPageTranslationRequiresConfiguredModel",
+        "AegisAgentBrowserTest.ReadingPageTranslationStaysInDocument",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.ReadingTranslationOpensForSourceTab/0",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.ReadingTranslationOpensForSourceTab/1",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.PageContextMenuOffersOneTranslationEntry/0",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.PageContextMenuOffersOneTranslationEntry/1",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.InternalPageHasNoPageTranslationCommand/0",
+        "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.InternalPageHasNoPageTranslationCommand/1"
+      ],
+      "regressionScripts": ["scripts/reading-workspace_test.mjs"],
+      "additionalChecks": "用已安装程序验证网页菜单只有一个翻译入口，内部页面没有入口。初次使用预选本机，切换服务后优先恢复原文。缺少模型时可进入设置，表单受限时明确提示未发送。核对段数、模型和地址后才能确认发送。拒绝发送或 Google 缺少配置时保留原文，不向其他服务转交正文。"
+    },
+    {
+      "id": "android-page-translation",
+      "name": "Android 网页翻译选择、发送确认与原文恢复",
+      "platforms": ["android-arm64"],
+      "regressionScripts": [
+        "tests/enhancements/android-interface.test.mjs",
+        "tests/enhancements/android-page-translation.test.mjs"
+      ],
+      "androidAcceptance": "在 ARM64 真机上覆盖安装本次 APK，回读包摘要、版本和内核。首次或无效偏好预选本机，旧版有效偏好保留。菜单与设置按本机、AI、Google 排列。表单页能看到拦截原因和本机翻译入口。确认框应能读出名称与勾选状态，核对发送段数、模型和地址。进入模型设置并返回时不得自动发送。拒绝发送或 Google 缺少配置时保留原文且不外发。翻译后可从菜单直接显示原文，核对网址、正文和交互状态。冷启动后仍使用设置中保存的方式。"
+    },
+    {
       "id": "pdf-text-notes",
       "name": "PDF 文字摘录与批注保留",
       "platforms": [
@@ -304,18 +452,21 @@
       "testFiltersByPlatform": {
         "mac-arm64": [
           "AegisAgentUrlMonitorBrowserTest.*",
+          "AegisAgentColdStartMonitorBrowserTest.RestoresUrlStatusWithoutOpeningPanel",
           "AegisAgentMonitorWithoutGlicBrowserTest.*",
           "AegisAgentServiceTest.*Monitor*",
           "AegisAgentTaskStoreTest.*Monitor*"
         ],
         "win-x64": [
           "AegisAgentUrlMonitorBrowserTest.*",
+          "AegisAgentColdStartMonitorBrowserTest.RestoresUrlStatusWithoutOpeningPanel",
           "AegisAgentMonitorWithoutGlicBrowserTest.*",
           "AegisAgentServiceTest.*Monitor*",
           "AegisAgentTaskStoreTest.*Monitor*"
         ]
       },
-      "androidAcceptance": "须由 Android 实机验收包装器覆盖已实现行为；桌面浏览器测试不能替代。"
+      "androidAcceptance": "须由 Android 实机验收包装器覆盖已实现行为；桌面浏览器测试不能替代。",
+      "additionalChecks": "必须覆盖 Glic Actor 关闭时的真实监控标签绑定与跨来源重定向拦截。"
     },
     {
       "id": "kAegisWebsiteEnhancements",
@@ -342,7 +493,8 @@
       "name": "用户脚本、AI草稿、试用与隐私隔离",
       "platforms": [
         "mac-arm64",
-        "win-x64"
+        "win-x64",
+        "android-arm64"
       ],
       "testFiltersByPlatform": {
         "mac-arm64": [
@@ -352,8 +504,15 @@
         "win-x64": [
           "EnhancementStoreTest.*",
           "EnhancementBrowserTest.TrialDoesNotPersistAndPrivateProfileStartsEmpty"
+        ],
+        "android-arm64": [
+          "EnhancementStoreTest.*"
         ]
-      }
+      },
+      "regressionScripts": [
+        "tests/enhancements/android-userjs.test.mjs"
+      ],
+      "additionalChecks": "Android 从盾牌进入脚本管理，检查 AI 草稿、导入导出、临时试运行、授权与撤销、站点暂停、版本回退和无痕隔离。"
     },
     {
       "id": "kAegisMarkdownReader",
@@ -369,7 +528,668 @@
         "win-x64": [
           "EnhancementBrowserTest.Markdown*"
         ]
+      },
+      "regressionScripts": [
+        "tests/enhancements/markdown-startup.test.mjs"
+      ],
+      "nativeTargets": [
+        "browser_tests"
+      ],
+      "additionalChecks": "在 Markdown 源码页通过右键启动阅读器，核对原文及地址；切换文档后旧请求必须失效。"
+    },
+    {
+      "id": "p01-two-hop-tls",
+      "name": "P01 控制协议 v2 和双跳 TLS 传输",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "testFilters": [
+        "CoreTlsTest.*"
+      ],
+      "nativeTargets": [
+        "p01_transport_unittests"
+      ],
+      "nativeAcceptance": "在同一候选的 mac-arm64 输出构建并运行 //chrome/browser/aegis/proxy:p01_transport_unittests。覆盖证书协商、双握手、断开和超时。"
+    },
+    {
+      "id": "unified-settings",
+      "name": "统一设置分类、旧入口迁移、保存与重启回读",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisUIHandlerTest.SettingsKeepLocalPacksWithoutExemptingWebOrigins",
+          "AegisUIHandlerTest.KeepsCnamePreferenceSeparateFromRuntimeDependency",
+          "AegisGestureSettingsTest.PracticeAndSettingsAcceptOnlyCompatiblePages",
+          "AegisAgentBrowserTest.SettingsCommandsPreserveRoutes",
+          "AegisAgentBrowserTest.ProfileIsolationAndRestrictedProfiles",
+          "AegisAgentInteractiveUiTest.SettingsEntryOpensAgentSidePanel",
+          "AegisGestureBrowserTest.SettingsPageAndPracticeSafety",
+          "AegisAgentBrowserTest.SettingsRoutesUnmountPreviousAegisPage"
+        ],
+        "win-x64": [
+          "AegisUIHandlerTest.SettingsKeepLocalPacksWithoutExemptingWebOrigins",
+          "AegisUIHandlerTest.KeepsCnamePreferenceSeparateFromRuntimeDependency",
+          "AegisGestureSettingsTest.PracticeAndSettingsAcceptOnlyCompatiblePages",
+          "AegisAgentBrowserTest.SettingsCommandsPreserveRoutes",
+          "AegisAgentBrowserTest.ProfileIsolationAndRestrictedProfiles",
+          "AegisAgentInteractiveUiTest.SettingsEntryOpensAgentSidePanel",
+          "AegisGestureBrowserTest.SettingsPageAndPracticeSafety",
+          "AegisAgentBrowserTest.SettingsRoutesUnmountPreviousAegisPage"
+        ]
+      },
+      "sourceRegressionTests": [
+        "apps/browser/scripts/mobile-settings_test.mjs",
+        "apps/browser/scripts/agent-model-selection_test.mjs",
+        "apps/browser/scripts/language-packs_test.mjs",
+        "apps/browser/scripts/gestures-settings_test.mjs",
+        "apps/browser/tests/enhancements/settings.test.mjs",
+        "apps/browser/tests/enhancements/settings-editing.test.mjs"
+      ],
+      "additionalChecks": "真实候选须覆盖八类设置入口、旧链接和参数保留、未保存表单、跨页来源校验、保存后重启回填、本地语言包保留与非可信来源隔离；DOM及脚本测试不能代替本次产物验收。 切换宽窄窗口，检查自适应设置与隐私入口、Android 单站设置的城市摘要测量和逐站代理。",
+      "androidAcceptance": "按已合入main的移动设置布局验收手机、折叠内屏和横屏，覆盖菜单与底部导航、支持的设置分类、旧入口返回、下载展开表单、OCR和阅读入口及资料保留。iOS使用独立WebKit验收，不由本合同的Chromium平台收据替代。"
+    },
+    {
+      "id": "mac-access-site-proxy-session",
+      "name": "Mac本站代理开关、连接状态、故障拒绝直连和恢复",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "testFilters": [
+        "AccessSiteProxyProductTest.*",
+        "AccessRetryNavigationProductTest.*",
+        "AccessSiteProxySessionTest.*",
+        "AccessSiteProxyBubbleModelTest.*"
+      ],
+      "nativeTargets": [
+        "access_service_coordinator_unittests",
+        "access_site_proxy_session_unittests",
+        "access_site_proxy_bubble_unittests"
+      ],
+      "additionalChecks": "按docs/plans/macos-access-phase1-evidence-NOTES.md完成同候选开启、加载、故障、恢复、关闭五步实操；不能把直连成功当成代理成功。Android保持其原独立实现。 开启代理成功后原网址重载一次；开启失败、手动停止、导航改变时不得误重载。"
+    },
+    {
+      "id": "mac-access-account",
+      "name": "Mac账户额度、资料隔离、登出和过期响应保护",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "additionalChecks": "执行python3 apps/browser/tests/access-account/test_mac.py的真实Foundation通信回归，并在本次App实操切换资料、账户及登出；本地测试服务不是生产账户接入证明。 本次账户指定节点须验证真实 Chromium CONNECT、租约续期中的下载、拒绝续期与登出中止，并拒绝本地直连规则替换账户路由。 额度显示保留超过JavaScript安全整数的精确字节；验证隐藏/重开、资料切换、错误清空、刷新去重和过期倒计时，不得把旧账户或旧观察值显示为新鲜数据。",
+      "testFilters": [
+        "PaidSiteMac.*",
+        "AccessAccountRefreshTest.*"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests"
+      ],
+      "sourceRegressionTests": [
+        "apps/browser/scripts/access-account-usage_test.mjs"
+      ]
+    },
+    {
+      "id": "mac-access-core-diagnostics",
+      "name": "Mac本地核心启动、诊断隐私、清除和分享确认",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "testFilters": [
+        "AccessLocalCoreManagerTest.*",
+        "AccessLocalCoreInputTest.*",
+        "AccessLocalCoreFaultTest.*",
+        "AccessCoreLogTest.*",
+        "AccessCoreLogDiskTest.*",
+        "AccessCoreLogArchiveTest.*",
+        "AccessCoreLogSessionEndingTest.*"
+      ],
+      "nativeTargets": [
+        "access_local_core_manager_unittests"
+      ],
+      "additionalChecks": "保持渠道默认开关、凭据脱敏、读取限制及关闭后停止采集；分享必须用户确认，本次App验证清除跨重启生效及旧归档删除失败恢复。"
+    },
+    {
+      "id": "windows-uninstall-localization",
+      "name": "Windows卸载确认的品牌、语言与资料保护",
+      "platforms": [
+        "win-x64"
+      ],
+      "additionalChecks": "使用本次Windows真实构建运行aegis_uninstall_view_unittests --gtest_filter=UninstallViewTest.*，覆盖默认保留资料、显式删除选择、取消/关闭/销毁保守退出、安全键盘默认项、长译文布局及高对比度；执行python3 apps/browser/scripts/windows-uninstall-locales_test.py <src> <out>和python3 apps/browser/scripts/windows-uninstall-branding_test.py <src> <out>，核对英文、简体、繁体语言包及卸载图标与安装器ICO一致；再实际确认卸载提示，不卸载日常App。 检查本次 Windows 成品安装器、资料选择器、设置页和 WebUI 的图标，以及预览入口对正式安装和资料的隔离。",
+      "testFilters": [
+        "UninstallViewTest.*"
+      ],
+      "nativeTargets": [
+        "aegis_uninstall_view_unittests"
+      ]
+    },
+    {
+      "id": "webpage-capture-ocr",
+      "name": "整页截图、裁剪、离线识字及确认后服务器识字",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "sourceRegressionTests": [
+        "apps/browser/scripts/webpage-capture_test.mjs",
+        "services/webpage_ocr/test_server.py"
+      ],
+      "additionalChecks": "使用本次产物截取长页和图片，核对裁剪像素、复制/保存/分享、离线简繁英文识字；服务器识字仅在预览目标与图片并由用户确认后发送，覆盖取消、目标设置变更、超限、超时、失败重试和资料隔离。JS/服务夹具只验证边界，不能代替真实图像识别或App验收。",
+      "androidAcceptance": "在真实ARM64设备验证长按图片识字、长截图和系统分享/安装确认；不得套用桌面菜单或模拟器结果。",
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.*"
+        ],
+        "win-x64": [
+          "ActionsAndLegacy/WebpageCaptureCommandBrowserTest.*"
+        ]
       }
+    },
+    {
+      "id": "devtools-mcp-isolation",
+      "name": "DevTools与MCP目标创建、导航访问重验及连接隔离",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFilters": [
+        "CdpTargetFilterTest.*"
+      ],
+      "sourceRegressionTests": [
+        "prototypes/browser-agent-v2/test/security.test.mjs",
+        "prototypes/browser-agent-v2/test/mcp-stdio-client.test.mjs",
+        "prototypes/browser-agent-v2/test/android-web-app-mcp.test.mjs"
+      ],
+      "additionalChecks": "使用隔离资料和本次App运行MCP连接，覆盖新建页面、允许目标导航、提交导航后的权限重验、扩展目标仅所属连接可见、断开清理、网络mock与Access路线；原型适配器或单测不代表浏览器实际授权完成。"
+    },
+    {
+      "id": "windows-access-desktop",
+      "name": "Windows账户、本地核心、本站代理与诊断分享",
+      "platforms": [
+        "win-x64"
+      ],
+      "testFilters": [
+        "AccessAccountWindowsTest.*",
+        "AccessLocalCoreWinInputTest.*",
+        "AccessLocalCoreWinTest.*",
+        "AccessCoreLogWindowsTest.*",
+        "AccessLogExportDialogWindowsTest.*",
+        "AccessSiteProxyProductTest.*"
+      ],
+      "additionalChecks": "使用本次Windows产物在交互会话验证资料与隐私隔离、账户切换和退出、代理失败拒绝直连、本地进程树退出、诊断脱敏与用户确认后分享；核对原发行身份及升级安装。Mac和源代码测试不能代替Windows执行。"
+    },
+    {
+      "id": "mac-access-options",
+      "name": "Mac内部Access Options、测试节点与监听生命周期隔离",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "testFilters": [
+        "AccessOptionsStoreTest.*",
+        "AccessOptionsServiceTest.*",
+        "AccessOptionsBrowserTest.*",
+        "AccessInternalCoreManagerMacTest.*",
+        "AccessInternalTestCoreMacTest.*",
+        "AccessOwnedListenerMacTest.*",
+        "AccessTestNodeNativeConfigTest.*",
+        "AccessTestNodeVaultMacTest.*"
+      ],
+      "regressionScripts": [
+        "scripts/access-options-ui_test.mjs",
+        "scripts/test-aegis-access-native.sh"
+      ],
+      "sourceRegressionTests": [
+        "apps/browser/overlay/chrome/browser/aegis/access/prepare_alpha_access_resources_test.py",
+        "apps/browser/overlay/chrome/browser/aegis/access/verify_access_build_identity_test.py",
+        "apps/browser/scripts/access-options-ui_test.mjs",
+        "apps/browser/scripts/test-aegis-access-native.sh"
+      ],
+      "additionalChecks": "真实App验证内部渠道允许、公开渠道拒绝、直接导航和消息同样受原生准入控制；验证不同资料与隐私会话隔离、旧配置迁移、写入中断恢复和私有资源暂存。不能为发行测试打开内部准入。 测试节点配置导入、二维码、Keychain归属与恢复、保存版本冲突、激活前撤销、子进程回收、监听实例退役、Network Service断开与重建均须在本次Mac产物验证；覆盖不同资料和同CDN异组并发，确认受保护请求失败时不直连、迟到回执不重新放行。真实节点与受控出口条件不具备时明确记为未验收，DEV夹具不得冒充正式配置。内部渠道用相同边界样本核对文本及二维码导入，超限输入应在预览前拒绝。正式渠道单独验证准入限制。",
+      "nativeTargets": [
+        "access_options_store_unittests",
+        "access_options_service_unittests",
+        "access_local_core_manager_unittests",
+        "access_internal_test_core_mac_unittests",
+        "access_owned_listener_mac_unittests",
+        "access_test_node_native_config_unittests",
+        "access_test_node_vault_mac_unittests",
+        "browser_tests"
+      ]
+    },
+    {
+      "id": "desktop-omnibox-permission-focus",
+      "name": "桌面地址栏权限提示、窗口所有权与焦点恢复",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "unit_tests",
+        "browser_tests",
+        "interactive_ui_tests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "OmniboxPopupPresenterBaseTest.*",
+          "OmniboxAimPopupBrowserTest.*",
+          "OmniboxAimPopupFullWebUIBrowserTest.*",
+          "OmniboxAimPopupEmbeddedPermissionBrowserTest.*",
+          "OmniboxAimPopupEmbeddedPermissionWebUILocationBarBrowserTest.*",
+          "AllPopupModes/OmniboxPopupVisibilityBrowserTest.*"
+        ],
+        "win-x64": [
+          "OmniboxPopupPresenterBaseTest.*",
+          "OmniboxAimPopupBrowserTest.*",
+          "OmniboxAimPopupFullWebUIBrowserTest.*",
+          "OmniboxAimPopupEmbeddedPermissionBrowserTest.*",
+          "OmniboxAimPopupEmbeddedPermissionWebUILocationBarBrowserTest.*"
+        ]
+      },
+      "additionalChecks": "使用本次真实产物和独立测试资料，串行验证 Views 与 WebUI 地址栏的权限提示创建失败回滚、原提示锁不被其他请求释放、取消后焦点恢复、语音请求及跨窗口切换；Mac 另运行原生窗口隐藏、重新呈现和全屏场景。按各平台实际编译的测试列表核对非零选择并保留失败记录，源码匹配或旧二进制不能替代本次运行。"
+    },
+    {
+      "id": "mac-site-content-language",
+      "name": "Mac 站点内容语言与重定向范围",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile",
+          "AegisServiceModelSettingsTest.HostLanguageOverridesExistingSiteDefault",
+          "AegisServiceModelSettingsTest.NewHostLanguageDoesNotSetParentDefault",
+          "AegisServiceModelSettingsTest.HostLanguageChecksPrivateSitesAndInvalidData"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/verify-site-language-runtime.mjs"
+      ],
+      "additionalChecks": "用本次应用验证精确主机、已有站点默认值、隐私资料和无效规则。核对重定向每一跳、父页、子框架和图片的真实请求头。脚本自测不能代替浏览器请求。"
+    },
+    {
+      "id": "android-site-content-language",
+      "name": "Android 网页信息中的站点内容语言",
+      "platforms": [
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "android-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageIsolatesExactHostAndPrivateProfile",
+          "org.chromium.chrome.browser.page_info.PageInfoViewTest.testSiteContentLanguageFromPageInfo"
+        ]
+      },
+      "additionalChecks": "用当前补丁构建对应单元测试和页面信息测试。ARM64 真机从网页信息选择、修改并清除内容语言，验证同站其他主机及隐私资料隔离，核对持久化与实际请求头。"
+    },
+    {
+      "id": "mac-site-fingerprint-exceptions",
+      "name": "Mac 精确主机指纹防护例外",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests",
+        "aegis_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.FingerprintExceptionUsesExactHostAndProfile",
+          "FingerprintGuardTest.ExactHostExceptionDoesNotPauseOtherSites"
+        ]
+      },
+      "additionalChecks": "分别在普通及隐私资料中验证单个主机的例外，核对其他主机仍受保护，移除后恢复默认防护。"
+    },
+    {
+      "id": "mac-storage-partition",
+      "name": "Mac 跨站存储隔离",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "regressionScripts": [
+        "scripts/verify-storage-partition-runtime.mjs"
+      ],
+      "additionalChecks": "在本次浏览器内验证两个顶层站点嵌入同一第三方时的双向隔离。保留第一方读写和分区 Cookie 成功对照，写入失败不能算隔离通过。"
+    },
+    {
+      "id": "mac-web-battery",
+      "name": "Mac 网页电池信息保护",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "regressionScripts": [
+        "scripts/verify-web-battery-runtime.mjs"
+      ],
+      "additionalChecks": "本次浏览器默认拒绝顶层页面及跨站框架读取电池信息。在独立资料中关闭保护后两处都应可读，恢复默认保护后再检查。"
+    },
+    {
+      "id": "mac-strict-site-proxy",
+      "name": "Mac 严格站点代理与预连接隔离",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "access_service_coordinator_unittests",
+        "browser_tests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AccessFixedHttpsSiteProductTest.*",
+          "AccessSavedTestProfileProductTest.*",
+          "AccessStrictSiteProxyBrowserTest.*",
+          "AccessSearchPreconnectBrowserTest.ProtectedNavigationDoesNotRefreshSearchActivity"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/macos-access-phase1-evidence.mjs",
+        "scripts/observe-access-loopback.mjs"
+      ],
+      "additionalChecks": "在本次浏览器中实际核对预连接、重定向、证书错误、实时通信和代理断开。保留普通页面直连对照与节点接收记录，核对恢复后绑定仍然有效。"
+    },
+    {
+      "id": "desktop-shield-site-protection",
+      "name": "桌面盾牌风险和站点防护开关",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "browser_tests",
+        "aegis_browser_unittests",
+        "views_unittests"
+      ],
+      "testFilters": [
+        "AegisPrivacyProtectionBrowserTest.ShieldSeparatesActivityFromCurrentRisk",
+        "AegisServiceModelSettingsTest.SiteProtectionStaysOffUntilTurnedOn",
+        "OverlayScrollBarTest.RevealOnScrollIgnoresLayout",
+        "OverlayScrollBarTest.DefaultRevealsOnLayout",
+        "DesktopCityPresetNativeTest.RegularCrudAndHostSelection",
+        "DesktopCityPresetNativeTest.PrivateLibraryIsSeparateAndEphemeral",
+        "DesktopCityPresetNativeTest.InvalidInputDoesNotPartiallyChangeSite"
+      ],
+      "regressionScripts": [],
+      "additionalChecks": "在隔离资料中核对当前页面风险、历史活动及站点保护开关。切换站点、重载和重启后分别确认设置范围与恢复。 展开盾牌各节，实测滚动和布局变化时滚动条的显隐、外层滚动条和各节间距。 验证盾牌的城市预设增删改、无痕资料隔离。在 Windows 上逐一打开阅读、脚本编辑和本站设置入口。"
+    },
+    {
+      "id": "windows-subscription-route",
+      "name": "Windows 订阅节点、本站分流与登录入口",
+      "platforms": [
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "unit_tests"
+      ],
+      "testFilters": [
+        "AegisProxyMenuTest.*"
+      ],
+      "regressionScripts": [
+        "scripts/aegis-link-proxy_test.mjs",
+        "tests/enhancements/proxy-session.test.mjs",
+        "tests/link-login/social-login.mjs",
+        "tests/link-login/portal-account-menu.mjs"
+      ],
+      "additionalChecks": "在 Windows x64 的真实盾牌菜单验证未登录时的直连提示和登录按钮、无节点订阅、模式与节点独立选择及本站路由标签。隔离配置中验证规则更新、故障恢复和换号清除旧节点。Mac 继续使用已有的本站代理验收。 用本次 Windows 浏览器覆盖社交登录的回调、普通回执和错误登录来源，以及有效、重复点击和过期会话的门户账号入口。核对被选节点与未选节点的视觉区分。"
+    },
+    {
+      "id": "desktop-settings-navigation",
+      "name": "桌面原生设置、下载入口与返回行为",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests"
+      ],
+      "testFilters": [
+        "AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage"
+      ],
+      "regressionScripts": [
+        "scripts/settings-aegis-lifecycle_test.mjs",
+        "scripts/downloads-settings-events_test.mjs",
+        "tests/enhancements/settings-navigation.test.mjs",
+        "tests/enhancements/settings-editing.test.mjs"
+      ],
+      "additionalChecks": "在本次浏览器切换设置分区，核对离开时卸载、后退恢复、宽窄窗口布局与下载增强入口。确认账号详情仅在明确操作后登录，并按平台已支持的设置检查代理入口。"
+    },
+    {
+      "id": "desktop-internal-address-branding",
+      "name": "桌面内置页地址、图标和产品标识",
+      "platforms": [
+        "mac-arm64",
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "components_unittests",
+        "browser_tests"
+      ],
+      "testFilters": [
+        "BrowserNavigatorTest.AegisWebUIBookmark",
+        "BuiltinProviderTest.AegisAndLegacySpelling",
+        "LocationBarModelImplTest.AegisWebUIAddress",
+        "OmniboxTextUtilTest.CopyInternalPageAddress",
+        "URLFixerTest.DesktopWebUIAliasRoundTrip"
+      ],
+      "regressionScripts": [
+        "scripts/desktop-branding_test.py",
+        "scripts/desktop-product-icons_test.py"
+      ],
+      "additionalChecks": "在实际浏览器从书签和地址栏分别打开新旧内置地址，核对复制显示、查询及片段保留，同时保持原生 WebUI 来源边界。核对本次包的原生和内置页图标。"
+    },
+    {
+      "id": "windows-installer-progress",
+      "name": "Windows 安装、修复与卸载进度",
+      "platforms": [
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "setup_unittests",
+        "installer_util_unittests"
+      ],
+      "testFilters": [
+        "AegisInstallUiTest.*",
+        "AegisOverallProgressTest.*",
+        "AegisInstallProgressTest.*",
+        "AegisLaunchPolicyTest.*",
+        "MiniInstallerConfigurationTest.*",
+        "MiniInstallerConfigurationTest.AegisInteractiveInstall",
+        "MiniInstallerTest.WorkDir*",
+        "*SetupUnpackArchive*",
+        "LzmaUtilTest.*",
+        "WorkItemListTest.*"
+      ],
+      "regressionScripts": [
+        "scripts/windows-link-installer_test.py"
+      ],
+      "additionalChecks": "用本次 x64 安装包在隔离 Windows 资料中验证安装、同版本修复、交互启动和卸载进度。配置独立目录时，有效目录返回 78 并核对沙箱权限，非法相对路径返回 79，两者都不得弹出安装窗口。核验包内 AegisLink 核心与许可证的公开摘要，启动后完成一次订阅连接。记录签名、产物摘要及升级前后版本。"
+    },
+    {
+      "id": "windows-mp4-playback",
+      "name": "Windows H.264/AAC 分段 MP4 播放",
+      "platforms": [
+        "win-x64"
+      ],
+      "regressionScripts": [
+        "tests/media/windows-mp4.mjs"
+      ],
+      "additionalChecks": "使用本次产物和同一源码的 H.264/AAC 样片，验证格式探测、MediaSource 播放至结尾，以及视频帧数和音频解码字节数均大于零。保存浏览器版本、安装包摘要和播放记录。"
+    },
+    {
+      "id": "site-regional-formats",
+      "name": "本站城市、语言与时区",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile"
+        ],
+        "win-x64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile"
+        ],
+        "android-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageIsolatesExactHostAndPrivateProfile",
+          "org.chromium.chrome.browser.page_info.PageInfoViewTest.testSiteContentLanguageFromPageInfo"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/verify-site-language-runtime.mjs"
+      ],
+      "additionalChecks": "桌面用本次可执行文件运行语言与时区回归。Android 从网页信息设置两站的语言和时区，比较主文档、跨站子框架、重定向、不同类型的 Worker、冬夏偏移、显式 UTC，重启后回读并恢复默认。"
+    },
+    {
+      "id": "site-location-sharing",
+      "name": "本站共享位置及定位授权",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "content_unittests"
+      ],
+      "testFilters": [
+        "*GeolocationServiceTest.AllowedSitePinUsesOnlyTheRequestingFrame*",
+        "*GeolocationServiceTest.RemovingPinDuringPromptDoesNotStartDevice*",
+        "*GeolocationServiceTest.PermissionDeniedSync*"
+      ],
+      "additionalChecks": "在本次产物分别拒绝和单次允许定位。只向获准的站点返回所选坐标，清除设置后旧订阅结束，其他来源和隔离资料保持原值。"
+    },
+    {
+      "id": "platform-media-decoders",
+      "name": "系统 H.264 与 AAC 解码",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "media_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability"
+        ],
+        "win-x64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability"
+        ],
+        "android-arm64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability",
+          "AndroidPlatformAudioDecoderTest.ClearAacMatchesSystemDecoder"
+        ]
+      },
+      "regressionScripts": [
+        "tests/media/codec-profiles.test.mjs"
+      ],
+      "additionalChecks": "用本次产物和同一份 H.264/AAC 样片实际播放至结尾，读取视频帧和音频解码数，并按平台核对解码器。记录设备、系统版本和文件摘要。"
+    },
+    {
+      "id": "macos-passkey-keychain",
+      "name": "macOS 通行密钥的钥匙串权限",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "device_unittests"
+      ],
+      "testFilters": [
+        "TouchIdAuthenticatorTest.GetAssertionEmpty",
+        "CredentialStoreTest.CreateCredential"
+      ],
+      "additionalChecks": "运行仓库的 Mac 签名回归。用既有正式身份签名后核对应用标识和钥匙串访问组，在隔离账户用系统认证器实际完成注册、登录及取消。"
+    },
+    {
+      "id": "android-credential-manager",
+      "name": "Android 网页通行密钥与系统凭据选择器",
+      "platforms": [
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "components_junit_tests"
+      ],
+      "testFilters": [
+        "org.chromium.components.webauthn.WebauthnModeProviderRobolectricTest.testGetCredManRequestDecorator_whenGlobalModeChrome_thenBrowserDecorator",
+        "org.chromium.components.webauthn.WebauthnModeProviderRobolectricTest.testGetFido2ApiCallParams_whenGlobalModeChrome_thenBrowserApi"
+      ],
+      "additionalChecks": "在支持的 Android 真机使用原包名、正式签名及已登记来源，验证网页注册、普通登录、条件自动填充和用户取消，记录系统提供方实际返回的结果。"
+    },
+    {
+      "id": "offline-file-preview",
+      "name": "离线文件预览和安全打开",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "EnhancementBrowserTest.LocalFilePreviewUsesUntrustedFrame",
+          "EnhancementBrowserTest.FileDropFromWebsiteAndPreviewKeepsSystemOriginal",
+          "EnhancementBrowserTest.LocalOfficeFileOpensViewerInsteadOfDownloading",
+          "EnhancementBrowserTest.FilePreviewGrantRequiresOwningTabAndDocument"
+        ],
+        "win-x64": [
+          "EnhancementBrowserTest.LocalFilePreviewUsesUntrustedFrame",
+          "EnhancementBrowserTest.FileDropFromWebsiteAndPreviewKeepsSystemOriginal",
+          "EnhancementBrowserTest.LocalOfficeFileOpensViewerInsteadOfDownloading",
+          "EnhancementBrowserTest.FilePreviewGrantRequiresOwningTabAndDocument"
+        ]
+      },
+      "regressionScripts": [
+        "tests/enhancements/file-viewer.test.mjs"
+      ],
+      "additionalChecks": "断网打开本地和下载的 Word、Excel、Markdown、纯文本及 PDF，核对格式、分页和原文件不变。检查外部资源被阻止、不可执行文档脚本、超限及损坏文件安全回退，关闭或切换文档后旧授权失效。",
+      "androidAcceptance": "在 ARM64 真机分别从文件选择器、系统打开方式及下载列表打开文件。核对只读授权、PDF 分页和隔离渲染，外部应用打开需用户确认，取消后原文件保持不变。"
+    },
+    {
+      "id": "torrent-magnet",
+      "name": "桌面种子文件与磁力链接下载",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "TorrentTaskRegistryTest.*",
+          "AegisTorrentSafetyTest.*",
+          "AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds"
+        ],
+        "win-x64": [
+          "TorrentTaskRegistryTest.*",
+          "AegisTorrentSafetyTest.*",
+          "AegisTorrentTransferTest.DownloadsIdenticalPayloadFromTwoLocalSeeds",
+          "TorrentDestinationWinTest.*",
+          "AegisTorrentWinBrowserTest.SandboxedDownloads"
+        ]
+      },
+      "additionalChecks": "用本机双节点验证文件完整性、取消和资料隔离。拒绝越界路径与链接，Windows 还须核对 AppContainer 限制和目录授权。",
+      "regressionScripts": [
+        "tests/enhancements/android-torrent.test.mjs",
+        "mobile-torrent/tests/test_build.py",
+        "mobile-torrent/tests/transfer.py"
+      ],
+      "androidAcceptance": "ARM64 真机使用本次包，分别从种子文件和磁力链接启动受控下载，核对用户确认、文件摘要、后台恢复、撤销和目录限制。"
+    },
+    {
+      "id": "site-user-agent",
+      "name": "站点浏览器标识和工作线程请求头",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "regressionScripts": [
+        "tests/enhancements/site-panel.test.mjs",
+        "scripts/verify-site-language-runtime.mjs",
+        "scripts/verify-worker-site-headers.py"
+      ],
+      "additionalChecks": "用两个受控站点核对主文档、专用和共享 Worker、Service Worker 的语言与浏览器标识。分别检查同站重定向和跨站恢复，切换普通与隐私资料并清除例外。",
+      "androidAcceptance": "先在隔离模拟器上运行 verify-worker-site-headers.py，再在 ARM64 真机上独立复验站点例外、跨站恢复和隐私资料隔离。"
     }
   ]
 }

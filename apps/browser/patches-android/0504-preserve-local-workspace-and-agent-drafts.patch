@@ -1,0 +1,71 @@
+From 97dd3ba4ff8f34a617cf37323bf9cfd0db35caee Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=BF=9D=E7=95=99=20Android=20=E6=9C=AC?=
+ =?UTF-8?q?=E5=9C=B0=E5=B7=A5=E4=BD=9C=E5=8C=BA=E7=BD=91=E5=9D=80=E5=92=8C?=
+ =?UTF-8?q?=E5=8A=A9=E6=89=8B=E8=8D=89=E7=A8=BF?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/AegisAgentBottomSheetCoordinator.java    |  4 ++--
+ chrome/browser/aegis/agent/aegis_browser_tools.cc  | 14 +++++++++++++-
+ chrome/browser/resources/aegis_agent/agent.ts      |  2 +-
+ 3 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index 6a0fa2d20f233f8b13f5d532b7adcb67762b592d..099e4f92e5f3b970153cd55da239f9632f7ccdf3 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -216,10 +216,10 @@ public final class AegisAgentBottomSheetCoordinator {
+                 return;
+             }
+             controller.hideContent(content, true);
+-            launcher.launch("question".equals(destination) ? draft.value.trim() : "", destination);
++            launcher.launch("question".equals(destination) ? draft.value : "", destination);
+         };
+         bind(view, R.id.aegis_agent_sheet_open_center, t(context, "任务与记录", "Tasks and history", "工作與紀錄"),
+-                () -> open.accept("history"));
++                () -> open.accept(draft.value.isEmpty() ? "history" : "question"));
+         bind(view, R.id.aegis_agent_script, "UserJS", () -> open.accept("draft"));
+         Runnable refresh = () -> {
+             if (tab.isDestroyed()) return;
+diff --git a/chrome/browser/aegis/agent/aegis_browser_tools.cc b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+index 5bc19eb816f0277f93c809a552fc6ab3628b0382..2299cef5609233d211dacd8596bffbef17310037 100644
+--- a/chrome/browser/aegis/agent/aegis_browser_tools.cc
++++ b/chrome/browser/aegis/agent/aegis_browser_tools.cc
+@@ -1634,7 +1634,19 @@ void AegisBrowserTools::ExecuteWorkspaceTool(AgentTask* task,
+     base::ListValue tabs;
+     for (const LocatedTab& located : TaskTabs(profile_, *task)) {
+       base::DictValue value;
+-      value.Set("url", SafeUrlForModel(located.tab->GetURL()));
++      // 只把完整路径、查询和片段写入当前资料的本地工作区。模型仍使用脱敏地址。
++      const GURL url = located.tab->GetURL();
++      if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
++          !task->scope().AllowsOrigin(url)) {
++        std::move(callback).Run(
++            ErrorResult(call.action_id, AgentErrorCode::kScopeViolation,
++                        "workspace contains an unapproved origin"));
++        return;
++      }
++      GURL::Replacements local;
++      local.ClearUsername();
++      local.ClearPassword();
++      value.Set("url", url.ReplaceComponents(local).spec());
+       value.Set("pinned", located.tab->IsPinned());
+       if (std::optional<tab_groups::TabGroupId> group_id =
+               located.tab->GetGroup()) {
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index db893262face2e7e8cb92d6e8b2ef57994aa4b51..a1e3cfeccd9b1f493aeecc655bf7059c00705e36 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -52,7 +52,7 @@ function consumeLaunchRequest(): {goal: string, autoStart: boolean} {
+   const url = new URL(window.location.href);
+   const fragment = new URLSearchParams(url.hash.slice(1));
+   const draft = fragment.get('draft');
+-  const goal = (draft ?? url.searchParams.get('goal') ?? '').trim().slice(0, 4096);
++  const goal = (draft ?? (url.searchParams.get('goal') ?? '').trim()).slice(0, 4096);
+   const autoStart = !loadTimeData.getBoolean('isAndroid') && url.searchParams.get('autostart') === '1' && goal.length > 0;
+   // 原生入口只提交一次请求。先消费历史记录中的参数，再开始异步规划，
+   // 使返回、刷新和进程恢复都只能查看已有任务，不能重放启动动作。

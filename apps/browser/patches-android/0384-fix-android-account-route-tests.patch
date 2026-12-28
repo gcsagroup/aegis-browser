@@ -1,0 +1,41 @@
+From ffb4bba55808a04e9b3d85e93eac3f875e2dd360 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 04:54:30 +0000
+Subject: [PATCH] =?UTF-8?q?test(android):=20=E4=BF=AE=E5=A4=8D=E8=B4=A6?=
+ =?UTF-8?q?=E5=8F=B7=E4=BB=A3=E7=90=86=E5=88=87=E6=8D=A2=E7=94=A8=E4=BE=8B?=
+ =?UTF-8?q?=E4=B8=AD=E7=9A=84=E5=81=8F=E5=A5=BD=E8=AE=BE=E7=BD=AE=E5=BC=95?=
+ =?UTF-8?q?=E7=94=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/access/access_account_node_source_unittest.cc      | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_account_node_source_unittest.cc b/chrome/browser/aegis/access/access_account_node_source_unittest.cc
+index d86ae48b2b05bb532833e2d4fc7b48a7da98897f..c976cc9c143e4d69d2ff5c02f182551f51cb5cbb 100644
+--- a/chrome/browser/aegis/access/access_account_node_source_unittest.cc
++++ b/chrome/browser/aegis/access/access_account_node_source_unittest.cc
+@@ -1346,7 +1346,6 @@ TEST_F(AccessAccountNodeSourceTest,
+ 
+ TEST_F(AccessAccountNodeSourceTest,
+        EnterpriseManagedDirectPolicySuppressesAndroidAccountProxyConfigAndFence) {
+-  auto* prefs = profile_->GetPrefs();
+   SelectManualTestSite(profile_.get());
+   EXPECT_TRUE(
+       AccessNetworkContextTransport::ProfileHasPersistedAccountProtectionIntent(
+@@ -1551,8 +1550,8 @@ TEST_F(AccessAccountNodeSourceTest,
+   // of republishing the port that the upcoming ACK will retire.
+   base::ListValue changed_sites;
+   changed_sites.Append("second.org");
+-  prefs->SetList(aegis::prefs::kWebsiteAcceleratedSites,
+-                 std::move(changed_sites));
++  profile_->GetPrefs()->SetList(aegis::prefs::kWebsiteAcceleratedSites,
++                                std::move(changed_sites));
+   base::test::TestFuture<bool> reconcile_done;
+   source_->ReconcileAndroidSiteAndModeConfig(
+       /*enterprise_proxy_managed=*/false, reconcile_done.GetCallback());
+-- 
+2.43.0
+

@@ -14,7 +14,7 @@ spec.loader.exec_module(ipa)
 
 
 class VerifyIPATests(unittest.TestCase):
-    def fixture(self, path, *, identifier="com.gcsa.aegis", extension_build="70", profile=True, manifest=None, icon_data=None, dictionary_versions=None):
+    def fixture(self, path, *, identifier="com.gcsa.aegis", extension_build="70", profile=True, manifest=None, icon_data=None, dictionary_versions=None, channel="prod", release_profile="alpha", private_resources=(), internal_only=False):
         with zipfile.ZipFile(path, "w") as archive:
             for suffix, app_id, build in [("", identifier, "70"),
                                           ("PlugIns/SafariWebExtension.appex/", "com.gcsa.aegis.safari", extension_build),
@@ -23,7 +23,9 @@ class VerifyIPATests(unittest.TestCase):
                 archive.writestr(root + "Info.plist", plistlib.dumps({"CFBundleIdentifier": app_id,
                                  "CFBundleInfoDictionaryVersion": (dictionary_versions or {}).get(app_id, "6.0"),
                                  "CFBundleShortVersionString": "3.2", "CFBundleVersion": build,
-                                 "AegisReleaseProfile": "alpha"}))
+                                 "AegisAccessReleaseChannel": channel,
+                                 "TFInternalTestingOnly": internal_only,
+                                 "AegisReleaseProfile": release_profile}))
                 if profile:
                     archive.writestr(root + "embedded.mobileprovision", "fixture")
             safari = "Payload/Aegis.app/PlugIns/SafariWebExtension.appex/"
@@ -39,6 +41,49 @@ class VerifyIPATests(unittest.TestCase):
             archive.writestr(safari + "icon.png", icon_data if icon_data is not None else image + chunk(b"IEND", b""))
             for name, content in ipa.notices.ipa_members().items():
                 archive.writestr(name, content)
+            for name in private_resources:
+                archive.writestr("Payload/Aegis.app/" + name, "private fixture")
+
+    def test_plaintext_node_and_subscription_are_limited_to_dev_and_alpha(self):
+        for channel in ('dev', 'alpha', 'beta', 'prod'):
+            for resource in ('AegisPrivateTestNode.vless', 'AegisPrivateTestSubscription.json',
+                             'PlugIns/ShareExtension.appex/AEGISPRIVATETESTSUBSCRIPTION.JSON'):
+                with self.subTest(channel=channel, resource=resource), tempfile.TemporaryDirectory() as temp:
+                    path = Path(temp) / 'test.ipa'
+                    self.fixture(path, channel=channel, release_profile=channel, private_resources=[resource])
+                    if channel in ('dev', 'alpha'):
+                        self.assertTrue(ipa.verify(path, '3.2', '70', channel))
+                    else:
+                        for requested_profile in (channel, None):
+                            with self.assertRaisesRegex(ValueError, 'Private test resources'):
+                                ipa.verify(path, '3.2', '70', requested_profile)
+
+    def test_standard_ipa_verifier_never_accepts_private_alpha_catalogues(self):
+        for profile in ('dev', 'alpha', 'beta', 'release'):
+            for member in ('AegisAlphaTestNodes.json', 'PlugIns/Share.appex/aegisalphatestnodes.json',
+                           'AegisInternalAlphaNodes.sealed', 'PlugIns/Share.appex/aegisinternalalphanodes.sealed'):
+                with self.subTest(profile=profile, member=member), tempfile.TemporaryDirectory() as temp:
+                    path = Path(temp) / 'test.ipa'
+                    self.fixture(path, channel=profile, release_profile=profile, private_resources=[member])
+                    with self.assertRaisesRegex(ValueError, 'Private Alpha'):
+                        ipa.verify(path, '3.2', '70', profile)
+
+    def test_release_excludes_test_catalogues_from_app_and_extensions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'release.ipa'
+            self.fixture(path, release_profile='release')
+            self.assertTrue(ipa.verify(path, '3.2', '70', 'release'))
+            with zipfile.ZipFile(path, 'a') as archive:
+                archive.writestr('Payload/Aegis.app/Assets.bundle/data.bin', ipa.external_beta_nodes.READY_HEADER + bytes(80))
+            with self.assertRaisesRegex(ValueError, 'embedded test presets'):
+                ipa.verify(path, '3.2', '70', 'release')
+            for name in ('test-presets.sealed', 'nodes.sealed', 'internal-beta.sealed', 'external-beta.sealed',
+                         'AegisInternalAlphaNodes.sealed', 'AegisExternalBetaNodes.sealed', 'AegisInternalBetaNodes.sealed'):
+                for prefix in ('', 'PlugIns/ShareExtension.appex/', 'PlugIns/SafariWebExtension.appex/'):
+                    with self.subTest(resource=prefix + name):
+                        self.fixture(path, release_profile='release', private_resources=[prefix + name.upper()])
+                        with self.assertRaises(ValueError):
+                            ipa.verify(path, '3.2', '70', 'release')
 
     def test_identity_and_extensions(self):
         with tempfile.TemporaryDirectory() as temp:

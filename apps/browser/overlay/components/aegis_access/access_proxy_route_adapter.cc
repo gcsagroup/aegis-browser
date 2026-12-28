@@ -6,6 +6,7 @@
 
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
+#include "net/http/access_proxy_route.h"
 #include "net/proxy_resolution/proxy_info.h"
 #include "net/proxy_resolution/proxy_list.h"
 
@@ -20,6 +21,10 @@ net::ProxyServer::Scheme ToProxyScheme(RegisteredProxyTransport transport) {
   switch (transport) {
     case RegisteredProxyTransport::kHttp:
       return net::ProxyServer::SCHEME_HTTP;
+    case RegisteredProxyTransport::kSocks5:
+      return net::ProxyServer::SCHEME_SOCKS5;
+    case RegisteredProxyTransport::kHttps:
+      return net::ProxyServer::SCHEME_HTTPS;
     case RegisteredProxyTransport::kInvalid:
       return net::ProxyServer::SCHEME_INVALID;
   }
@@ -85,13 +90,10 @@ bool IsPlanCompatibleWithEndpoint(const RoutePlan& plan,
   if (!MatchesPlan(registration, *endpoint)) {
     return false;
   }
-  if (!IsNumericLoopback(endpoint->host)) {
-    return false;
-  }
-  return endpoint->port != 0;
+  return endpoint->HasValidProxyAddress();
 }
 
-std::optional<net::ProxyServer> BuildLoopbackProxyServer(
+std::optional<net::ProxyServer> BuildRegisteredProxyServer(
     const RegisteredProxyEndpoint& endpoint) {
   const net::ProxyServer::Scheme scheme = ToProxyScheme(endpoint.transport);
   if (scheme == net::ProxyServer::SCHEME_INVALID) {
@@ -106,6 +108,16 @@ std::optional<net::ProxyServer> BuildLoopbackProxyServer(
 }
 
 }  // namespace
+
+bool RegisteredProxyEndpoint::HasValidProxyAddress() const {
+  if (transport == RegisteredProxyTransport::kHttps) {
+    return net::FixedHttpsProxyGroup(host, port) == proxy_group_id;
+  }
+  return !proxy_group_id.starts_with("fixed-https:") && port &&
+         IsNumericLoopback(host) &&
+         (transport == RegisteredProxyTransport::kHttp ||
+          (transport == RegisteredProxyTransport::kSocks5 && port != 1080));
+}
 
 ProxyRouteApplyStatus ApplyRoutePlanToProxyInfo(
     const RoutePlan& plan,
@@ -125,7 +137,7 @@ ProxyRouteApplyStatus ApplyRoutePlanToProxyInfo(
     return ProxyRouteApplyStatus::kInvalidEndpoint;
   }
 
-  std::optional<net::ProxyServer> server = BuildLoopbackProxyServer(*endpoint);
+  std::optional<net::ProxyServer> server = BuildRegisteredProxyServer(*endpoint);
   if (!server.has_value()) {
     BlockWithoutDirectFallback(proxy_info);
     return ProxyRouteApplyStatus::kInvalidEndpoint;

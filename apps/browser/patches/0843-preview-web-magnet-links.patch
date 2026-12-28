@@ -1,0 +1,313 @@
+From 0e03352f8eff052ea212a06da4339fa166eddc45 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 14:36:16 +0800
+Subject: [PATCH] =?UTF-8?q?=E7=BD=91=E9=A1=B5=E7=82=B9=E5=87=BB=E7=A3=81?=
+ =?UTF-8?q?=E5=8A=9B=E9=93=BE=E6=8E=A5=E4=BB=85=E5=9C=A8=E6=96=B0=E4=B8=8B?=
+ =?UTF-8?q?=E8=BD=BD=E6=A0=87=E7=AD=BE=E9=A2=84=E8=A7=88=EF=BC=8C=E9=99=90?=
+ =?UTF-8?q?=E5=88=B6=E5=8D=95=E6=AC=A1=E8=AF=BB=E5=8F=96=E5=B9=B6=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=E4=BC=A0=E8=BE=93=E7=A1=AE=E8=AE=A4=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20496?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_torrent_client.cc  | 53 +++++++++++++++++++
+ chrome/browser/aegis/aegis_torrent_client.h   | 13 +++++
+ .../aegis/aegis_ui_handler_unittest.cc        | 36 +++++++++++++
+ .../browser/chrome_content_browser_client.cc  | 32 +++++++++++
+ .../ui/webui/aegis/aegis_ui_handler.cc        | 14 +++--
+ .../ui/webui/help/aegis_github_update.h       |  6 +--
+ .../aegis_downloads/aegis_download_panel.ts   | 12 +++++
+ 7 files changed, 160 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_torrent_client.cc b/chrome/browser/aegis/aegis_torrent_client.cc
+index 66be4b3b468d42b1076c09b8dfedd60c061c902b..0bada44ace9dd0c2c985e74ae37dbf9f9c6e6627 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.cc
++++ b/chrome/browser/aegis/aegis_torrent_client.cc
+@@ -6,7 +6,13 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/supports_user_data.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/service_process_host.h"
++#include "content/public/browser/weak_document_ptr.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/page_transition_types.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #if BUILDFLAG(IS_WIN)
+ #include "base/command_line.h"
+@@ -22,6 +28,53 @@
+ 
+ namespace aegis {
+ 
++namespace {
++constexpr char kPreviewPage[] = "chrome://downloads/#magnet";
++constexpr char kPreviewKey[] = "aegis-magnet-preview";
++
++struct PendingMagnet final : base::SupportsUserData::Data {
++  PendingMagnet(int64_t id, std::string value)
++      : navigation_id(id), magnet(std::move(value)) {}
++  const int64_t navigation_id;
++  std::string magnet;
++};
++}  // namespace
++
++void OpenMagnetPreview(content::WeakDocumentPtr source, std::string magnet) {
++  auto* frame = source.AsRenderFrameHostIfValid();
++  if (!frame || !frame->IsActive() || !frame->IsInPrimaryMainFrame()) {
++    return;
++  }
++  auto params = content::OpenURLParams::CreateBrowserInitiated(
++      GURL(kPreviewPage), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
++      ui::PAGE_TRANSITION_LINK);
++  params.user_gesture = true;
++  content::WebContents::FromRenderFrameHost(frame)->OpenURL(
++      params, base::BindOnce(&AttachMagnetPreview, std::move(magnet)));
++}
++
++void AttachMagnetPreview(std::string magnet, content::NavigationHandle& handle) {
++  if (handle.IsRendererInitiated() || !handle.IsInPrimaryMainFrame() ||
++      handle.GetURL() != GURL(kPreviewPage) ||
++      !magnet.starts_with("magnet:") || magnet.size() > kMaxMagnetPreviewBytes) {
++    return;
++  }
++  handle.GetWebContents()->SetUserData(
++      kPreviewKey, std::make_unique<PendingMagnet>(handle.GetNavigationId(),
++                                                   std::move(magnet)));
++}
++
++std::string TakeMagnetPreview(content::WebContents& contents) {
++  auto data = contents.TakeUserData(kPreviewKey);
++  auto* pending = static_cast<PendingMagnet*>(data.get());
++  // 同一个标签里的刷新、后退或另一次导航不能领取之前的链接。
++  if (!pending || contents.GetLastCommittedURL() != GURL(kPreviewPage) ||
++      contents.GetPrimaryMainFrame()->GetNavigationId() != pending->navigation_id) {
++    return {};
++  }
++  return std::move(pending->magnet);
++}
++
+ TorrentTaskRegistry::TorrentTaskRegistry() = default;
+ TorrentTaskRegistry::~TorrentTaskRegistry() = default;
+ 
+diff --git a/chrome/browser/aegis/aegis_torrent_client.h b/chrome/browser/aegis/aegis_torrent_client.h
+index e7e734d9be5d7c243a40f12fbbde17268caf7c1b..ec19dfbc2768962511bdefbdf8d9f711a5657a9a 100644
+--- a/chrome/browser/aegis/aegis_torrent_client.h
++++ b/chrome/browser/aegis/aegis_torrent_client.h
+@@ -16,8 +16,21 @@
+ #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ 
++namespace content {
++class NavigationHandle;
++class WebContents;
++class WeakDocumentPtr;
++}  // namespace content
++
+ namespace aegis {
+ 
++inline constexpr size_t kMaxMagnetPreviewBytes = 16 * 1024;
++
++// 仅在新打开的下载页接收一次，链接不进入地址栏或浏览历史。
++void OpenMagnetPreview(content::WeakDocumentPtr source, std::string magnet);
++void AttachMagnetPreview(std::string magnet, content::NavigationHandle& handle);
++std::string TakeMagnetPreview(content::WebContents& contents);
++
+ #if BUILDFLAG(IS_WIN)
+ class TorrentDestinationWin;
+ #endif
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index a0d6d89e6c5e4591ae4e0f8c2cde79834f5fba0c..f072aa129a6a3764012af0bb2aaec8a0a90da7cb 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -27,6 +27,9 @@
+ #endif
+ #include "chrome/browser/aegis/agent/aegis_browser_tools.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#include "chrome/browser/aegis/aegis_torrent_client.h"
++#endif
+ #include "chrome/browser/aegis/metalink_download_verifier.h"
+ #include "chrome/browser/chrome_content_browser_client.h"
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+@@ -386,6 +389,39 @@ TEST_F(AegisUIHandlerTest, KeepsCnamePreferenceSeparateFromRuntimeDependency) {
+ }
+ 
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++TEST_F(AegisUIHandlerTest, MagnetPreviewIsPrivateToOneNavigation) {
++  auto contents = content::WebContents::Create(
++      content::WebContents::CreateParams(profile()));
++  auto other = content::WebContents::Create(
++      content::WebContents::CreateParams(profile()));
++  const GURL page("chrome://downloads/#magnet");
++  const std::string link =
++      "magnet:?xt=urn:btih:1234567890ABCDEF1234567890ABCDEF12345678";
++  auto open = [&](const GURL& target, std::string magnet) {
++    auto navigation = content::NavigationSimulator::CreateBrowserInitiated(
++        target, contents.get());
++    navigation->Start();
++    AttachMagnetPreview(std::move(magnet), *navigation->GetNavigationHandle());
++    navigation->Commit();
++  };
++  open(page, link);
++  EXPECT_TRUE(TakeMagnetPreview(*other).empty());
++  EXPECT_EQ(link, TakeMagnetPreview(*contents));
++  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
++
++  NavigateAndCommit(contents.get(), GURL("about:blank"));
++  open(page, link);
++  NavigateAndCommit(contents.get(), GURL("about:blank"));
++  NavigateAndCommit(contents.get(), page);
++  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
++  NavigateAndCommit(contents.get(), GURL("about:blank"));
++  open(page, link + std::string(kMaxMagnetPreviewBytes, 'x'));
++  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
++  NavigateAndCommit(contents.get(), GURL("about:blank"));
++  open(page, "https://example.test/");
++  EXPECT_TRUE(TakeMagnetPreview(*contents).empty());
++}
++
+ bool SetAccountBindingPermissions(const base::FilePath& file) {
+ #if BUILDFLAG(IS_WIN)
+   auto token = base::win::AccessToken::FromCurrentProcess();
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index b9def3fc55c7d94d33a39720016ace2b16f3cdcd..82a52c441e206b1637bf8b71e2b720b93fb5f948 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -66,6 +66,9 @@
+ #include "chrome/browser/aegis/aegis_bounce_observer.h"
+ #include "chrome/browser/aegis/aegis_service.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#include "chrome/browser/aegis/aegis_torrent_client.h"
++#endif
+ #include "chrome/browser/after_startup_task_utils.h"
+ #include "chrome/browser/ai/ai_manager.h"
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+@@ -1363,8 +1366,37 @@ void LaunchURL(
+         service->GetURLBlocklistState(url);
+     is_allowlisted =
+         url_state == policy::URLBlocklist::URLBlocklistState::URL_IN_ALLOWLIST;
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    if (url.SchemeIs("magnet") &&
++        url_state == policy::URLBlocklist::URLBlocklistState::URL_IN_BLOCKLIST) {
++      return;
++    }
++#endif
+   }
+ 
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  // 网页点击只打开本机预览。地址栏、系统调用和已注册的协议处理器保留原有路径。
++  if (url.SchemeIs("magnet") && initiating_origin &&
++      initiating_origin->GetURL().SchemeIsHTTPOrHTTPS() &&
++      aegis::IsAegisProfileSupported(
++          Profile::FromBrowserContext(web_contents->GetBrowserContext())) &&
++      aegis::AegisTorrentClient::IsSupported()) {
++    auto* source = initiator_document.AsRenderFrameHostIfValid();
++    if (has_user_gesture && is_primary_main_frame && !is_in_fenced_frame_tree &&
++        !ui::PageTransitionIsRedirect(page_transition) && source &&
++        source->IsInPrimaryMainFrame() && source->IsActive() &&
++        source->GetBrowserContext() == web_contents->GetBrowserContext() &&
++        source->GetLastCommittedOrigin() == *initiating_origin &&
++        url.spec().size() <= aegis::kMaxMagnetPreviewBytes) {
++      // 等原导航退出调用栈后再开标签，避免在页面关闭时继续处理链接。
++      content::GetUIThreadTaskRunner({})->PostTask(
++          FROM_HERE, base::BindOnce(&aegis::OpenMagnetPreview,
++                                    std::move(initiator_document), url.spec()));
++    }
++    return;
++  }
++#endif
++
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Never skip security checks for the intent:// scheme because
+   // `ExternalProtocolHandler::LaunchUrlWithoutSecurityCheck` does not handle
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 5cd3b76a89d57fc06bb7469ea14ca50afa9b3664..6416715a206b0dd5e39b6d814c62412abe5fbd72 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -85,7 +85,6 @@ constexpr base::TimeDelta kMetalinkRequestTtl = base::Minutes(1);
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ constexpr base::TimeDelta kTorrentRequestTtl = base::Minutes(1);
+ constexpr size_t kMaxTorrentBytes = 4 * 1024 * 1024;
+-constexpr size_t kMaxMagnetBytes = 16 * 1024;
+ constexpr size_t kMaxTorrentFiles = 2048;
+ 
+ #endif
+@@ -836,7 +835,16 @@ void AegisUIHandler::OnAegisStateChanged() {
+ void AegisUIHandler::HandleGetStatus(const base::ListValue& args) {
+   AllowJavascript();
+   const base::Value& callback_id = args[0];
+-  ResolveJavascriptCallback(callback_id, BuildStatus());
++  auto status = BuildStatus();
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  if (status.FindBool("torrentSupported").value_or(false)) {
++    auto magnet = aegis::TakeMagnetPreview(*web_ui()->GetWebContents());
++    if (!magnet.empty()) {
++      status.Set("magnetPreview", std::move(magnet));
++    }
++  }
++#endif
++  ResolveJavascriptCallback(callback_id, status);
+ }
+ 
+ #if BUILDFLAG(IS_MAC)
+@@ -2068,7 +2076,7 @@ void AegisUIHandler::HandleParseMagnet(const base::ListValue& args) {
+   pending_torrent_.reset();
+   const std::string& magnet_uri = args[1].GetString();
+   base::DictValue failure;
+-  if (magnet_uri.empty() || magnet_uri.size() > kMaxMagnetBytes) {
++  if (magnet_uri.empty() || magnet_uri.size() > aegis::kMaxMagnetPreviewBytes) {
+     failure.Set("ok", false);
+     failure.Set("error", "magnet link is invalid or too large");
+     ResolveJavascriptCallback(args[0], failure);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 565056e36493900fc2a7fd1be95d05614204db17..817713d51cd0c41439f965fddb5ead5dbd6f05f1 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.495";
+-inline constexpr unsigned kMacInstallSerial = 495;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (495)";
++inline constexpr char kProductVersion[] = "12.0.0.496";
++inline constexpr unsigned kMacInstallSerial = 496;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (496)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 8f022aadc68232893a7c17c851ff4098c4c8ea47..1be3ff86010fe7f302ca96fbe0c72d84ed855dd9 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -16,6 +16,7 @@ interface AegisStatus {
+   torrentDisclosureAcknowledged?: boolean;
+   torrentTaskId?: string;
+   torrentSupported?: boolean;
++  magnetPreview?: string;
+ }
+ 
+ interface MetalinkPreview {
+@@ -606,6 +607,17 @@ export class AegisDownloadPanelElement extends CrLitElement {
+         return;
+       }
+       this.handleSource_();
++      // 仅消费浏览器为本次导航交付的内容，沿用手动预览的解析及确认流程。
++      if (this.torrentSupported_ && this.inDownloads_() &&
++          location.hash === '#magnet' && status.magnetPreview) {
++        await this.updateComplete;
++        const input = this.shadowRoot.querySelector<HTMLTextAreaElement>('#magnet');
++        if (this.isConnected && input && !input.value && !this.working_ &&
++            location.hash === '#magnet' && !this.descriptor_()?.files?.length) {
++          input.value = status.magnetPreview;
++          await this.onInspectClick_();
++        }
++      }
+       this.disclosureAcknowledged_ =
+           status.torrentDisclosureAcknowledged === true;
+       if (this.torrentSupported_ && status.torrentTaskId) {

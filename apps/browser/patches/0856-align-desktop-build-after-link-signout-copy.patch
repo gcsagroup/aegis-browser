@@ -1,0 +1,32 @@
+From dbfc670c3cb72c1c59ed4a8d2ca1d7eafb1d2c54 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 21:25:51 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=8E=A5=E5=85=A5=E4=B8=BB=E7=BA=BF=20Link=20?=
+ =?UTF-8?q?=E9=80=80=E5=87=BA=E8=AF=B4=E6=98=8E=E5=90=8E=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=E6=9E=84=E5=BB=BA=E5=8F=B7=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20509?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 09e1015678f125ff7b0b3e39496cab59c420ea98..ce1387af44c5c3ebc96ad943fe4907264216e1c1 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.508";
+-inline constexpr unsigned kMacInstallSerial = 508;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (508)";
++inline constexpr char kProductVersion[] = "12.0.0.509";
++inline constexpr unsigned kMacInstallSerial = 509;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (509)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

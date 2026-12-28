@@ -1,0 +1,394 @@
+From fc654df5432213ed7ee75aa14944efe05d757130 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:25:37 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=8D=E7=94=A8=E5=8F=8C=E8=B7=B3=E4=BC=A0?=
+ =?UTF-8?q?=E8=BE=93=E7=BB=84=E4=BB=B6=E5=B9=B6=E9=80=82=E9=85=8D=E8=B7=A8?=
+ =?UTF-8?q?=E5=B9=B3=E5=8F=B0=E5=A5=97=E6=8E=A5=E5=AD=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  2 +-
+ chrome/browser/aegis/proxy/BUILD.gn           |  7 ++-
+ chrome/browser/aegis/proxy/core_relay_pair.cc | 57 +++++++++++++------
+ chrome/browser/aegis/proxy/core_relay_pair.h  | 26 +++++++--
+ chrome/browser/aegis/proxy/core_tls.cc        | 13 +++--
+ chrome/browser/aegis/proxy/core_tls.h         |  5 +-
+ .../browser/aegis/proxy/core_tls_unittest.cc  | 29 ++++++++--
+ 7 files changed, 104 insertions(+), 35 deletions(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index ce642c7cf9134b7ca142ef0fc84e69571162d9ae..69f645aef697d3b4ac0e4dc8133e53c594bc48b5 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -4,7 +4,7 @@
+ import("//testing/libfuzzer/fuzzer_test.gni")
+ import("//testing/test.gni")
+ 
+-if (is_mac) {
++if (is_mac || is_win || is_android) {
+   # 将独立的传输回归纳入默认构建图，固定输出可直接构建并运行它。
+   group("transport_unittests") {
+     testonly = true
+diff --git a/chrome/browser/aegis/proxy/BUILD.gn b/chrome/browser/aegis/proxy/BUILD.gn
+index 502fedcec93ebbf17854a9c77d99ec90002a7ea3..f0ea4748a90f743ca4ebff01cea83a7e33368290 100644
+--- a/chrome/browser/aegis/proxy/BUILD.gn
++++ b/chrome/browser/aegis/proxy/BUILD.gn
+@@ -2,7 +2,7 @@
+ import("//testing/test.gni")
+ import("//third_party/protobuf/proto_library.gni")
+ 
+-if (is_mac) {
++if (is_mac || is_win || is_android) {
+   proto_library("access_core_control") {
+     sources = [ "access_core_control.proto" ]
+   }
+@@ -21,9 +21,12 @@ if (is_mac) {
+       ":access_core_control",
+       "//base",
+       "//crypto",
++      "//net",
+       "//third_party/boringssl",
+     ]
+-    deps = [ "//net" ]
++    if (is_win) {
++      libs = [ "ws2_32.lib" ]
++    }
+   }
+ 
+   test("p01_transport_unittests") {
+diff --git a/chrome/browser/aegis/proxy/core_relay_pair.cc b/chrome/browser/aegis/proxy/core_relay_pair.cc
+index 7e128dcf1ea5929d7e9ed355b2a18cfa58d9b57a..ad776051055c27e0ac07ebfc7770d8a7a1f7de05 100644
+--- a/chrome/browser/aegis/proxy/core_relay_pair.cc
++++ b/chrome/browser/aegis/proxy/core_relay_pair.cc
+@@ -5,9 +5,35 @@
+ #include <cerrno>
+ #include "base/containers/span.h"
+ #include <utility>
++#if !BUILDFLAG(IS_WIN)
+ #include <sys/socket.h>
++#endif
+ #include "third_party/boringssl/src/include/openssl/mem.h"
+ namespace aegis::proxy {
++namespace {
++#if BUILDFLAG(IS_ANDROID)
++constexpr int kSendFlags = MSG_NOSIGNAL;
++#else
++constexpr int kSendFlags = 0;
++#endif
++
++bool CanRetrySocket() {
++#if BUILDFLAG(IS_WIN)
++  const int error = WSAGetLastError();
++  return error == WSAEINTR || error == WSAEWOULDBLOCK;
++#else
++  return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
++#endif
++}
++
++bool ShutdownWrite(net::SocketDescriptor socket) {
++#if BUILDFLAG(IS_WIN)
++  return !shutdown(socket, SD_SEND) || WSAGetLastError() == WSAENOTCONN;
++#else
++  return !shutdown(socket, SHUT_WR) || errno == ENOTCONN;
++#endif
++}
++}  // namespace
+ 
+ struct CoreRelayPair::TlsState {
+   using Status = CoreTlsSocket::Status;
+@@ -115,7 +141,7 @@ struct CoreRelayPair::TlsState {
+   }
+ };
+ 
+-CoreRelayPair::CoreRelayPair(base::ScopedFD client, base::ScopedFD backend,
++CoreRelayPair::CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend,
+                              SSL_CTX& front, std::string_view backend_der,
+                              base::TimeTicks handshake_deadline)
+     : client_(std::move(client)), backend_(std::move(backend)),
+@@ -135,7 +161,7 @@ void CoreRelayPair::Cancel() {
+   OPENSSL_cleanse(to_client_.bytes.data(), to_client_.bytes.size());
+ }
+ 
+-CoreRelayPair::CoreRelayPair(base::ScopedFD client, base::ScopedFD backend)
++CoreRelayPair::CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend)
+     : client_(std::move(client)), backend_(std::move(backend)) {}
+ CoreRelayPair::~CoreRelayPair() {
+   OPENSSL_cleanse(to_backend_.bytes.data(), to_backend_.bytes.size());
+@@ -149,29 +175,29 @@ short CoreRelayPair::Events(const Direction& outgoing,
+ pollfd CoreRelayPair::ClientPoll() const {
+   if (tls_) {
+     if (failed_ || !tls_->backend.ready)
+-      return {-1, 0, 0};
++      return {net::kInvalidSocket, 0, 0};
+     const short events = tls_->front.ready
+         ? TlsState::Events(tls_->front, to_backend_, to_client_)
+         : tls_->front.handshake;
+-    return {events ? client_.get() : -1, events, 0};
++    return {events ? client_.get() : net::kInvalidSocket, events, 0};
+   }
+   short events = Events(to_backend_, to_client_);
+-  return {events ? client_.get() : -1, events, 0};
++  return {events ? client_.get() : net::kInvalidSocket, events, 0};
+ }
+ pollfd CoreRelayPair::BackendPoll() const {
+   if (tls_) {
+     if (failed_)
+-      return {-1, 0, 0};
++      return {net::kInvalidSocket, 0, 0};
+     const short events = !tls_->backend.ready
+         ? tls_->backend.handshake
+         : (tls_->front.ready
+                ? TlsState::Events(tls_->backend, to_client_, to_backend_) : 0);
+-    return {events ? backend_.get() : -1, events, 0};
++    return {events ? backend_.get() : net::kInvalidSocket, events, 0};
+   }
+   short events = Events(to_client_, to_backend_);
+-  return {events ? backend_.get() : -1, events, 0};
++  return {events ? backend_.get() : net::kInvalidSocket, events, 0};
+ }
+-bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
++bool CoreRelayPair::Transfer(net::SocketDescriptor fd, short events, Direction& outgoing,
+                              Direction& incoming) {
+   if (events & (POLLERR | POLLNVAL)) { failed_ = true; return false; }
+   bool progress = false;
+@@ -179,14 +205,14 @@ bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
+       events & (POLLIN | POLLHUP)) {
+     auto available = base::span(outgoing.bytes).subspan(outgoing.size);
+     auto destination = available.first(std::min<size_t>(4096, available.size()));
+-    auto n = recv(fd, destination.data(), destination.size(), 0);
++    auto n = recv(fd, destination.data(), static_cast<int>(destination.size()), 0);
+     if (n > 0) { outgoing.size += static_cast<size_t>(n); progress = true; }
+     else if (n == 0) outgoing.read_eof = true;
+-    else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
++    else if (!CanRetrySocket())
+       failed_ = true;
+   }
+   if (!incoming.write_shutdown && incoming.size && events & POLLOUT) {
+-    auto n = send(fd, incoming.bytes.data(), incoming.size, 0);
++    auto n = send(fd, incoming.bytes.data(), static_cast<int>(incoming.size), kSendFlags);
+     if (n > 0) {
+       const auto count = static_cast<size_t>(n);
+       const auto remaining = incoming.size - count;
+@@ -196,15 +222,14 @@ bool CoreRelayPair::Transfer(int fd, short events, Direction& outgoing,
+       OPENSSL_cleanse(consumed.data(), consumed.size());
+       incoming.size = remaining;
+       progress = true;
+-    } else if (n == 0 || (errno != EINTR && errno != EAGAIN &&
+-                          errno != EWOULDBLOCK)) failed_ = true;
++    } else if (n == 0 || !CanRetrySocket()) failed_ = true;
+   }
+   return progress;
+ }
+-void CoreRelayPair::HalfClose(int destination, Direction& outgoing) {
++void CoreRelayPair::HalfClose(net::SocketDescriptor destination, Direction& outgoing) {
+   if (!outgoing.read_eof || outgoing.size || outgoing.write_shutdown) return;
+   outgoing.write_shutdown = true;
+-  if (shutdown(destination, SHUT_WR) && errno != ENOTCONN) failed_ = true;
++  if (!ShutdownWrite(destination)) failed_ = true;
+ }
+ bool CoreRelayPair::Pump(short client_events, short backend_events) {
+   if (failed_)
+diff --git a/chrome/browser/aegis/proxy/core_relay_pair.h b/chrome/browser/aegis/proxy/core_relay_pair.h
+index ddcbb298f4324f2e797e50880b246bc735d74777..fa40308275dacea1e56d81b301984fecdf22d051 100644
+--- a/chrome/browser/aegis/proxy/core_relay_pair.h
++++ b/chrome/browser/aegis/proxy/core_relay_pair.h
+@@ -5,17 +5,33 @@
+ #include <cstddef>
+ #include <memory>
+ #include <string_view>
++#include "build/build_config.h"
++#if BUILDFLAG(IS_WIN)
++#include <winsock2.h>
++#include "base/scoped_generic.h"
++#else
+ #include <poll.h>
+ #include "base/files/scoped_file.h"
++#endif
++#include "net/socket/socket_descriptor.h"
+ #include "base/time/time.h"
+ #include "third_party/boringssl/src/include/openssl/ssl.h"
+ namespace aegis::proxy {
++#if BUILDFLAG(IS_WIN)
++struct RelaySocketTraits {
++  static SOCKET InvalidValue() { return INVALID_SOCKET; }
++  static void Free(SOCKET socket) { closesocket(socket); }
++};
++using ScopedRelaySocket = base::ScopedGeneric<SOCKET, RelaySocketTraits>;
++#else
++using ScopedRelaySocket = base::ScopedFD;
++#endif
+ // One owner, two bounded directional buffers. A TCP FIN ends only its read
+ // direction; shutdown(SHUT_WR) follows the corresponding buffer's last byte.
+ class CoreRelayPair final {
+  public:
+-  CoreRelayPair(base::ScopedFD client, base::ScopedFD backend);
+-  CoreRelayPair(base::ScopedFD client, base::ScopedFD backend, SSL_CTX& front,
++  CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend);
++  CoreRelayPair(ScopedRelaySocket client, ScopedRelaySocket backend, SSL_CTX& front,
+                 std::string_view backend_der, base::TimeTicks handshake_deadline);
+   ~CoreRelayPair();
+   void Cancel();
+@@ -33,9 +49,9 @@ class CoreRelayPair final {
+     bool write_shutdown = false;
+   };
+   short Events(const Direction& outgoing, const Direction& incoming) const;
+-  bool Transfer(int fd, short events, Direction& outgoing, Direction& incoming);
+-  void HalfClose(int destination, Direction& outgoing);
+-  base::ScopedFD client_, backend_;
++  bool Transfer(net::SocketDescriptor fd, short events, Direction& outgoing, Direction& incoming);
++  void HalfClose(net::SocketDescriptor destination, Direction& outgoing);
++  ScopedRelaySocket client_, backend_;
+   Direction to_backend_, to_client_;
+   struct TlsState;
+   std::unique_ptr<TlsState> tls_;
+diff --git a/chrome/browser/aegis/proxy/core_tls.cc b/chrome/browser/aegis/proxy/core_tls.cc
+index fbb87526a2ebcad7757030fb2268b912d1a6b760..d039b80f59a6be56c2d5879916f7775cd4cf448e 100644
+--- a/chrome/browser/aegis/proxy/core_tls.cc
++++ b/chrome/browser/aegis/proxy/core_tls.cc
+@@ -5,6 +5,7 @@
+ #include <utility>
+ 
+ #include "base/containers/span.h"
++#include "base/numerics/safe_conversions.h"
+ #include "net/cert/x509_util.h"
+ #include "third_party/boringssl/src/include/openssl/bio.h"
+ #include "third_party/boringssl/src/include/openssl/bytestring.h"
+@@ -185,9 +186,11 @@ CoreTlsSocket::CoreTlsSocket(bssl::UniquePtr<SSL> ssl, std::string expected_peer
+ 
+ CoreTlsSocket::~CoreTlsSocket() = default;
+ 
+-std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(int fd, SSL_CTX& front) {
++std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(net::SocketDescriptor fd, SSL_CTX& front) {
+   bssl::UniquePtr<SSL> ssl(SSL_new(&front));
+-  if (!ssl || !SSL_set_fd(ssl.get(), fd))
++  if (!ssl || fd == net::kInvalidSocket ||
++      !base::IsValueInRangeForNumericType<int>(fd) ||
++      !SSL_set_fd(ssl.get(), static_cast<int>(fd)))
+     return nullptr;
+   SSL_set_early_data_enabled(ssl.get(), 0);
+   SSL_set_accept_state(ssl.get());
+@@ -195,7 +198,7 @@ std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Accept(int fd, SSL_CTX& front) {
+ }
+ 
+ std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Connect(
+-    int fd, std::string_view exact_peer_der) {
++    net::SocketDescriptor fd, std::string_view exact_peer_der) {
+   if (!ParseExactDer(exact_peer_der))
+     return nullptr;
+   auto ctx = NewContext();
+@@ -205,7 +208,9 @@ std::unique_ptr<CoreTlsSocket> CoreTlsSocket::Connect(
+   }
+   SSL_CTX_set_custom_verify(ctx.get(), SSL_VERIFY_PEER, VerifyPeer);
+   bssl::UniquePtr<SSL> ssl(SSL_new(ctx.get()));
+-  if (!ssl || !SSL_set_fd(ssl.get(), fd))
++  if (!ssl || fd == net::kInvalidSocket ||
++      !base::IsValueInRangeForNumericType<int>(fd) ||
++      !SSL_set_fd(ssl.get(), static_cast<int>(fd)))
+     return nullptr;
+   SSL_set_early_data_enabled(ssl.get(), 0);
+   SSL_set_connect_state(ssl.get());
+diff --git a/chrome/browser/aegis/proxy/core_tls.h b/chrome/browser/aegis/proxy/core_tls.h
+index 72e674f187569c07ef93a2389e66b36e9b535b87..18fa05c2f9c349ef330c47c155dd2d8245d90ce8 100644
+--- a/chrome/browser/aegis/proxy/core_tls.h
++++ b/chrome/browser/aegis/proxy/core_tls.h
+@@ -9,6 +9,7 @@
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "crypto/keypair.h"
++#include "net/socket/socket_descriptor.h"
+ #include "third_party/boringssl/src/include/openssl/ssl.h"
+ 
+ namespace aegis::proxy {
+@@ -44,8 +45,8 @@ class CoreTlsSocket final {
+   };
+ 
+   // The FD remains owned by the caller and must be nonblocking.
+-  static std::unique_ptr<CoreTlsSocket> Accept(int fd, SSL_CTX& front);
+-  static std::unique_ptr<CoreTlsSocket> Connect(int fd,
++  static std::unique_ptr<CoreTlsSocket> Accept(net::SocketDescriptor fd, SSL_CTX& front);
++  static std::unique_ptr<CoreTlsSocket> Connect(net::SocketDescriptor fd,
+                                                std::string_view exact_peer_der);
+   ~CoreTlsSocket();
+   CoreTlsSocket(const CoreTlsSocket&) = delete;
+diff --git a/chrome/browser/aegis/proxy/core_tls_unittest.cc b/chrome/browser/aegis/proxy/core_tls_unittest.cc
+index c9ec3d0d5b7a57a88eb40a61ad673206c060332e..7a565aae7f4eda5183b98d21574b3d3a4263066c 100644
+--- a/chrome/browser/aegis/proxy/core_tls_unittest.cc
++++ b/chrome/browser/aegis/proxy/core_tls_unittest.cc
+@@ -1,9 +1,12 @@
+ // Copyright 2026 GCSA
+ #include "chrome/browser/aegis/proxy/core_tls.h"
+ 
++#include "build/build_config.h"
++#if !BUILDFLAG(IS_WIN)
+ #include <fcntl.h>
+ #include <poll.h>
+ #include <sys/socket.h>
++#endif
+ 
+ #include <array>
+ #include <cerrno>
+@@ -22,6 +25,7 @@
+ namespace aegis::proxy {
+ namespace {
+ 
++#if !BUILDFLAG(IS_WIN)
+ using Status = CoreTlsSocket::Status;
+ 
+ bool MakePair(std::array<base::ScopedFD, 2>& out) {
+@@ -31,13 +35,15 @@ bool MakePair(std::array<base::ScopedFD, 2>& out) {
+   out[0].reset(fds[0]);
+   out[1].reset(fds[1]);
+   for (auto& fd : out) {
+-    const int enabled = 1;
+     if (fcntl(fd.get(), F_SETFD, FD_CLOEXEC) ||
+-        fcntl(fd.get(), F_SETFL, O_NONBLOCK) ||
+-        setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled,
+-                   sizeof(enabled))) {
++        fcntl(fd.get(), F_SETFL, O_NONBLOCK))
+       return false;
+-    }
++#if BUILDFLAG(IS_MAC)
++    const int enabled = 1;
++    if (setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled,
++                   sizeof(enabled)))
++      return false;
++#endif
+   }
+   return true;
+ }
+@@ -52,6 +58,8 @@ void DriveRelay(CoreRelayPair& relay) {
+     relay.Pump(fds[0].revents, fds[1].revents);
+ }
+ 
++#endif
++
+ TEST(CoreTlsTest, CurrentGuardRejectsUnnegotiatedFrontCertificateField) {
+   wire::Control control;
+   control.set_version(1);
+@@ -100,6 +108,15 @@ TEST(CoreTlsTest, KeysAreDistinctAndOnlyBackendIdentityExportsConfig) {
+   OPENSSL_cleanse(pem.data(), pem.size());
+ }
+ 
++TEST(CoreTlsTest, InvalidSocketCannotStartHandshake) {
++  auto identity = CoreTlsIdentity::Generate(CoreTlsIdentity::Role::kBackend,
++                                            base::Time::Now());
++  ASSERT_TRUE(identity);
++  EXPECT_FALSE(CoreTlsSocket::Connect(net::kInvalidSocket,
++                                      identity->certificate_der()));
++}
++
++#if !BUILDFLAG(IS_WIN)
+ TEST(CoreTlsTest, WrongBackendCannotCompleteClientFacingHandshake) {
+   const auto now = base::Time::Now();
+   auto front = CoreTlsIdentity::Generate(CoreTlsIdentity::Role::kFront, now);
+@@ -416,6 +433,8 @@ TEST(CoreTlsTest, TruncatedBackendRecordAbortsEstablishedFrontend) {
+   EXPECT_EQ(0, eof.count);
+ }
+ 
++#endif
++
+ // Actual wire preflight/fill only; not deployment or currentness evidence.
+ TEST(CoreTlsTest, V2BinaryCertificateSurvivesRetainedFill) {
+   wire::Control input;

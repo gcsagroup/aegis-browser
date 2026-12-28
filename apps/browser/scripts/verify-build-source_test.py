@@ -62,6 +62,15 @@ class SourceTests(unittest.TestCase):
         self.assertFalse(result['built'])
         self.assertFalse(result['runtimeTested'])
 
+    def test_overlay_skips_python_cache_but_checks_sources(self):
+        cache = self.browser / 'overlay/__pycache__'
+        cache.mkdir()
+        (cache / 'local.cpython-314.pyc').write_bytes(b'cache')
+        self.assertEqual(check.verify_source(self.src, self.browser)['overlayFilesChecked'], 1)
+        (cache / 'unexpected.py').write_text('pass\n')
+        with self.assertRaisesRegex(ValueError, 'unexpected.py'):
+            check.verify_source(self.src, self.browser)
+
     def prepare_android(self):
         (self.browser / 'ci-pins').mkdir()
         shutil.copytree(self.browser / 'patches', self.browser / 'patches-android')

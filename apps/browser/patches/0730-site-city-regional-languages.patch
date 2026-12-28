@@ -1,0 +1,399 @@
+From 637c8d0b236c8806b2700c090ec517f3238d70d5 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:56:00 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=8C=89=E5=9F=8E=E5=B8=82=E4=BD=BF=E7=94=A8?=
+ =?UTF-8?q?=E5=9C=B0=E5=8C=BA=E8=AF=AD=E8=A8=80=E6=A0=87=E7=AD=BE=E5=B9=B6?=
+ =?UTF-8?q?=E5=85=BC=E5=AE=B9=E7=8E=B0=E6=9C=89=E7=AB=99=E7=82=B9=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_city_presets.cc    | 40 +++++++++
+ chrome/browser/aegis/aegis_city_presets.h     | 48 +++++++++++
+ .../aegis/aegis_city_presets_unittest.cc      | 35 ++++++++
+ chrome/browser/aegis/aegis_service.cc         |  6 ++
+ chrome/browser/aegis/aegis_service.h          | 13 ++-
+ .../chrome_site_settings_delegate.cc          | 24 +++---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 85 +++----------------
+ 7 files changed, 161 insertions(+), 90 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_city_presets.cc b/chrome/browser/aegis/aegis_city_presets.cc
+index 2f645d101fcab2e4d42373246ae364b9e90470d5..55948b761ec335c1c33c008cc1565bf175bf2c3c 100644
+--- a/chrome/browser/aegis/aegis_city_presets.cc
++++ b/chrome/browser/aegis/aegis_city_presets.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/aegis/aegis_service.h"
+ #include "chrome/browser/aegis/aegis_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/common/aegis/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+ #include "url/gurl.h"
+@@ -42,6 +43,45 @@ std::optional<CityPreset> Decode(std::string_view id, const base::Value& value)
+ }
+ }  // namespace
+ 
++const PrivacyCity* FindPrivacyCity(std::string_view id) {
++  for (const auto& city : kPrivacyCities) {
++    if (id == city.id)
++      return &city;
++  }
++  return nullptr;
++}
++
++bool MatchesCityLocation(const AegisService& service, const GURL& url,
++                         const PrivacyCity& city) {
++  const auto pin = service.SiteGeolocationPin(url);
++  return pin && std::abs(pin->latitude - city.latitude) < 0.0005 &&
++         std::abs(pin->longitude - city.longitude) < 0.0005 &&
++         service.SiteTimeZone(url) == city.time_zone &&
++         service.SiteUserAgent(url).empty();
++}
++
++void MigrateCityLanguages(Profile* profile, AegisService& service) {
++  // 渲染进程也直接读取偏好字典，须在首次导航前更新旧内置城市的精确主机规则。
++  // 自定义预设、手动语言、继承的主域规则和已经带地区的值都保持原样。
++  if (profile->IsOffTheRecord())
++    return;
++  for (const auto [host, value] :
++       profile->GetPrefs()->GetDict(prefs::kSitePrivacyPresets)) {
++    const auto* city = value.is_string() ? FindPrivacyCity(value.GetString()) : nullptr;
++    if (!city)
++      continue;
++    const GURL url("https://" + std::string(host) + "/");
++    if (!url.is_valid() || url.host() != host)
++      continue;
++    const auto language = service.HostContentLanguage(url);
++    if (language && language->size() == 2 &&
++        std::string_view(city->language).starts_with(*language) &&
++        MatchesCityLocation(service, url, *city)) {
++      service.SetHostContentLanguage(url, std::string(city->language));
++    }
++  }
++}
++
+ bool ValidateCity(CityPreset& item) {
+   if (!ValidText(item.city) || !ValidText(item.name) ||
+       (item.language != "inherit" && !item.language.empty() &&
+diff --git a/chrome/browser/aegis/aegis_city_presets.h b/chrome/browser/aegis/aegis_city_presets.h
+index c9d2af24c9001f68c93839d512703d804f9f608f..9fcecbdfcdc4e296e3cf523ea386e153e208c983 100644
+--- a/chrome/browser/aegis/aegis_city_presets.h
++++ b/chrome/browser/aegis/aegis_city_presets.h
+@@ -13,6 +13,54 @@ class GURL;
+ namespace aegis {
+ class AegisService;
+ 
++struct PrivacyCity {
++  const char* id;
++  std::u16string_view zh;
++  std::u16string_view en;
++  std::u16string_view tw;
++  const char* time_zone;
++  const char* language;
++  double latitude;
++  double longitude;
++};
++
++// 工具栏和旧版站点设置升级共用同一份城市数据。
++inline constexpr PrivacyCity kPrivacyCities[] = {
++    {"shanghai", u"亚洲 · 上海 · 简体中文", u"Asia · Shanghai · Simplified Chinese", u"亞洲 · 上海 · 簡體中文",
++     "Asia/Shanghai", "zh-CN", 31.230, 121.474},
++    {"taipei", u"亚洲 · 台北 · 繁體中文", u"Asia · Taipei · Traditional Chinese", u"亞洲 · 台北 · 繁體中文",
++     "Asia/Taipei", "zh-TW", 25.033, 121.565},
++    {"tokyo", u"亚洲 · 东京 · 日本語", u"Asia · Tokyo · Japanese", u"亞洲 · 東京 · 日本語",
++     "Asia/Tokyo", "ja-JP", 35.681, 139.767},
++    {"seoul", u"亚洲 · 首尔 · 한국어", u"Asia · Seoul · Korean", u"亞洲 · 首爾 · 한국어",
++     "Asia/Seoul", "ko-KR", 37.566, 126.978},
++    {"singapore", u"亚洲 · 新加坡 · English", u"Asia · Singapore · English", u"亞洲 · 新加坡 · English",
++     "Asia/Singapore", "en-SG", 1.352, 103.820},
++    {"london", u"欧洲 · 伦敦 · English", u"Europe · London · English", u"歐洲 · 倫敦 · English",
++     "Europe/London", "en-GB", 51.507, -0.128},
++    {"paris", u"欧洲 · 巴黎 · Français", u"Europe · Paris · French", u"歐洲 · 巴黎 · Français",
++     "Europe/Paris", "fr-FR", 48.857, 2.352},
++    {"berlin", u"欧洲 · 柏林 · Deutsch", u"Europe · Berlin · German", u"歐洲 · 柏林 · Deutsch",
++     "Europe/Berlin", "de-DE", 52.520, 13.405},
++    {"cairo", u"非洲 · 开罗 · English", u"Africa · Cairo · English", u"非洲 · 開羅 · English",
++     "Africa/Cairo", "en-EG", 30.044, 31.236},
++    {"johannesburg", u"非洲 · 约翰内斯堡 · English", u"Africa · Johannesburg · English", u"非洲 · 約翰尼斯堡 · English",
++     "Africa/Johannesburg", "en-ZA", -26.205, 28.050},
++    {"new_york", u"北美洲 · 纽约 · English", u"North America · New York · English", u"北美洲 · 紐約 · English",
++     "America/New_York", "en-US", 40.713, -74.006},
++    {"los_angeles", u"北美洲 · 洛杉矶 · English", u"North America · Los Angeles · English", u"北美洲 · 洛杉磯 · English",
++     "America/Los_Angeles", "en-US", 34.052, -118.244},
++    {"mexico_city", u"北美洲 · 墨西哥城 · Español", u"North America · Mexico City · Spanish", u"北美洲 · 墨西哥城 · Español",
++     "America/Mexico_City", "es-MX", 19.433, -99.133},
++    {"sydney", u"大洋洲 · 悉尼 · English", u"Oceania · Sydney · English", u"大洋洲 · 雪梨 · English",
++     "Australia/Sydney", "en-AU", -33.869, 151.209},
++};
++
++const PrivacyCity* FindPrivacyCity(std::string_view id);
++bool MatchesCityLocation(const AegisService& service, const GURL& url,
++                         const PrivacyCity& city);
++void MigrateCityLanguages(Profile* profile, AegisService& service);
++
+ struct CityPreset {
+   std::string id;
+   std::string name;
+diff --git a/chrome/browser/aegis/aegis_city_presets_unittest.cc b/chrome/browser/aegis/aegis_city_presets_unittest.cc
+index 1ba8d1c3dda76a1e59b1a64edf93a3e908f0f5d0..03d301a3501a4e1d554051f7db5e25dcf2474d26 100644
+--- a/chrome/browser/aegis/aegis_city_presets_unittest.cc
++++ b/chrome/browser/aegis/aegis_city_presets_unittest.cc
+@@ -2,6 +2,7 @@
+ // 使用真实的普通和私密 Profile 检查站点选择以及预设的生命周期。
+ #include "chrome/browser/aegis/aegis_city_presets.h"
+ #include "chrome/browser/aegis/aegis_prefs.h"
++#include "chrome/browser/aegis/aegis_service.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/test/base/chrome_render_view_host_test_harness.h"
+@@ -24,6 +25,40 @@ class DesktopCityPresetNativeTest : public ChromeRenderViewHostTestHarness {
+   }
+   network::TestURLLoaderFactory loader_;
+ };
++TEST_F(DesktopCityPresetNativeTest, RegionalCityLanguages) {
++  auto* service = AegisServiceFactory::GetForProfile(profile());
++  ASSERT_TRUE(service);
++  const GURL url("https://shop.example.test/");
++  ASSERT_TRUE(service->SetSiteContentLanguage(url, "ja"));
++  for (const auto& city : kPrivacyCities) {
++    SCOPED_TRACE(city.id);
++    const std::string tag(city.language);
++    ASSERT_TRUE(service->SetSitePrivacyPreset(url, city.id));
++    ASSERT_TRUE(service->SetSiteTimeZone(url, city.time_zone));
++    ASSERT_TRUE(service->SetSiteGeolocationPin(
++        url, AegisService::GeolocationPin{city.latitude, city.longitude}));
++    ASSERT_TRUE(service->SetHostContentLanguage(
++        url, tag.starts_with("zh-") ? tag : tag.substr(0, 2)));
++    MigrateCityLanguages(profile(), *service);
++    EXPECT_EQ(service->SiteContentLanguage(url), tag);
++    EXPECT_EQ(CurrentCity(profile(), service, url).language, tag);
++    EXPECT_EQ(service->SiteContentLanguage(GURL("https://docs.example.test/")), "ja");
++  }
++  // 手动修改后的城市、同一时区的自定义预设和显式跟随浏览器均不参与升级。
++  ASSERT_TRUE(service->SetHostContentLanguage(url, "en"));
++  ASSERT_TRUE(service->SetSiteTimeZone(url, "Europe/London"));
++  MigrateCityLanguages(profile(), *service);
++  EXPECT_EQ(service->SiteContentLanguage(url), "en");
++  ASSERT_TRUE(service->SetSiteTimeZone(url, "Australia/Sydney"));
++  ASSERT_TRUE(service->SetSitePrivacyPreset(url, "custom"));
++  MigrateCityLanguages(profile(), *service);
++  EXPECT_EQ(service->SiteContentLanguage(url), "en");
++  ASSERT_TRUE(service->SetSitePrivacyPreset(url, "sydney"));
++  ASSERT_TRUE(service->SetHostContentLanguage(url, ""));
++  MigrateCityLanguages(profile(), *service);
++  EXPECT_TRUE(service->SiteContentLanguage(url).empty());
++}
++
+ TEST_F(DesktopCityPresetNativeTest, RegularCrudAndHostSelection) {
+   const GURL a("https://shop.example.test/");
+   const GURL b("https://docs.example.test/");
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index bb612a7ac02e269df120cf01d9dccea5b3233778..cc1f8f965e1d8b87ca726a9028b001159f1d3c4a 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -31,6 +31,9 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_ai_control.h"
+ #include "chrome/browser/aegis/aegis_bounce_observer.h"
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#include "chrome/browser/aegis/aegis_city_presets.h"
++#endif
+ #include "chrome/browser/aegis/aegis_cookie_janitor.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service.h"
+@@ -475,6 +478,9 @@ AegisService::AegisService(Profile* profile)
+     prefs_->SetDict(prefs::kModelApiKeyCiphertexts, base::DictValue());
+   } else {
+     MigrateLegacyOllamaSettings(prefs_);
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    MigrateCityLanguages(profile, *this);
++#endif
+   }
+   // Public rule caches are maintained once by the original Profile. Incognito
+   // services consume the in-memory matcher/index without writing to the
+diff --git a/chrome/browser/aegis/aegis_service.h b/chrome/browser/aegis/aegis_service.h
+index cb9a9f6062fe73a1981ab27c4d24499e9a1c1738..e0b658402859aaea43dfab014179af0150810885 100644
+--- a/chrome/browser/aegis/aegis_service.h
++++ b/chrome/browser/aegis/aegis_service.h
+@@ -205,9 +205,16 @@ class AegisService : public KeyedService,
+   };
+   // 站点面板与顶层文档请求共用这组有效语言。
+   static constexpr SiteLanguage kSiteLanguages[] = {
+-      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文（台灣）"}, {"en", u"English"},
+-      {"ja", u"日本語"},      {"ko", u"한국어"},      {"de", u"Deutsch"},
+-      {"fr", u"Français"},    {"es", u"Español"}};
++      {"zh-CN", u"简体中文 · zh-CN"}, {"zh-TW", u"繁體中文 · zh-TW"},
++      {"en-US", u"English · en-US"}, {"en-GB", u"English · en-GB"},
++      {"en-AU", u"English · en-AU"}, {"en-SG", u"English · en-SG"},
++      {"en-ZA", u"English · en-ZA"}, {"en-EG", u"English · en-EG"},
++      {"ja-JP", u"日本語 · ja-JP"},  {"ko-KR", u"한국어 · ko-KR"},
++      {"de-DE", u"Deutsch · de-DE"}, {"fr-FR", u"Français · fr-FR"},
++      {"es-MX", u"Español · es-MX"},
++      // 兼容未指定地区的手动选择和已保存的自定义预设。
++      {"en", u"English · en"}, {"ja", u"日本語 · ja"}, {"ko", u"한국어 · ko"},
++      {"de", u"Deutsch · de"}, {"fr", u"Français · fr"}, {"es", u"Español · es"}};
+   std::string SiteContentLanguage(const GURL& url) const;
+   bool SetSiteContentLanguage(const GURL& url, const std::string& language);
+   // 子域可继承主域规则，显式空值表示跟随浏览器。Mac 盾牌的手选仅作用于当前主机。
+diff --git a/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc b/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
+index 18fdb644c2ce91fd6f4c68264c0b476f195acabd..c90d21b4d1f27c47af68695c28b9e7b1be9524b8 100644
+--- a/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
++++ b/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
+@@ -96,18 +96,18 @@ struct AegisEnvironmentCity {
+ constexpr AegisEnvironmentCity kAegisEnvironmentCities[] = {
+     {"shanghai", "Asia/Shanghai", "zh-CN", 31.230, 121.474},
+     {"taipei", "Asia/Taipei", "zh-TW", 25.033, 121.565},
+-    {"tokyo", "Asia/Tokyo", "ja", 35.681, 139.767},
+-    {"seoul", "Asia/Seoul", "ko", 37.566, 126.978},
+-    {"singapore", "Asia/Singapore", "en", 1.352, 103.820},
+-    {"london", "Europe/London", "en", 51.507, -0.128},
+-    {"paris", "Europe/Paris", "fr", 48.857, 2.352},
+-    {"berlin", "Europe/Berlin", "de", 52.520, 13.405},
+-    {"cairo", "Africa/Cairo", "en", 30.044, 31.236},
+-    {"johannesburg", "Africa/Johannesburg", "en", -26.205, 28.050},
+-    {"new_york", "America/New_York", "en", 40.713, -74.006},
+-    {"los_angeles", "America/Los_Angeles", "en", 34.052, -118.244},
+-    {"mexico_city", "America/Mexico_City", "es", 19.433, -99.133},
+-    {"sydney", "Australia/Sydney", "en", -33.869, 151.209},
++    {"tokyo", "Asia/Tokyo", "ja-JP", 35.681, 139.767},
++    {"seoul", "Asia/Seoul", "ko-KR", 37.566, 126.978},
++    {"singapore", "Asia/Singapore", "en-SG", 1.352, 103.820},
++    {"london", "Europe/London", "en-GB", 51.507, -0.128},
++    {"paris", "Europe/Paris", "fr-FR", 48.857, 2.352},
++    {"berlin", "Europe/Berlin", "de-DE", 52.520, 13.405},
++    {"cairo", "Africa/Cairo", "en-EG", 30.044, 31.236},
++    {"johannesburg", "Africa/Johannesburg", "en-ZA", -26.205, 28.050},
++    {"new_york", "America/New_York", "en-US", 40.713, -74.006},
++    {"los_angeles", "America/Los_Angeles", "en-US", 34.052, -118.244},
++    {"mexico_city", "America/Mexico_City", "es-MX", 19.433, -99.133},
++    {"sydney", "Australia/Sydney", "en-AU", -33.869, 151.209},
+ };
+ 
+ const AegisEnvironmentCity* FindAegisEnvironmentCity(std::string_view id) {
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 4626b38227747e103e3d9d4bd86730a2b1f1c822..ad7eabf630d50dc84620c0aa17b97aab6459d338 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -135,6 +135,9 @@ constexpr bool kUnifiedShield = true;
+ constexpr bool kUnifiedShield = false;
+ #endif
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++using aegis::FindPrivacyCity;
++using aegis::kPrivacyCities;
++using aegis::PrivacyCity;
+ constexpr int kBubbleWidth = 400;
+ #else
+ constexpr int kBubbleWidth = 440;
+@@ -1245,70 +1248,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   }
+ 
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+-  struct PrivacyCity {
+-    const char* id;
+-    std::u16string_view zh;
+-    std::u16string_view en;
+-    std::u16string_view tw;
+-    const char* time_zone;
+-    const char* language;
+-    double latitude;
+-    double longitude;
+-  };
+-
+-  // 隐藏伪装只提供城市中心，不搜索街道。语言必须是盾牌已经支持的那 8 种。
+-  static constexpr PrivacyCity kPrivacyCities[] = {
+-      {"shanghai", u"亚洲 · 上海 · 简体中文", u"Asia · Shanghai · Simplified Chinese", u"亞洲 · 上海 · 簡體中文",
+-       "Asia/Shanghai", "zh-CN", 31.230, 121.474},
+-      {"taipei", u"亚洲 · 台北 · 繁體中文", u"Asia · Taipei · Traditional Chinese", u"亞洲 · 台北 · 繁體中文",
+-       "Asia/Taipei", "zh-TW", 25.033, 121.565},
+-      {"tokyo", u"亚洲 · 东京 · 日本語", u"Asia · Tokyo · Japanese", u"亞洲 · 東京 · 日本語",
+-       "Asia/Tokyo", "ja", 35.681, 139.767},
+-      {"seoul", u"亚洲 · 首尔 · 한국어", u"Asia · Seoul · Korean", u"亞洲 · 首爾 · 한국어",
+-       "Asia/Seoul", "ko", 37.566, 126.978},
+-      {"singapore", u"亚洲 · 新加坡 · English", u"Asia · Singapore · English", u"亞洲 · 新加坡 · English",
+-       "Asia/Singapore", "en", 1.352, 103.820},
+-      {"london", u"欧洲 · 伦敦 · English", u"Europe · London · English", u"歐洲 · 倫敦 · English",
+-       "Europe/London", "en", 51.507, -0.128},
+-      {"paris", u"欧洲 · 巴黎 · Français", u"Europe · Paris · French", u"歐洲 · 巴黎 · Français",
+-       "Europe/Paris", "fr", 48.857, 2.352},
+-      {"berlin", u"欧洲 · 柏林 · Deutsch", u"Europe · Berlin · German", u"歐洲 · 柏林 · Deutsch",
+-       "Europe/Berlin", "de", 52.520, 13.405},
+-      {"cairo", u"非洲 · 开罗 · English", u"Africa · Cairo · English", u"非洲 · 開羅 · English",
+-       "Africa/Cairo", "en", 30.044, 31.236},
+-      {"johannesburg", u"非洲 · 约翰内斯堡 · English", u"Africa · Johannesburg · English", u"非洲 · 約翰尼斯堡 · English",
+-       "Africa/Johannesburg", "en", -26.205, 28.050},
+-      {"new_york", u"北美洲 · 纽约 · English", u"North America · New York · English", u"北美洲 · 紐約 · English",
+-       "America/New_York", "en", 40.713, -74.006},
+-      {"los_angeles", u"北美洲 · 洛杉矶 · English", u"North America · Los Angeles · English", u"北美洲 · 洛杉磯 · English",
+-       "America/Los_Angeles", "en", 34.052, -118.244},
+-      {"mexico_city", u"北美洲 · 墨西哥城 · Español", u"North America · Mexico City · Spanish", u"北美洲 · 墨西哥城 · Español",
+-       "America/Mexico_City", "es", 19.433, -99.133},
+-      {"sydney", u"大洋洲 · 悉尼 · English", u"Oceania · Sydney · English", u"大洋洲 · 雪梨 · English",
+-       "Australia/Sydney", "en", -33.869, 151.209},
+-  };
+-
+-  static const PrivacyCity* FindPrivacyCity(std::string_view id) {
+-    for (const auto& city : kPrivacyCities) {
+-      if (id == city.id) {
+-        return &city;
+-      }
+-    }
+-    return nullptr;
+-  }
+-
+-  static bool SameCityPin(const std::optional<aegis::AegisService::GeolocationPin>& pin,
+-                          const PrivacyCity& city) {
+-    return pin && std::fabs(pin->latitude - city.latitude) < 0.0005 &&
+-           std::fabs(pin->longitude - city.longitude) < 0.0005;
+-  }
+-
+   bool CityPresetMatches(aegis::AegisService* service, const PrivacyCity& city) const {
+-    const auto language = service->HostContentLanguage(address_);
+-    return service->SiteUserAgent(address_).empty() &&
+-           service->SiteTimeZone(address_) == city.time_zone &&
+-           language && *language == city.language &&
+-           SameCityPin(service->SiteGeolocationPin(address_), city);
++    return service->HostContentLanguage(address_) == city.language &&
++           aegis::MatchesCityLocation(*service, address_, city);
+   }
+ 
+   bool DevicePresetMatches(aegis::AegisService* service) const {
+@@ -1810,16 +1752,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                : vector_icons::kKeyboardArrowRightFlippableIcon, 16);
+   }
+ 
+-  static std::u16string LanguageName(std::string_view tag) {
+-    if (tag == "en") return Copy(u"英语", u"English", u"英語");
+-    if (tag == "ja") return Copy(u"日语", u"Japanese", u"日語");
+-    if (tag == "ko") return Copy(u"韩语", u"Korean", u"韓語");
+-    if (tag == "de") return Copy(u"德语", u"German", u"德語");
+-    if (tag == "fr") return Copy(u"法语", u"French", u"法語");
+-    if (tag == "es") return Copy(u"西班牙语", u"Spanish", u"西班牙語");
+-    if (tag == "zh-CN") return Copy(u"简体中文", u"Chinese (Simplified)", u"簡體中文");
+-    if (tag == "zh-TW") return Copy(u"繁体中文", u"Chinese (Traditional)", u"繁體中文");
+-    return Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器");
++  static std::u16string LanguageLabel(std::string_view tag) {
++    return tag.empty() ? Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器")
++                       : base::UTF8ToUTF16(tag);
+   }
+ 
+   static std::u16string ZoneName(const std::string& zone) {
+@@ -1864,7 +1799,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     for (const auto& city : kPrivacyCities) {
+       if (!row || row->children().size() == 2 || site_width_ < 310)
+         row = CityRow(choices, 310);
+-      auto* button = option(row, city.id, ShortCity(city), LanguageName(city.language));
++      auto* button = option(row, city.id, ShortCity(city), LanguageLabel(city.language));
+       if (site_width_ >= 310) {
+         button->SetPreferredSize(gfx::Size(0, 50));
+         StretchCityItem(row, button);
+@@ -1950,7 +1885,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         Copy(u"自定义", u"Custom", u"自訂");
+     const auto subtitle = active == "device"
+         ? Copy(u"使用设备设置", u"Use device settings", u"使用裝置設定")
+-        : LanguageName(service->SiteContentLanguage(address_)) + u" · " + ZoneName(current.zone);
++        : LanguageLabel(service->SiteContentLanguage(address_)) + u" · " + ZoneName(current.zone);
+     const auto heading = Copy(u"城市设置", u"City settings", u"城市設定");
+     auto* card = parent->AddChildView(CreatePanel(0));
+     card->SetBorder(views::CreateRoundedRectBorder(1, 13, ui::kColorSeparator));

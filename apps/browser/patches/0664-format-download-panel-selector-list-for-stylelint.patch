@@ -1,0 +1,27 @@
+From 3c63d271cfecd2141947140c89f008310a01fdb3 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 05:29:47 +0800
+Subject: [PATCH] style(downloads): separate selector-list entries for current
+ lint
+
+---
+ .../cr_components/aegis_downloads/aegis_download_panel.css     | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
+index 27ca99c05be1dac35e2e23b73f936c077edaed85..8a1526f111d6858d5039f395f966d0dd91bbf384 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.css
+@@ -81,7 +81,8 @@ input[type='number'] {
+   margin-top: 14px;
+ }
+ 
+-.options label, .options .toggle {
++.options label,
++.options .toggle {
+   flex: 1 1 180px;
+ }
+ 
+-- 
+2.55.0.windows.3
+

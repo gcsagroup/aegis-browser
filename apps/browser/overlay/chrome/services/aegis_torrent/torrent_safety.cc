@@ -11,6 +11,8 @@
 #include <utility>
 
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "build/build_config.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "libtorrent/bdecode.hpp"
@@ -35,6 +37,15 @@ bool IsUnsafeComponent(libtorrent::string_view component) {
       component == "." || component == "..") {
     return true;
   }
+#if BUILDFLAG(IS_WIN)
+  // 先检查原始元数据，避免规范化掩盖 NTFS 数据流、设备名和路径别名。
+  if (!base::IsStringUTF8(component) ||
+      component.find_first_of(":*?\"<>|") != std::string_view::npos ||
+      component.back() == ' ' || component.back() == '.' ||
+      base::IsReservedNameOnWindows(base::UTF8ToWide(component))) {
+    return true;
+  }
+#endif
   for (char value : component) {
     const unsigned char byte = static_cast<unsigned char>(value);
     if (byte == 0 || byte < 0x20 || value == '/' || value == '\\') {
@@ -128,6 +139,13 @@ bool IsSafeNormalizedPath(const std::string& path) {
   }
   const std::vector<base::FilePath::StringType> components =
       file_path.GetComponents();
+#if BUILDFLAG(IS_WIN)
+  for (const auto& component : components) {
+    if (IsUnsafeComponent(base::WideToUTF8(component))) {
+      return false;
+    }
+  }
+#endif
   return !components.empty() &&
          static_cast<int>(components.size()) <= kMaxDirectoryDepth + 1;
 }

@@ -1,0 +1,117 @@
+From 4d50011b0b54894493444d1b6ab462cb25635201 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:45:01 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E5=90=88=E5=B9=B6=E5=8E=86?=
+ =?UTF-8?q?=E5=8F=B2=E6=97=B6=E4=BF=9D=E7=95=99=E5=B7=B2=E6=9C=89=E6=A0=87?=
+ =?UTF-8?q?=E9=A2=98=EF=BC=8C=E9=9A=94=E7=A6=BB=E8=AE=BE=E7=BD=AE=E8=B7=AF?=
+ =?UTF-8?q?=E7=94=B1=E6=B5=8B=E8=AF=95=E7=9A=84=E6=90=9C=E7=B4=A2=E6=9C=8D?=
+ =?UTF-8?q?=E5=8A=A1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/aegis_ui_handler_unittest.cc        |  5 +++
+ chrome/browser/ui/webui/aegis/link_history.cc | 41 ++++++++++++++++++-
+ 2 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index fd4198f242559a42293acc6a371dde9f3190b052..e464f742a98b81fbff60bd21ab2baba0124a00cf 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -51,6 +51,7 @@
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/test/navigation_simulator.h"
++#include "content/public/test/scoped_web_ui_controller_factory_registration.h"
+ #include "content/public/test/test_renderer_host.h"
+ #include "content/public/test/test_web_ui.h"
+ #include "content/public/test/web_contents_tester.h"
+@@ -133,6 +134,8 @@ TEST_F(AegisUIHandlerTest, SettingsKeepLocalPacksWithoutExemptingWebOrigins) {
+ 
+ // 既有账号存储只提供给正确路由下的直接账号文档，其他框架仍使用默认分区。
+ TEST_F(AegisUIHandlerTest, LinkStorageBelongsToTheNativeAccountView) {
++  // 保留真实设置路由，避免构造依赖搜索服务的完整 SettingsUI。
++  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
+   ChromeContentBrowserClient client;
+   auto contents = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
+   const auto account = url::Origin::Create(GURL("chrome://aegis"));
+@@ -160,6 +163,8 @@ class TestLinkAccountHandler : public LinkAccountHandler {
+ 
+ // 详情是可回访的历史条目。只有显式登录消息启动门户，其他设置路由无权发起。
+ TEST_F(AegisUIHandlerTest, SettingsSignInRequiresAnActionAndKeepsTheDetailPage) {
++  // 保留真实设置路由，避免构造依赖搜索服务的完整 SettingsUI。
++  content::ScopedWebUIConfigRegistration settings{GURL(link::kSettingsPage)};
+   for (const char* page : {"chrome://settings/aegis", link::kSettingsPage,
+                            link::kProxyPage}) {
+     auto tab = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
+diff --git a/chrome/browser/ui/webui/aegis/link_history.cc b/chrome/browser/ui/webui/aegis/link_history.cc
+index 47858e503d5d2f8b95986ab591dade73642c92c1..a5e112d32fbd325d49160dac09906afcc8bc796d 100644
+--- a/chrome/browser/ui/webui/aegis/link_history.cc
++++ b/chrome/browser/ui/webui/aegis/link_history.cc
+@@ -1,10 +1,15 @@
+ // 仅同步当前普通个人资料的历史访问，不枚举窗口或标签页。删除按 URL 和精确访问时间定位。
+ #include "chrome/browser/ui/webui/aegis/link_history.h"
++#include <algorithm>
++#include <vector>
++
++#include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "components/history/core/browser/history_backend.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+@@ -79,15 +84,47 @@ ProfileResult HistoryData(Profile* profile,
+   }
+   if (!removals.empty())
+     history->ExpireHistory(removals, base::DoNothing(), tracker);
++  struct Visit {
++    GURL url;
++    base::Time when;
++    std::u16string title;
++  };
++  std::vector<Visit> selected;
+   for (const auto [key, value] : *next) {
+     if (visits.contains(key))
+       continue;
+     GURL url;
+     base::Time time;
+     parse(key, url, time);
+-    history->AddPage(url, time, history::SOURCE_SYNCED);
+-    history->SetPageTitle(url, base::UTF8ToUTF16(value.GetString()));
++    selected.push_back({std::move(url), time, base::UTF8ToUTF16(value.GetString())});
+   }
++  if (selected.empty())
++    return base::Value(true);
++  // 同一网址共用一个标题。新网址取本批最后一次访问的标题，保留所有访问时间。
++  std::sort(selected.begin(), selected.end(),
++            [](const Visit& a, const Visit& b) { return a.when > b.when; });
++  // 预览不包括隐藏网址，且之后可能新增访问。在历史线程连续查重和写入，
++  // 只在首次建行时附带标题，避免单独改标题时连带修改近期重定向链。
++  history->ScheduleDBTaskForUI(base::BindOnce(
++      [](std::vector<Visit> visits, history::HistoryBackend* backend,
++         history::URLDatabase* db) {
++        if (!db)
++          return;
++        for (auto& visit : visits) {
++          if (!backend->CanAddURL(visit.url))
++            continue;
++          history::HistoryAddPageArgs args;
++          args.url = visit.url;
++          args.time = visit.when;
++          args.visit_source = history::SOURCE_SYNCED;
++          args.top_level_url = visit.url;
++          args.frame_url = visit.url;
++          if (!backend->GetURL(visit.url, nullptr))
++            args.title = std::move(visit.title);
++          backend->AddPage(args);
++        }
++      },
++      std::move(selected)));
+   return base::Value(true);
+ }
+ }  // namespace aegis::link

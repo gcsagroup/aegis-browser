@@ -1,0 +1,297 @@
+From d94ddba4b2983cf41451d632fa3e36dd675f2111 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 13:07:28 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20491=20=E6=9E=84=E5=BB=BA=E5=BF=AB?=
+ =?UTF-8?q?=E7=85=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/model_provider_client.cc | 27 ++++----
+ chrome/browser/aegis/model_provider_client.h  | 18 ++---
+ .../aegis/model_provider_client_unittest.cc   | 66 +++++++++++++++++++
+ .../webui/aegis/aegis_enhancement_handler.cc  |  3 +-
+ .../ui/webui/aegis_agent/reading_workspace.cc |  3 +-
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../sqlite/sqlite_persistent_cookie_store.cc  | 27 ++++++--
+ 7 files changed, 120 insertions(+), 28 deletions(-)
+
+diff --git a/chrome/browser/aegis/model_provider_client.cc b/chrome/browser/aegis/model_provider_client.cc
+index b1070034ac1c13f72cd155b3dd45d0945b802262..9ab8042a3b750c3875a1f02aaa90c43316db3302 100644
+--- a/chrome/browser/aegis/model_provider_client.cc
++++ b/chrome/browser/aegis/model_provider_client.cc
+@@ -247,11 +247,12 @@ base::DictValue GeminiTextPart(std::string_view text) {
+   return part;
+ }
+ 
+-std::optional<std::string> BuildChatBody(ModelProvider provider,
+-                                         const std::string& model,
+-                                         const std::string& system,
+-                                         const std::string& user,
+-                                         bool disable_thinking) {
++std::optional<std::string> BuildChatBody(
++    ModelProvider provider,
++    const std::string& model,
++    const std::string& system,
++    const std::string& user,
++    ModelProviderClient::ChatPurpose local_qwen) {
+   base::DictValue payload;
+   payload.Set("model", model);
+ 
+@@ -262,7 +263,11 @@ std::optional<std::string> BuildChatBody(ModelProvider provider,
+       messages.Append(TextMessage("user", user));
+       payload.Set("messages", std::move(messages));
+       payload.Set("stream", false);
+-      if (disable_thinking) {
++      if (local_qwen != ModelProviderClient::ChatPurpose::kDefault) {
++        // 同一段原文曾被随机译成相反的方位或开闭状态。仅翻译使用零温度。
++        if (local_qwen == ModelProviderClient::ChatPurpose::kTranslation) {
++          payload.Set("temperature", 0);
++        }
+         payload.Set("chat_template_kwargs",
+                     base::DictValue().Set("enable_thinking", false));
+       }
+@@ -537,7 +542,7 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
+     const std::string& system,
+     const std::string& user,
+     ChatCallback done,
+-    bool disable_local_qwen_thinking) {
++    ChatPurpose purpose) {
+   if (request_in_flight_) {
+     std::move(done).Run(false, "model request already in progress", {});
+     return std::nullopt;
+@@ -566,12 +571,12 @@ std::optional<ModelProviderClient::ChatRequestId> ModelProviderClient::Chat(
+     std::move(done).Run(false, "invalid model prompt", {});
+     return std::nullopt;
+   }
++  const bool local_qwen = provider == ModelProvider::kOpenAI &&
++                          IsLocalModelEndpoint(provider, *parsed_base) &&
++                          agent::IsQwenModelName(model);
+   const std::optional<std::string> body =
+       BuildChatBody(provider, model, system, user,
+-                    disable_local_qwen_thinking &&
+-                        provider == ModelProvider::kOpenAI &&
+-                        IsLocalModelEndpoint(provider, *parsed_base) &&
+-                        agent::IsQwenModelName(model));
++                    local_qwen ? purpose : ChatPurpose::kDefault);
+   if (!body) {
+     std::move(done).Run(false, "failed to encode model request", {});
+     return std::nullopt;
+diff --git a/chrome/browser/aegis/model_provider_client.h b/chrome/browser/aegis/model_provider_client.h
+index 9646321f20cd50c5c5414ce9f7e22856a277c0e4..a67ff469ecbb0234f702964e45f7cc87c8efcf61 100644
+--- a/chrome/browser/aegis/model_provider_client.h
++++ b/chrome/browser/aegis/model_provider_client.h
+@@ -24,6 +24,7 @@ namespace aegis {
+ 
+ class ModelProviderClient {
+  public:
++  enum class ChatPurpose { kDefault, kScript, kTranslation };
+   using ChatRequestId = std::string;
+   using ListModelsCallback = base::OnceCallback<
+       void(bool ok, std::string error, std::vector<std::string> models)>;
+@@ -39,14 +40,15 @@ class ModelProviderClient {
+                   const std::string& base_url,
+                   const std::string& api_key,
+                   ListModelsCallback done);
+-  std::optional<ChatRequestId> Chat(ModelProvider provider,
+-                                    const std::string& base_url,
+-                                    const std::string& api_key,
+-                                    const std::string& model,
+-                                    const std::string& system,
+-                                    const std::string& user,
+-                                    ChatCallback done,
+-                                    bool disable_local_qwen_thinking = false);
++  std::optional<ChatRequestId> Chat(
++      ModelProvider provider,
++      const std::string& base_url,
++      const std::string& api_key,
++      const std::string& model,
++      const std::string& system,
++      const std::string& user,
++      ChatCallback done,
++      ChatPurpose purpose = ChatPurpose::kDefault);
+   bool CancelChat(ChatRequestId request_id);
+ 
+   bool busy() const { return request_in_flight_; }
+diff --git a/chrome/browser/aegis/model_provider_client_unittest.cc b/chrome/browser/aegis/model_provider_client_unittest.cc
+index acd5d7559ec30d317d40a9fc39695026aa95d52d..f4c33cda8fb5ba8c2e6b610d62f69f8b1c2869c5 100644
+--- a/chrome/browser/aegis/model_provider_client_unittest.cc
++++ b/chrome/browser/aegis/model_provider_client_unittest.cc
+@@ -209,6 +209,72 @@ TEST_F(ModelProviderClientNetworkTest,
+   EXPECT_EQ(R"({"summary":"local"})", chat_result.Get<2>());
+ }
+ 
++TEST_F(ModelProviderClientNetworkTest,
++       LimitsQwenThinkingOverrideToOptedInLocalRequests) {
++  using Purpose = ModelProviderClient::ChatPurpose;
++  struct Case {
++    ModelProvider provider;
++    const char* base;
++    const char* model;
++    Purpose purpose;
++    bool expected;
++  };
++  for (const auto& item : {
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "Qwen3",
++                Purpose::kScript, true},
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1",
++                "mlx/Qwen3.8-Flash-Next", Purpose::kTranslation, true},
++           Case{ModelProvider::kOpenAI, "http://[::1]:8000/v1", "QWEN3",
++                Purpose::kTranslation, true},
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "Qwen3",
++                Purpose::kDefault, false},
++           Case{ModelProvider::kOpenAI, "https://model.example/v1", "Qwen3",
++                Purpose::kTranslation, false},
++           Case{ModelProvider::kOpenAI, "https://localhost/v1", "Qwen3",
++                Purpose::kTranslation, false},
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1",
++                "other-model", Purpose::kTranslation, false},
++           Case{ModelProvider::kOpenAI, "http://127.0.0.1:8000/v1", "notqwen3",
++                Purpose::kTranslation, false},
++           Case{ModelProvider::kAnthropic, "http://127.0.0.1:8000/v1", "Qwen3",
++                Purpose::kTranslation, false},
++       }) {
++    SCOPED_TRACE(item.model);
++    SCOPED_TRACE(item.base);
++    ModelProviderClient client;
++    base::test::TestFuture<bool, std::string, std::string> result;
++    const auto id =
++        client.Chat(item.provider, item.base, "", item.model, "测试用途",
++                    "隐藏测试侧栏", result.GetCallback(), item.purpose);
++    ASSERT_TRUE(id);
++    const GURL endpoint(std::string(item.base) +
++                        (item.provider == ModelProvider::kAnthropic
++                             ? "/messages"
++                             : "/chat/completions"));
++    const auto payload = base::JSONReader::Read(
++        network::GetUploadData(PendingRequest(endpoint)), base::JSON_PARSE_RFC);
++    ASSERT_TRUE(payload && payload->is_dict());
++    const auto* options = payload->GetDict().FindDict("chat_template_kwargs");
++    if (item.expected) {
++      ASSERT_TRUE(options);
++      EXPECT_EQ(false, options->FindBool("enable_thinking"));
++    } else {
++      EXPECT_FALSE(options);
++    }
++    if (item.expected && item.purpose == Purpose::kTranslation) {
++      EXPECT_EQ(0, payload->GetDict().FindInt("temperature"));
++    } else {
++      EXPECT_FALSE(payload->GetDict().contains("temperature"));
++    }
++    EXPECT_TRUE(test_url_loader_factory_.SimulateResponseForPendingRequest(
++        endpoint.spec(),
++        item.provider == ModelProvider::kAnthropic
++            ? R"({"content":[{"type":"text","text":"草稿"}]})"
++            : R"({"choices":[{"message":{"content":"草稿"}}]})"));
++    EXPECT_TRUE(result.Get<0>());
++  }
++}
++
+ TEST_F(ModelProviderClientNetworkTest,
+        UsesAnthropicFormatWithThirdPartyHttpsPrefixAndNoKey) {
+   constexpr std::string_view kBaseUrl =
+diff --git a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+index 21a747144c5dc8d57094ec1b93e06e51869d7937..a56fc077dcb209c93c53348a0769deb3508fa833 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+@@ -169,7 +169,8 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
+             },
+             weak_.GetWeakPtr(), std::move(callback), target, address,
+             document),
+-        /*disable_local_qwen_thinking=*/!reader);
++        reader ? aegis::ModelProviderClient::ChatPurpose::kDefault
++               : aegis::ModelProviderClient::ChatPurpose::kScript);
+     return;
+   }
+   if (op == "trial" || op == "menu" || op == "read-page" ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 28c7f7c4d2c30173d77a6ae2b2a3a0a59756cec5..759d479f10c7d84ccc501e652102a7c3b14b3cb2 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -912,5 +912,6 @@ void AegisReadingWorkspace::Translate(const base::DictValue& request,
+             auto state = self->State(); state.Set("draft", self->draft_.Clone());
+             self->Reply(std::move(done), std::move(state));
+           }, weak_factory_.GetWeakPtr(), std::move(callback), target,
+-          paragraphs->size()), /*disable_local_qwen_thinking=*/true);
++          paragraphs->size()),
++      aegis::ModelProviderClient::ChatPurpose::kTranslation);
+ }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 42d1b9dce4f43482e668d63bb2973195a9c752a4..cad67fd0ad9ab1c13a5a3a2ef1729511f5e431ad 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.490";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (490)";
++inline constexpr char kProductVersion[] = "12.0.0.491";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (491)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/net/extras/sqlite/sqlite_persistent_cookie_store.cc b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+index 2d8514c06513c5f7279e03c37b49ec10cc712ef5..1a82f082aef017f95ed85bca4454d0d889eb8b9b 100644
+--- a/net/extras/sqlite/sqlite_persistent_cookie_store.cc
++++ b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+@@ -512,6 +512,9 @@ class SQLitePersistentCookieStore::Backend
+       PendingOperationsMap;
+   PendingOperationsMap pending_ GUARDED_BY(lock_);
+   PendingOperationsMap::size_type num_pending_ GUARDED_BY(lock_) = 0;
++#if BUILDFLAG(IS_ANDROID)
++  bool persistent_change_pending_ GUARDED_BY(lock_) = false;
++#endif
+   // Guard |cookies_|, |pending_|, |num_pending_|.
+   base::Lock lock_;
+ 
+@@ -1232,8 +1235,8 @@ void SQLitePersistentCookieStore::Backend::DeleteCookie(
+ void SQLitePersistentCookieStore::Backend::BatchOperation(
+     PendingOperation::OperationType op,
+     const CanonicalCookie& cc) {
+-  // Commit every 30 seconds.
+-  constexpr base::TimeDelta kCommitInterval = base::Seconds(30);
++  base::TimeDelta commit_interval = base::Seconds(30);
++  bool schedule_commit;
+   // Commit right away if we have more than 512 outstanding operations.
+   constexpr size_t kCommitAfterBatchSize = 512;
+   DCHECK(!background_task_runner()->RunsTasksInCurrentSequence());
+@@ -1277,13 +1280,24 @@ void SQLitePersistentCookieStore::Backend::BatchOperation(
+     // the current length of the queue; this is intentional to guarantee
+     // progress, as the length of the queue may decrease in some cases.
+     num_pending = ++num_pending_;
++    schedule_commit = num_pending == 1;
++#if BUILDFLAG(IS_ANDROID)
++    // 外部覆盖安装可能直接终止前台进程，不经过 Activity.onPause。
++    // 首次持久增删缩短本批等待，后续写入合并，访问时间更新仍按原周期处理。
++    if (!persistent_change_pending_ && num_pending < kCommitAfterBatchSize &&
++        op != PendingOperation::OperationType::kUpdateLastAccessTime &&
++        cc.IsPersistent()) {
++      persistent_change_pending_ = true;
++      commit_interval = base::Milliseconds(250);
++      schedule_commit = true;
++    }
++#endif
+   }
+ 
+-  if (num_pending == 1) {
+-    // We've gotten our first entry for this batch, fire off the timer.
++  if (schedule_commit) {
+     if (!background_task_runner()->PostDelayedTask(
+             FROM_HERE, base::BindOnce(&Backend::Commit, this),
+-            kCommitInterval)) {
++            commit_interval)) {
+       DUMP_WILL_BE_NOTREACHED() << "background_task_runner() is not running.";
+     }
+   } else if (num_pending == kCommitAfterBatchSize) {
+@@ -1300,6 +1314,9 @@ void SQLitePersistentCookieStore::Backend::DoCommit() {
+     base::AutoLock locked(lock_);
+     pending_.swap(ops);
+     num_pending_ = 0;
++#if BUILDFLAG(IS_ANDROID)
++    persistent_change_pending_ = false;
++#endif
+   }
+ 
+   // Maybe an old timer fired or we are already Close()'ed.

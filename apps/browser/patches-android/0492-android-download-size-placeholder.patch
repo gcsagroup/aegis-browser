@@ -1,0 +1,92 @@
+From a1a24b14ed7124d278c7632819083294ff48636a Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:37:37 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E9=87=8D=E5=A4=8D=E4=B8=8B?=
+ =?UTF-8?q?=E8=BD=BD=E6=8F=90=E7=A4=BA=E5=8F=AA=E6=98=BE=E7=A4=BA=E4=B8=80?=
+ =?UTF-8?q?=E7=BB=84=E5=A4=A7=E5=B0=8F=E6=8B=AC=E5=8F=B7=EF=BC=8C=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20470?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/download/DownloadUtils.java       |  4 +++-
+ .../download/DownloadUtilsUnitTest.java       | 24 +++++++++++++++++++
+ .../ui/webui/help/aegis_github_update.h       |  4 ++--
+ 3 files changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+index 82e8579..d95c1f1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+@@ -1000,7 +1000,9 @@ public class DownloadUtils {
+                                 + ")";
+             }
+ 
+-            return TextUtils.expandTemplate(template, formattedFilePath, sizeString);
++            // 大小自带空格和括号，部分译文也包了一层。只整理占位符，保留可点击的原文件名。
++            String sizeTemplate = template.replace("(^2)", "^2").replace(" ^2", "^2");
++            return TextUtils.expandTemplate(sizeTemplate, formattedFilePath, sizeString);
+         }
+     }
+ 
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/download/DownloadUtilsUnitTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/download/DownloadUtilsUnitTest.java
+index f9bf4d7..11e95e3 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/download/DownloadUtilsUnitTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/download/DownloadUtilsUnitTest.java
+@@ -24,6 +24,8 @@ import android.net.Uri;
+ import android.os.Build;
+ import android.os.SystemClock;
+ import android.provider.Browser;
++import android.text.Spanned;
++import android.text.style.URLSpan;
+ import android.view.ViewConfiguration;
+ 
+ import androidx.browser.customtabs.CustomTabsIntent;
+@@ -95,6 +97,28 @@ public class DownloadUtilsUnitTest {
+         DownloadManagerService.setDownloadManagerService(mOriginalDownloadManagerService);
+     }
+ 
++    @Test
++    public void testDuplicateDownloadSizePlaceholder() {
++        String name = "报告 (^2).png";
++        URLSpan link = new URLSpan("https://example.test/");
++        String size =
++                org.chromium.components.browser_ui.util.DownloadUtils.getStringForBytes(
++                        mContext, 187051L);
++        for (String template : new String[] {"^1^2", "^1 ^2", "^1(^2)", "^1 (^2)"}) {
++            Spanned message =
++                    (Spanned)
++                            DownloadUtils.getDownloadMessageText(
++                                    mContext, template, name, true, 187051L, link);
++            assertEquals(name + " (" + size + ")", message.toString());
++            assertEquals(0, message.getSpanStart(link));
++            assertEquals(name.length(), message.getSpanEnd(link));
++            assertEquals(
++                    name,
++                    DownloadUtils.getDownloadMessageText(mContext, template, name, true, -1L, link)
++                            .toString());
++        }
++    }
++
+     private static ResolveInfo createResolveInfo(String packageName, String className) {
+         ResolveInfo resolveInfo = new ResolveInfo();
+         resolveInfo.activityInfo = new ActivityInfo();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 4cb3417..d89ce93 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.469";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (469)";
++inline constexpr char kProductVersion[] = "12.0.0.470";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (470)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

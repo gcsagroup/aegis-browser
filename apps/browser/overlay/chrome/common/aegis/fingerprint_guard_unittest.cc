@@ -83,6 +83,19 @@ TEST(FingerprintGuardTest, InvalidSecretAndPausedSiteDisableProtection) {
   EXPECT_FALSE(blink::aegis::IsFingerprintGuardEnabled());
 }
 
+TEST(FingerprintGuardTest, ExactHostExceptionDoesNotPauseOtherSites) {
+  const std::array<uint8_t, blink::aegis::kFarblingSecretSize> secret{};
+  const std::array<std::string, 1> hosts = {"shop.example.com"};
+  blink::aegis::SetFingerprintGuardConfiguration(true, secret, "", hosts);
+  EXPECT_FALSE(blink::aegis::IsFingerprintGuardEnabledForSite("Shop.Example.com."));
+  EXPECT_TRUE(blink::aegis::IsFingerprintGuardEnabledForSite("example.com"));
+  EXPECT_TRUE(blink::aegis::IsFingerprintGuardEnabledForSite("img.shop.example.com"));
+  blink::aegis::SetFingerprintGuardConfiguration(true, secret, "");
+  EXPECT_TRUE(blink::aegis::IsFingerprintGuardEnabledForSite("shop.example.com"));
+  blink::aegis::SetFingerprintGuardConfiguration(false, secret, "");
+  EXPECT_FALSE(blink::aegis::IsFingerprintGuardEnabledForSite("shop.example.com"));
+}
+
 TEST(FingerprintGuardTest, WebGPULimitsUseFiniteDownwardBuckets) {
   EXPECT_EQ(268435456ULL,
             blink::aegis::BucketWebGPUMaxBufferSize(300000000ULL));

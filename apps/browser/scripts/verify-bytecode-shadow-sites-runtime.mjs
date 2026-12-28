@@ -270,7 +270,7 @@ function printUsage() {
       '  --help                       显示帮助',
       '',
       '真实研究选项：',
-      '  --app PATH                   被测 GCSA Aegis.app',
+      '  --app PATH                   被测 Aegis Browser.app',
       '  --binary PATH                被测可执行文件；与 --app 二选一',
       '  --report PATH                JSON 报告；必须不存在，拒绝覆盖',
       '  --hmac-key-file PATH         恰好 32 字节且权限不宽于 0600 的批次密钥',
@@ -2379,7 +2379,7 @@ async function runSingleMode(
   let pageOutcome = 'not-completed';
   let telemetry = null;
   let telemetryBatchCount = 0;
-  let processSnapshots = [];
+  const processSnapshots = [];
   let documentResponses = [];
   let failureStage = 'global-crash-snapshot';
   let globalCrashBefore = null;
@@ -2789,7 +2789,7 @@ async function runSingleMode(
   };
   diagnosticAccumulator.clear();
   documentResponses = [];
-  processSnapshots = [];
+  processSnapshots.length = 0;
 
   if (!cleanup.verified) {
     failureStage = 'cleanup';
@@ -4921,7 +4921,6 @@ async function runLive(options, manifestEvidence) {
       const failureReport = buildFailureReport(context, code);
       assertPrivateReport(failureReport, forbiddenStrings);
       await writeJsonExclusive(reportPath, failureReport);
-      reportWritten = true;
     }
     process.stderr.write(
       JSON.stringify({

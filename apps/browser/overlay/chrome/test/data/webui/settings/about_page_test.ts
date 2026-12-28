@@ -191,7 +191,7 @@ suite('AllBuilds', function() {
     await microtasksFinished();
     aboutBrowserProxy.resetResolver('refreshUpdateStatus');
     page.shadowRoot.querySelector<HTMLElement>('#aegisCheckUpdate')!.click();
-    await aboutBrowserProxy.whenCalled('refreshUpdateStatus');
+    assertTrue(await aboutBrowserProxy.whenCalled('refreshUpdateStatus'));
     assertEquals('https://github.com/gcsagroup/aegis-browser/releases',
         page.shadowRoot.querySelector<HTMLAnchorElement>('#aegisReleases')!.href);
   });

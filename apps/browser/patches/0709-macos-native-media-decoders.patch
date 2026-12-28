@@ -1,0 +1,251 @@
+From 2e0a4b0dffc575d52b068b3eaf1ca38dd0706200 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 00:36:10 +0800
+Subject: [PATCH] =?UTF-8?q?macOS=20=E4=BD=BF=E7=94=A8=E7=B3=BB=E7=BB=9F?=
+ =?UTF-8?q?=E8=A7=A3=E7=A0=81=E5=99=A8=E6=92=AD=E6=94=BE=E5=B0=8F=E5=B0=BA?=
+ =?UTF-8?q?=E5=AF=B8=20H.264=20=E5=92=8C=E6=99=AE=E9=80=9A=20AAC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../mac/audio_toolbox_audio_decoder.cc        | 70 +++++++++++++++----
+ .../filters/mac/audio_toolbox_audio_decoder.h |  4 ++
+ .../gpu/mac/video_toolbox_h264_accelerator.cc |  6 +-
+ media/gpu/mac/video_toolbox_video_decoder.cc  |  5 ++
+ .../services/gpu_mojo_media_client_mac.cc     |  3 +
+ 5 files changed, 70 insertions(+), 18 deletions(-)
+
+diff --git a/media/filters/mac/audio_toolbox_audio_decoder.cc b/media/filters/mac/audio_toolbox_audio_decoder.cc
+index 03c8cf1b0eaaf730970467a0a0bcb5eaebd9b64c..f84b49bba16bbfe54609ccfbceb8079c4c401150 100644
+--- a/media/filters/mac/audio_toolbox_audio_decoder.cc
++++ b/media/filters/mac/audio_toolbox_audio_decoder.cc
+@@ -25,8 +25,13 @@
+ #include "media/base/status.h"
+ #include "media/base/timestamp_constants.h"
+ #include "media/formats/mp4/es_descriptor.h"
++#include "media/formats/mpeg/adts_constants.h"
+ #include "media/media_buildflags.h"
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++#include "media/formats/mpeg/adts_stream_parser.h"
++#endif
++
+ namespace media {
+ 
+ namespace {
+@@ -40,9 +45,11 @@ bool CanUseAudioToolbox(const AudioDecoderConfig& config) {
+     return true;
+   }
+ #endif
+-  // We use AudioToolbox for decoding xHE-AAC content and that's available on
+-  // macOS 10.15 or higher.
+-  return config.profile() == AudioCodecProfile::kXHE_AAC;
++  // Chromium 把 AAC-LC 等普通 AAC 配置记为 kUnknown，xHE 则单独标识。
++  return config.codec() == AudioCodec::kAAC &&
++         (config.profile() == AudioCodecProfile::kXHE_AAC ||
++          (BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) &&
++           config.profile() == AudioCodecProfile::kUnknown));
+ }
+ 
+ struct InputData {
+@@ -67,11 +74,12 @@ OSStatus ProvideInputCallback(AudioConverterRef decoder,
+ 
+   *num_packets = buffer_list->mNumberBuffers = 1;
+   buffer_list->mBuffers[0].mNumberChannels = 0;
+-  buffer_list->mBuffers[0].mDataByteSize = input_data->buffer->size();
++  auto payload =
++      base::span(*input_data->buffer).last(input_data->packet.mDataByteSize);
++  buffer_list->mBuffers[0].mDataByteSize = payload.size();
+ 
+   // No const version of this API unfortunately, so we need const_cast().
+-  buffer_list->mBuffers[0].mData =
+-      const_cast<uint8_t*>(base::span(*input_data->buffer).data());
++  buffer_list->mBuffers[0].mData = const_cast<uint8_t*>(payload.data());
+ 
+   if (packets)
+     *packets = &input_data->packet;
+@@ -115,8 +123,8 @@ void AudioToolboxAudioDecoder::Initialize(const AudioDecoderConfig& config,
+                                           const OutputCB& output_cb,
+                                           const WaitingCB& waiting_cb) {
+   if (!CanUseAudioToolbox(config)) {
+-    DLOG(WARNING)
+-        << "Only xHE-AAC/AC3/E-AC3 decoding is supported by this decoder.";
++    DLOG(WARNING) << "Unsupported AudioToolbox configuration: "
++                  << config.AsHumanReadableString();
+     std::move(init_cb).Run(DecoderStatus::Codes::kUnsupportedCodec);
+     return;
+   }
+@@ -130,6 +138,10 @@ void AudioToolboxAudioDecoder::Initialize(const AudioDecoderConfig& config,
+   // This decoder supports re-initialization.
+   decoder_.reset();
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  accepts_adts_ = config.codec() == AudioCodec::kAAC &&
++                  config.profile() == AudioCodecProfile::kUnknown;
++#endif
+   output_cb_ = output_cb;
+   const bool success = CreateDecoder(config);
+   if (!success) {
+@@ -171,7 +183,26 @@ void AudioToolboxAudioDecoder::Decode(scoped_refptr<DecoderBuffer> buffer,
+       return;
+     }
+     last_input_timestamp_ = buffer->timestamp();
+-    input_data.packet.mDataByteSize = buffer->size();
++    auto bytes = base::span(*buffer);
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++    // MP4 可直接提供原始 AAC 帧，而 MSE 和 ADTS 流会附带传输头。
++    if (accepts_adts_ && bytes.size() >= kADTSHeaderMinSize &&
++        bytes[0] == 0xff) {
++      auto header = ADTSStreamParser::ParseHeader(bytes);
++      if (header && header->frame_size == bytes.size()) {
++        size_t header_size =
++            (bytes[1] & 1) ? kADTSHeaderSizeNoCrc : kADTSHeaderSizeWithCrc;
++        if (header_size >= bytes.size() ||
++            header->sample_count != kSamplesPerAACFrame) {
++          std::move(decode_cb_bound)
++              .Run(DecoderStatus::Codes::kMalformedBitstream);
++          return;
++        }
++        bytes = bytes.subspan(header_size);
++      }
++    }
++#endif
++    input_data.packet.mDataByteSize = bytes.size();
+   }
+ 
+   // Must be filled in each time in case AudioConverterFillComplexBuffer()
+@@ -261,8 +292,7 @@ void AudioToolboxAudioDecoder::Reset(base::OnceClosure reset_cb) {
+ }
+ 
+ bool AudioToolboxAudioDecoder::NeedsBitstreamConversion() const {
+-  // AAC shouldn't have an ADTS header for xHE-AAC since the AOT for xHE-AAC
+-  // doesn't fit within the ADTS header limitations.
++  // AudioToolbox 使用原始帧。保留解复用器给出的格式，按需剥离已有的 ADTS 头。
+   return false;
+ }
+ 
+@@ -272,9 +302,17 @@ bool AudioToolboxAudioDecoder::CreateDecoder(const AudioDecoderConfig& config) {
+ 
+   switch (config.codec()) {
+     case AudioCodec::kAAC: {
+-      // Input is xHE-AAC / USAC.
+-      CHECK_EQ(config.profile(), AudioCodecProfile::kXHE_AAC);
+-      input_format.mFormatID = kAudioFormatMPEGD_USAC;
++      input_format.mFormatID = config.profile() == AudioCodecProfile::kXHE_AAC
++                                   ? kAudioFormatMPEGD_USAC
++                                   : kAudioFormatMPEG4AAC;
++      if (config.extra_data().empty() &&
++          input_format.mFormatID == kAudioFormatMPEG4AAC) {
++        // 未单独提供 AudioSpecificConfig 的 AAC-LC 流使用解复用器报告的参数。
++        input_format.mSampleRate = config.samples_per_second();
++        input_format.mChannelsPerFrame = config.channels();
++        input_format.mFramesPerPacket = kSamplesPerAACFrame;
++        break;
++      }
+       magic_cookie = mp4::ESDescriptor::CreateEsds(config.extra_data());
+ 
+       // Have macOS fill in the rest of the input_format for us.
+@@ -414,7 +452,7 @@ bool AudioToolboxAudioDecoder::CreateDecoder(const AudioDecoderConfig& config) {
+     return false;
+   }
+ 
+-  if (config.codec() == AudioCodec::kAAC) {
++  if (!magic_cookie.empty()) {
+     // Instill the magic!
+     result = AudioConverterSetProperty(
+         decoder_.get(), kAudioConverterDecompressionMagicCookie,
+@@ -424,7 +462,9 @@ bool AudioToolboxAudioDecoder::CreateDecoder(const AudioDecoderConfig& config) {
+           << "AudioConverterSetProperty() failed";
+       return false;
+     }
++  }
+ 
++  if (config.profile() == AudioCodecProfile::kXHE_AAC) {
+     // macOS doesn't provide a default target loudness. Use the value
+     // recommended by Fraunhofer. AC3/E-AC3 doesn't support set this,
+     // so limit this to xHE-AAC only.
+diff --git a/media/filters/mac/audio_toolbox_audio_decoder.h b/media/filters/mac/audio_toolbox_audio_decoder.h
+index b50c0ca201a937460c64e609a483295bb07be8fe..d558a3f727d094641811f7d7a30bec3cd1a1d6c4 100644
+--- a/media/filters/mac/audio_toolbox_audio_decoder.h
++++ b/media/filters/mac/audio_toolbox_audio_decoder.h
+@@ -16,6 +16,7 @@
+ #include "media/base/audio_decoder_config.h"
+ #include "media/base/audio_discard_helper.h"
+ #include "media/base/media_export.h"
++#include "media/media_buildflags.h"
+ 
+ namespace media {
+ 
+@@ -63,6 +64,9 @@ class MEDIA_EXPORT AudioToolboxAudioDecoder : public AudioDecoder {
+ 
+   // "Converter" for turning encoded samples into raw audio.
+   ScopedAudioConverterRef decoder_;
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  bool accepts_adts_ = false;
++#endif
+ 
+   // Callback that delivers output frames.
+   OutputCB output_cb_;
+diff --git a/media/gpu/mac/video_toolbox_h264_accelerator.cc b/media/gpu/mac/video_toolbox_h264_accelerator.cc
+index 9263ebfd6241b07ae4a42e2252336e7e58088976..06c6ef8b8a330951dd56a228e9ba93390ae46f4d 100644
+--- a/media/gpu/mac/video_toolbox_h264_accelerator.cc
++++ b/media/gpu/mac/video_toolbox_h264_accelerator.cc
+@@ -13,6 +13,7 @@
+ #include "build/build_config.h"
+ #include "media/base/media_log.h"
+ #include "media/base/video_types.h"
++#include "media/media_buildflags.h"
+ 
+ namespace media {
+ 
+@@ -172,9 +173,8 @@ VideoToolboxH264Accelerator::Status VideoToolboxH264Accelerator::SubmitDecode(
+   first_decode_ = false;
+ 
+   VideoToolboxDecompressionSessionMetadata session_metadata = {
+-#if defined(ARCH_CPU_X86_FAMILY)
+-      // Allow software decoding on Intel hardware where the cutoff is around
+-      // 480p and breaks tests.
++#if defined(ARCH_CPU_X86_FAMILY) || BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++      // 小尺寸样本若不能硬解，仍可使用 VideoToolbox 自带的软件解码器。
+       /*allow_software_decoding=*/true,
+ #else
+       /*allow_software_decoding=*/false,
+diff --git a/media/gpu/mac/video_toolbox_video_decoder.cc b/media/gpu/mac/video_toolbox_video_decoder.cc
+index afb7cf6b349cc896539cae6a1a484557d89a7456..cb164497ac253068b86b57ecae13f7d8b432cec7 100644
+--- a/media/gpu/mac/video_toolbox_video_decoder.cc
++++ b/media/gpu/mac/video_toolbox_video_decoder.cc
+@@ -31,6 +31,7 @@
+ #include "media/gpu/mac/video_toolbox_vp9_accelerator.h"
+ #include "media/gpu/vp9_decoder.h"
+ #include "ui/gfx/geometry/size.h"
++#include "media/media_buildflags.h"
+ 
+ #if BUILDFLAG(ENABLE_HEVC_PARSER_AND_HW_DECODER)
+ #include "media/gpu/h265_decoder.h"
+@@ -482,7 +483,11 @@ VideoToolboxVideoDecoder::GetSupportedVideoDecoderConfigs(
+     supported.emplace_back(
+         /*profile_min=*/H264PROFILE_BASELINE,
+         /*profile_max=*/H264PROFILE_HIGH,
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++        /*coded_size_min=*/gfx::Size(16, 16),
++#else
+         /*coded_size_min=*/kMinSize,
++#endif
+         /*coded_size_max=*/kLegacyMaxSize,
+         /*allow_encrypted=*/false,
+         /*require_encrypted=*/false);
+diff --git a/media/mojo/services/gpu_mojo_media_client_mac.cc b/media/mojo/services/gpu_mojo_media_client_mac.cc
+index 1d1ec8a5dbba2ac4d45d822a8eaddc2b555ee922..b78ea3696ded7d9d843e764564c4afa61d32f271 100644
+--- a/media/mojo/services/gpu_mojo_media_client_mac.cc
++++ b/media/mojo/services/gpu_mojo_media_client_mac.cc
+@@ -32,6 +32,9 @@ class GpuMojoMediaClientMac final : public GpuMojoMediaClient {
+   std::optional<SupportedAudioDecoderConfigs>
+   GetPlatformSupportedAudioDecoderConfigs() final {
+     SupportedAudioDecoderConfigs audio_configs;
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++    audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kUnknown);
++#endif
+     audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kXHE_AAC);
+ #if BUILDFLAG(ENABLE_PLATFORM_AC3_EAC3_AUDIO)
+     audio_configs.emplace_back(AudioCodec::kAC3, AudioCodecProfile::kUnknown);

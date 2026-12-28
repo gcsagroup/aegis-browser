@@ -3,6 +3,9 @@ import WebKit
 @testable import BrowserKit
 
 @MainActor final class ContentFilterTests: XCTestCase {
+    private let windows = WebKitTestWindows()
+    override func tearDown() async throws { windows.close() }
+
     func testCompilerPreservesScopeAndSkipsUnsupportedModifiers() throws {
         let compiled = try ContentFilterCompiler.compile(["""
         [Adblock Plus 2.0]
@@ -24,6 +27,26 @@ import WebKit
         XCTAssertFalse(compiled.json.contains("scoped"))
         XCTAssertFalse(compiled.json.contains("sponsor"))
     }
+    func testPopupRulesDoNotWidenScopeAndSurviveUpdateCache() throws {
+        let result = try ContentFilterCompiler.compile(["""
+        ||ads.example.org^$popup
+        @@||ok.ads.example.org^$popup
+        ||scoped.example.org^$popup,third-party
+        ||image.example.org^$3p,xhr
+        """])
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertFalse(result.json.contains("ads"))
+        let saved = try JSONDecoder().decode(ContentFilterCompilation.self, from: JSONEncoder().encode(result))
+        func blocked(_ host: String) -> Bool {
+            TrackingProtection.rejectsPopup(URL(string: "https://" + host)!, blocked: saved.popupHosts ?? [],
+                                             allowed: saved.allowedPopupHosts ?? [])
+        }
+        XCTAssertTrue(blocked("www.ads.example.org"))
+        XCTAssertFalse(blocked("notads.example.org"))
+        XCTAssertFalse(blocked("ok.ads.example.org"))
+        XCTAssertFalse(blocked("scoped.example.org"))
+    }
+
     func testWebKitActuallyBlocksHTTPAndHidesAdsThenRestoresWhenRemoved() async throws {
         let compiled = try ContentFilterCompiler.compile(["||127.0.0.1/download.bin$xmlhttprequest\n##.test-ad"])
         let rule = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "aegis-ad-test-" + UUID().uuidString, encodedContentRuleList: compiled.json)
@@ -32,6 +55,7 @@ import WebKit
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(list)
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        windows.attach(webView)
         webView.load(URLRequest(url: URL(string: "http://127.0.0.1:8768/article")!))
         try await waitUntil { webView.url?.path == "/article" && !webView.isLoading }
         _ = try await webView.evaluateJavaScript("document.body.insertAdjacentHTML('beforeend', '<div class=test-ad>广告样本</div><div id=normal-content>正文保留</div>')")
@@ -58,7 +82,9 @@ import WebKit
         defer { TrackingProtection.enabled = wasEnabled; TrackingProtection.setException(wasExcepted, for: url) }
         TrackingProtection.enabled = true; TrackingProtection.setException(false, for: url)
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { browser.closeWindow() }
         let tab = try XCTUnwrap(browser.activeTab)
+        windows.attach(tab.webView)
         tab.load(url)
         try await waitUntil { tab.url == url && !tab.isLoading }
         XCTAssertTrue(tab.trackingProtectionReady)

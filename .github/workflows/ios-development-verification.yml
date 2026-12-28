@@ -1,0 +1,109 @@
+name: iOS Development Signing Verification
+on:
+  workflow_dispatch:
+    inputs:
+      approved_source_sha:
+        description: "Full SHA of the current organization main"
+        required: true
+        type: string
+      configuration_sha256:
+        description: "SHA-256 of the runner's pinned Development signing configuration"
+        required: true
+        type: string
+      version:
+        description: "Marketing version for the local verification build"
+        required: true
+        type: string
+      build:
+        description: "Build number for the local verification build"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ios-development-verification-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  admission:
+    if: >-
+      ${{ github.repository == 'gcsagroup/aegis-browser' && github.repository_id == '1348409663'
+      && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+      && github.workflow_ref == 'gcsagroup/aegis-browser/.github/workflows/ios-development-verification.yml@refs/heads/main'
+      && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      runner_group: ${{ steps.route.outputs.group }}
+      runner_label: ${{ steps.route.outputs.label }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AEGIS_IOS_RELEASE_ENABLED: ${{ vars.AEGIS_IOS_RELEASE_ENABLED }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Admit exact source and operator
+        env:
+          APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
+          CONFIGURATION_SHA256: ${{ inputs.configuration_sha256 }}
+          VERSION: ${{ inputs.version }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          [[ "$APPROVED_SOURCE_SHA" == "$GITHUB_SHA" && "$CONFIGURATION_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$VERSION" =~ ^[0-9]{1,10}\.[0-9]{1,10}(\.[0-9]{1,10})?$ && "$BUILD" =~ ^[1-9][0-9]{0,9}$ ]]
+          node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA" --context development-verification > /dev/null
+      - name: Verify bundled GeoSite
+        run: |
+          tag=$(jq -er .tag_name apps/ios/AegisApp/GeoSite/geosite-release.json)
+          [[ "$tag" =~ ^[0-9]{14}$ ]]
+          gh api "repos/XTLS/Xray-rules-dat/releases/tags/$tag" > "$RUNNER_TEMP/geosite-official.json"
+          gh api repos/XTLS/Xray-rules-dat/releases/latest > "$RUNNER_TEMP/geosite-latest.json"
+          python3 -B scripts/release/verify-geosite-release.py --official "$RUNNER_TEMP/geosite-official.json" \
+            --latest "$RUNNER_TEMP/geosite-latest.json" > /dev/null
+      - name: Admit a dedicated Development verification runner
+        id: route
+        env:
+          GROUP: ${{ vars.AEGIS_IOS_DEVELOPMENT_VERIFICATION_GROUP }}
+          LABEL: ${{ vars.AEGIS_IOS_DEVELOPMENT_VERIFICATION_LABEL }}
+          SHARED_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          PRIVATE_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
+        run: |
+          export LC_ALL=C
+          [[ "$GROUP" =~ ^[A-Za-z0-9._-]+$ && "$LABEL" =~ ^[A-Za-z0-9._-]+$ ]]
+          [[ "${GROUP,,}" != default && "${LABEL,,}" != "${SHARED_LABEL,,}" && "${LABEL,,}" != "${PRIVATE_LABEL,,}" ]]
+          case "${LABEL,,}" in self-hosted|macos|linux|windows|x64|arm|arm64) exit 1 ;; esac
+          printf 'group=%s\nlabel=%s\n' "$GROUP" "$LABEL" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: admission
+    runs-on:
+      group: ${{ needs.admission.outputs.runner_group }}
+      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.runner_label }}']
+    environment: aegis-ios-development-verification
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Recheck exact source and operator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AEGIS_IOS_RELEASE_ENABLED: ${{ vars.AEGIS_IOS_RELEASE_ENABLED }}
+        run: node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA" --context development-verification > /dev/null
+      - name: Verify locked Development identity, archive and IPA
+        env:
+          APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
+          VERIFICATION_CONFIGURATION_SHA256: ${{ inputs.configuration_sha256 }}
+          VERIFICATION_VERSION: ${{ inputs.version }}
+          VERIFICATION_BUILD: ${{ inputs.build }}
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+        run: exec python3 -I -B scripts/release/ios-development-verification.py < /dev/null

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "build/build_config.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace aegis::torrent {
@@ -43,6 +44,20 @@ TEST(AegisTorrentSafetyTest, RejectsParentTraversalBeforeSanitization) {
   EXPECT_FALSE(result.ok);
   EXPECT_EQ("torrent contains an unsafe file path", result.error);
 }
+
+#if BUILDFLAG(IS_WIN)
+TEST(AegisTorrentSafetyTest, RejectsWindowsAliasesAndStreams) {
+  for (const std::string name : {"CON", "file:stream", "Nul.txt", "aux",
+                                 "LPT1.bin", "desktop.ini", "file.", "end "}) {
+    const auto encoded = "d4:infod6:lengthi4e4:name" +
+                         std::to_string(name.size()) + ":" + name +
+                         "12:piece lengthi4e6:pieces20:" + PieceHash() + "ee";
+    const auto result = ValidateTorrentBytes(Bytes(encoded));
+    EXPECT_FALSE(result.ok) << name;
+    EXPECT_EQ("torrent contains an unsafe file path", result.error) << name;
+  }
+}
+#endif
 
 TEST(AegisTorrentSafetyTest, RejectsSymlinkEntry) {
   const std::string encoded =

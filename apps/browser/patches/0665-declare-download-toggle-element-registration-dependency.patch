@@ -1,0 +1,25 @@
+From 4ce2f42959aac663641acd84846fe5fc822a0ed1 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 05:48:57 +0800
+Subject: [PATCH] fix(downloads): declare toggle element registration
+ dependency
+
+---
+ .../cr_components/aegis_downloads/aegis_download_panel.ts       | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 3e5a942674f3389fc4b0889681c0edf0b5216b2a..20bed0dca0fe0214747e82e0cd263dc38d093e6e 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -1,5 +1,7 @@
+ // Copyright 2026 GCSA
+ 
++import '//resources/cr_elements/cr_toggle/cr_toggle.js';
++
+ import {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
+ import {loadTimeData} from '//resources/js/load_time_data.js';
+ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
+-- 
+2.55.0.windows.3
+

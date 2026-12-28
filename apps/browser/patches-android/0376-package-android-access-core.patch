@@ -1,0 +1,57 @@
+From 7f701cf6e8c1dc6acfd6ad40a73aa9007824f77d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 12:27:06 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=B8=BA=20APK=20=E5=92=8C=20A?=
+ =?UTF-8?q?AB=20=E6=89=93=E5=8C=85=E4=BB=A3=E7=90=86=E6=A0=B8=E5=BF=83?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/aegis_access_core/BUILD.gn | 15 +++++++++++++++
+ chrome/android/chrome_public_apk_tmpl.gni | 10 ++++++++++
+ 2 files changed, 25 insertions(+)
+ create mode 100644 chrome/android/aegis_access_core/BUILD.gn
+
+diff --git a/chrome/android/aegis_access_core/BUILD.gn b/chrome/android/aegis_access_core/BUILD.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..64133ac3f21008f790cc86342d25d7b392776d12
+--- /dev/null
++++ b/chrome/android/aegis_access_core/BUILD.gn
+@@ -0,0 +1,15 @@
++# Copyright 2026 GCSA Aegis
++# APK 和 AAB 共用来自同一产品构建的 Android 原生库。
++import("//build/config/android/rules.gni")
++
++_build_name = get_path_info(root_build_dir, "file")
++_input_dir = "//out/.aegis-access-input/$_build_name"
++
++copy("runtime") {
++  sources = [ "$_input_dir/libaegis_android_access_core.so" ]
++  outputs = [ "$root_out_dir/{{source_file_part}}" ]
++}
++
++android_assets("license_assets") {
++  sources = [ "$_input_dir/AegisAccessNotices.txt" ]
++}
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 8409d20b534e47b629894ac820a6bb1aaeda70f3..351ded50ada49fec8864ba45b37215c20e8b9edf 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -510,6 +510,16 @@ template("chrome_common_apk_or_module_tmpl") {
+     if (android_64bit_target_cpu) {
+       secondary_abi_shared_libraries = []
+     }
++    # 浏览器使用 dlopen 加载进程内的代理核心。正式稳定版关闭此能力。
++    if (_manifest_package == "com.gcsa.aegis" && _is_64_bit_browser &&
++        target_cpu == "arm64" &&
++        (android_channel == "dev" || android_channel == "canary" ||
++         android_channel == "beta" ||
++         (android_channel == "default" && !is_official_build))) {
++      deps += [ "//chrome/android/aegis_access_core:runtime" ]
++      asset_deps += [ "//chrome/android/aegis_access_core:license_assets" ]
++      loadable_modules += [ "$root_out_dir/libaegis_android_access_core.so" ]
++    }
+     if (defined(invoker.loadable_modules)) {
+       loadable_modules += invoker.loadable_modules
+     }

@@ -2,7 +2,7 @@
 import("//testing/test.gni")
 import("//third_party/protobuf/proto_library.gni")
 
-if (is_mac) {
+if (is_mac || is_win || is_android) {
   proto_library("access_core_control") {
     sources = [ "access_core_control.proto" ]
   }
@@ -21,9 +21,12 @@ if (is_mac) {
       ":access_core_control",
       "//base",
       "//crypto",
+      "//net",
       "//third_party/boringssl",
     ]
-    deps = [ "//net" ]
+    if (is_win) {
+      libs = [ "ws2_32.lib" ]
+    }
   }
 
   test("p01_transport_unittests") {

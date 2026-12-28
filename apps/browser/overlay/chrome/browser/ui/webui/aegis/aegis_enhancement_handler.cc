@@ -64,8 +64,7 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
   // 原生设置搜索会在根路径呈现同一批设置控件。
   const bool settings_search = settings && url.path() == "/" &&
                                url.query().starts_with("search=");
-  if ((url != GURL("chrome://aegis/enhancements.html") &&
-       url != GURL("chrome://aegis/markdown.html") && !settings) ||
+  if ((url != GURL("chrome://aegis/markdown.html") && !settings) ||
       args.size() != 2 || !args[0].is_string() || !args[1].is_dict())
     return;
   AllowJavascript();
@@ -255,7 +254,8 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
             },
             weak_.GetWeakPtr(), std::move(callback), target, address,
             document),
-        /*disable_local_qwen_thinking=*/kind == "script");
+        kind == "script" ? aegis::ModelProviderClient::ChatPurpose::kScript
+                         : aegis::ModelProviderClient::ChatPurpose::kDefault);
     return;
   }
   if (op == "trial" || op == "menu" || op == "read-page" ||
@@ -286,7 +286,7 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
     }
     return;
   }
-  if (url != GURL("chrome://aegis/enhancements.html") &&
+  if (url != GURL("chrome://settings/aegisScripts") &&
       !(settings && (url.path() == "/aegisEnhancements" || settings_search))) {
     Reply(std::move(callback), Error("此界面不能修改脚本。"));
     return;

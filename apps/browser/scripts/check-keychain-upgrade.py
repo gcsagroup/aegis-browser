@@ -4,12 +4,17 @@ import argparse
 import hashlib
 import json
 import platform
+import runpy
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
 
-IDENTITY = "7C33B517942161311A087CE893D2F1CE9B204B44"
+CERT = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'scripts/release/macos-developer-id.py'))
+IDENTITY = CERT['DEVELOPER_ID_SHA1']
+REQUIREMENT = (f'=anchor apple generic and certificate leaf = H"{IDENTITY}" '
+               f'and certificate leaf[subject.OU] = "{CERT["DEVELOPER_ID_TEAM"]}" '
+               'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
 IDENTIFIER = "app.gcsa.aegis.keychain-upgrade-check"
 SOURCE = r'''
 #include <Security/Security.h>
@@ -74,8 +79,8 @@ def main():
                      f"-DPROBE_VERSION={version}", str(source), "-framework",
                      "Security", "-framework", "CoreFoundation", "-o", str(executable)])
             command(["codesign", "--force", "--sign", IDENTITY, "--identifier",
-                     IDENTIFIER, "--timestamp=none", str(executable)])
-            command(["codesign", "--verify", "--strict", str(executable)])
+                     IDENTIFIER, "--timestamp", "--options", "runtime", str(executable)])
+            command(["codesign", "--verify", "--strict", "--test-requirement", REQUIREMENT, str(executable)])
             requirement = command(["codesign", "-d", "-r-", str(executable)])
             row = {"version": version, "sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
                    "requirement": next(line.split("designated =>", 1)[1].strip() for line in (requirement.stdout + requirement.stderr).splitlines() if line.startswith("designated =>"))}

@@ -1,0 +1,71 @@
+From 735e5427fb95d809902cc78cfb32f05e3a0ccb60 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:13:17 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=BF=9D=E6=8A=A4=E5=8D=95?=
+ =?UTF-8?q?=E6=AD=A5=E5=AE=A1=E6=89=B9=E5=B9=B6=E8=BF=87=E6=BB=A4=E7=A9=BA?=
+ =?UTF-8?q?=E7=99=BD=E6=9D=A5=E6=BA=90=EF=BC=8C=E6=9E=84=E5=BB=BA=20468?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts | 23 +++++++++++--------
+ .../ui/webui/help/aegis_github_update.h       |  4 ++--
+ 2 files changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index b3b90fe6e2a28edd605d3efcf387e4d3982d2916..3c8522cca4f8b845110224bd51a2c207b92e21be 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -1478,12 +1478,16 @@ function renderRoutingObservations(next: TaskSnapshot) {
+ }
+ 
+ function render(next: TaskSnapshot) {
+-  // 计划推送和请求响应走不同通道。同一任务只有草稿能进入规划，
+-  // 不能让迟到的初始响应把确认按钮或失败原因覆盖掉。
+-  if (next.taskId && snapshot?.taskId === next.taskId &&
+-      next.state === 'planning' && snapshot.state !== 'draft' &&
+-      snapshot.state !== 'planning') {
+-    return;
++  // 推送和请求响应走不同通道。迟到的初始回执不能覆盖计划或单步审批。
++  if (next.taskId && snapshot?.taskId === next.taskId) {
++    if (next.state === 'planning' && snapshot.state !== 'draft' &&
++        snapshot.state !== 'planning') {
++      return;
++    }
++    if (next.state === 'running' &&
++        next.timeline.length < snapshot.timeline.length) {
++      return;
++    }
+   }
+   if (creatingTask) {
+     // 新请求有自己的等待态；旧任务事件不能带回旧结果或时间线。
+@@ -1579,9 +1583,10 @@ function render(next: TaskSnapshot) {
+     const takeover = pendingApproval.requiresUserTakeover;
+     element('approval-title').textContent = loadTimeData.getString(
+         takeover ? 'takeoverReady' : 'waitingApproval');
+-    element('approval-detail').textContent =
+-        `${pendingApproval.toolName} · ${pendingApproval.origin} · ` +
+-        humanRisk(pendingApproval.risk);
++    element('approval-detail').textContent = [
++      pendingApproval.toolName, pendingApproval.origin,
++      humanRisk(pendingApproval.risk),
++    ].filter(Boolean).join(' · ');
+     const transfer = pendingApproval.isDataTransfer;
+     element('approval-data-flow').hidden = !transfer;
+     element('approval-data-flow').textContent = transfer ?
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index c338e53c98e4655a5df27dea94f1b3a2ac97188f..814ffed03d1e5c18d9e29f4dbfa6c3113df76d8e 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.467";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (467)";
++inline constexpr char kProductVersion[] = "12.0.0.468";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (468)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

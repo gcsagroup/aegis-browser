@@ -123,7 +123,7 @@ TEST(AegisAgentMonitorSummaryTest, NumericFragmentsKeepOnlyObservedMeaning) {
       Observation({"稳定指标", "42"}), current);
   ASSERT_TRUE(input);
   const auto now = base::Time::Now();
-  for (const auto locale : {"zh-CN", "zh-TW", "en"}) {
+  for (const auto locale : {"zh-CN", "zh-TW", "zh-Hant-HK", "zh-MO", "en"}) {
     auto summary = BuildAgentMonitorNumericSummary(current, *input, locale, now);
     ASSERT_TRUE(summary) << locale;
     EXPECT_TRUE(HasMeaningfulAgentMonitorSummary(*summary));

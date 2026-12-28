@@ -1,0 +1,202 @@
+From b6045ce61879c28026e0bdd893ac3a866674c335 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 18:38:25 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20497=20=E7=BB=9F=E4=B8=80=E6=9C=AC?=
+ =?UTF-8?q?=E6=9C=BA=E3=80=81AI=20=E5=92=8C=20Google=20=E7=BD=91=E9=A1=B5?=
+ =?UTF-8?q?=E7=BF=BB=E8=AF=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/settings/AegisSettings.java       |  2 +
+ .../settings/AegisSettingsCatalog.java        | 75 ++++++++++---------
+ .../resources/aegis_agent/mobile_settings.ts  |  4 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  1 +
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  5 ++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 6 files changed, 52 insertions(+), 39 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index bea5d1f42d0eaf71ba6cf4eeeed0828d290cf758..6725de1dc402211c2ac51319cd93670daf195e44 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -292,6 +292,8 @@ public final class AegisSettings extends Fragment
+ 
+     @NativeMethods
+     interface Natives {
++        boolean hasGoogleTranslationKey();
++
+         void attach(@JniType("content::WebContents*") WebContents settings,
+                 @JniType("content::WebContents*") @Nullable WebContents source);
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index f4f3ad19935c8f85e076d407c2c3b252b2793023..0452920a90fc7fca11ab2598ac1a9f739eaeef79 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -124,16 +124,16 @@ public final class AegisSettingsCatalog {
+ 
+     private static String[] methods(int lang) {
+         return new String[][] {
+-            {"每次询问", "阅读 · 本机翻译（中英互译）", "阅读 · 模型翻译（确认后发送）", "Google 翻译（在线）"},
+-            {"Ask every time", "Reading · On-device (English ↔ Chinese)",
+-                    "Reading · Model (confirm before sending)", "Google Translate (online)"},
+-            {"每次詢問", "閱讀 · 本機翻譯（中英互譯）", "閱讀 · 模型翻譯（確認後傳送）", "Google 翻譯（線上）"}
++            {"本机翻译", "AI 翻译", "Google 翻译"},
++            {"Translate on this device", "AI translation", "Google Translate"},
++            {"本機翻譯", "AI 翻譯", "Google 翻譯"}
+         }[lang];
+     }
+ 
++    // 沿用原来的存储编号 1、2、3。旧版“每次询问”和未设置均预选本机。
+     private static int method() {
+-        int value = ContextUtils.getAppSharedPreferences().getInt(TRANSLATION_METHOD, 0);
+-        return value >= 0 && value <= 3 ? value : 0;
++        int value = ContextUtils.getAppSharedPreferences().getInt(TRANSLATION_METHOD, 1);
++        return value >= 1 && value <= 3 ? value - 1 : 0;
+     }
+ 
+     private static void chooseDefault(Context context, @Nullable Preference pref) {
+@@ -143,7 +143,7 @@ public final class AegisSettingsCatalog {
+                 .setTitle(new String[]{"网页翻译方式", "Page translation method", "網頁翻譯方式"}[lang])
+                 .setSingleChoiceItems(names, method(), (dialog, choice) -> {
+                     ContextUtils.getAppSharedPreferences().edit()
+-                            .putInt(TRANSLATION_METHOD, choice).apply();
++                            .putInt(TRANSLATION_METHOD, choice + 1).apply();
+                     if (pref != null) pref.setSummary(names[choice]);
+                     dialog.dismiss();
+                 })
+@@ -180,35 +180,40 @@ public final class AegisSettingsCatalog {
+                         .setNegativeButton(android.R.string.cancel, null).show();
+                 return;
+             }
+-            java.util.function.IntConsumer open = choice -> {
+-                if (!current.getAsBoolean()) return;
+-                if (choice == 3) {
+-                    new AlertDialog.Builder(browser).setTitle(methods(lang)[3])
+-                            .setMessage(new String[]{"翻译此页会将网页内容发送给 Google。继续吗？",
+-                                    "Send this page’s content to Google for translation?",
+-                                    "翻譯此頁會將網頁內容傳送給 Google。要繼續嗎？"}[lang])
+-                            .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+-                                if (current.getAsBoolean() && TranslateUtils.canTranslateCurrentTab(tab)) {
+-                                    google.run();
+-                                }
+-                            }).setNegativeButton(android.R.string.cancel, null).show();
+-                } else {
+-                    AegisSettings.translatePage(browser, tab, contents, choice == 2);
+-                }
+-            };
+-            boolean available = TranslateUtils.canTranslateCurrentTab(tab);
+-            int preferred = method();
+-            if (preferred != 0 && (preferred != 3 || available)) {
+-                open.accept(preferred);
+-                return;
+-            }
+             String[] names = methods(lang);
+-            String heading = available ? title : new String[]{
+-                    "此页暂时无法使用 Google 翻译", "Google Translate is unavailable for this page",
+-                    "此頁暫時無法使用 Google 翻譯"}[lang];
+-            new AlertDialog.Builder(browser).setTitle(heading)
+-                    .setItems(java.util.Arrays.copyOfRange(names, 1, available ? 4 : 3),
+-                            (dialog, choice) -> open.accept(choice + 1))
++            // 网页上的选择只用于本次翻译，默认方式仅由设置页保存。
++            new AlertDialog.Builder(browser).setTitle(title)
++                    .setSingleChoiceItems(names, method(), (dialog, choice) -> {
++                        dialog.dismiss();
++                        if (!current.getAsBoolean()) return;
++                        if (choice != 2) {
++                            AegisSettings.translatePage(browser, tab, contents, choice == 1);
++                            return;
++                        }
++                        AlertDialog.Builder prompt = new AlertDialog.Builder(browser)
++                                .setTitle(names[choice]);
++                        if (!TranslateUtils.canTranslateCurrentTab(tab)) {
++                            String[] reason = AegisSettingsJni.get().hasGoogleTranslationKey()
++                                    ? new String[]{"此页暂时无法使用 Google 翻译。",
++                                            "Google Translate is unavailable for this page.",
++                                            "此頁暫時無法使用 Google 翻譯。"}
++                                    : new String[]{"当前版本未配置 Google 翻译的 API 密钥。请改选本机翻译或 AI 翻译。",
++                                            "Google Translate has no API key configured. Choose on-device translation or AI translation.",
++                                            "目前版本未設定 Google 翻譯的 API 金鑰。請改選本機翻譯或 AI 翻譯。"};
++                            prompt.setMessage(reason[lang]).setPositiveButton(
++                                    android.R.string.ok, null).show();
++                            return;
++                        }
++                        prompt.setMessage(new String[]{
++                                        "翻译此页会将网页内容发送给 Google。继续吗？",
++                                        "Send this page’s content to Google for translation?",
++                                        "翻譯此頁會將網頁內容傳送給 Google。要繼續嗎？"}[lang])
++                                .setPositiveButton(android.R.string.ok, (confirm, which) -> {
++                                    if (current.getAsBoolean() && TranslateUtils.canTranslateCurrentTab(tab)) {
++                                        google.run();
++                                    }
++                                }).setNegativeButton(android.R.string.cancel, null).show();
++                    })
+                     .setNegativeButton(android.R.string.cancel, null).show();
+         });
+     }
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index 7c2babef21c5685f9ee68a2dacaf64a0098e8212..daf6e6850f7037b59bc9dd78dd42cb929de818df 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -37,8 +37,8 @@ export function initializeMobileAgentSettings(
+     if (service === 'local' || service === 'model') {
+       document.body.dataset['pageTranslation'] = service;
+       title.textContent = service === 'local' ?
+-          text('本机翻译', 'On-device translation', '本機翻譯') :
+-          text('模型翻译', 'Model translation', '模型翻譯');
++          text('本机翻译', 'Translate on this device', '本機翻譯') :
++          text('AI 翻译', 'AI translation', 'AI 翻譯');
+       document.title = title.textContent;
+       subtitle.textContent = text(
+           '最多翻译 128 段、32 KiB。再次点翻译可显示原文。',
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 0ae2830a7426a7df719db79c63426b30914877f4..6caafb9bd461594695f50e70e2f34f47121b84b4 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -129,6 +129,7 @@ source_set("aegis") {
+       "//components/bookmarks/browser",
+       "//crypto",
+       "//chrome/android:chrome_jni_headers",
++      "//google_apis",
+       "//components/javascript_dialogs",
+       "//chrome/browser/aegis:file_preview",
+       "//chrome/browser:file_select_helper",
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 4044ec7ae934c8ceca12f567d8d3ef1a138776e0..c4739660a5f69046973fe884824512322f8d5a99 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -66,6 +66,7 @@
+ #include "chrome/browser/android/tab_android.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/weak_document_ptr.h"
++#include "google_apis/google_api_keys.h"
+ 
+ #include "chrome/android/chrome_jni_headers/AegisSettings_jni.h"
+ #endif
+@@ -218,6 +219,10 @@ content::WebContents* AndroidSettingsSourceTab(content::WebContents* settings) {
+   return source ? source->SummarySource() : nullptr;
+ }
+ 
++static bool JNI_AegisSettings_HasGoogleTranslationKey() {
++  return google_apis::HasAPIKeyConfigured();
++}
++
+ static void JNI_AegisSettings_Attach(JNIEnv*,
+                                       content::WebContents* settings,
+                                       content::WebContents* source) {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 7f8767bfaccfcb630bfa83b38290a09682446166..cdbc93211cbbbaec551f90f70a3f43725c5dee48 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.495";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (495)";
++inline constexpr char kProductVersion[] = "12.0.0.497";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (497)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

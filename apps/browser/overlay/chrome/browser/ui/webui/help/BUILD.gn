@@ -39,6 +39,10 @@ source_set("help") {
       "//components/policy/core/common",
       "//content/public/browser",
       "//ui/base",
+
+      # TODO(crbug.com/556482973): Use //chrome/browser/ash/login instead after
+      # fixing cyclic dependency.
+      "//ash/webui/common/mojom:webui_syslog_emitter",
     ]
   }
 
@@ -53,16 +57,12 @@ source_set("help") {
       ]
       frameworks = [ "Foundation.framework" ]
     } else {
-      sources += [ "version_updater_basic.cc" ]
+      sources += [ "version_updater_aegis_mac.mm" ]
       deps += [
-        ":aegis_github_update",
         "//chrome/browser:browser_process",
-        "//chrome/common",
-        "//content/public/browser",
-        "//net",
-        "//services/network/public/cpp",
-        "//url",
+        "//chrome/browser/mac/aegis_update",
       ]
+      frameworks = [ "Foundation.framework" ]
     }
   }
 

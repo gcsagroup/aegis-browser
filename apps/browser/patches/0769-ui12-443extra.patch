@@ -1,0 +1,46 @@
+From 507c77b889b3316e30f3c047f44d15634d48ca89 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:59:01 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/actor_overlay/app.ts  | 7 ++++++-
+ chrome/browser/resources/aegis/enhancements.js | 2 +-
+ 2 files changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/actor_overlay/app.ts b/chrome/browser/resources/actor_overlay/app.ts
+index f2268a2184f0c94be0af2ff54f91d5537713cfd3..214c97db05837e10b2d81a590421d1618c204b29 100644
+--- a/chrome/browser/resources/actor_overlay/app.ts
++++ b/chrome/browser/resources/actor_overlay/app.ts
+@@ -102,7 +102,12 @@ export class ActorOverlayAppElement extends CrLitElement {
+       proxy.callbackRouter.setWorkspaceControlEpoch.addListener((epoch: string) => {
+         this.workspaceControlEpoch_ = epoch;
+         this.toggleAttribute('aegis-workspace-control', !!epoch);
+-        this.title = epoch ? '左键点击接管' : '';
++        // WebUI 的 language 只含主语言，需额外区分中文书写系统。
++        const chinese = loadTimeData.getString('language') === 'zh';
++        const traditional = /^zh[-_](TW|HK|MO|Hant)/i.test(navigator.language);
++        const takeOver = !chinese ? 'Click to take over' :
++            traditional ? '按一下接管' : '左键点击接管';
++        this.title = epoch ? takeOver : '';
+       }),
+       // Background scrim
+       proxy.callbackRouter.setScrimBackground.addListener(
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index fba52e9ce98605ee78f3ff0d5fdbd680622d1abd..1823f818c199906bd8b3d9252726807dcd019d38 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -412,7 +412,7 @@ action("trial", async () => {
+   $("target-panel").hidden = false;
+   const t = target();
+   if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
+-  if (!core.applies(core.parse($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
++  if (!core.applies(parseMetadata($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
+   if (
+     !confirm(
+       uiText("在以下真实网页试运行？\n") +

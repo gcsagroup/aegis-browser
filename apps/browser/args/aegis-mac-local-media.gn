@@ -1,0 +1,6 @@
+# 旧的本机编译目录也要使用与 Mac 发行包相同的系统媒体配置。
+proprietary_codecs = true
+ffmpeg_branding = "Chromium"
+aegis_prefer_platform_decoders = true
+media_use_openh264 = false
+enable_ffmpeg_video_decoders = false

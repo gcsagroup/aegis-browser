@@ -1,0 +1,22 @@
+From 423f47b81bc64529a705b7ce611a55bbcbb5e8f6 Mon Sep 17 00:00:00 2001
+From: Quinn <coderquinn@gmail.com>
+Date: Sun, 22 Nov 2026 06:39:40 +0800
+Subject: [PATCH] test(omnibox): declare Aegis feature dependency for the
+ interactive fixture
+
+---
+ chrome/browser/ui/views/omnibox/BUILD.gn | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
+index 183037ab0847fb0c65bf448ba41b39891c18b1f4..fe507c79461352fb29adc4b6cc05f08b9c93fee0 100644
+--- a/chrome/browser/ui/views/omnibox/BUILD.gn
++++ b/chrome/browser/ui/views/omnibox/BUILD.gn
+@@ -460,6 +460,7 @@ if (!is_chromeos_device) {
+       "//chrome/browser/ui/webui/omnibox_popup",
+       "//chrome/browser/ui/webui/searchbox",
+       "//chrome/common:chrome_features",
++      "//chrome/common/aegis",
+       "//chrome/test:test_support",
+       "//chrome/test/base:browser_test_waiters",
+       "//chrome/test/interaction",

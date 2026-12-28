@@ -1,0 +1,153 @@
+From 107438dc5d8ed1a32e30959afa3649be47de88a7 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 11:53:34 +0800
+Subject: [PATCH] Align settings icons and keep Aegis navigation in the current
+ document
+
+
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+index b673b5851331dff1d79c3a50f1b4513c9f01fde9..528b49cb31bd273209171722039efd34669851df 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -22,8 +22,7 @@ export function getHtml(this: SettingsAboutPageElement) {
+ </if>
+ <if expr="not _google_chrome and not _is_chrome_for_testing">
+     <img id="productLogo" @click="${this.onProductLogoClick_}"
+-        srcset="chrome://theme/current-channel-logo@1x 1x,
+-                chrome://theme/current-channel-logo@2x 2x"
++        src="/aegis/account_icon.png"
+         alt="$i18n{aboutProductLogoAlt}"
+         role="presentation">
+ </if>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index d88b32c3ab84d6ff7f124cb9c00105c6198c9fcf..2c6f7518d955fff4308d001acf881d72c606a96e 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -6,6 +6,7 @@ import type {WebUiListener} from 'chrome://resources/js/cr.js';
+ import {addWebUiListener, removeWebUiListener, sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {flush, PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js';
+ import {loadTimeData} from '../i18n_setup.js';
++import {Router} from '../router.js';
+ import type {SearchResult} from '../search_settings.js';
+ import {getTemplate} from './aegis_page.html.js';
+ // <if expr="is_macosx or is_win">
+@@ -17,6 +18,7 @@ type SiteRule = {origin: string, menu: boolean, copy: boolean, debug: boolean, s
+ type State = {tabs?: Array<{id: string, title: string, url: string}>, error?: string, readingPreferences?: ReadingPreferences, markdownSites?: Record<string, boolean>, sites?: SiteRule[]};
+ const defaultReading: ReadingPreferences = {theme: 'system', family: 'sans', font: 17, spacing: 180, width: 820};
+ 
++/** 在原生设置外壳内展示 Aegis 分区，按当前分区管理表单和嵌入页面。 */
+ export class SettingsAegisPageElement extends PolymerElement {
+   static get is() { return 'settings-aegis-page'; }
+   static get template() { return getTemplate(); }
+@@ -72,6 +74,26 @@ export class SettingsAegisPageElement extends PolymerElement {
+     ]);
+     return loadTimeData.getString(titles.get(mode) || 'aegisEnhancementsTitle');
+   }
++  override ready() {
++    super.ready();
++    // 仅注册一次，使后续 dom-if 创建的入口也使用设置路由。
++    this.addEventListener('click', this.onSettingsLinkClick_);
++  }
++  private onSettingsLinkClick_(event: MouseEvent) {
++    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
++        event.metaKey || event.shiftKey || event.altKey) return;
++    const link = event.composedPath().find((node): node is HTMLAnchorElement =>
++      node instanceof HTMLAnchorElement && node.getRootNode() === this.shadowRoot);
++    // 只接管本组件指向当前设置页的路由。其他 WebUI、新标签页和下载沿用链接行为。
++    if (!link || !link.getAttribute('href')?.startsWith('/') ||
++        link.protocol !== location.protocol || link.host !== location.host ||
++        (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
++    const router = Router.getInstance();
++    const route = router.getRouteForPath(link.pathname);
++    if (!route) return;
++    event.preventDefault();
++    router.navigateTo(route, new URLSearchParams(link.search), true, link.hash);
++  }
+   override connectedCallback() {
+     super.connectedCallback();
+     window.addEventListener('message', this.onFrameMessage_);
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+index 8336538fea1d3a6ad1bf0f1e6e357602fc27c9a8..b978d29c45c2a50d8cd9228c54cc40bfc27a9bff 100644
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -405,10 +405,11 @@ export class Router {
+    *     URL parameters in a different order will still push to history.
+    * @param removeSearch Whether to strip the 'search' URL
+    *     parameter during navigation. Defaults to false.
++   * @param hash 链接的 URL.hash，带前导 # 或为空。与路由同时入栈，供详情页读取登录意图。
+    */
+   navigateTo(
+       route: Route, dynamicParameters?: URLSearchParams,
+-      removeSearch: boolean = false) {
++      removeSearch: boolean = false, hash: string = '') {
+     // The ADVANCED route only serves as a parent of subpages, and should not
+     // be possible to navigate to it directly.
+     if (route === this.routes_.ADVANCED) {
+@@ -432,7 +433,7 @@ export class Router {
+ 
+     if (route !== this.currentRoute && !window.dispatchEvent(new Event('aegis-settings-before-route', {cancelable: true}))) return;
+     // History serializes the state, so we don't push the actual route object.
+-    window.history.pushState(this.currentRoute.path, '', url);
++    window.history.pushState(this.currentRoute.path, '', url + hash);
+     this.setCurrentRoute(route, params, false);
+   }
+ 
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index afb19de640a7a89aad84b9c752e9b9d3f4558e00..10d9fb43444ecc80328ba734c3e4edced8570923 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -13,7 +13,7 @@ export function getHtml(this: SettingsMenuElement) {
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
+     <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
+-      <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
++      <cr-icon icon="cr:settings-filled" aria-hidden="true"></cr-icon>
+       <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
+     </a>
+     ${this.settingsRefresh2026Enabled_ ? html`
+@@ -162,7 +162,7 @@ export function getHtml(this: SettingsMenuElement) {
+     </a>
+     <a role="menuitem" id="about-menu" href="/help" class="cr-nav-menu-item">
+ <if expr="not _google_chrome and not _is_chrome_for_testing">
+-      <cr-icon icon="cr:chrome-product"></cr-icon>
++      <cr-icon icon="cr:info" aria-hidden="true"></cr-icon>
+ </if>
+ <if expr="_google_chrome or _is_chrome_for_testing">
+       <cr-icon icon="cr:chrome-product"></cr-icon>
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.css b/chrome/browser/resources/settings/settings_ui/settings_ui.css
+index a6b438370fde90fd1dab2947a25d8452819c4eec..328f2a385553b020fb9932897c97f92aac678b41 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.css
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.css
+@@ -59,6 +59,17 @@ cr-toolbar:not([narrow]) {
+   --cr-toolbar-left-spacer-width: var(--settings-menu-width);
+ }
+ 
++/* 应用图标沿用原生工具栏的尺寸和标题间距，在同一行垂直居中。 */
++#settingsAppIcon {
++  display: block;
++  flex: none;
++  margin-inline-end: 16px;
++}
++
++cr-toolbar[narrow] #settingsAppIcon {
++  display: none;
++}
++
+ @media (prefers-color-scheme: light) {
+   cr-toolbar {
+     --iron-icon-fill-color: white;
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+index ea431500e65d875f7ecdcbf92ed36359a5518682..cceebb223ccf19d04c5e436e638380921f8a6545 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+@@ -17,6 +17,10 @@ export function getHtml(this: SettingsUiElement) {
+     @search-changed="${this.onSearchChanged_}" role="banner"
+     ?narrow="${this.narrow_}" @narrow-changed="${this.onToolbarNarrowChanged_}"
+     narrow-threshold="980" ?show-menu="${this.getLeftMenuHidden_()}">
++<if expr="not _google_chrome and not _is_chrome_for_testing">
++  <img id="settingsAppIcon" slot="product-logo" src="/aegis/account_icon.png"
++      width="24" height="24" alt="">
++</if>
+ </cr-toolbar>
+ ${this.isSettingsSearch2026Enabled_ ? html`
+   <settings-search-dropdown .query="${this.lastSearchQuery_}">

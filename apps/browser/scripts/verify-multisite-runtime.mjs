@@ -2,11 +2,12 @@
 
 import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {closeSync, constants as fsConstants, openSync, readFileSync} from 'node:fs';
+import {closeSync, constants as fsConstants, openAsBlob, openSync, readFileSync} from 'node:fs';
 import {
   access,
   chmod,
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -99,7 +100,7 @@ function printUsage() {
   node apps/browser/scripts/verify-multisite-runtime.mjs [选项]
 
 选项：
-  --chromium PATH      Release GCSA Aegis.app 或浏览器可执行文件
+  --chromium PATH      Release Aegis Browser.app 或浏览器可执行文件
                        默认：${DEFAULT_RELEASE_APP}
   --url URL            覆盖默认站点；可重复指定
   --feature-mode MODE  default、aegis-off、tracker-off、filter-off、
@@ -115,6 +116,7 @@ function printUsage() {
                        要求每个站点进入 Aegis 安全拦截页
   --cpu-observe-ms N   页面稳定后统计 Chromium 进程树 CPU 增量
   --credential-fixture 启动 loopback 跨站密码表单 fixture
+  --existing-cookie-allow 在临时 Profile 中预置用户已选择允许第三方 Cookie，退出后回查
   --startup-only       不访问测试站点，只观察启动稳定性与后台出站
   --observe-ms N       startup-only 观察时长，默认 15000
   --keep-profile       成功后也保留临时 Profile 与日志
@@ -135,6 +137,7 @@ function parseArgs(argv) {
     backgroundQuiet: false,
     cpuObserveMs: 0,
     credentialFixture: false,
+    existingCookieAllow: false,
     dryRun: false,
     expectAegisInterstitial: false,
     expectText: null,
@@ -204,6 +207,8 @@ function parseArgs(argv) {
       );
     } else if (argument === '--credential-fixture') {
       options.credentialFixture = true;
+    } else if (argument === '--existing-cookie-allow') {
+      options.existingCookieAllow = true;
     } else if (argument === '--startup-only') {
       options.startupOnly = true;
     } else if (argument === '--observe-ms') {
@@ -777,7 +782,7 @@ function findFatalSignals(logText) {
   return logText.split(/\r?\n/u).filter((line) => pattern.test(line));
 }
 
-function isTransientInterstitialConnectionError(error) {
+function isTransientConnectionError(error) {
   const message = error instanceof Error ? error.message : String(error);
   return /CDP (?:WebSocket|连接)|WebSocket/u.test(message);
 }
@@ -887,6 +892,11 @@ async function writeReport(path, report) {
 async function runVerification(options, chromiumExecutable) {
   const startedAt = new Date().toISOString();
   const profileDir = await mkdtemp(join(tmpdir(), 'aegis-multisite-'));
+  const prefPath = join(profileDir, 'Default', 'Preferences');
+  if (options.existingCookieAllow) {
+    // 与设置页“允许第三方 Cookie”保存的 kIncognitoOnly 值一致。
+    await cp(new URL('../testdata/mac-privacy/cookie-allow/', import.meta.url), profileDir, {recursive: true});
+  }
   const credentialFixture = options.credentialFixture
     ? await startCredentialFixture()
     : null;
@@ -1004,6 +1014,7 @@ async function runVerification(options, chromiumExecutable) {
       try {
         const connectionDeadline = performance.now() + options.timeoutMs;
         let snapshot;
+        let handshakeRetries = 0;
         do {
           const target = await endpoint.waitForPublicTarget(targetId);
           try {
@@ -1020,15 +1031,18 @@ async function runVerification(options, chromiumExecutable) {
             );
             break;
           } catch (error) {
+            // 新文档刚提交时调试端口可能还未就绪，只重连同一页面。
+            const retryHandshake = !client && handshakeRetries < 3;
             await client?.close().catch(() => {});
             client = null;
             if (
-              !options.expectAegisInterstitial ||
-              !isTransientInterstitialConnectionError(error) ||
+              (!options.expectAegisInterstitial && !retryHandshake) ||
+              !isTransientConnectionError(error) ||
               performance.now() >= connectionDeadline
             ) {
               throw error;
             }
+            if (retryHandshake) handshakeRetries++;
             await delay(POLL_INTERVAL_MS);
           }
         } while (performance.now() < connectionDeadline);
@@ -1092,6 +1106,12 @@ async function runVerification(options, chromiumExecutable) {
   }
   await terminateOwnedProcess(browserProcess);
   await credentialFixture?.close();
+  if (options.existingCookieAllow && !failure) {
+    const prefs = await openAsBlob(prefPath).then(blob => blob.text()).then(JSON.parse).catch(() => null);
+    if (prefs?.profile?.cookie_controls_mode !== 2) {
+      failure = new VerificationError('浏览器退出后未保留临时 Profile 已有的第三方 Cookie 选择');
+    }
+  }
   const profileDumps = await listDumpFiles(profileDir);
   const dumpsAfter = globalCrashpad ? await listDumpFiles(globalCrashpad) : [];
   const newGlobalDumps = dumpsAfter.filter((path) => !dumpsBefore.has(path));
@@ -1152,7 +1172,7 @@ async function runVerification(options, chromiumExecutable) {
   if (!failure && !options.keepProfile) {
     const expectedPrefix = join(tmpdir(), 'aegis-multisite-');
     assert(profileDir.startsWith(expectedPrefix), '拒绝清理非预期 Profile 路径');
-    await rm(profileDir, {force: true, recursive: true});
+    await rm(profileDir, {force: true, recursive: true, maxRetries: 5, retryDelay: 200});
   } else {
     process.stdout.write(`保留 Profile：${profileDir}\n`);
   }

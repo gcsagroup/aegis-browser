@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the real scanner; generated test credentials never leave temp repos."""
+import hashlib
 import os
 from pathlib import Path
-import secrets
 import shutil
 import subprocess
 import tempfile
@@ -83,7 +83,8 @@ class SecretScanningTests(unittest.TestCase):
         self.assertNotIn(key.splitlines()[1], result.stdout + result.stderr)
 
     def test_inline_allow_comment_cannot_hide_a_new_credential(self):
-        token = "aegis_" + secrets.token_hex(24)
+        # Generate a stable synthetic token at runtime so the rule match is repeatable.
+        token = hashlib.sha256(b"aegis-inline-allow-regression-fixture").hexdigest()[:48]
         (self.repository / "example.txt").write_text(
             f'api_key = "{token}" # gitleaks:allow\n'
         )

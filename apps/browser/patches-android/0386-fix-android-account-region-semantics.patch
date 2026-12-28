@@ -1,0 +1,37 @@
+From 8d0010485fb7b2c1c01c8b2d39f29df7a929e2dc Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 07:06:23 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=BD=BF=E7=94=A8=E6=A0=87?=
+ =?UTF-8?q?=E9=A2=98=E5=91=BD=E5=90=8D=E6=9C=AA=E7=99=BB=E5=BD=95=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E5=8C=BA=E5=9F=9F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.html | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index 2089aebd1cd4658a0f562f69fec21c5ebb2eb5c3..d2a955b3f0bc1a0d2591af1834c6a27364a4d288 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -14,13 +14,13 @@
+           <p class="subtitle">$i18n{subtitle}</p></div>
+       </header>
+       <section id="account-quota-settings" class="account-quota" hidden>
+-        <div id="signedOut" aria-labelledby="directTitle" hidden>
++        <section id="signedOut" aria-labelledby="directTitle" hidden>
+           <h2 id="directTitle"></h2>
+           <p class="meta" id="directHint"></p>
+           <div class="actions">
+             <button class="primary" id="login" type="button"></button>
+           </div>
+-        </div>
++        </section>
+         <div id="summary">
+           <div class="account-row">
+             <h2 id="identity"></h2>
+-- 
+2.43.0
+

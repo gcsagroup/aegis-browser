@@ -1,0 +1,296 @@
+From 62ea31f5c53af82f597d984720e4ce7fb1356906 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 22:23:08 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=9C=A8=E6=A0=87=E9=A2=98=E5=A4=84=E5=8D=B3?=
+ =?UTF-8?q?=E6=97=B6=E6=8E=A5=E5=8F=97=E6=96=87=E4=BB=B6=E5=B9=B6=E6=8C=89?=
+ =?UTF-8?q?=E5=8E=9F=E5=9B=BE=E7=AC=94=E7=94=BB=E5=A4=8D=E6=A0=B8=E7=AE=80?=
+ =?UTF-8?q?=E7=B9=81=E6=B7=B7=E6=8E=92=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20510?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/enhancements_shared/i18n.js         |   4 +
+ chrome/browser/resources/aegis/markdown.css   |   4 +
+ chrome/browser/resources/aegis/markdown.html  |   1 +
+ chrome/browser/resources/aegis/markdown.js    |  29 +++-
+ chrome/browser/resources/aegis/offline_ocr.js | 158 +++++++++++++++++-
+ .../ui/webui/help/aegis_github_update.h       |   6 +-
+ 6 files changed, 188 insertions(+), 14 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 0ce71a0ff8dbb3f9856216c067c250217dd8320d..5f78396b606669555a05a229a0708e22d1d5b290 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -1359,6 +1359,10 @@
+     "Open a document first.",
+     "請先打開文檔。"
+   ],
++  "松开以打开 Markdown 文件": [
++    "Drop to open a Markdown file",
++    "放開以開啟 Markdown 檔案"
++  ],
+   "请选择 .md 或 .markdown 文件。": [
+     "Choose an .md or .markdown file.",
+     "請選擇 .md 或 .markdown 文件。"
+diff --git a/chrome/browser/resources/aegis/markdown.css b/chrome/browser/resources/aegis/markdown.css
+index fea25b1d2c23210d06dddd4f82a85ee941992d2c..f9ecc2d563daea8711a4091bb1aa890212043d46 100644
+--- a/chrome/browser/resources/aegis/markdown.css
++++ b/chrome/browser/resources/aegis/markdown.css
+@@ -5,6 +5,10 @@ body.reading { padding: 0; height: 100vh; display: flex; flex-direction: column;
+ .document-heading strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+ .text-button { display: block; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: none; color: var(--muted); padding: 0; min-height: 24px; background: transparent; }
+ .reader-toolbar nav { display: flex; gap: 6px; flex-wrap: wrap; }
++.reading #drop-hint {
++  position: fixed; inset: 0 0 auto; z-index: 1; pointer-events: none;
++  background: var(--accent); color: var(--surface); padding: 14px; text-align: center;
++}
+ .reading #notice { padding: 5px 20px; min-height: 0; font-size: 12px; }
+ .reader-workspace { display: flex; flex: 1; min-height: 0; }
+ iframe.reader { flex: 1; min-width: 0; width: 100%; height: 100%; border: 0; }
+diff --git a/chrome/browser/resources/aegis/markdown.html b/chrome/browser/resources/aegis/markdown.html
+index a2d07c328a9dde2297f681e8ebfaacd10e2f34f0..88d5c68236c9e70f7b08d3cd7e0276abf24b5c64 100644
+--- a/chrome/browser/resources/aegis/markdown.html
++++ b/chrome/browser/resources/aegis/markdown.html
+@@ -17,6 +17,7 @@
+       <button popovertarget="document-actions" aria-label="更多文档操作">更多</button>
+     </nav>
+   </header>
++  <div id="drop-hint" role="status" hidden>松开以打开 Markdown 文件</div>
+   <p id="notice" role="status" aria-live="polite"></p>
+   <section id="start" class="reader-start">
+     <h1>打开 Markdown 文档</h1><p>拖入文件，或打开正在浏览的在线原文。</p>
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index 725c5a544c325cb7f63cd58ddd40e7cd78946e50..bad90abdef79b7d3ae52a45a794055a0361228b8 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -153,15 +153,26 @@ $("file").onchange = async () => {
+     $("file").value = "";
+   }
+ };
+-document.addEventListener("dragover", (e) => e.preventDefault());
+-document.addEventListener("drop", async (e) => {
+-  e.preventDefault();
+-  try {
+-    await file(e.dataTransfer.files[0]);
+-  } catch (error) {
+-    notify(error.message);
+-  }
+-});
++// 从正文子框架移到标题后，浏览器会重新协商拖放。进入时就接受文件，
++// 不依赖松手前还有下一次 dragover。提示不参与命中测试或改变布局。
++const dropHint = $("drop-hint");
++function acceptFiles(event) {
++  if (!event.dataTransfer?.types.includes("Files")) return;
++  event.preventDefault();
++  event.dataTransfer.dropEffect = "copy";
++  dropHint.hidden = false;
++}
++document.addEventListener("dragenter", acceptFiles, true);
++document.addEventListener("dragover", acceptFiles, true);
++document.addEventListener("dragleave", event => {
++  if (!event.relatedTarget || event.relatedTarget === reader) dropHint.hidden = true;
++}, true);
++document.addEventListener("drop", event => {
++  dropHint.hidden = true;
++  if (!event.dataTransfer?.types.includes("Files")) return;
++  event.preventDefault();
++  file(event.dataTransfer.files[0]).catch(error => notify(error.message));
++}, true);
+ $("directory").onchange = async () => {
+   try {
+     if (!current || !local) throw Error(uiText("只有本地导入文档可授权本地图片目录。"));
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 2f23b629023925412bac3cec978035b63f6fc498..bde6e604f65d9aa57fc48ae4b412421af1080ef2 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -11,6 +11,145 @@ if (globalThis.trustedTypes) {
+   });
+ }
+ 
++// 只处理能逐字对齐的印刷文字。切分不准时保留原识别结果。
++function ink(context, width, height) {
++  const {data} = context.getImageData(0, 0, width, height);
++  const pixels = new Uint8Array(width * height);
++  let min = 255, max = 0, total = 0;
++  for (let i = 0; i < pixels.length; ++i) {
++    const value = data[4 * i + 1];
++    min = Math.min(min, value);
++    max = Math.max(max, value);
++    if (i < width || i >= pixels.length - width) total += value;
++    pixels[i] = value;
++  }
++  if (max - min < 64) return;
++  const mid = (min + max) / 2;
++  const light = total > mid * width * 2;
++  return pixels.map(p => (p < mid) === light ? 1 : 0);
++}
++
++// 将字形归一为 12 × 12 的笔画密度，再统计每行、每列跨过的笔画数。
++// 笔画只占较小权重，字体粗细有差异时仍以整体轮廓为主。
++function shape(pixels, width, left, right) {
++  let top = pixels.length, bottom = 0;
++  for (let y = 0; y < pixels.length / width; ++y) {
++    for (let x = left; x < right; ++x) {
++      if (!pixels[y * width + x]) continue;
++      top = Math.min(top, y);
++      bottom = y + 1;
++    }
++  }
++  const result = new Float32Array(168);
++  const scale = 144 / ((right - left) * (bottom - top));
++  for (let y = top; y < bottom; ++y) {
++    const row = Math.floor(12 * (y - top) / (bottom - top));
++    for (let x = left; x < right; ++x) {
++      const col = Math.floor(12 * (x - left) / (right - left));
++      const i = y * width + x;
++      if (!pixels[i]) continue;
++      result[12 * row + col] += scale;
++      if (y === top || !pixels[i - width]) result[144 + col] += 3 / (right - left);
++      if (x === left || !pixels[i - 1]) result[156 + row] += 3 / (bottom - top);
++    }
++  }
++  return result;
++}
++
++function spans(pixels, width, count) {
++  const runs = [];
++  for (let x = 0; x < width; ++x) {
++    let i = x;
++    while (i < pixels.length && !pixels[i]) i += width;
++    if (i >= pixels.length) continue;
++    if (runs.at(-1)?.[1] === x) runs.at(-1)[1]++;
++    else runs.push([x, x + 1]);
++  }
++  if (runs.length < count || runs.length > count * 3 + 16) return [];
++  // 偏旁之间也可能有空列，优先合并宽度较小且相邻的笔画。
++  while (runs.length > count) {
++    let best = Infinity, split = 0;
++    for (let i = 1; i < runs.length; ++i) {
++      const score = runs[i][1] - runs[i - 1][0] + 3 * (runs[i][0] - runs[i - 1][1]);
++      if (score < best) { best = score; split = i; }
++    }
++    runs[split - 1][1] = runs[split][1];
++    runs.splice(split, 1);
++  }
++  return runs;
++}
++
++async function compareScripts(image, data, simplified, traditional) {
++  const rows = data.tsv.split('\n').filter(row => row.startsWith('4\t'));
++  const lines = data.text.trim().split(/\n+/);
++  const variants = [simplified, traditional].map(s => s.trim().split(/\n+/));
++  if ([rows, ...variants].some(a => a.length !== lines.length)) return data.text;
++  const bitmap = await createImageBitmap(image);
++  const canvas = document.createElement('canvas');
++  const ctx = canvas.getContext('2d', {willReadFrequently: true});
++  const models = new Map();
++  function glyph(c) {
++    if (!models.has(c)) {
++      canvas.width = canvas.height = 64;
++      ctx.fillStyle = 'white';
++      ctx.fillRect(0, 0, 64, 64);
++      ctx.fillStyle = 'black';
++      ctx.font = '48px "Microsoft YaHei", "Heiti SC", sans-serif';
++      ctx.fillText(c, 6, 48);
++      const pixels = ink(ctx, 64, 64);
++      if (!pixels) return;
++      const [span] = spans(pixels, 64, 1);
++      if (span) models.set(c, shape(pixels, 64, ...span));
++    }
++    return models.get(c);
++  }
++  let row = 0;
++  try {
++    return data.text.trim().replace(/[^\n]+/g, line => {
++      const n = row++;
++      const [x, y, w, h] = rows[n].split('\t').slice(6, 10).map(Number);
++      const chars = s => Array.from(s.replace(/\s/g, ''));
++      const [base, a, b] = [line, variants[0][n], variants[1][n]].map(chars);
++      if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 ||
++          x + w > bitmap.width || y + h > bitmap.height ||
++          a.length !== b.length || base.length !== a.length || base.length > 160 ||
++          h < 16 || h > 200 || w > 8192 || w <= 0 || !/\p{Script=Han}/u.test(line)) return line;
++      canvas.width = w;
++      canvas.height = h;
++      ctx.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
++      const pixels = ink(ctx, w, h);
++      if (!pixels) return line;
++      const boxes = spans(pixels, w, base.length);
++      if (!boxes.length) return line;
++      let i = -1;
++      return line.replace(/\S/gu, c => {
++        ++i;
++        const [left, right] = boxes[i];
++        if (right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
++            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return c;
++        const input = shape(pixels, w, left, right);
++        const score = model => model?.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
++        const s = score(glyph(a[i])), t = score(glyph(b[i]));
++        return s < t * .95 ? a[i] : t < s * .95 ? b[i] : c;
++      });
++    });
++  } finally {
++    bitmap.close();
++  }
++}
++
++// 单一字库保持原路径。混合模式只复核简繁字库有分歧的汉字，
++// 不替换空白、数字或拉丁字母，也不将整行强制转换为同一字形。
++async function checkMixed(worker, image, data) {
++  const results = [];
++  for (const lang of ['chi_sim', 'chi_tra']) {
++    await worker.reinitialize([lang, 'eng'], 1);
++    const result = await worker.recognize(image);
++    results.push(result.data.text);
++  }
++  return compareScripts(image, data, ...results);
++}
++
+ async function recognize(event) {
+   if (event.origin !== parentOrigin || event.source !== parent) return;
+   const {image, script} = event.data ?? {};
+@@ -32,8 +171,23 @@ async function recognize(event) {
+       cacheMethod: 'none',
+       errorHandler: onWorkerError,
+     })]);
+-    const {data} = await Promise.race([failed, worker.recognize(image)]);
+-    parent.postMessage({type: 'result', text: data.text.trim()}, parentOrigin);
++    const mixed = languages.length === 3;
++    const output = mixed ? {text: true, tsv: true} : {text: true};
++    const {data} = await Promise.race([failed, worker.recognize(image, {}, output)]);
++    let text = data.text;
++    if (mixed && data.tsv && text.length <= 2048 && /\p{Script=Han}/u.test(text)) {
++      // 复核失败或超过预算时，仍可返回首次识别的结果。
++      let timer;
++      try {
++        const limit = new Promise(resolve => { timer = setTimeout(() => resolve(text), 10000); });
++        text = await Promise.race([failed, checkMixed(worker, image, data), limit]);
++      } catch {
++        text = data.text;
++      } finally {
++        clearTimeout(timer);
++      }
++    }
++    parent.postMessage({type: 'result', text: text.trim()}, parentOrigin);
+   } catch (_) {
+     parent.postMessage({type: 'result', text: null}, parentOrigin);
+   } finally {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index ce1387af44c5c3ebc96ad943fe4907264216e1c1..7d925257cebc6beb851551f86e52c152add56dac 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.509";
+-inline constexpr unsigned kMacInstallSerial = 509;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (509)";
++inline constexpr char kProductVersion[] = "12.0.0.510";
++inline constexpr unsigned kMacInstallSerial = 510;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (510)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

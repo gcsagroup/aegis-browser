@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {resolve} from 'node:path';
 import {fail, git, parseArgs, repoRoot, resolveCommit} from './common.mjs';
+import {qualityBranchNames} from './ios-release-lines.mjs';
 
 function parentShas(commit, cwd) {
   return git(['rev-list', '--parents', '-n', '1', commit], {cwd}).trim().split(/\s+/u).slice(1);
@@ -36,10 +37,8 @@ try {
   } else {
     if (head !== tested) fail(`${event} must test its exact head SHA`);
     requireAncestor(base, head, cwd);
-    const branch = typeof values.ref === 'string' && values.ref.startsWith('refs/heads/') ? values.ref.slice('refs/heads/'.length) : '';
-    const releaseLine = branch === 'main' || branch === 'develop' || /^releases\/ios\/[0-9]{1,10}\.[0-9]{1,10}$/u.test(branch);
-    if (!releaseLine) {
-      fail(`${event} is restricted to main, develop, or a releases/ios line, got ${values.ref ?? 'missing'}`);
+    if (!qualityBranchNames().map(name => `refs/heads/${name}`).includes(values.ref)) {
+      fail(`${event} requires an explicitly admitted quality branch, got ${values.ref ?? 'missing'}`);
     }
   }
   const trees = Object.fromEntries(

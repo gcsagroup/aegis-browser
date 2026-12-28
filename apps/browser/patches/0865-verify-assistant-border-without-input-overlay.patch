@@ -1,0 +1,30 @@
+From 264c91f6711d677e5162e396641132bdbb716aab Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 02:41:56 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=8A=A9=E6=89=8B=E5=AE=89=E5=85=A8=E6=8F=90?=
+ =?UTF-8?q?=E7=A4=BA=E6=A3=80=E6=9F=A5=E5=8C=BA=E5=88=86=E7=8B=AC=E7=AB=8B?=
+ =?UTF-8?q?=E8=BE=B9=E6=A1=86=E5=92=8C=E9=98=BB=E6=8C=A1=E8=BE=93=E5=85=A5?=
+ =?UTF-8?q?=E7=9A=84=E6=95=B4=E9=A1=B5=E9=81=AE=E7=BD=A9=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20517?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
+index 4193587ac79c382db3590257aa32cd53274eb251..e56eb76dcf4acfe197948b61e6994c4d5e46feec 100644
+--- a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
++++ b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
+@@ -398,7 +398,8 @@ TEST_F(ActorUiStateManagerUiEventUiTabScopedTest,
+   actor_ui_state_manager()->OnUiEvent(StartTask(task_id));
+   AddTabToTask(task_id);
+   UiTabState expected_ui_tab_state{
+-      .actor_overlay = {.is_active = true, .border_glow_visible = true},
++      // 独立边框和接管按钮应保持可见。覆盖整页的遮罩会阻止用户操作。
++      .actor_overlay = {.is_active = false, .border_glow_visible = false},
+       .handoff_button = {.is_active = true, .controller = kActor},
+       .tab_indicator = TabIndicatorStatus::kNone,
+       .border_glow_visible = true,

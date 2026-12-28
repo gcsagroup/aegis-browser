@@ -40,11 +40,20 @@ class RequestTerminationHandle {
  public:
   virtual ~RequestTerminationHandle() = default;
   virtual void Terminate() = 0;
+
+  // An asynchronous owner keeps the record in the registry until its exact
+  // completion arrives from the remote endpoint.
+  virtual bool WaitsForRemoteTermination() const;
 };
 
 // Browser-owned, already-normalized identity for one in-flight request. The
 // registry does not parse URLs or trust renderer-provided Profile/partition
 // strings. RequestPolicyContext is the intended source for these fields.
+enum class RequestOwnershipRoute {
+  kProxy,
+  kNative,
+};
+
 struct RequestOwnershipRecord {
   std::string request_id;
   OwnershipKey owner;
@@ -56,6 +65,9 @@ struct RequestOwnershipRecord {
   std::string exact_host;
   RequestScheme scheme = RequestScheme::kInvalid;
   uint16_t port = 0;
+  // Native tracking has no proxy selection. This flag grants no route: the
+  // private NetworkContext independently evaluates the actual target policy.
+  RequestOwnershipRoute route = RequestOwnershipRoute::kProxy;
 
   friend bool operator==(const RequestOwnershipRecord&,
                          const RequestOwnershipRecord&) = default;
@@ -78,6 +90,7 @@ struct RequestOwnershipTerminalResult {
   RequestOwnershipLifecycle previous_lifecycle =
       RequestOwnershipLifecycle::kNew;
   bool termination_invoked = false;
+  bool termination_pending = false;
 };
 
 // Exact page-scoped BLOCK selector. It intentionally carries no generation
@@ -92,6 +105,9 @@ struct RequestCancellationSelector {
   std::string exact_host;
   RequestScheme scheme = RequestScheme::kInvalid;
   uint16_t port = 0;
+  // Browser-issued website toggle: match both trusted HTTP(S) top sites and
+  // all their page destinations in this owner, preserving other websites.
+  bool website_context = false;
 
   friend bool operator==(const RequestCancellationSelector&,
                          const RequestCancellationSelector&) = default;
@@ -206,6 +222,8 @@ class RequestOwnershipRegistry {
 
   RequestOwnershipBatchCancelResult CancelMatchingPageTarget(
       const RequestCancellationSelector& selector);
+  bool HasPendingTerminations(
+      const RequestCancellationSelector& selector) const;
 
   size_t size() const { return entries_.size(); }
   size_t max_entries() const { return max_entries_; }
@@ -215,7 +233,14 @@ class RequestOwnershipRegistry {
     RequestOwnershipRecord record;
     RequestOwnershipLifecycle lifecycle = RequestOwnershipLifecycle::kNew;
     std::unique_ptr<RequestTerminationHandle> termination_handle;
+    bool termination_pending = false;
   };
+
+  struct Cancellation {
+    RequestOwnershipTerminalResult result;
+    std::unique_ptr<RequestTerminationHandle> handle;
+  };
+  static Cancellation PrepareCancellation(Entry& entry);
 
   RequestOwnershipStatus FindAndValidateEntry(
       const std::string& request_id,

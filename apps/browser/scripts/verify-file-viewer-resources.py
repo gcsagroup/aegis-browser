@@ -1,0 +1,206 @@
+"""按同一构建输出的资源编号，核对成品的文档、同步、脚本及下载设置资源。"""
+
+import argparse
+import gzip
+import json
+import plistlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile
+
+VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources/aegis/file_viewer"
+
+
+BROWSER = Path(__file__).resolve().parents[1]
+DESKTOP_SCRIPTS = (
+    "account.js", "account_sync.js", "account_crypto.js", "account_signout.js",
+    "account_bookmarks.js", "account_catalog.js", "account_merge.js",
+    "account_local.js", "account_base.js", "account_proxy.js", "proxy.js",
+    "enhancements.js", "enhancements_shared/core.js", "enhancements_shared/script_runtime.js",
+    "enhancements_shared/site_rules.js", "enhancements_shared/i18n.js", "files.js", "markdown.js",
+)
+
+
+def unpack(data):
+    return gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data
+
+
+def verify_downloads(header, resources):
+    # 路由处理器与模板可能被 Rollup 拆分。旧包中只有直接跳转链接。
+    ids = re.findall(r"^#define IDR_SETTINGS_\w+_JS (\d+)$", header, re.MULTILINE)
+    bundles = [unpack(resources.get(int(key), b"")) for key in ids]
+    if not any(b"onDownloadEnhancementsClick_" in data for data in bundles) or not any(
+            b"/aegisDownloads" in data and b'aegisDownloadsDescription' in data for data in bundles):
+        raise SystemExit("下载设置缺少新版入口或点击处理器。")
+
+
+def verify_source(src, android):
+    pin = (json.loads((BROWSER / "ci-pins/android.json").read_text())["version"] if android
+           else (BROWSER / "CHROMIUM_VERSION").read_text().strip())
+    version = dict(line.split("=", 1) for line in (src / "chrome/VERSION").read_text().splitlines() if "=" in line)
+    if ".".join(version[key] for key in ("MAJOR", "MINOR", "BUILD", "PATCH")) != pin:
+        raise SystemExit("Chromium 源码与固定版本不一致。")
+    return pin
+
+
+def mac_resources(package, pin):
+    with (package / "Contents/Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if info.get("CFBundleShortVersionString") != pin:
+        raise SystemExit("应用内核与固定版本不一致。")
+    header = (BROWSER / "overlay/chrome/browser/ui/webui/help/aegis_github_update.h").read_text()
+    for field in ("ProductVersion", "ProductVersionLabel"):
+        expected = re.findall(r'k' + field + r'\[\] = "([^"]+)";', header)
+        if expected != [info.get("Aegis" + field)]:
+            raise SystemExit("Mac 应用产品版本与仓库不一致。")
+    paths = list(package.glob("Contents/Frameworks/*.framework/Versions/" + pin + "/Resources/resources.pak"))
+    if len(paths) != 1:
+        raise SystemExit("应用缺少唯一匹配版本的资源包。")
+    # 从旧版增量构建时，正确的资源可能已在磁盘上，但实际启动仍指向旧框架。
+    versions = paths[0].parents[2]
+    current = versions / "Current"
+    if (not current.is_symlink() or current.resolve() != versions.resolve() / pin or
+            any(p.is_dir() and p.name not in {pin, "Current"} for p in versions.iterdir())):
+        raise SystemExit("Mac 应用框架存在旧版本或当前版本链接错误。")
+    return paths[0]
+
+
+def android_resources(product=False):
+    # 从仓库顺序还原，不使用可能滞后的 Chromium 增量构建目录作参照。
+    patches = Path(__file__).resolve().parents[1] / "patches-android"
+    series = (patches / "series").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, name in enumerate(series) if name.endswith("-offline-file-viewer-assets.patch"))
+    files = [str(patches / name) for name in series[start:] if name.endswith(".patch")]
+    prefix = "chrome/browser/resources/aegis/"
+    with tempfile.TemporaryDirectory() as temp:
+        subprocess.run(["git", "apply", "--whitespace=nowarn", "--include=" + prefix + "files.*",
+                        "--exclude=" + prefix + "enhancements_shared/tests/*",
+                        "--include=" + prefix + "enhancements*", *files], cwd=temp, check=True)
+        base = Path(temp) / prefix
+        for name in ("files.js", "files.css", "files.html", "enhancements_shared/viewer.js"):
+            if not (base / name).is_file():
+                raise SystemExit("缺少 Android 阅读器文件：" + name)
+        for path in sorted(base.rglob("*")):
+            if path.is_file():
+                yield path.relative_to(base).as_posix(), path
+
+        if product:
+            names = ("account_bookmark_sync.js", "account_version.js", "account_proxy.js", "proxy.js")
+            patterns = [f"diff --git a/{prefix}{name} ".encode() for name in names]
+            changes = []
+            for entry in series:
+                if entry.endswith(".patch"):
+                    content = (patches / entry).read_bytes()
+                    if any(pattern in content for pattern in patterns):
+                        changes.append(content)
+            subprocess.run(["git", "apply", "--whitespace=nowarn",
+                            *["--include=" + prefix + name for name in names], "-"],
+                           input=b"\n".join(changes), cwd=temp, check=True)
+            for name in names:
+                yield name, base / name
+
+
+def verify(header, resources, android=False, product=False):
+    ids = dict(re.findall(r"^#define IDR_AEGIS_(?:CAPTURE|ENHANCEMENT|ACCOUNT_QUOTA)_(\w+) (\d+)$",
+                          header, re.MULTILINE))
+    checked, stale = [], []
+    def check(name, path):
+        key = re.sub(r"[^A-Z0-9]", "_", name.upper())
+        data = unpack(resources.get(int(ids.get(key, "-1")), b""))
+        if not data or data != path.read_bytes():
+            stale.append(name)
+        checked.append(name)
+    for path in sorted(VIEWER.rglob("*")):
+        if path.is_file():
+            check(path.relative_to(VIEWER.parent).as_posix(), path)
+    if android:
+        for name, path in android_resources(product):
+            check(name, path)
+    elif product:
+        for name in DESKTOP_SCRIPTS:
+            check(name, VIEWER.parent / name)
+    if stale or not checked:
+        raise SystemExit("成品资源缺失或版本不符：" + ", ".join(stale))
+    print(f"已核对 {len(checked)} 个资源，与仓库源码一致。")
+
+
+def android_pak(package):
+    # APK 的 assets 位于根目录，AAB 放在模块目录内。拒绝不同模块的重复资源。
+    pattern = r"[^/]+/" if package.suffix == ".aab" else ""
+    pattern += r"assets/resources\.pak(?:\+\d+\+)?"
+    with ZipFile(package) as archive:
+        entries = [name for name in archive.namelist() if re.fullmatch(pattern, name)]
+        if len(entries) != 1:
+            raise SystemExit("Android 成品缺少唯一的 resources.pak。")
+        return archive.read(entries[0])
+
+
+def verify_android_torrent(package, out):
+    # 只检查资源包会漏掉独立加载的传输库。两份文件均须来自本次构建。
+    inputs = out.parent / ".aegis-torrent-input" / out.name
+    prefix = "base/" if package.suffix == ".aab" else ""
+    with ZipFile(package) as archive:
+        for relative in ("lib/arm64-v8a/libaegis_torrent.so", "assets/AegisTorrentNotices.txt"):
+            source = inputs / Path(relative).name
+            name = prefix + relative
+            if (archive.namelist().count(name) != 1 or not source.is_file()
+                    or not source.stat().st_size or archive.read(name) != source.read_bytes()):
+                raise SystemExit(f"Android BT 组件缺失或与构建输入不符：{name}")
+
+
+def verify_apk_version(badging, expected):
+    package = re.search(r"^package: (.+)$", badging, re.MULTILINE)
+    fields = dict(re.findall(r"(\w+)='([^']*)'", package.group(1))) if package else {}
+    if (fields.get("name") != "com.gcsa.aegis" or
+            fields.get("versionCode") != str(expected["versionCode"]) or
+            fields.get("versionName") != expected["versionName"]):
+        raise SystemExit("APK 包名或安装版本与当前产品配置不一致。")
+
+
+def check_apk(package, src):
+    tools = src / "third_party/android_sdk/public/build-tools"
+    binaries = [path for path in tools.glob("*/aapt2") if path.is_file()]
+    if not binaries:
+        raise SystemExit("缺少固定 Android SDK 的 aapt2，无法校验 APK。")
+    tool = max(binaries, key=lambda p: tuple(map(int, re.findall(r"\d+", p.parent.name))))
+    expected = json.loads(subprocess.check_output([
+        sys.executable, "-B", str(BROWSER / "scripts/verify-build-source.py"),
+        "--android-package-inputs", "json"], text=True, timeout=120))
+    verify_apk_version(subprocess.check_output(
+        [str(tool), "dump", "badging", str(package)], text=True, encoding="utf-8", timeout=120), expected)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--src", type=Path, required=True, help="Chromium 源码根目录")
+    parser.add_argument("--out", type=Path, required=True, help="本次构建输出目录")
+    parser.add_argument("package", type=Path, help="Android APK、AAB、Mac App 或桌面 resources.pak")
+    parser.add_argument("--product", action="store_true", help="同时检查固定内核及核心产品功能")
+    args = parser.parse_args()
+    android = args.package.suffix in {".apk", ".aab"}
+    if args.product:
+        pin = verify_source(args.src, android)
+        if args.package.suffix == ".app":
+            args.package = mac_resources(args.package, pin)
+    sys.path.insert(0, str(args.src / "tools/grit"))
+    from grit.format.data_pack import ReadDataPackFromString
+    if android:
+        if args.product:
+            verify_android_torrent(args.package, args.out)
+        if args.product and args.package.suffix == ".apk":
+            check_apk(args.package, args.src)
+        raw = android_pak(args.package)
+    else:
+        raw = args.package.read_bytes()
+    header = (args.out / "gen/chrome/grit/aegis_resources.h").read_text(encoding="utf-8")
+    resources = ReadDataPackFromString(raw).resources
+    verify(header, resources, android, args.product)
+    if args.product and not android:
+        verify_downloads((args.out / "gen/chrome/grit/settings_resources.h").read_text(), resources)
+
+
+if __name__ == "__main__":
+    main()

@@ -42,9 +42,7 @@ struct BrowserWindowsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("重命名当前窗口") { name = windows.snapshot(browser.windowID)?.name ?? ""; naming = true }
                     Button("关闭当前窗口") {
-                        browser.persistSession()
-                        browser.discardPrivateSession()
-                        windows.unregister(browser.windowID)
+                        browser.closeWindow()
                         dismiss(); dismissWindow(id: "browser", value: browser.windowID)
                     }.accessibilityIdentifier("close-browser-window")
                 }
@@ -83,7 +81,11 @@ struct BrowserWindowsView: View {
             .alert("删除已保存窗口？", isPresented: Binding(get: { deletingID != nil }, set: { if !$0 { deletingID = nil } })) {
                 Button("删除", role: .destructive) {
                     guard let deletingID else { return }
-                    do { try windows.removeSavedWindow(deletingID); error = nil }
+                    do {
+                        try windows.removeSavedWindow(deletingID)
+                        browser.preferences.forgetPageWatches(window: deletingID)
+                        error = nil
+                    }
                     catch { self.error = .error(error) }
                     self.deletingID = nil
                 }

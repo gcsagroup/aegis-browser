@@ -1,0 +1,400 @@
+From ced526b08f8a1886dea63e3805e921c2b5212469 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:13:52 +0800
+Subject: [PATCH] aegis assistant capture local surface
+
+---
+ .../browser/image_editor/screenshot_flow.cc   | 12 ++-
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |  1 +
+ .../assistant_browser_broker_unittest.cc      | 32 +++++-
+ .../ui/webui/aegis_agent/assistant_capture.cc | 97 +++++++++++++++++--
+ .../ui/webui/aegis_agent/assistant_capture.h  | 22 ++++-
+ .../ui/webui/aegis_agent/assistant_runtime.cc | 23 +++++
+ .../ui/webui/aegis_agent/assistant_runtime.h  |  3 +
+ 7 files changed, 174 insertions(+), 16 deletions(-)
+
+diff --git a/chrome/browser/image_editor/screenshot_flow.cc b/chrome/browser/image_editor/screenshot_flow.cc
+index 4c30cfe9ca02cfec1eed21d433e3e914e18a55ee..61af43a23bf6535e1fc575b8c5da42069dd021f3 100644
+--- a/chrome/browser/image_editor/screenshot_flow.cc
++++ b/chrome/browser/image_editor/screenshot_flow.cc
+@@ -132,7 +132,8 @@ void ScreenshotFlow::CreateAndAddUIOverlay() {
+ #else
+   const gfx::NativeWindow& native_window = web_contents_->GetNativeView();
+   ui::Layer* content_layer = native_window->layer();
+-  const gfx::Rect bounds = native_window->bounds();
++  // This layer is a child of native_window's own layer: its origin is local.
++  const gfx::Rect bounds(native_window->bounds().size());
+   // Capture mouse down and drag events on our window.
+   event_capture_.Observe(native_window);
+ #endif
+@@ -258,6 +259,13 @@ void ScreenshotFlow::OnMouseEvent(ui::MouseEvent* event) {
+   const gfx::Rect widget_bounds = widget->GetWindowBoundsInScreen();
+   location.set_x(location.x() + (widget_bounds.x() - web_contents_bounds.x()));
+   location.set_y(location.y() + (widget_bounds.y() - web_contents_bounds.y()));
++#else
++  // Pre-target observers also receive events dispatched to a renderer child.
++  // Store one coordinate system for the mask, gesture and returned region.
++  if (auto* target = static_cast<aura::Window*>(event->target())) {
++    aura::Window::ConvertPointToTarget(target, web_contents_->GetNativeView(),
++                                      &location);
++  }
+ #endif
+   switch (event->type()) {
+     case ui::EventType::kMouseMoved:
+@@ -371,7 +379,7 @@ void ScreenshotFlow::ResetUIOverlayBounds() {
+   }
+ #else
+   const gfx::NativeWindow& native_window = web_contents_->GetNativeView();
+-  const gfx::Rect bounds = native_window->bounds();
++  const gfx::Rect bounds(native_window->bounds().size());
+ #endif
+   screen_capture_layer_->SetBounds(bounds);
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 5808b2348ae8befdccacaf50125d967d8a205915..ca6d22b2ee47c288717ce1ff97640fbdcb40ecc7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -75,6 +75,7 @@ source_set("impl") {
+     "//components/optimization_guide/content/browser",
+     "//components/optimization_guide/proto:optimization_guide_proto",
+     "//components/sessions",
++    "//components/viz/common",
+     "//components/prefs",
+     "//components/os_crypt/async/browser",
+     "//components/os_crypt/async/common",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+index e4baf5ed07122e8ab7f7429da946cd0bc72144a0..f5ee2f911e8979b08839516b6af99fe04f8e7fff 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -264,16 +264,40 @@ class AssistantCaptureTest : public BrowserWithTestWindowTest {
+       value = value * 1664525u + 1013904223u;
+       *bitmap.getAddr32(x, y) = SkColorSetRGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
+     }
+-    image_editor::ScreenshotCaptureResult result{
+-        .image = gfx::Image::CreateFrom1xBitmap(bitmap), .screen_bounds = gfx::Rect(width, height),
+-        .result_code = image_editor::ScreenshotCaptureResultCode::SUCCESS};
+-    capture_->OnCaptured(result);
++    // Encoding seam only; actual surface crop/overlay remains window acceptance.
++    capture_->EncodeBitmap(bitmap);
+   }
++  void SurfaceFailure() { capture_->OnSurfaceCopied(SkBitmap(), 3); }
+   base::test::ScopedCommandLine command_;
+   base::DictValue source_;
+   std::unique_ptr<AssistantCapture> capture_;
+ };
+ 
++TEST(AssistantCaptureGeometryTest, NonzeroWrapperOriginConvertsToRendererLocalDip) {
++  const gfx::Rect selection(20, 30, 300, 200);
++  EXPECT_EQ(AssistantCaptureRectForView(selection, gfx::Rect(40, 110, 800, 600),
++      gfx::Rect(50, 130, 780, 560)), gfx::Rect(10, 10, 300, 200));
++  // Moving the entire browser cannot add its screen origin to the crop.
++  EXPECT_EQ(AssistantCaptureRectForView(selection, gfx::Rect(500, 900, 800, 600),
++      gfx::Rect(510, 920, 780, 560)), gfx::Rect(10, 10, 300, 200));
++  EXPECT_EQ(AssistantCaptureRectForView(selection, gfx::Rect(40, 110, 800, 600),
++      gfx::Rect(40, 110, 800, 600)), selection);
++}
++TEST(AssistantCaptureGeometryTest, EmptyAndOutOfViewRegionsNeverBecomeFullPageCopies) {
++  const gfx::Rect wrapper(40, 110, 800, 600), surface(50, 130, 780, 560);
++  EXPECT_FALSE(AssistantCaptureRectForView(gfx::Rect(), wrapper, surface));
++  EXPECT_FALSE(AssistantCaptureRectForView(gfx::Rect(-1, 30, 20, 20), wrapper, surface));
++  EXPECT_FALSE(AssistantCaptureRectForView(gfx::Rect(0, 0, 20, 20), wrapper, surface));
++  EXPECT_FALSE(AssistantCaptureRectForView(gfx::Rect(780, 580, 20, 20), wrapper, surface));
++}
++TEST_F(AssistantCaptureTest, SurfaceFailureIsUnavailableRatherThanInventedNavigation) {
++  SurfaceFailure();
++  auto status = capture_->Status();
++  EXPECT_EQ(*status.FindString("state"), "canceled");
++  EXPECT_EQ(*status.FindString("reason"), "unavailable");
++  EXPECT_FALSE(status.contains("manifest"));
++}
++
+ TEST_F(AssistantCaptureTest, NativeManifestAndChunksBelongToTheFrozenSource) {
+   Pixels(); task_environment()->RunUntilIdle();
+   auto status = capture_->Status(); ASSERT_EQ(*status.FindString("state"), "ready");
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+index 9ccc99f21e1e48a424ec07bdbfe4f4631ace62c5..3fa2a53354130654225627658e241d1273875d30 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+@@ -12,6 +12,7 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "base/task/bind_post_task.h"
+ #include "base/task/thread_pool.h"
+ #include "base/time/time.h"
+ #include "base/uuid.h"
+@@ -20,6 +21,8 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "components/viz/common/frame_sinks/copy_output_result.h"
++#include "content/public/browser/render_widget_host_view.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -32,6 +35,19 @@
+ #include "url/url_constants.h"
+ 
+ namespace aegis::assistant {
++std::optional<gfx::Rect> AssistantCaptureRectForView(
++    const gfx::Rect& selection, const gfx::Rect& wrapper_bounds,
++    const gfx::Rect& surface_bounds) {
++  if (selection.IsEmpty() || !gfx::Rect(wrapper_bounds.size()).Contains(selection))
++    return std::nullopt;
++  gfx::Rect converted = selection;
++  converted.Offset(wrapper_bounds.x() - surface_bounds.x(),
++                   wrapper_bounds.y() - surface_bounds.y());
++  if (converted.IsEmpty() || !gfx::Rect(surface_bounds.size()).Contains(converted))
++    return std::nullopt;
++  return converted;
++}
++
+ bool IsAssistantCaptureURL(const GURL& url, bool opaque_origin) {
+   const bool ntp = url.SchemeIs("chrome") && url.path() == "/" &&
+       (url.host() == "newtab" || url.host() == "new-tab-page");
+@@ -101,8 +117,28 @@ void AssistantCapture::Start() {
+   if (!weak) return;
+   CheckCurrent();
+   if (canceled()) return;
++  auto* view = tab_->GetContents()->GetRenderWidgetHostView();
++  if (!view || view->GetViewBounds().IsEmpty()) { Cancel("unavailable"); return; }
++  wrapper_bounds_ = tab_->GetContents()->GetViewBounds();
++  surface_bounds_ = view->GetViewBounds();
++  surface_scale_ = view->GetDeviceScaleFactor();
++  surface_view_identity_ = reinterpret_cast<uintptr_t>(view);
++  Diagnostic(CaptureStage::kBegin, wrapper_bounds_.width(), wrapper_bounds_.height());
+   flow_ = std::make_unique<image_editor::ScreenshotFlow>(tab_->GetContents());
+-  flow_->Start(base::BindOnce(&AssistantCapture::OnCaptured, weak_factory_.GetWeakPtr()));
++  flow_->StartForRegionSelection(base::BindOnce(
++      &AssistantCapture::OnRegionSelected, weak_factory_.GetWeakPtr()));
++}
++bool AssistantCapture::GeometryCurrent() const {
++  auto* contents = tab_ ? tab_->GetContents() : nullptr;
++  auto* view = contents ? contents->GetRenderWidgetHostView() : nullptr;
++  return view && reinterpret_cast<uintptr_t>(view) == surface_view_identity_ &&
++      contents->GetViewBounds() == wrapper_bounds_ &&
++      view->GetViewBounds() == surface_bounds_ &&
++      view->GetDeviceScaleFactor() == surface_scale_;
++}
++void AssistantCapture::Diagnostic(CaptureStage stage, int width, int height, int code) {
++  if (window_ && !window_->IsDeleteScheduled())
++    AssistantRuntime::Get(window_->GetProfile())->RecordCapture(stage, width, height, code);
+ }
+ void AssistantCapture::DropFlow() {
+   if (!flow_) return;
+@@ -113,30 +149,73 @@ void AssistantCapture::DropFlow() {
+ }
+ void AssistantCapture::Cancel(const std::string& reason) {
+   if (canceled()) return;
++  const int code = reason == "canceled" ? 1 : reason == "stale-document" ? 2 :
++      reason == "timeout" ? 3 : reason == "capture-too-large" ? 4 :
++      reason == "viewport-changed" ? 6 : 5;
++  Diagnostic(CaptureStage::kCanceled, 0, 0, code);
+   state_ = "canceled"; reason_ = reason;
+   weak_factory_.InvalidateWeakPtrs(); expiry_.Stop();
+   std::vector<uint8_t>().swap(bytes_); manifest_.clear();
+   DropFlow();
+ }
+-void AssistantCapture::OnCaptured(const image_editor::ScreenshotCaptureResult& result) {
++void AssistantCapture::OnRegionSelected(const image_editor::RegionSelectionResult& result) {
+   if (state_ != "pending") return;
+   CheckCurrent();
+   if (canceled()) return;
+-  if (result.result_code != image_editor::ScreenshotCaptureResultCode::SUCCESS || result.image.IsEmpty()) {
++  if (result.result_code != image_editor::ScreenshotCaptureResultCode::SUCCESS) {
+     Cancel(result.result_code == image_editor::ScreenshotCaptureResultCode::USER_ESCAPE_EXIT ? "canceled" : "stale-document");
+     return;
+   }
+-  SkBitmap bitmap = result.image.AsBitmap();
++  if (!GeometryCurrent()) { Cancel("viewport-changed"); return; }
++  const auto region = AssistantCaptureRectForView(result.selected_rect, wrapper_bounds_, surface_bounds_);
++  if (!region) { Diagnostic(CaptureStage::kSurfaceError, 0, 0, -2); Cancel("unavailable"); return; }
++  // RWHV accepts local DIP and scales internally. Empty would request the full
++  // page, so only the validated nonempty region can reach this call.
++  expected_pixel_size_ = gfx::ScaleToRoundedRect(*region, surface_scale_).size();
++  if (expected_pixel_size_.IsEmpty() || expected_pixel_size_.width() > kMaxDimension ||
++      expected_pixel_size_.height() > kMaxDimension ||
++      static_cast<uint64_t>(expected_pixel_size_.width()) * expected_pixel_size_.height() > kMaxPixels) {
++    Cancel("capture-too-large"); return;
++  }
++  Diagnostic(CaptureStage::kSelected, region->width(), region->height());
++  captured_at_ = base::TimeFormatAsIso8601(base::Time::Now());
++  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(flow_));
++  auto* view = tab_->GetContents()->GetRenderWidgetHostView();
++  view->CopyFromSurface(*region, gfx::Size(), base::Seconds(5),
++      base::BindPostTaskToCurrentDefault(base::BindOnce(
++          [](base::WeakPtr<AssistantCapture> capture, const content::CopyFromSurfaceResult& copy) {
++            if (!capture) return;
++            capture->OnSurfaceCopied(copy.has_value() ? copy->bitmap : SkBitmap(),
++                copy.has_value() ? std::nullopt : std::make_optional(static_cast<int>(copy.error())));
++          }, weak_factory_.GetWeakPtr())));
++}
++void AssistantCapture::OnSurfaceCopied(const SkBitmap& bitmap, std::optional<int> error) {
++  if (state_ != "pending") return;
++  CheckCurrent();
++  if (canceled()) return;
++  if (error || bitmap.drawsNothing()) {
++    Diagnostic(CaptureStage::kSurfaceError, 0, 0, error.value_or(-1));
++    Cancel("unavailable"); return;
++  }
++  if (!GeometryCurrent()) { Cancel("viewport-changed"); return; }
++  if (bitmap.width() != expected_pixel_size_.width() || bitmap.height() != expected_pixel_size_.height()) {
++    Diagnostic(CaptureStage::kSurfaceError, bitmap.width(), bitmap.height(), -3);
++    Cancel("unavailable"); return;
++  }
++  EncodeBitmap(bitmap);
++}
++void AssistantCapture::EncodeBitmap(SkBitmap bitmap) {
++  if (state_ != "pending") return;
++  CheckCurrent();
++  if (canceled()) return;
+   if (bitmap.drawsNothing() || bitmap.width() <= 0 || bitmap.height() <= 0 ||
+       bitmap.width() > kMaxDimension || bitmap.height() > kMaxDimension ||
+       static_cast<uint64_t>(bitmap.width()) * bitmap.height() > kMaxPixels) {
+     Cancel("capture-too-large"); return;
+   }
+   if (g_encoders.load(std::memory_order_relaxed) >= 4) { Cancel("unavailable"); return; }
+-  captured_at_ = base::TimeFormatAsIso8601(base::Time::Now());
++  if (captured_at_.empty()) captured_at_ = base::TimeFormatAsIso8601(base::Time::Now());
+   bitmap.setImmutable();
+-  // The flow already removed its overlay. Do not destroy it within its callback.
+-  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(flow_));
+   base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE,
+       {base::TaskPriority::USER_VISIBLE},
+       base::BindOnce([](SkBitmap bitmap, [[maybe_unused]] std::unique_ptr<EncodingSlot> slot) {
+@@ -152,7 +231,8 @@ void AssistantCapture::OnCaptured(const image_editor::ScreenshotCaptureResult& r
+ void AssistantCapture::OnEncoded(Encoded image) {
+   CheckCurrent();
+   if (canceled()) return;
+-  if (image.bytes.empty()) { Cancel(image.error.empty() ? "unavailable" : image.error); return; }
++  if (surface_view_identity_ && !GeometryCurrent()) { Cancel("viewport-changed"); return; }
++  if (image.bytes.empty()) { Diagnostic(CaptureStage::kEncodeError); Cancel(image.error.empty() ? "unavailable" : image.error); return; }
+   const auto hash = crypto::hash::Sha256(image.bytes);
+   manifest_ = base::DictValue().Set("captureId", id_).Set("sessionId", session_id_)
+       .Set("document", source_document_.Clone()).Set("capturedAt", captured_at_)
+@@ -161,6 +241,7 @@ void AssistantCapture::OnEncoded(Encoded image) {
+       .Set("byteLength", static_cast<int>(image.bytes.size()))
+       .Set("sha256", base::ToLowerASCII(base::HexEncode(hash)));
+   bytes_ = std::move(image.bytes); state_ = "ready";
++  Diagnostic(CaptureStage::kReady, image.width, image.height);
+ }
+ base::DictValue AssistantCapture::Status() {
+   CheckCurrent();
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
+index 3b884f5d6d7855e492bddfbeba776f18670c5dcd..93949b19b78c1a382a3b46fdb60daa1484fc507c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
+@@ -5,6 +5,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -12,16 +13,24 @@
+ #include "base/timer/timer.h"
+ #include "base/values.h"
+ #include "content/public/browser/weak_document_ptr.h"
++#include "ui/gfx/geometry/rect.h"
+ 
+ class BrowserWindowInterface;
+ class GURL;
++class SkBitmap;
+ namespace tabs { class TabInterface; }
+ namespace image_editor {
+ class ScreenshotFlow;
+-struct ScreenshotCaptureResult;
++struct RegionSelectionResult;
+ }
+ 
+ namespace aegis::assistant {
++enum class CaptureStage;
++// Both bounds use screen DIP; selection is wrapper-local DIP. Empty never means
++// "copy everything" at the product boundary.
++std::optional<gfx::Rect> AssistantCaptureRectForView(
++    const gfx::Rect& selection, const gfx::Rect& wrapper_bounds,
++    const gfx::Rect& surface_bounds);
+ // Visible-pixel URL policy only. Does not grant DOM access or choose a source.
+ bool IsAssistantCaptureURL(const GURL& url, bool opaque_origin);
+ // One explicitly requested, short-lived image. This is neither a conversation
+@@ -57,7 +66,12 @@ class AssistantCapture {
+   bool Current() const;
+   void Start();
+   void DropFlow();
+-  void OnCaptured(const image_editor::ScreenshotCaptureResult& result);
++  bool GeometryCurrent() const;
++  void OnRegionSelected(const image_editor::RegionSelectionResult& result);
++  void OnSurfaceCopied(const SkBitmap& bitmap, std::optional<int> error);
++  void EncodeBitmap(SkBitmap bitmap);
++  void Diagnostic(CaptureStage stage, int width = 0, int height = 0,
++                  int code = 0);
+   void OnEncoded(Encoded image);
+   const std::string id_;
+   const base::WeakPtr<BrowserWindowInterface> window_;
+@@ -67,6 +81,10 @@ class AssistantCapture {
+   const base::DictValue source_document_;
+   std::string state_ = "pending", reason_, captured_at_;
+   base::DictValue manifest_;
++  gfx::Rect wrapper_bounds_, surface_bounds_;
++  gfx::Size expected_pixel_size_;
++  uintptr_t surface_view_identity_ = 0;
++  float surface_scale_ = 1;
+   std::vector<uint8_t> bytes_;
+   std::unique_ptr<image_editor::ScreenshotFlow> flow_;
+   base::OneShotTimer expiry_;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index e0ad327c10fc65c9003d215ab39d355bfca71113..1391aa86d855d3f89f7f7344d90529cc985e815b 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -258,6 +258,29 @@ void AssistantRuntime::RecordStartup(StartupStage stage,
+       record));
+ }
+ 
++void AssistantRuntime::RecordCapture(CaptureStage stage, int width, int height,
++                                     int code) {
++  if (diagnostic_count_ >= kMaxDiagnosticEvents) return;
++  ++diagnostic_count_;
++  const char* name = "capture_unknown";
++  switch (stage) {
++    case CaptureStage::kBegin: name = "capture_begin"; break;
++    case CaptureStage::kSelected: name = "capture_selected"; break;
++    case CaptureStage::kSurfaceError: name = "capture_surface_error"; break;
++    case CaptureStage::kEncodeError: name = "capture_encode_error"; break;
++    case CaptureStage::kReady: name = "capture_ready"; break;
++    case CaptureStage::kCanceled: name = "capture_canceled"; break;
++  }
++  const std::string record =
++      base::NumberToString(base::Time::Now().InMillisecondsSinceUnixEpoch()) +
++      " stage=" + name + " width=" + base::NumberToString(std::clamp(width, 0, 100000)) +
++      " height=" + base::NumberToString(std::clamp(height, 0, 100000)) +
++      " code=" + base::NumberToString(std::clamp(code, -1000, 1000)) + "\n";
++  diagnostic_runner_->PostTask(FROM_HERE, base::BindOnce(
++      &WriteStartupRecord,
++      data_root_.AppendASCII("runtime").AppendASCII("startup-native.log"), record));
++}
++
+ void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
+   if (!native_channel_valid_) {
+     std::move(callback).Run({}, "助手原生通道参数无效。"); return;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+index c08304f9d48a5dc056a9391d4996c7e1abe10308..b2325670a21d7e11ee2738fe13fc1db65b199cc4 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -76,6 +76,7 @@ enum class StartupStage {
+ };
+ 
+ enum class StartupScript { kUnknown, kWrapper, kMojo, kClientApp, kBoot, kSharedMojo };
++enum class CaptureStage { kBegin, kSelected, kSurfaceError, kEncodeError, kReady, kCanceled };
+ 
+ // The normal Profile owns the process, independently of any sidebar document.
+ class AssistantRuntime : public base::SupportsUserData::Data {
+@@ -113,6 +114,8 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+                      int32_t line = 0,
+                      int32_t net_error = 0,
+                      int32_t http_status = 0);
++  // Fixed categories and bounded numbers only: no URL, text, pixels or tokens.
++  void RecordCapture(CaptureStage stage, int width, int height, int code);
+ 
+  private:
+   struct Child;

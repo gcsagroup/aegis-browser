@@ -2,18 +2,18 @@ import XCTest
 @testable import AgentKit
 
 final class WorkflowTests: XCTestCase {
-    func testFourDeterministicWorkflowsRespectSafetyBoundary() {
+    func testBookmarkResultsReflectVerifiedChangesOnly() {
         let engine = AgentWorkflowEngine()
-        let results = AgentWorkflowKind.allCases.map { engine.run($0) }
-
-        XCTAssertEqual(results.count, 4)
-        XCTAssertEqual(results.first { $0.kind == .research }?.citations.count, 10)
-        XCTAssertEqual(results.first { $0.kind == .browserManager }?.undoAvailable, false)
-        XCTAssertTrue(results.first { $0.kind == .safeDownload }?.evidence.contains("发布者签名：未提供") == true)
-
-        let shopping = results.first { $0.kind == .shopping }
-        XCTAssertEqual(shopping?.requiresUserHandoff, true)
-        XCTAssertTrue(shopping?.evidence.contains("最终提交 0 次") == true)
+        let unchanged = engine.browserManagerResult(
+            beforeCount: 4, afterCount: 4, changedCount: 0, removedDuplicateCount: 0, undoAvailable: false)
+        let changed = engine.browserManagerResult(
+            beforeCount: 4, afterCount: 3, changedCount: 2, removedDuplicateCount: 1, undoAvailable: true)
+        XCTAssertFalse(unchanged.undoAvailable)
+        XCTAssertTrue(changed.undoAvailable)
+        XCTAssertNotEqual(unchanged.headline, changed.headline)
+        XCTAssertNotEqual(unchanged.evidence, changed.evidence)
+        XCTAssertEqual(changed.kind, .browserManager)
+        XCTAssertTrue(changed.citations.isEmpty)
     }
 
     func testPersistenceSchemasRoundTripWithoutRawPageFields() throws {

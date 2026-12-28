@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import("//components/resources/gcsa_aegis/desktop_icon.gni")
 import("//ui/webui/resources/tools/build_webui.gni")
 
 build_webui("build") {
@@ -10,8 +11,13 @@ build_webui("build") {
   static_files = [
     "about_version.css",
     "about_version.html",
-    "product_logo.svg",
   ]
+  if (aegis_use_desktop_icon) {
+    extra_grdp_deps = [ "$aegis_icon_target:version_ui_logo" ]
+    extra_grdp_files = [ "$aegis_icon_gen_dir/version_ui_logo.grdp" ]
+  } else {
+    static_files += [ "product_logo.svg" ]
+  }
 
   if (is_android || is_ios) {
     static_files += [ "about_version_mobile.css" ]

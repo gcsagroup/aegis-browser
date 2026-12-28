@@ -10,9 +10,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
@@ -21,6 +23,11 @@
 #include "base/scoped_observation.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "base/values.h"
+#include "build/build_config.h"
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/access/access_account_refresh.h"
+#endif
 #include "chrome/browser/aegis/privacy_event_store.h"
 #include "chrome/browser/aegis/summary_policy.h"
 #include "chrome/browser/aegis/agent/agent_model_router.h"
@@ -125,10 +132,40 @@ class AegisService : public KeyedService,
   Profile* profile() const { return profile_; }
   const std::string& torrent_owner_id() const { return torrent_owner_id_; }
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  void QueryCurrentAccessAccount(base::OnceCallback<void(base::DictValue)> callback);
+  // Revalidates the account capability and ages the observation at every read.
+  base::DictValue CurrentAccessAccountSnapshot();
+  base::ScopedClosureRunner ObserveAccessAccountUsage();
+#endif
+
   bool IsEnabled() const;
   bool IsTrackerBlockingEnabled() const;
   bool IsPhishInterstitialEnabled() const;
   bool IsFingerprintGuardEnabled() const;
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+  bool IsFingerprintGuardDisabledForHost(const GURL& url) const;
+  bool SetFingerprintGuardDisabledForHost(const GURL& url, bool disabled);
+  enum class FingerprintSampleMode { kFollow, kFixed, kLaunch };
+  FingerprintSampleMode GetFingerprintSampleMode(const GURL& url) const;
+  bool SetFingerprintSampleMode(const GURL& url, FingerprintSampleMode mode);
+  // 本机核对样本是否更换。不是设备标识，也不能还原防护密钥。
+  std::string FingerprintSampleMark(const GURL& url) const;
+  static uint64_t FingerprintLaunchNonce();
+  std::string SiteTimeZone(const GURL& url) const;
+  bool SetSiteTimeZone(const GURL& url, std::optional<std::string> time_zone);
+  struct GeolocationPin {
+    double latitude = 0;
+    double longitude = 0;
+  };
+  std::optional<GeolocationPin> SiteGeolocationPin(const GURL& url) const;
+  bool SetSiteGeolocationPin(const GURL& url, std::optional<GeolocationPin> pin);
+  std::string SiteUserAgent(const GURL& url) const;
+  bool SetSiteUserAgent(const GURL& url, std::optional<std::string> user_agent);
+  // 简单隐私选择。空字符串表示还没选过，由盾牌按现有时区、语言和定位推断。
+  std::string SitePrivacyPreset(const GURL& url) const;
+  bool SetSitePrivacyPreset(const GURL& url, std::string_view preset);
+#endif
   bool IsMinerGuardEnabled() const;
   bool IsFilterListAutoUpdateEnabled() const;
   bool IsLinkSanitizeEnabled() const;
@@ -162,10 +199,32 @@ class AegisService : public KeyedService,
   void RemoveObserver(AegisServiceObserver* observer);
 
   PagePrivacySummary GetPageSummary(content::WebContents* web_contents) const;
+  struct SiteLanguage {
+    std::string_view tag;
+    std::u16string_view name;
+  };
+  // 站点面板与顶层文档请求共用这组有效语言。
+  static constexpr SiteLanguage kSiteLanguages[] = {
+      {"zh-CN", u"简体中文 · zh-CN"}, {"zh-TW", u"繁體中文 · zh-TW"},
+      {"en-US", u"English · en-US"}, {"en-GB", u"English · en-GB"},
+      {"en-AU", u"English · en-AU"}, {"en-SG", u"English · en-SG"},
+      {"en-ZA", u"English · en-ZA"}, {"en-EG", u"English · en-EG"},
+      {"ja-JP", u"日本語 · ja-JP"},  {"ko-KR", u"한국어 · ko-KR"},
+      {"de-DE", u"Deutsch · de-DE"}, {"fr-FR", u"Français · fr-FR"},
+      {"es-MX", u"Español · es-MX"},
+      // 兼容未指定地区的手动选择和已保存的自定义预设。
+      {"en", u"English · en"}, {"ja", u"日本語 · ja"}, {"ko", u"한국어 · ko"},
+      {"de", u"Deutsch · de"}, {"fr", u"Français · fr"}, {"es", u"Español · es"}};
+  std::string SiteContentLanguage(const GURL& url) const;
+  bool SetSiteContentLanguage(const GURL& url, const std::string& language);
+  // 子域可继承主域规则，显式空值表示跟随浏览器。Mac 盾牌的手选仅作用于当前主机。
+  static bool CanInheritSiteContentLanguage(const GURL& url);
+  std::optional<std::string> HostContentLanguage(const GURL& url) const;
+  bool SetHostContentLanguage(const GURL& url,
+                              std::optional<std::string> language);
   bool IsSitePaused(const std::string& host) const;
-  void SetSitePaused(const std::string& host,
-                     bool paused,
-                     base::TimeDelta duration = base::Minutes(10));
+  // 保存当前资料的站点级防护选择，直到手动开启；钓鱼告警继续遵循独立设置。
+  void SetSiteProtectionEnabled(const std::string& host, bool enabled);
   bool ShouldShowAwarenessIntro() const;
   void MarkAwarenessIntroShown();
 
@@ -287,7 +346,9 @@ class AegisService : public KeyedService,
   void RecordDeletedCookie(const std::string& name,
                            const std::string& domain,
                            const std::string& category);
-  void RecordBounceClear(const std::string& site);
+  void RecordBounceClear(const std::string& site,
+                         const std::string& initial_site,
+                         const std::string& final_site);
   void RecordBlockedRequest(const GURL& url,
                             const std::string& reason,
                             const std::string& cname_alias,
@@ -308,10 +369,38 @@ class AegisService : public KeyedService,
       base::WeakPtr<Profile> retiring_incognito,
       int retries_remaining);
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  friend class AccessAccountRefreshTestPeer;
+  base::DictValue ResolveAccessAccountSnapshot(bool reschedule);
+  void SetAccessAccountUsageVisible(base::UnguessableToken owner, bool visible);
+  void InitializeAccessAccountRefresh();
+  void StopAccessAccountRefresh();
+  void AccessAccountApplicationStateChanged();
+  void UpdateAccessAccountActivity(bool foreground, bool active_profile);
+  void RequestAccessAccountSnapshot();
+  void ScheduleAccessAccountRefresh();
+  void StartAccessAccountRefresh(bool manual);
+  void OnAccessAccountReady(base::RepeatingCallback<base::DictValue()> resolve);
+  access::AccessAccountRefresh access_account_refresh_;
+  base::OneShotTimer access_account_timer_;
+  base::ScopedClosureRunner access_account_activation_observer_;
+#if BUILDFLAG(IS_WIN)
+  base::RepeatingTimer access_account_activity_timer_;
+  std::optional<std::pair<bool, bool>> access_account_activity_;
+#endif
+  base::RepeatingCallback<base::DictValue()> access_account_reply_;
+  std::string access_account_reply_state_;
+  bool access_account_query_unavailable_ = false;
+  std::vector<base::OnceCallback<void(base::DictValue)>> access_account_waiters_;
+#endif
   bool initialized_ = false;
   const std::string torrent_owner_id_;
   raw_ptr<PrefService> prefs_ = nullptr;
   raw_ptr<Profile> profile_ = nullptr;
+  std::optional<std::string> ReadContentLanguageRule(const std::string& key) const;
+  bool WriteContentLanguageRule(const std::string& key,
+                                const std::optional<std::string>& language);
+  base::DictValue private_site_languages_;
   PrivacyEventStore privacy_events_;
   std::unique_ptr<FilterListUpdater> filter_list_updater_;
   std::unique_ptr<ThreatFeedUpdater> threat_feed_updater_;

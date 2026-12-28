@@ -3,6 +3,97 @@
 (function () {
   "use strict";
   const messages = {
+  "手势配置已在另一处修改，请重新读取后再保存。": ["Gesture settings changed elsewhere. Reload before saving.", "手勢設定已在別處變更，請重新讀取後再儲存。"],
+  "配置无效，请检查手势和网站名单。": ["Invalid settings. Check the gestures and site list.", "設定無效，請檢查手勢與網站清單。"],
+  "当前响应不是 Markdown 或纯文本": ["The current page is not Markdown or plain text.", "目前頁面不是 Markdown 或純文字"],
+  "我的网页增强": ["My site enhancement", "我的網頁增強"],
+  "脚本存储读取失败。": ["Could not read script storage.", "無法讀取腳本儲存空間。"],
+  "脚本存储不可读，原文件已保留。": ["Script storage could not be read. The original file was kept.", "無法讀取腳本儲存空間，已保留原始檔案。"],
+  "配置正在读取或保存，请稍后重试。": ["Settings are being read or saved. Try again shortly.", "正在讀取或儲存設定，請稍後重試。"],
+  "配置无效或已超过容量限制。": ["Invalid settings or storage limit exceeded.", "設定無效或已超出容量限制。"],
+  "配置已被另一处修改，请重新打开浏览器后再保存。": ["Settings changed elsewhere. Restart the browser before saving.", "其他地方已修改設定，請重新開啟瀏覽器後再儲存。"],
+  "无法保存配置，原设置保持不变。": ["Could not save changes. Previous settings were kept.", "無法儲存，原設定維持不變。"],
+  "配置已在另一处修改，请重新读取后再保存；当前输入仍保留。": ["Settings changed elsewhere. Reload them before saving. Your draft was kept.", "設定已在其他地方變更。請重新讀取後再儲存，目前輸入仍會保留。"],
+  "缺少网站预览设置。": ["Site preview settings are missing.", "缺少網站預覽設定。"],
+  "阅读外观设置无效。": ["Invalid reading appearance settings.", "閱讀外觀設定無效。"],
+  "网站规则无效。": ["Invalid site rule.", "網站規則無效。"],
+  "脚本版本已经变化，请刷新管理器。": ["The script version changed. Refresh the manager.", "腳本版本已變更，請重新整理管理員。"],
+  "脚本不存在。": ["This script no longer exists.", "此腳本不存在。"],
+  "请先授权启用脚本，并选择普通网站。": ["Approve and enable the script, then select a regular website.", "請先授權並啟用腳本，再選擇一般網站。"],
+  "启停参数无效。": ["Invalid enable or disable request.", "啟用或停用的參數無效。"],
+  "没有可回退版本。": ["No previous version is available.", "沒有可還原的舊版。"],
+  "脚本元数据、网址或权限不受支持。": ["Unsupported script metadata, URL or permissions.", "不支援此腳本的中繼資料、網址或權限。"],
+  "未知操作。": ["Unknown action.", "未知操作。"],
+  "脚本授权已经变化。": ["Script permissions changed.", "腳本授權已變更。"],
+  "存储键无效。": ["Invalid storage key.", "儲存鍵無效。"],
+  "存储值超过 4 KiB。": ["The stored value exceeds 4 KiB.", "儲存值超過 4 KiB。"],
+  "页面注入尚未连接，请重新载入。": ["The page is not connected. Reload the page.", "頁面注入尚未連線，請重新載入。"],
+  "脚本授权已变化。": ["Script permissions changed.", "腳本授權已變更。"],
+  "无法建立网页增强会话。": ["Could not start a site enhancement session.", "無法建立網頁增強工作階段。"],
+  "网页增强资源缺失。": ["Site enhancement resources are missing.", "缺少網頁增強資源。"],
+  "页面或脚本授权已变化。": ["The page or script permissions changed.", "頁面或腳本授權已變更。"],
+  "未授权的存储操作。": ["Storage access is not authorized.", "未授權的儲存操作。"],
+  "缺少存储值。": ["Missing storage value.", "缺少儲存值。"],
+  "试运行存储超限。": ["The trial storage limit was exceeded.", "試執行儲存空間超出上限。"],
+  "脚本菜单无效。": ["Invalid script menu.", "腳本選單無效。"],
+  "未知脚本操作。": ["Unknown script action.", "未知腳本操作。"],
+  "当前页面不在脚本范围内，或尚未完成加载。": ["The page does not match the script or is still loading.", "目前頁面不在腳本範圍內，或尚未載入完成。"],
+  "页面已变化或无法创建试运行环境。": ["The page changed or the trial environment could not be created.", "頁面已變更或無法建立試執行環境。"],
+  "菜单已过期。": ["This menu expired.", "選單已過期。"],
+  "页面已经变化。": ["The page changed.", "頁面已變更。"],
+  "菜单授权已经变化。": ["Menu permissions changed.", "選單授權已變更。"],
+  "页面尚未准备好。": ["The page is not ready.", "頁面尚未就緒。"],
+  "文档超过 16 MiB、不是 UTF-8，或已无法读取。": ["The document exceeds 16 MiB, is not UTF-8, or cannot be read.", "文件超過 16 MiB、不是 UTF-8 或已無法讀取。"],
+  "网页增强连接已结束，请重新载入。": ["The site enhancement connection ended. Reload the page.", "網頁增強連線已結束，請重新載入。"],
+  "输入超过容量限制。": ["The input exceeds the size limit.", "輸入超出容量限制。"],
+  "下载文件已不可用。": ["The downloaded file is no longer available.", "下載檔案已無法使用。"],
+  "请从 Markdown 阅读器保存。": ["Save from the Markdown reader.", "請從 Markdown 閱讀器儲存。"],
+  "模型配置已变化或尚未确认发送。": ["Model settings changed or sending has not been confirmed.", "模型設定已變更或尚未確認傳送。"],
+  "目标网页已经变化。": ["The target page changed.", "目標網頁已變更。"],
+  "模型不可用或正在处理其他请求。": ["The model is unavailable or busy.", "模型無法使用或正在處理其他請求。"],
+  "网页已经变化，请重新生成。": ["The page changed. Generate the draft again.", "網頁已變更，請重新產生。"],
+  "模型未返回可用结果：": ["The model returned no usable result: ", "模型未傳回可用結果："],
+  "目标网页已变化，请刷新列表。": ["The target page changed. Refresh the list.", "目標網頁已變更，請重新整理清單。"],
+  "此界面不能修改脚本。": ["Scripts cannot be edited from this page.", "無法從此頁面修改腳本。"],
+  "脚本超过 64 KiB 或格式无效。": ["The script exceeds 64 KiB or has an invalid format.", "腳本超過 64 KiB 或格式無效。"],
+  "请在脚本开头提供完整的 UserScript 元数据。": ["Add complete UserScript metadata at the beginning of the script.", "請在腳本開頭提供完整的 UserScript 中繼資料。"],
+  "第一版尚不支持 @": ["Unsupported metadata: @", "此版本尚不支援 @"],
+  "，请先移除该依赖或改写脚本。": [". Remove that dependency or rewrite the script.", "，請先移除此相依項目或改寫腳本。"],
+  " 只支持 HTTP/HTTPS 匹配规则。": [" only supports HTTP and HTTPS matches.", " 僅支援 HTTP 和 HTTPS 比對規則。"],
+  "不支持的权限：": ["Unsupported permission: ", "不支援的權限："],
+  "执行时机无效。": ["Invalid script execution timing.", "執行時機無效。"],
+  "元数据字段过长：": ["Metadata field too long: ", "中繼資料欄位過長："],
+  "脚本需要名称与 1–32 条 @match 规则。": ["A script needs a name and 1–32 @match rules.", "腳本需要名稱與 1–32 條 @match 規則。"],
+  "脚本操作已过期或权限已撤销。": ["The script action expired or its permission was revoked.", "腳本操作已過期或權限已撤銷。"],
+  "未声明权限：": ["Undeclared permission: ", "未宣告權限："],
+  "样式超过限制。": ["Style size limit exceeded.", "樣式超出上限。"],
+  "脚本菜单无效或已达到上限。": ["The script menu is invalid or has reached its limit.", "腳本選單無效或已達上限。"],
+  "鼠标手势 · Aegis": ["Mouse gestures · Aegis", "滑鼠手勢 · Aegis"],
+  "文件预览": ["File preview", "檔案預覽"],
+  "文件": ["File", "檔案"],
+  "用其他应用打开": ["Open in another app", "使用其他 App 開啟"],
+  "保存原文件": ["Save original", "儲存原始檔案"],
+  "查看原文件": ["View original", "檢視原始檔案"],
+  "无法读取模型配置。": ["Cannot read the model settings.", "無法讀取模型設定。"],
+  "打开外部链接？": ["Open external link?", "開啟外部連結？"],
+  "请通过“打开文件”选择关联文件。": ["Use Open file to select the linked file.", "請透過「開啟檔案」選擇關聯檔案。"],
+  "正在读取…": ["Reading…", "正在讀取…"],
+  "无法读取所选文件。": ["Cannot read this file.", "無法讀取所選檔案。"],
+  "请点击“打开文件”重新选择。": ["Tap Open file to choose again.", "請點選「開啟檔案」重新選擇。"],
+  "文件授权已失效，请重新打开文件。": ["Access expired. Reopen the file.", "檔案授權已失效，請重新開啟檔案。"],
+  "文件超过 20 MiB，请使用其他应用打开。": ["File exceeds 20 MiB. Open it in another app.", "檔案超過 20 MiB，請使用其他 App 開啟。"],
+  "文件超过 20 MiB，可保存原件或使用系统应用打开。": ["File exceeds 20 MiB. Save the original or use a system app.", "檔案超過 20 MiB，可儲存原件或使用系統 App 開啟。"],
+  "无法读取原文件。": ["Cannot read the original file.", "無法讀取原始檔案。"],
+  "无法读取文件，请重新打开。": ["Unable to read this file. Reopen it.", "無法讀取檔案，請重新開啟。"],
+  "系统无法打开此文件。": ["No app could open this file.", "系統無法開啟此檔案。"],
+  "请输入连接名称。": ["Enter a connection name.", "請輸入連線名稱。"],
+  "选择要加入目录的模型；已添加的模型会保留。获取列表不代表 Key 已验证。": ["Choose models to add. Existing models are kept. Fetching the list does not verify your API key.", "選擇要加入目錄的模型。已新增的模型會保留。取得清單不代表已驗證金鑰。"],
+  "验证模型": ["Validation model", "驗證模型"],
+  "验证并设为默认的模型": ["Model to validate and set as default", "驗證並設為預設的模型"],
+  "登录 Aegis Link": ["Sign in to Aegis Link", "登入 Aegis Link"],
+  "登录后可在设备间同步书签、浏览记录和设置。": ["Sign in to sync bookmarks, browsing history and settings across devices.", "登入後可在裝置間同步書籤、瀏覽記錄和設定。"],
+  "当前使用直连。登录后可查看订阅节点并选择代理模式。": ["You’re connected directly. Sign in to view subscription nodes and choose a proxy mode.", "目前使用直接連線。登入後可查看訂閱節點並選擇代理模式。"],
+  "无法打开登录页，请重试。": ["Couldn’t open the sign-in page. Try again.", "無法開啟登入頁，請重試。"],
   "为以下网址启用脚本？\n": [
     "Enable the script on these URLs?\n",
     "為以下網址啟用腳本？\n"
@@ -227,13 +318,13 @@
     "PDF actions work only in the built-in PDF viewer. Other actions keep their usual behavior.",
     "PDF 專用動作僅在內置 PDF 閱讀器內生效。普通動作在 PDF 中含義不變。"
   ],
-  "← 返回脚本列表": [
-    "← Back to scripts",
-    "← 返回腳本列表"
+  "返回脚本列表": [
+    "Back to scripts",
+    "返回腳本列表"
   ],
-  "← 返回设置": [
-    "← Back to settings",
-    "← 返回設定"
+  "返回设置": [
+    "Back to settings",
+    "返回設定"
   ],
   "← 阅读库": [
     "← Reading library",
@@ -250,10 +341,6 @@
   "中文": [
     "Chinese",
     "中文"
-  ],
-  "临时暂停由当前网站盾牌控制，保留钓鱼防护。": [
-    "Pause protection from the current site's shield. Phishing protection stays active.",
-    "臨時暫停由當前網站盾牌控制，保留釣魚防護。"
   ],
   "也应用于子域名": [
     "Also apply to subdomains",
@@ -407,6 +494,7 @@
     "Handle some debugger interference while keeping normal breakpoints and navigation.",
     "處理部分網頁的調試干擾，保留普通斷點和導航。"
   ],
+  "复制": ["Copy", "複製"],
   "复制原文": [
     "Copy original text",
     "複製原文"
@@ -507,10 +595,6 @@
     "Print / export PDF",
     "打印 / 導出 PDF"
   ],
-  "打开 Markdown 文件": [
-    "Open Markdown file",
-    "打開 Markdown 檔案"
-  ],
   "打开 Markdown 文档": [
     "Open Markdown document",
     "打開 Markdown 文檔"
@@ -599,9 +683,9 @@
     "Show trail and action hints",
     "顯示軌跡與動作提示"
   ],
-  "暂停本站增强": [
-    "Pause enhancements on this site",
-    "暫停本站增強"
+  "关闭本站增强": [
+    "Turn off enhancements on this site",
+    "關閉本站增強"
   ],
   "更多文档操作": [
     "More document actions",
@@ -654,6 +738,10 @@
   "正在读取设置…": [
     "Loading settings…",
     "正在讀取設定…"
+  ],
+  "配置读取失败。请重试后再修改。": [
+    "Settings could not be loaded. Retry before editing.",
+    "設定讀取失敗。請重試後再修改。"
   ],
   "正文宽度": [
     "Text width",
@@ -742,6 +830,10 @@
   "网站增强与脚本": [
     "Site enhancements and scripts",
     "網站增強與腳本"
+  ],
+  "第三方 Cookie 与网站例外": [
+    "Third-party cookies and site exceptions",
+    "第三方 Cookie 與網站例外"
   ],
   "网站权限与数据": [
     "Site permissions and data",
@@ -987,9 +1079,9 @@
     "",
     " 版"
   ],
-  "Aegis 桌面 Chromium": [
-    "Aegis desktop Chromium",
-    "Aegis 桌面 Chromium"
+  "Aegis 桌面版": [
+    "Aegis for desktop",
+    "Aegis 桌面版"
   ],
   "仅支持普通 HTTP/HTTPS 网站。": [
     "Only regular HTTP/HTTPS sites are supported.",
@@ -1231,9 +1323,9 @@
     "The document changed. Select the image folder again.",
     "文檔已變化，請重新選擇圖片目錄。"
   ],
-  "文档超过 2 MiB，请使用原文件查看。": [
-    "Document exceeds 2 MiB. View the original file instead.",
-    "文檔超過 2 MiB，請使用原文件查看。"
+  "文档超过 16 MiB，请查看原文件。": [
+    "The document exceeds 16 MiB. View the original file.",
+    "文件超過 16 MiB，請查看原始檔案。"
   ],
   "未配置模型服务": [
     "No model service configured",
@@ -1255,6 +1347,10 @@
     "Preview preference saved. It applies the next time you visit a Markdown source.",
     "網站預覽設置已保存，下次訪問 Markdown 原文時應用。"
   ],
+  "原文页已关闭或已跳转，请重新选择文档。": [
+    "The source page was closed or changed. Select the document again.",
+    "原文頁已關閉或已跳轉，請重新選擇文件。"
+  ],
   "请先打开在线 Markdown 原文页。": [
     "Open an online Markdown source page first.",
     "請先打開在線 Markdown 原文頁。"
@@ -1262,6 +1358,10 @@
   "请先打开文档。": [
     "Open a document first.",
     "請先打開文檔。"
+  ],
+  "松开以打开 Markdown 文件": [
+    "Drop to open a Markdown file",
+    "放開以開啟 Markdown 檔案"
   ],
   "请选择 .md 或 .markdown 文件。": [
     "Choose an .md or .markdown file.",
@@ -1275,9 +1375,9 @@
     "No readable text found on this page.",
     "頁面沒有可讀取的文本。"
   ],
-  "文档超过 2 MiB 或格式无效，请查看原始文件。": [
-    "The document exceeds 2 MiB or is invalid. View the original file.",
-    "文檔超過 2 MiB 或格式無效，請查看原始文件。"
+  "文档超过 16 MiB 或格式无效，请查看原始文件。": [
+    "The document exceeds 16 MiB or is invalid. View the original file.",
+    "文檔超過 16 MiB 或格式無效，請查看原始文件。"
   ],
   "第 {current} / {total} 处匹配": [
     "Match {current} of {total}",
@@ -1299,9 +1399,9 @@
     "No action runs. Draw a clear horizontal or vertical direction.",
     "不執行操作；請畫清楚的水平或垂直方向。"
   ],
-  "临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。": [
-    "Use the current site's shield to pause protection. Manage browser site permissions below.",
-    "暫時停止防護請使用目前網站盾牌；瀏覽器網站權限在下方管理。"
+  "使用地址栏旁的盾牌开启或停止本站防护。": [
+    "Use the shield next to the address bar to turn site protection on or off.",
+    "使用網址列旁的盾牌開啟或停止本站防護。"
   ],
   "为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。": [
     "Restore context menus, selection and copying on selected sites. Reload the site after saving.",
@@ -1471,21 +1571,21 @@
     "Enter directions manually",
     "手動輸入方向"
   ],
-  "打开 Markdown 文件 →": [
-    "Open a Markdown file →",
-    "開啟 Markdown 檔案 →"
+  "打开 Markdown 文件": [
+    "Open a Markdown file",
+    "開啟 Markdown 檔案"
   ],
-  "打开下载中心 →": [
-    "Open Downloads →",
-    "開啟下載中心 →"
+  "打开下载中心": [
+    "Open Downloads",
+    "開啟下載中心"
   ],
   "打开文档、管理阅读库、翻译和批注。": [
     "Open documents, manage your library, translate and annotate.",
     "開啟文件、管理閱讀庫、翻譯及批註。"
   ],
-  "打开阅读工作区 →": [
-    "Open reading workspace →",
-    "開啟閱讀工作區 →"
+  "打开阅读工作区": [
+    "Open reading workspace",
+    "開啟閱讀工作區"
   ],
   "执行动作": [
     "Action",
@@ -1555,9 +1655,9 @@
     "View page execution details",
     "查看網頁執行詳情"
   ],
-  "查看防护详情与诊断 →": [
-    "View protection details and diagnostics →",
-    "查看防護詳情與診斷 →"
+  "查看防护详情与诊断": [
+    "View protection details and diagnostics",
+    "查看防護詳情與診斷"
   ],
   "标签页": [
     "Tabs",
@@ -1647,17 +1747,17 @@
     "Manage installed scripts, create or import. Select a page when you test a script.",
     "管理已安裝腳本，或新增及匯入；試執行時再選擇網頁。"
   ],
-  "管理用户脚本 →": [
-    "Manage user scripts →",
-    "管理使用者腳本 →"
+  "管理脚本": [
+    "Manage scripts",
+    "管理腳本"
   ],
   "绘制并设置手势": [
     "Draw and configure a gesture",
     "繪製並設定手勢"
   ],
-  "编写、导入和管理脚本；试运行时再选择目标网页。": [
-    "Write, import and manage scripts; select a target page when testing.",
-    "編寫、匯入及管理腳本；試執行時再選擇目標網頁。"
+  "编写、导入和试运行用户脚本。": [
+    "Write, import and test user scripts.",
+    "編寫、匯入及試執行使用者腳本。"
   ],
   "编辑继承的父网站规则": [
     "Edit the inherited parent-site rule",
@@ -1759,13 +1859,13 @@
     "Enter a hostname",
     "輸入網域"
   ],
-  "还没有网站规则。点击“添加网站”开始。": [
-    "No site rules yet. Choose Add site to begin.",
-    "尚無網站規則。點選「新增網站」開始。"
+  "尚未添加网站规则": [
+    "No site rules yet",
+    "尚未新增網站規則"
   ],
-  "还没有脚本。可以手动编写、AI 编写或导入。": [
-    "No scripts yet. Write manually, use AI, or import a script.",
-    "尚無腳本。可以手動編寫、AI 編寫或匯入。"
+  "尚未安装用户脚本": [
+    "No user scripts installed",
+    "尚未安裝使用者腳本"
   ],
   "这个方向已重新绑定，请先检查现有动作。": [
     "This direction has been rebound. Check its current action first.",
@@ -1829,13 +1929,31 @@
   ]
 };
   let locale = navigator.language || "zh-CN";
+  const translations = new Map(Object.entries(messages));
   const originals = new WeakMap();
   function setLocale(value) { if (typeof value === "string") locale = value; }
   function t(value, fields = {}) {
-    const item = messages[value];
+    const item = translations.get(value);
     let output = !item || /^zh(?![-_](?:TW|HK|MO|Hant))/i.test(locale) ? value : /^zh/i.test(locale) ? item[1] : item[0];
     for (const [key, replacement] of Object.entries(fields)) output = output.replaceAll("{" + key + "}", String(replacement));
     return output;
+  }
+  // 仅翻译内置错误。权限名、元数据字段及模型返回的诊断保持原样。
+  function errorText(message) {
+    if (typeof message !== "string") return message;
+    if (translations.has(message)) return t(message);
+    for (const prefix of ["不支持的权限：", "未声明权限：", "元数据字段过长：", "模型未返回可用结果："]) {
+      if (message.startsWith(prefix)) return t(prefix) + message.slice(prefix.length);
+    }
+    const start = "第一版尚不支持 @", end = "，请先移除该依赖或改写脚本。";
+    if (message.startsWith(start) && message.endsWith(end)) {
+      return t(start) + message.slice(start.length, -end.length) + t(end);
+    }
+    const suffix = " 只支持 HTTP/HTTPS 匹配规则。";
+    if (message.startsWith("@") && message.endsWith(suffix)) {
+      return message.slice(0, -suffix.length) + t(suffix);
+    }
+    return message;
   }
   function translate(root = document) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1846,7 +1964,7 @@
       const original = originals.get(node) || node.textContent;
       originals.set(node, original);
       const trimmed = original.trim();
-      if (messages[trimmed]) node.textContent = original.replace(trimmed, t(trimmed));
+      if (translations.has(trimmed)) node.textContent = original.replace(trimmed, t(trimmed));
     }
     for (const node of root.querySelectorAll("[aria-label],[placeholder],[title],[aria-description]")) {
       for (const attr of ["aria-label", "placeholder", "title", "aria-description"]) {
@@ -1857,5 +1975,5 @@
       }
     }
   }
-  globalThis.AegisI18n = Object.freeze({t, translate, setLocale});
+  globalThis.AegisI18n = Object.freeze({t, translate, setLocale, errorText});
 })();

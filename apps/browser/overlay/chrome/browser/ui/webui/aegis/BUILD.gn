@@ -1,8 +1,307 @@
 # Copyright 2026 GCSA
 # Intended path: chrome/browser/ui/webui/aegis/BUILD.gn
 
+import("//build/config/clang/clang.gni")
+import("//build/config/rust.gni")
+import("//build/toolchain/toolchain.gni")
+import("//chrome/common/aegis/link_vault.gni")
+
+declare_args() {
+  # 发行构建可预置正式的 HTTPS OCR 接口地址。
+  aegis_ocr_service_url = ""
+  # 打包环境决定登录目的地，测试和正式包必须显式传入 HTTPS 地址。
+  aegis_link_environment = "development"
+  aegis_link_portal = ""
+}
+
+if (!is_android) {
+  source_set("link_background_sync") {
+    sources = [
+      "link_background_sync.cc",
+      "link_background_sync.h",
+    ]
+    deps = [
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//content/public/browser",
+      "//ui/base",
+    ]
+  }
+
+  source_set("link_browser_login") {
+    sources = [
+      "link_browser_login.cc",
+      "link_browser_login.h",
+      "link_session.cc",
+      "link_session.h",
+      "link_vault_device.cc",
+      "link_vault_device.h",
+      "link_vault_passwords.cc",
+      "link_vault_passwords.h",
+      "link_vault_transport.cc",
+      "link_vault_transport.h",
+    ]
+    deps = [
+      ":link_background_sync",
+      ":link_configuration",
+      ":link_first_run_choice",
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common",
+      "//chrome/common/aegis",
+
+      # 只依赖原生密码接口，不创建或复用其它提供方的账号存储。
+      "//components/os_crypt/async/common",
+      "//components/password_manager/core/browser",
+      "//components/password_manager/core/browser/password_store:password_store_interface",
+      "//components/password_manager/core/common",
+      "//components/prefs",
+      "//content/public/browser",
+      "//crypto",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//ui/base/idle",
+      "//url",
+    ]
+
+    # 原生密码管理器只观察已解析表单。普通构建不添加观察者或 Rust 依赖。
+    if (aegis_build_vault) {
+      sources += [
+        "link_vault_autofill.cc",
+        "link_vault_autofill.h",
+        "link_vault_fill.cc",
+        "link_vault_fill.h",
+      ]
+      deps += [
+        "//components/autofill/core/common",
+        "//components/password_manager/content/browser",
+        "//components/password_manager/core/browser:password_form",
+        "//components/password_manager/core/browser/features:password_features",
+      ]
+    }
+
+    # Windows 的订阅绑定和头像使用同一份已验证的身份。
+    if (is_win && current_cpu == "x64") {
+      deps += [ ":link_subscription" ]
+    }
+  }
+
+  # 菜单和设置共用窗口内的标签查找，回执与凭据判断不依赖标签栏。
+  source_set("link_login_tab") {
+    sources = [
+      "link_login_tab.cc",
+      "link_login_tab.h",
+    ]
+    deps = [
+      ":link_browser_login",
+      ":link_first_run_choice",
+      "//chrome/browser/ui/browser_window",
+      "//chrome/browser/ui/tabs:tab_strip",
+      "//chrome/common/aegis",
+      "//components/tabs:public",
+      "//content/public/browser",
+    ]
+    if (aegis_build_vault) {
+      deps += [ ":link_vault_dialog" ]
+    }
+  }
+
+  source_set("link_first_run_choice") {
+    sources = [
+      "link_first_run_choice.cc",
+      "link_first_run_choice.h",
+    ]
+    public_deps = [ "//base", "//content/public/browser" ]
+  }
+
+  # 头像菜单和账号页共用宿主，关闭回调只属于它创建的 WebContents。
+  source_set("link_signout_dialog") {
+    sources = [
+      "link_signout_dialog.cc",
+      "link_signout_dialog.h",
+    ]
+    public_deps = [ "//base", "//content/public/browser" ]
+    deps = [
+      "//chrome/browser:browser_process",
+      "//chrome/browser/ui/webui",
+      "//chrome/common/aegis",
+      "//components/web_modal",
+      "//ui/gfx/geometry",
+      "//ui/web_dialogs",
+      "//url",
+    ]
+  }
+
+  # 显式生成依赖保证切换环境后重新编译账号网络客户端。
+  action("link_configuration") {
+    script = "link_environment.py"
+    outputs = [ "$target_gen_dir/link_portal_origin.h" ]
+    args = [
+      "--environment=$aegis_link_environment",
+      "--portal=$aegis_link_portal",
+      "--output=" + rebase_path(outputs[0], root_build_dir),
+    ]
+  }
+}
+
+# 原生密码库仅在提供锁定 Rust 工程的 Windows x64 包中启用。
+if (aegis_build_vault) {
+  assert(enable_rust, "Link vault needs the Chromium Rust toolchain")
+  # link_environment.py
+  # 再校验完整来源，禁用回退地址和带路径的配置。
+  vault_portal = string_split(aegis_link_portal, "://")
+  assert(vault_portal[0] == "https",
+         "Link vault requires an explicitly configured HTTPS portal")
+  vault_library = "$target_gen_dir/aegis_vault_bridge.lib"
+  vault_builtins = "$clang_base_path/lib/clang/$clang_version/lib/windows/clang_rt.builtins-x86_64.lib"
+
+  action("link_vault_rust") {
+    script = "build_vault.py"
+    # 使用 Chromium 的 rustc 和本次构建的标准库，避免两套运行时各自提供异常处理符号。
+    deps = [ "//build/rust/std:std" ]
+    inputs = [
+      rustc_exe_path,
+      vault_builtins,
+      "$aegis_link_vault_root/Cargo.lock",
+      "$aegis_link_vault_root/Cargo.toml",
+      "$aegis_link_vault_root/bridge/Cargo.toml",
+      "$aegis_link_vault_root/bridge/src/account.rs",
+      "$aegis_link_vault_root/bridge/src/sync.rs",
+      "$aegis_link_vault_root/bridge/src/job.rs",
+      "$aegis_link_vault_root/bridge/src/matching.rs",
+      "$aegis_link_vault_root/bridge/src/lib.rs",
+      "$aegis_link_vault_root/src/lib.rs",
+      "$aegis_link_vault_root/src/native/keys.rs",
+      "$aegis_link_vault_root/src/native/mod.rs",
+      "$aegis_link_vault_root/src/native/rotate.rs",
+      "$aegis_link_vault_root/src/protocol.rs",
+      "$aegis_link_vault_root/src/upgrade.rs",
+      "$aegis_link_vault_root/src/vault.rs",
+    ]
+    outputs = [ vault_library ]
+    args = [
+      rebase_path(aegis_link_vault_root, root_build_dir),
+      rebase_path(vault_library, root_build_dir),
+      rebase_path(rustc_exe_path, root_build_dir),
+      rebase_path(local_rustc_sysroot, root_build_dir),
+      rebase_path(vault_builtins, root_build_dir),
+    ]
+    if (is_component_build) {
+      args += [ "dynamic" ]
+    } else {
+      args += [ "static" ]
+    }
+  }
+
+  source_set("link_vault_dialog") {
+    sources = [
+      "link_vault_account.cc",
+      "link_vault_account.h",
+      "link_vault_bridge.h",
+      "link_vault_consent.cc",
+      "link_vault_consent.h",
+      "link_vault_consent_art.cc",
+      "link_vault_dialog.cc",
+      "link_vault_dialog.h",
+      "link_vault_operation.cc",
+      "link_vault_operation.h",
+      "link_vault_portal.cc",
+      "link_vault_portal.h",
+      "link_vault_recovery.cc",
+      "link_vault_recovery.h",
+      "link_vault_resume.cc",
+      "link_vault_resume.h",
+    ]
+    deps = [
+      ":link_browser_login",
+      ":link_configuration",
+      ":link_vault_rust",
+      "//cc/paint",
+      "//skia",
+      "//ui/gfx",
+      "//components/vector_icons",
+      "//ui/color",
+      "//third_party/blink/public/common",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//base",
+      "//chrome/browser:browser_process",
+      "//chrome/browser/password_manager",
+      "//chrome/browser/profiles:profile",
+      "//components/autofill/core/common",
+      "//components/constrained_window",
+      "//components/os_crypt/async/browser",
+      "//components/os_crypt/async/common",
+      "//components/password_manager/content/browser",
+      "//components/password_manager/core/browser",
+      "//components/password_manager/core/browser:password_form",
+      "//components/password_manager/core/browser/password_store:password_store_interface",
+      "//content/public/browser",
+      "//crypto",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//ui/base",
+      "//ui/base/idle",
+      "//ui/views",
+      "//url",
+    ]
+    libs = [
+      vault_library,
+      "advapi32.lib",
+      "bcrypt.lib",
+      "dbghelp.lib",
+      "kernel32.lib",
+      "ntdll.lib",
+      "synchronization.lib",
+      "userenv.lib",
+      "ws2_32.lib",
+    ]
+  }
+}
+
+# 工具栏与代理页共享订阅服务，两者之间没有 UI 依赖。
+if (is_win && current_cpu == "x64") {
+  source_set("link_subscription") {
+    sources = [
+      "link_node_latency.cc",
+      "link_node_latency.h",
+      "link_proxy_route.cc",
+      "link_proxy_route.h",
+      "link_rules.cc",
+      "link_rules.h",
+      "link_subscription.cc",
+      "link_subscription.h",
+    ]
+    deps = [
+      ":link_configuration",
+      "//base",
+      "//chrome/browser/aegis/access:access_local_core_manager",
+      "//chrome/browser/aegis/access:access_network_context_transport",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//content/public/browser",
+      "//crypto",
+      "//mojo/public/cpp/bindings",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//url",
+    ]
+  }
+}
+
 source_set("aegis") {
+  defines = [ "AEGIS_OCR_SERVICE_URL=\"$aegis_ocr_service_url\"" ]
   sources = [
+    "aegis_capture_handler.cc",
+    "aegis_capture_handler.h",
+    "aegis_file_handler.cc",
+    "aegis_file_handler.h",
     "aegis_ui.cc",
     "aegis_ui.h",
     "aegis_ui_handler.cc",
@@ -12,6 +311,8 @@ source_set("aegis") {
     "//base",
     "//chrome/browser/aegis",
     "//chrome/browser/aegis:agent_core",
+    "//chrome/browser/aegis:file_preview",
+    "//chrome/browser:primitives",
     "//chrome/browser/download",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/resources/aegis:resources",
@@ -20,15 +321,79 @@ source_set("aegis") {
     "//chrome/browser/ui/side_panel",
     "//chrome/common",
     "//chrome/common/aegis",
+    "//components/prefs",
     "//chrome/services/aegis_torrent/public/mojom",
     "//content/public/browser",
+    "//net",
+    "//services/network/public/cpp",
     "//services/network/public/mojom",
     "//mojo/public/cpp/bindings",
     "//third_party/blink/public/common",
     "//ui/base",
     "//ui/webui",
   ]
+  if (is_mac || is_win) {
+    deps += [
+      "//chrome/app:command_ids",
+      "//chrome/browser/ui:browser_commands",
+      "//components/tabs:public",
+    ]
+  }
+  if (is_mac) {
+    deps += [
+      "//chrome/browser/aegis/access:access_build_channel",
+      "//chrome/browser/aegis/access:access_options_service",
+    ]
+    sources += [ "aegis_capture_vision.mm" ]
+    frameworks = [
+      "CoreImage.framework",
+      "Vision.framework",
+    ]
+  }
+  if (is_win && current_cpu == "x64") {
+    deps += [ ":link_subscription" ]
+  }
   if (!is_android) {
+    if (aegis_build_vault) {
+      deps += [ ":link_vault_dialog" ]
+    }
+    sources += [
+      "link_account_handler.cc",
+      "link_account_handler.h",
+      "link_collections.h",
+      "link_history.cc",
+      "link_history.h",
+      "link_personal_data.cc",
+      "link_profile_data.cc",
+      "link_profile_data.h",
+      "link_software_data.cc",
+      "link_signout_extensions.cc",
+      "link_signout_extensions.h",
+    ]
+    deps += [
+      ":link_background_sync",
+      ":link_browser_login",
+      ":link_configuration",
+      ":link_first_run_choice",
+      ":link_login_tab",
+      ":link_signout_dialog",
+      "//chrome/browser/autofill",
+      "//chrome/browser/bookmarks",
+      "//chrome/browser/extensions",
+      "//chrome/browser/history",
+      "//chrome/browser/reading_list",
+      "//chrome/browser/themes",
+      "//chrome/browser/web_applications",
+      "//components/autofill/core/browser",
+      "//components/crx_file",
+      "//components/history/core/browser",
+      "//components/history/core/common",
+      "//components/reading_list/core",
+      "//components/sync",
+      "//extensions/browser",
+      "//extensions/common",
+      "//components/bookmarks/browser",
+    ]
     sources += [
       "aegis_enhancement_handler.cc",
       "aegis_enhancement_handler.h",
@@ -38,10 +403,11 @@ source_set("aegis") {
       "aegis_gesture_handler.h",
     ]
     deps += [
+      "//services/network/public/cpp",
+      "//net",
       "//chrome/browser/aegis:gesture_core",
       "//chrome/browser/ui/webui/aegis_agent:impl",
       "//components/download/public/common:public",
-      "//components/prefs",
     ]
     deps += [
       "//chrome/browser/ui/side_panel:side_panel_views_dependent",
@@ -51,3 +417,5 @@ source_set("aegis") {
 
   deps += [ "//chrome/browser:browser_process" ]
 }
+
+# The native Options bridge is exclusive to the macOS product.

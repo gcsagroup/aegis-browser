@@ -129,3 +129,26 @@ for (const separator of ['/', '.', '-', '\u200b']) {
       '真实存在的非单词分隔符仍保留数字词边界');
 }
 console.log('翻译代码和链接保护回归通过：前缀冲突、有界重试、遗漏、重复、越界、前导零、相邻标记词边界与其他前缀隔离。');
+
+// 第二个文件尚未收到响应时，界面应退出上一个文件的校验状态。
+{
+  const bytes = new Uint8Array([7, 9]);
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const rows = ['lex', 'model'].map(fileType => ({
+    fileType, attachment: {location: fileType, size: 2, hash},
+    decompressedSize: 2, decompressedHash: hash,
+  }));
+  const events = [];
+  const run = vm.runInNewContext(
+      worker.slice(worker.indexOf('async function download('), worker.indexOf('export function splitText')) + '\ndownload',
+      {self: {}, CDN: 'https://example.invalid/', progress: text => events.push(text),
+        fetch: async url => {
+          events.push('fetch:' + url.split('/').at(-1));
+          return new Response(bytes);
+        },
+        digest: async data => createHash('sha256').update(data).digest('hex'),
+        decompress: data => data, savePack: async () => events.push('saved')});
+  await run({rows, bytes: 4}, '00000000-0000-4000-a000-000000000001');
+  assert.deepEqual(events, ['download:0', 'fetch:lex', 'download:50', 'verify:lex',
+    'download:50', 'fetch:model', 'download:100', 'verify:model', 'saved']);
+}

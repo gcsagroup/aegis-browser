@@ -1,0 +1,11 @@
+# 插话短暂出现在输入框上方：窄修复方案
+
+根因候选已经落到实际合同：官方Client为本地提交提供accepted pendingSubmissions，placement固定为transcript/steering/queued；本产品input-delivery只排除transcript，却把正在运行的steering对应next-step又当作可编辑排队卡显示。普通插话等待旧采样清理的时间稍长时，就能看见这张临时卡，随后claim才移进正式历史。现有UI测试只断言首条普通发送不闪，没有断言插话。
+
+先用现有InterjectionModel的真实abort后清理屏障复现：真实输入框发第一题，旧采样未退出时从输入框插话，正式Host接收next-step且输入框已清空，此时观察旧UI卡片。测试只固定清理时序，不伪造Host/Client事件。另覆Stop后保持接受的Inbox能看见并继续，不能删除官方消息。
+
+最小修正只属于输入呈现层：仍用官方accepted steering RPC身份，在running且未paused时，不把对应next-step重复展示在排队栏；queued next-turn、其他来源的next-step、Stop后的真实待处理输入和用户已开始的队列编辑保留。已有editing/inFlight/waiting视图不得被当成已claim或抹掉。没有新本地队列、定时隐藏、虚构成功、重发或修改DSH包。
+
+running/paused及accepted echo可能独立更新，input-delivery.update需同步重新核对当前正式Inbox，不能只改既存行按钮。仅凭echo不得将真实Inbox元素改为不存在；对保留编辑的视图继续用原item事实，不能错误显示“原消息已开始处理”。同RIDclaim/断线/切会话仍由官方投影和原owner隔离。
+
+资格：修前屏障真实UI失败，修后同例通过；受控组件覆盖运行/暂停切换、明确queue、无本地echo的next-step、已开始编辑及迟到回执；既有interjection/input-delivery/continuation测试保持。随后真实Aegis+Flash低思考，通过实际输入框多轮插话/接管不Done/下一题，保存整窗与日志。截图离散采样不能单独证明从不闪，需结合真实DOM observer与受控清理屏障。无Native源码变化不重编，不同时改选区。

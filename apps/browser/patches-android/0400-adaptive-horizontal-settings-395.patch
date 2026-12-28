@@ -1,0 +1,975 @@
+From d943df3dc38655aa1fd7b5e81be9884444f26a66 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 15:09:52 +0000
+Subject: [PATCH] =?UTF-8?q?feat(android):=20=E6=9C=AC=E7=AB=99=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E4=B8=8E=E5=85=A8=E5=B1=80=E5=85=A5=E5=8F=A3=E9=87=87?=
+ =?UTF-8?q?=E7=94=A8=E8=87=AA=E9=80=82=E5=BA=94=E6=A8=AA=E6=8E=92=EF=BC=8C?=
+ =?UTF-8?q?=E7=89=88=E6=9C=AC=E5=8D=87=E8=87=B3=20395?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css      |  11 +-
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ .../java/res/layout/aegis_city_preference.xml |  44 +-
+ .../aegis_site_content_language.xml           |   4 +-
+ .../aegis_site_content_language.xml           |   4 +-
+ .../values/aegis_site_content_language.xml    |   4 +-
+ .../res/xml/single_website_preferences.xml    |  38 +-
+ .../site_settings/SiteCityPreference.java     | 144 +++++-
+ .../site_settings/SiteRegionSettings.java     | 462 +++++++++++-------
+ 9 files changed, 430 insertions(+), 285 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 39d705ba195cbdeb8e24ae0fd0434908327e5558..40416e28c3dca1b9e76e76fd5ce0479dedf67dbe 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -656,7 +656,7 @@ textarea {
+   }
+ }
+ 
+-/* 与桌面保持同一分组，手机使用整行触控目标和独立子页。 */
++/* 卡片随可用空间成行，大字号和窄屏回到单列。 */
+ .mobile-settings { gap: 20px; }
+ 
+ .mobile-settings [hidden] { display: none !important; }
+@@ -675,14 +675,16 @@ textarea {
+  color: var(--accent); }
+ 
+ .mobile-settings-nav { display: grid;
++ grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, 30%)), 1fr));
+  gap: 12px; }
+ 
+ .mobile-settings-nav a { display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+- gap: 4px 16px;
++ gap: 4px 8px;
+  align-items: center;
+- padding: 18px;
+- min-height: 76px;
++ padding: 14px;
++ min-height: 86px;
++ overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: inherit;
+@@ -720,7 +722,6 @@ textarea {
+  color: var(--accent);
+  white-space: normal; }
+ @media (max-width: 600px) { .mobile-settings { padding: 16px; } }
+-@media (min-width: 800px) { .mobile-settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+ 
+ body.mobile-settings-shell {
+   --bg: #f8f9fa;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 1cf2b5cffb7a6e03fcd71dcd12bb18fbcb0b7bcb..b03c0848e16ea52db351f0ea31011bd32f3fab09 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.1.0.394";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.1 (394)";
++inline constexpr char kProductVersion[] = "10.1.0.395";
++inline constexpr char kProductVersionLabel[] = "Ver 10.1 (395)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/java/res/layout/aegis_city_preference.xml b/components/browser_ui/site_settings/android/java/res/layout/aegis_city_preference.xml
+index 711f4cc32cb0ab4a22d5412c2763df2f913ee6cb..f97afe55ac4c13cb6836f1e746db80cc6d585db1 100644
+--- a/components/browser_ui/site_settings/android/java/res/layout/aegis_city_preference.xml
++++ b/components/browser_ui/site_settings/android/java/res/layout/aegis_city_preference.xml
+@@ -1,44 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <!-- Copyright 2026 GCSA -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    style="@style/PreferenceLayout"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:orientation="vertical">
+-    <LinearLayout
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:gravity="center_vertical"
+-        android:orientation="horizontal">
+-        <TextView
+-            android:id="@android:id/title"
+-            style="@style/PreferenceTitle"
+-            android:layout_width="0dp"
+-            android:layout_height="wrap_content"
+-            android:layout_weight="1.15"
+-            android:maxLines="2" />
+-        <TextView
+-            android:id="@+id/aegis_current_city"
+-            style="@style/PreferenceTitle"
+-            android:layout_width="0dp"
+-            android:layout_height="wrap_content"
+-            android:layout_weight="1"
+-            android:layout_marginStart="8dp"
+-            android:gravity="end"
+-            android:ellipsize="end"
+-            android:singleLine="true" />
+-        <TextView
+-            style="@style/PreferenceSummary"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginStart="6dp"
+-            android:importantForAccessibility="no"
+-            android:text="@string/aegis_region_expand_indicator" />
+-    </LinearLayout>
+-    <TextView
+-        android:id="@android:id/summary"
+-        style="@style/PreferenceSummary"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="4dp" />
+-</LinearLayout>
++    android:orientation="vertical"
++    android:paddingStart="16dp"
++    android:paddingEnd="16dp"
++    android:paddingBottom="8dp"
++    android:importantForAccessibility="no" />
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+index 0c2ac774c537edeb7a541007b1f6afa1eb78ea22..38dc1bc236e3586dee4cfe82e2c94555e5ab63c1 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+@@ -57,7 +57,6 @@
+     <string name="aegis_region_updated">已应用到本站</string>
+     <string name="aegis_region_saved">预设已保存</string>
+     <string name="aegis_region_empty">还没有自定义预设</string>
+-    <string name="aegis_region_details">逐项调整</string>
+     <string name="aegis_region_other">其他本站设置</string>
+     <string name="aegis_region_other_summary">权限与保护</string>
+     <string-array name="aegis_region_continents">
+@@ -68,4 +67,7 @@
+         <item>南美洲</item>
+         <item>大洋洲</item>
+     </string-array>
++    <string name="aegis_region_action_apply">应用</string>
++    <string name="aegis_region_action_edit">编辑</string>
++    <string name="aegis_region_action_delete">删除</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+index 64c495d14dcc39af793165c455ab6a7dbe2318bc..15f2eef0d2a1a3268a77c17462a39e6996c27805 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+@@ -57,7 +57,6 @@
+     <string name="aegis_region_updated">已套用到本站</string>
+     <string name="aegis_region_saved">預設已儲存</string>
+     <string name="aegis_region_empty">還沒有自訂預設</string>
+-    <string name="aegis_region_details">逐項調整</string>
+     <string name="aegis_region_other">其他本站設定</string>
+     <string name="aegis_region_other_summary">權限與保護</string>
+     <string-array name="aegis_region_continents">
+@@ -68,4 +67,7 @@
+         <item>南美洲</item>
+         <item>大洋洲</item>
+     </string-array>
++    <string name="aegis_region_action_apply">套用</string>
++    <string name="aegis_region_action_edit">編輯</string>
++    <string name="aegis_region_action_delete">刪除</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+index 2a968a169ff261c328947a21cbcc49255755170b..b9bf1673055201e1fd67a54381f3f55f8d61983d 100644
+--- a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -91,7 +91,6 @@
+     <string name="aegis_region_updated">Applied to this site</string>
+     <string name="aegis_region_saved">Preset saved</string>
+     <string name="aegis_region_empty">No saved presets</string>
+-    <string name="aegis_region_details">Edit individual settings</string>
+     <string name="aegis_region_other">Other site settings</string>
+     <string name="aegis_region_other_summary">Permissions and protection</string>
+     <string-array name="aegis_region_continents">
+@@ -121,4 +120,7 @@
+     </string-array>
+     <string name="aegis_region_expand_indicator" translatable="false">▾</string>
+     <string name="aegis_region_collapse_indicator" translatable="false">▴</string>
++    <string name="aegis_region_action_apply">Apply</string>
++    <string name="aegis_region_action_edit">Edit</string>
++    <string name="aegis_region_action_delete">Delete</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml b/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
+index 468c99827cb81b89615c8b30b015089f094f34b7..9a86684a7008d1ee91ac0d49628d50e1df25e47e 100644
+--- a/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
++++ b/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
+@@ -38,43 +38,7 @@ found in the LICENSE file.
+     <org.chromium.components.browser_ui.site_settings.SiteCityPreference
+         android:layout="@layout/aegis_city_preference"
+         android:key="aegis_site_region"
+-        android:title="@string/aegis_region_city_quick"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_my_regions"
+-        android:title="@string/aegis_region_presets"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_advanced_region"
+-        android:title="@string/aegis_region_advanced"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_region_city"
+-        android:title="@string/aegis_region_city"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_site_content_language"
+-        android:title="@string/aegis_region_lang"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_site_time_zone"
+-        android:title="@string/aegis_region_zone"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_site_location"
+-        android:title="@string/aegis_region_loc"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_apply_region"
+-        android:title="@string/aegis_region_apply"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_copy_region"
+-        android:title="@string/aegis_region_copy"
+-        android:persistent="false" />
+-    <org.chromium.components.browser_ui.settings.ChromeBasePreference
+-        android:key="aegis_other_site"
+-        android:title="@string/aegis_region_other"
++        android:selectable="false"
+         android:persistent="false" />
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="aegis_site_fingerprint"
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
+index 6ce5d49ca60f284a95908682e3d22f8e3fbf6d71..5ffd2f76963fd67117504015f3290881383148b8 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
+@@ -2,7 +2,13 @@
+ package org.chromium.components.browser_ui.site_settings;
+ 
+ import android.content.Context;
++import android.graphics.drawable.GradientDrawable;
+ import android.util.AttributeSet;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.Button;
++import android.widget.LinearLayout;
+ import android.widget.TextView;
+ 
+ import androidx.preference.PreferenceViewHolder;
+@@ -11,27 +17,145 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.components.browser_ui.settings.ChromeBasePreference;
+ 
+-/** 城市名和标题同排。整行只有一个焦点，读屏可读到完整城市名和生效值。 */
++import java.util.function.Consumer;
++
++/** 在原生偏好页内绘制本站地区设置，各操作分别接受键盘和读屏焦点。 */
+ @NullMarked
+ public class SiteCityPreference extends ChromeBasePreference {
+-    private String mCity = "";
++    private @Nullable Consumer<LinearLayout> mContent;
+ 
+     public SiteCityPreference(Context context, @Nullable AttributeSet attrs) {
+         super(context, attrs);
+     }
+ 
+-    void setCity(String city) {
+-        if (!mCity.equals(city)) {
+-            mCity = city;
+-            notifyChanged();
+-        }
++    void setContent(Consumer<LinearLayout> content) {
++        mContent = content;
++        notifyChanged();
+     }
+ 
+     @Override
+     public void onBindViewHolder(PreferenceViewHolder holder) {
+         super.onBindViewHolder(holder);
+-        TextView city = holder.itemView.findViewById(R.id.aegis_current_city);
+-        city.setText(mCity);
+-        holder.itemView.setContentDescription(getTitle() + "，" + mCity + "，" + getSummary());
++        LinearLayout panel = (LinearLayout) holder.itemView;
++        panel.removeAllViews();
++        if (mContent != null) mContent.accept(panel);
++    }
++
++    static int dp(Context ctx, int value) {
++        return Math.round(value * ctx.getResources().getDisplayMetrics().density);
++    }
++
++    /** 依可用宽度和系统字号决定同行或换行，宽度取分屏后的实际面板。 */
++    static LinearLayout pair(View first, View second, int minCell) {
++        Context ctx = first.getContext();
++        LinearLayout row =
++                new LinearLayout(ctx) {
++                    private int lastDirection = -1;
++
++                    @Override
++                    protected void onMeasure(int widthSpec, int heightSpec) {
++                        float scale = Math.max(1f, getResources().getConfiguration().fontScale);
++                        boolean wide =
++                                MeasureSpec.getSize(widthSpec)
++                                        >= (dp(ctx, minCell) * 2 * scale + dp(ctx, 8));
++                        int direction = wide ? HORIZONTAL : VERTICAL;
++                        if (direction != lastDirection) {
++                            lastDirection = direction;
++                            setOrientation(direction);
++                            for (int i = 0; i < getChildCount(); i++) {
++                                LayoutParams params =
++                                        new LayoutParams(
++                                                wide ? 0 : LayoutParams.MATCH_PARENT,
++                                                LayoutParams.WRAP_CONTENT,
++                                                wide ? 1f : 0f);
++                                if (wide && i > 0) params.setMarginStart(dp(ctx, 8));
++                                getChildAt(i).setLayoutParams(params);
++                            }
++                        }
++                        super.onMeasure(widthSpec, heightSpec);
++                    }
++                };
++        row.setBaselineAligned(false);
++        row.addView(first);
++        row.addView(second);
++        return row;
++    }
++
++    static TextView text(Context ctx, String value, boolean secondary) {
++        TextView view = new TextView(ctx);
++        view.setTextAppearance(
++                secondary
++                        ? android.R.style.TextAppearance_Material_Body1
++                        : android.R.style.TextAppearance_Material_Subhead);
++        view.setText(value);
++        return view;
++    }
++
++    static LinearLayout cell(Context ctx, int title, String value, @Nullable Runnable click) {
++        LinearLayout box = new LinearLayout(ctx);
++        box.setGravity(Gravity.CENTER_VERTICAL);
++        box.setPadding(dp(ctx, 4), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3));
++        box.setOrientation(LinearLayout.HORIZONTAL);
++        TextView name = text(ctx, ctx.getString(title), click == null);
++        box.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
++        if (!value.isEmpty()) {
++            TextView current = text(ctx, value, false);
++            current.setGravity(Gravity.END);
++            if (title == R.string.aegis_region_city_quick) outline(current);
++            boolean shortValue = value.trim().length() <= 4;
++            box.addView(
++                    current,
++                    new LinearLayout.LayoutParams(
++                            shortValue ? -2 : 0, -2, shortValue ? 0f : 1.45f));
++        }
++        if (click == null) {
++            box.setMinimumHeight(dp(ctx, 36));
++        } else {
++            box.setMinimumHeight(dp(ctx, 48));
++            TypedValue style = new TypedValue();
++            if (ctx.getTheme()
++                    .resolveAttribute(android.R.attr.selectableItemBackground, style, true)) {
++                box.setBackgroundResource(style.resourceId);
++            }
++            box.setFocusable(true);
++            box.setContentDescription(ctx.getString(title) + (value.isEmpty() ? "" : " " + value));
++            box.setOnClickListener(v -> click.run());
++        }
++        return box;
++    }
++
++    private static void outline(TextView value) {
++        Context ctx = value.getContext();
++        GradientDrawable shape = new GradientDrawable();
++        shape.setColor(android.graphics.Color.TRANSPARENT);
++        shape.setCornerRadius(dp(ctx, 8));
++        shape.setStroke(dp(ctx, 1), (value.getCurrentTextColor() & 0x00ffffff) | 0x70000000);
++        value.setBackground(shape);
++        value.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
++    }
++
++    static View inputCell(Context ctx, int title, String value, Runnable action) {
++        LinearLayout box = cell(ctx, title, value, action);
++        box.setOrientation(LinearLayout.VERTICAL);
++        TextView label = (TextView) box.getChildAt(0);
++        label.setTextAppearance(android.R.style.TextAppearance_Material_Body1);
++        label.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
++        TextView input = (TextView) box.getChildAt(1);
++        input.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
++        input.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
++        outline(input);
++        return box;
++    }
++
++    static Button button(Context ctx, int title, Runnable click) {
++        Button button = new Button(ctx, null, android.R.attr.borderlessButtonStyle);
++        button.setText(title);
++        button.setAllCaps(false);
++        button.setMinimumHeight(dp(ctx, 48));
++        button.setMinWidth(0);
++        button.setMinimumWidth(0);
++        button.setPadding(dp(ctx, 4), 0, dp(ctx, 4), 0);
++        button.setOnClickListener(v -> click.run());
++        return button;
+     }
+ }
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+index 65d40abd5ad0acf1a90273044ae2ce5784008c78..1df2392ab533e62b0ee614995c431ad590b58e3c 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+@@ -38,26 +38,7 @@ import java.util.function.Predicate;
+ final class SiteRegionSettings {
+     private static final String DEVICE = "device";
+     private static final String CUSTOM = "custom";
+-    private static final String[] ADVANCED = {
+-        "aegis_region_city",
+-        "aegis_site_content_language",
+-        "aegis_site_time_zone",
+-        "aegis_site_location",
+-        "aegis_apply_region",
+-        "aegis_copy_region"
+-    };
+-    static final String[] ROWS = {
+-        "aegis_site_region",
+-        "aegis_my_regions",
+-        "aegis_advanced_region",
+-        "aegis_region_city",
+-        "aegis_site_content_language",
+-        "aegis_site_time_zone",
+-        "aegis_site_location",
+-        "aegis_apply_region",
+-        "aegis_copy_region",
+-        "aegis_other_site"
+-    };
++    static final String[] ROWS = {"aegis_site_region"};
+     private final Context context;
+     private final SiteSettingsDelegate delegate;
+     private final Consumer<Dialog> trackDialog;
+@@ -126,7 +107,11 @@ final class SiteRegionSettings {
+     }
+ 
+     SiteRegionSettings(
+-            Context ctx, String origin, SiteSettingsDelegate settings, boolean showPermissions, Consumer<Dialog> track) {
++            Context ctx,
++            String origin,
++            SiteSettingsDelegate settings,
++            boolean showPermissions,
++            Consumer<Dialog> track) {
+         context = ctx;
+         site = origin;
+         delegate = settings;
+@@ -225,8 +210,11 @@ final class SiteRegionSettings {
+     }
+ 
+     private String indicator(boolean open) {
+-        return "  " + s(open ? R.string.aegis_region_collapse_indicator
+-                             : R.string.aegis_region_expand_indicator);
++        return "  "
++                + s(
++                        open
++                                ? R.string.aegis_region_collapse_indicator
++                                : R.string.aegis_region_expand_indicator);
+     }
+ 
+     private void message(int id) {
+@@ -245,17 +233,6 @@ final class SiteRegionSettings {
+         return d;
+     }
+ 
+-    private void row(String key, String summary, Runnable click) {
+-        Preference p = screen.findPreference(key);
+-        if (p == null) return;
+-        p.setSummary(summary);
+-        p.setOnPreferenceClickListener(
+-                v -> {
+-                    click.run();
+-                    return true;
+-                });
+-    }
+-
+     private List<Region> templates() {
+         List<Region> list = new ArrayList<>();
+         try {
+@@ -317,105 +294,186 @@ final class SiteRegionSettings {
+                         : (applied.city.isEmpty()
+                                 ? s(R.string.aegis_region_custom)
+                                 : applied.city + " · " + s(R.string.aegis_region_custom));
+-        SiteCityPreference city = screen.findPreference("aegis_site_region");
+-        city.setCity(title);
+-        row(
+-                "aegis_site_region",
+-                languageLabel(applied.lang)
+-                        + " · "
+-                        + fallback(applied.zone)
+-                        + "\n"
+-                        + s(R.string.aegis_site_location)
+-                        + " · "
+-                        + fallback(applied.location),
+-                this::pick);
+-        row("aegis_my_regions", String.valueOf(templates().size()), this::library);
+-        row(
+-                "aegis_advanced_region",
+-                s(R.string.aegis_region_details) + indicator(expanded),
+-                () -> {
+-                    expanded = !expanded;
+-                    if (expanded) draft = readApplied();
+-                    refresh();
+-                });
+-        row(
+-                "aegis_region_city",
+-                fallback(draft.city),
++        SiteCityPreference panel = screen.findPreference("aegis_site_region");
++        if (panel != null) panel.setContent(root -> draw(root, title));
++        for (var entry : otherRows.entrySet()) entry.getKey().setVisible(other && entry.getValue());
++    }
++
++    private View field(int title, String value, Runnable action) {
++        return SiteCityPreference.cell(context, title, value, action);
++    }
++
++    private void draw(LinearLayout panel, String city) {
++        panel.addView(field(R.string.aegis_region_city_quick, city + indicator(false), this::pick));
++        if (!expanded) {
++            addSummary(
++                    panel,
++                    R.string.aegis_region_lang,
++                    languageLabel(applied.lang),
++                    R.string.aegis_region_zone,
++                    fallback(applied.zone));
++            String[] coordinates = applied.location.split(",", -1);
++            addSummary(
++                    panel,
++                    R.string.aegis_site_location_lat,
++                    coordinates.length == 2 ? coordinates[0] : fallback(""),
++                    R.string.aegis_site_location_lon,
++                    coordinates.length == 2 ? coordinates[1] : fallback(""));
++        }
++        View saved =
++                field(
++                        R.string.aegis_region_presets,
++                        String.valueOf(templates().size()),
++                        this::library);
++        View advanced =
++                field(
++                        R.string.aegis_region_advanced,
++                        indicator(expanded),
++                        () -> {
++                            expanded = !expanded;
++                            if (expanded) draft = readApplied();
++                            refresh();
++                        });
++        panel.addView(SiteCityPreference.pair(saved, advanced, 152));
++        if (expanded) drawAdvanced(panel);
++        panel.addView(
++                field(
++                        R.string.aegis_region_other,
++                        s(R.string.aegis_region_other_summary) + indicator(other),
++                        () -> {
++                            other = !other;
++                            refresh();
++                        }));
++    }
++
++    private void addSummary(
++            LinearLayout panel, int title1, String value1, int title2, String value2) {
++        panel.addView(
++                SiteCityPreference.pair(
++                        SiteCityPreference.cell(context, title1, value1, null),
++                        SiteCityPreference.cell(context, title2, value2, null),
++                        150));
++    }
++
++    private void drawAdvanced(LinearLayout panel) {
++        View city =
++                SiteCityPreference.inputCell(
++                        context,
++                        R.string.aegis_region_city,
++                        fallback(draft.city),
++                        () ->
++                                textField(
++                                        R.string.aegis_region_city,
++                                        draft.city,
++                                        List.of(),
++                                        value -> {
++                                            draft.city = value;
++                                            return true;
++                                        },
++                                        R.string.aegis_region_failed));
++        View source =
++                SiteCityPreference.inputCell(
++                        context,
++                        R.string.aegis_region_loc,
++                        s(
++                                draft.location.isEmpty()
++                                        ? R.string.aegis_region_follow
++                                        : R.string.aegis_region_pin),
++                        this::locationDialog);
++        panel.addView(SiteCityPreference.pair(city, source, 164));
++        View lang =
++                SiteCityPreference.inputCell(
++                        context,
++                        R.string.aegis_region_lang,
++                        languageLabel(draft.lang),
++                        () ->
++                                textField(
++                                        R.string.aegis_region_lang,
++                                        draft.lang,
++                                        delegate.getSiteContentLanguageTags(),
++                                        value -> {
++                                            String tag = canonicalTag(value);
++                                            if (tag == null) return false;
++                                            draft.lang = tag;
++                                            return true;
++                                        },
++                                        R.string.aegis_region_bad_lang));
++        View zone =
++                SiteCityPreference.inputCell(
++                        context,
++                        R.string.aegis_region_zone,
++                        fallback(draft.zone),
++                        () ->
++                                textField(
++                                        R.string.aegis_region_zone,
++                                        draft.zone,
++                                        sortedZones(),
++                                        value -> {
++                                            if (!value.isEmpty() && !zones.contains(value))
++                                                return false;
++                                            draft.zone = value;
++                                            return true;
++                                        },
++                                        R.string.aegis_site_time_zone_invalid));
++        panel.addView(SiteCityPreference.pair(lang, zone, 164));
++        if (!draft.location.isEmpty()) {
++            String[] parts = draft.location.split(",", -1);
++            if (parts.length == 2) {
++                panel.addView(
++                        SiteCityPreference.pair(
++                                coordinate(R.string.aegis_site_location_lat, parts, 0),
++                                coordinate(R.string.aegis_site_location_lon, parts, 1),
++                                146));
++            }
++        }
++        panel.addView(
++                SiteCityPreference.pair(
++                        SiteCityPreference.button(
++                                context, R.string.aegis_region_copy, () -> edit(draft, true)),
++                        SiteCityPreference.button(
++                                context,
++                                R.string.aegis_region_apply,
++                                () -> {
++                                    Region r = draft.copy();
++                                    r.id = CUSTOM;
++                                    r.name = "";
++                                    apply(r);
++                                }),
++                        136));
++    }
++
++    private View coordinate(int title, String[] parts, int index) {
++        return SiteCityPreference.inputCell(
++                context,
++                title,
++                parts[index],
+                 () ->
+                         textField(
+-                                R.string.aegis_region_city,
+-                                draft.city,
++                                title,
++                                parts[index],
+                                 List.of(),
+                                 value -> {
+-                                    draft.city = value;
+-                                    return true;
+-                                },
+-                                R.string.aegis_region_failed));
+-        row(
+-                "aegis_site_content_language",
+-                languageLabel(draft.lang),
+-                () ->
+-                        textField(
+-                                R.string.aegis_region_lang,
+-                                draft.lang,
+-                                delegate.getSiteContentLanguageTags(),
+-                                value -> {
+-                                    String tag = canonicalTag(value);
+-                                    if (tag == null) return false;
+-                                    draft.lang = tag;
+-                                    return true;
+-                                },
+-                                R.string.aegis_region_bad_lang));
+-        row(
+-                "aegis_site_time_zone",
+-                fallback(draft.zone),
+-                () ->
+-                        textField(
+-                                R.string.aegis_region_zone,
+-                                draft.zone,
+-                                sortedZones(),
+-                                value -> {
+-                                    if (!value.isEmpty() && !zones.contains(value)) return false;
+-                                    draft.zone = value;
++                                    if (!validCoordinate(value, index == 0 ? 90 : 180))
++                                        return false;
++                                    String[] updated = parts.clone();
++                                    updated[index] = value;
++                                    draft.location = String.join(",", updated);
+                                     return true;
+                                 },
+-                                R.string.aegis_site_time_zone_invalid));
+-        row(
+-                "aegis_site_location",
+-                fallback(draft.location),
+-                () ->
+-                        trackDialog.accept(
+-                                SiteLocationDialog.show(
+-                                        context,
+-                                        draft.location,
+-                                        value -> {
+-                                            if (!validLocation(value)) return false;
+-                                            draft.location = value;
+-                                            refresh();
+-                                            return true;
+-                                        })));
+-        row(
+-                "aegis_apply_region",
+-                "",
+-                () -> {
+-                    Region r = draft.copy();
+-                    r.id = CUSTOM;
+-                    r.name = "";
+-                    apply(r);
+-                });
+-        row("aegis_copy_region", "", () -> edit(draft, true));
+-        for (String key : ADVANCED) {
+-            Preference p = screen.findPreference(key);
+-            if (p != null) p.setVisible(expanded);
+-        }
+-        row(
+-                "aegis_other_site",
+-                s(R.string.aegis_region_other_summary) + indicator(other),
+-                () -> {
+-                    other = !other;
+-                    refresh();
+-                });
+-        for (var entry : otherRows.entrySet()) entry.getKey().setVisible(other && entry.getValue());
++                                R.string.aegis_site_location_invalid));
++    }
++
++    private void locationDialog() {
++        trackDialog.accept(
++                SiteLocationDialog.show(
++                        context,
++                        draft.location,
++                        value -> {
++                            if (!validLocation(value)) return false;
++                            draft.location = value;
++                            refresh();
++                            return true;
++                        }));
+     }
+ 
+     private void apply(Region r) {
+@@ -462,60 +520,70 @@ final class SiteRegionSettings {
+ 
+     private void library() {
+         List<Region> list = templates();
+-        String[] labels = new String[list.size()];
+-        for (int i = 0; i < labels.length; i++)
+-            labels[i] = list.get(i).name + "\n" + fallback(list.get(i).city);
+-        AlertDialog.Builder b =
++        LinearLayout form = form();
++        AlertDialog d =
+                 dialog(R.string.aegis_region_presets)
+-                        .setPositiveButton(R.string.aegis_region_add, (d, w) -> edit(applied, true))
+-                        .setNegativeButton(R.string.cancel, null);
+-        if (list.isEmpty()) b.setMessage(R.string.aegis_region_empty);
+-        else b.setItems(labels, (d, i) -> actions(list.get(i)));
+-        show(b);
+-    }
+-
+-    private void actions(Region r) {
+-        String[] labels = {
+-            s(R.string.aegis_region_apply),
+-            s(R.string.aegis_region_edit),
+-            s(R.string.aegis_region_delete)
+-        };
++                        .setView(scroll(form))
++                        .setNegativeButton(R.string.cancel, null)
++                        .create();
++        form.addView(
++                SiteCityPreference.button(
++                        context,
++                        R.string.aegis_region_add,
++                        () -> {
++                            d.dismiss();
++                            edit(applied, true);
++                        }));
++        if (list.isEmpty())
++            form.addView(SiteCityPreference.text(context, s(R.string.aegis_region_empty), true));
++        for (Region r : list) {
++            LinearLayout info = new LinearLayout(context);
++            info.setOrientation(LinearLayout.VERTICAL);
++            info.addView(SiteCityPreference.text(context, r.name, false));
++            info.addView(
++                    SiteCityPreference.text(
++                            context, languageLabel(r.lang) + " · " + fallback(r.zone), true));
++            LinearLayout buttons = new LinearLayout(context);
++            buttons.setOrientation(LinearLayout.HORIZONTAL);
++            int[] titles = {
++                R.string.aegis_region_action_apply,
++                R.string.aegis_region_action_edit,
++                R.string.aegis_region_action_delete
++            };
++            Runnable[] actions = {() -> apply(r), () -> edit(r, false), () -> confirmDelete(r)};
++            for (int i = 0; i < titles.length; i++) {
++                Runnable action = actions[i];
++                View button =
++                        SiteCityPreference.button(
++                                context,
++                                titles[i],
++                                () -> {
++                                    d.dismiss();
++                                    action.run();
++                                });
++                button.setContentDescription(s(titles[i]) + " " + r.name);
++                buttons.addView(button, new LinearLayout.LayoutParams(0, -2, 1f));
++            }
++            form.addView(SiteCityPreference.pair(info, buttons, 143));
++        }
++        trackDialog.accept(d);
++        d.show();
++    }
++
++    private void confirmDelete(Region r) {
+         show(
+-                dialog(R.string.aegis_region_presets)
+-                        .setTitle(r.name)
+-                        .setItems(
+-                                labels,
+-                                (d, i) -> {
+-                                    if (i == 0) apply(r);
+-                                    else if (i == 1) edit(r, false);
+-                                    else
+-                                        show(
+-                                                dialog(R.string.aegis_region_delete)
+-                                                        .setMessage(
+-                                                                context.getString(
+-                                                                        R.string
+-                                                                                .aegis_region_delete_prompt,
+-                                                                        r.name))
+-                                                        .setNegativeButton(
+-                                                                R.string.cancel,
+-                                                                (cancel, w) -> library())
+-                                                        .setPositiveButton(
+-                                                                R.string.aegis_region_delete,
+-                                                                (confirm, w) -> {
+-                                                                    List<Region> list = templates();
+-                                                                    list.removeIf(
+-                                                                            item ->
+-                                                                                    item.id.equals(
+-                                                                                            r.id));
+-                                                                    if (!persist(list))
+-                                                                        message(
+-                                                                                R.string
+-                                                                                        .aegis_region_failed);
+-                                                                    refresh();
+-                                                                    library();
+-                                                                }));
+-                                })
+-                        .setNegativeButton(R.string.cancel, (d, w) -> library()));
++                dialog(R.string.aegis_region_delete)
++                        .setMessage(context.getString(R.string.aegis_region_delete_prompt, r.name))
++                        .setNegativeButton(R.string.cancel, (cancel, w) -> library())
++                        .setPositiveButton(
++                                R.string.aegis_region_delete,
++                                (confirm, w) -> {
++                                    List<Region> list = templates();
++                                    list.removeIf(item -> item.id.equals(r.id));
++                                    if (!persist(list)) message(R.string.aegis_region_failed);
++                                    refresh();
++                                    library();
++                                }));
+     }
+ 
+     private List<String> sortedZones() {
+@@ -572,8 +640,11 @@ final class SiteRegionSettings {
+         label.setText(title);
+         field.setId(View.generateViewId());
+         label.setLabelFor(field.getId());
+-        form.addView(label);
+-        form.addView(field);
++        LinearLayout box = new LinearLayout(context);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.addView(label);
++        box.addView(field);
++        form.addView(box);
+     }
+ 
+     private AutoCompleteTextView input(
+@@ -639,6 +710,14 @@ final class SiteRegionSettings {
+                         });
+     }
+ 
++    private void pairLastFields(LinearLayout form) {
++        int start = form.getChildCount() - 2;
++        View first = form.getChildAt(start);
++        View second = form.getChildAt(start + 1);
++        form.removeViews(start, 2);
++        form.addView(SiteCityPreference.pair(first, second, 145));
++    }
++
+     private void edit(Region original, boolean fresh) {
+         LinearLayout form = form();
+         EditText name =
+@@ -649,14 +728,8 @@ final class SiteRegionSettings {
+                         R.string.aegis_region_continent,
+                         array(R.array.aegis_region_continents),
+                         original.group);
++        pairLastFields(form);
+         EditText city = input(form, R.string.aegis_region_city, original.city, List.of());
+-        EditText lang =
+-                input(
+-                        form,
+-                        R.string.aegis_region_lang,
+-                        original.lang,
+-                        delegate.getSiteContentLanguageTags());
+-        EditText zone = input(form, R.string.aegis_region_zone, original.zone, sortedZones());
+         Spinner source =
+                 spinner(
+                         form,
+@@ -665,6 +738,15 @@ final class SiteRegionSettings {
+                             s(R.string.aegis_region_follow), s(R.string.aegis_region_pin)
+                         },
+                         original.location.isEmpty() ? 0 : 1);
++        pairLastFields(form);
++        EditText lang =
++                input(
++                        form,
++                        R.string.aegis_region_lang,
++                        original.lang,
++                        delegate.getSiteContentLanguageTags());
++        EditText zone = input(form, R.string.aegis_region_zone, original.zone, sortedZones());
++        pairLastFields(form);
+         LinearLayout coordinates = new LinearLayout(context);
+         coordinates.setOrientation(LinearLayout.VERTICAL);
+         form.addView(coordinates);
+@@ -681,6 +763,7 @@ final class SiteRegionSettings {
+                         R.string.aegis_site_location_lon,
+                         parts.length == 2 ? parts[1] : "",
+                         List.of());
++        pairLastFields(coordinates);
+         int number =
+                 InputType.TYPE_CLASS_NUMBER
+                         | InputType.TYPE_NUMBER_FLAG_DECIMAL
+@@ -710,7 +793,8 @@ final class SiteRegionSettings {
+                         v -> {
+                             List<Region> list = templates();
+                             String label = value(name);
+-                            if (label.isEmpty() || duplicateName(list, label, fresh ? "" : original.id)) {
++                            if (label.isEmpty()
++                                    || duplicateName(list, label, fresh ? "" : original.id)) {
+                                 name.setError(s(R.string.aegis_region_bad_name));
+                                 name.requestFocus();
+                                 return;

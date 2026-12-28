@@ -1,34 +1,9 @@
-From d0e0f805f407e8cb8b5278dbc7791d566f995741 Mon Sep 17 00:00:00 2001
+From de12e7939c468d3217641198f716758bbc2b066b Mon Sep 17 00:00:00 2001
 From: MacBook Pro <lazy@MacBook-Pro.local>
 Date: Wed, 26 Aug 2026 21:39:06 +0800
 Subject: [PATCH] feat(aegis): add native download settings
 
 ---
- chrome/browser/aegis/BUILD.gn                 |   3 +
- chrome/browser/aegis/aegis_download_prefs.cc  |  83 ++++++++
- chrome/browser/aegis/aegis_download_prefs.h   |  52 +++++
- .../aegis/aegis_download_prefs_unittest.cc    |  85 +++++++++
- .../chrome_download_manager_delegate.cc       |   4 +
- chrome/browser/prefs/browser_prefs.cc         |   2 +
- .../downloads/aegis_download_panel.html.ts    |  10 +-
- .../downloads/aegis_download_panel.ts         |  13 ++
- .../downloads_page/downloads_browser_proxy.ts |  26 ++-
- .../downloads_page/downloads_page.css         |  29 +++
- .../downloads_page/downloads_page.html.ts     |  71 +++++++
- .../settings/downloads_page/downloads_page.ts | 180 +++++++++++++++++-
- .../ui/webui/downloads/downloads_ui.cc        |  13 ++
- .../ui/webui/settings/downloads_handler.cc    |  98 ++++++++++
- .../ui/webui/settings/downloads_handler.h     |   4 +
- .../settings/downloads_handler_unittest.cc    |  52 +++++
- .../webui/settings/downloads_page_test.ts     |  45 +++++
- .../common/parallel_download_utils.cc         |  16 +-
- .../parallel_download_utils_unittest.cc       |  16 ++
- .../public/common/download_features.cc        |  36 ++++
- .../public/common/download_features.h         |  10 +
- 21 files changed, 838 insertions(+), 10 deletions(-)
- create mode 100644 chrome/browser/aegis/aegis_download_prefs.cc
- create mode 100644 chrome/browser/aegis/aegis_download_prefs.h
- create mode 100644 chrome/browser/aegis/aegis_download_prefs_unittest.cc
 
 diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
 index da0c389d215b785baa7dbe81ae5dfbdee6080902..a0f44386ef68fa674ef1e6f38c538f0ced31c2bb 100644
@@ -290,7 +265,7 @@ index 0000000000000000000000000000000000000000..c33796d00d724c76364e295e4b344059
 +}  // namespace
 +}  // namespace aegis
 diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
-index 4e9ae04520701706ed95df46c5d0f13a77e4b724..4137b4d77336f1efbc69d8d46b425fb6421eafcc 100644
+index c3785cf658042f9d4d08dc26e449553b853545e0..a5b9018ac73508e75f0d77886c42be7da7f6367a 100644
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -32,6 +32,7 @@
@@ -301,7 +276,7 @@ index 4e9ae04520701706ed95df46c5d0f13a77e4b724..4137b4d77336f1efbc69d8d46b425fb6
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/download/download_core_service.h"
  #include "chrome/browser/download/download_core_service_factory.h"
-@@ -709,6 +710,9 @@ ChromeDownloadManagerDelegate::ChromeDownloadManagerDelegate(Profile* profile)
+@@ -718,6 +719,9 @@ ChromeDownloadManagerDelegate::ChromeDownloadManagerDelegate(Profile* profile)
        download_message_bridge_(std::make_unique<DownloadMessageBridge>()),
  #endif
        download_prefs_(std::make_unique<DownloadPrefs>(profile)) {
@@ -312,7 +287,7 @@ index 4e9ae04520701706ed95df46c5d0f13a77e4b724..4137b4d77336f1efbc69d8d46b425fb6
  
  ChromeDownloadManagerDelegate::~ChromeDownloadManagerDelegate() {
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index e1cec7748c984533211ac94f3e3e73dcb46fdcf8..be678c0f4e678ed26e65a9e228491c88731a6ea4 100644
+index 3dcd667019d235b49a4b1c03dfd191adf7049b76..8ebd18aef7be47bac6c9c38de202076879e1a2f4 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
 @@ -19,6 +19,7 @@
@@ -323,7 +298,7 @@ index e1cec7748c984533211ac94f3e3e73dcb46fdcf8..be678c0f4e678ed26e65a9e228491c88
  #include "chrome/browser/aegis/aegis_prefs.h"
  #include "chrome/browser/accessibility/accessibility_labels_service.h"
  #include "chrome/browser/accessibility/invert_bubble_prefs.h"
-@@ -1421,6 +1422,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+@@ -1723,6 +1724,7 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
    accessibility::AccessibilityPrefsController::RegisterLocalStatePrefs(
        registry);
  #endif
@@ -489,7 +464,7 @@ index 8ff42c099b742a01aa678567d5938053b16c33c3..e43d63ce4f5a83d60dc9be545461946a
 +  padding: 12px 20px;
 +}
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index ffe4c26ddc8de7a492028eb490a7af6f158143c9..54e9c619ef1bcf22990907cfc58b8177066eda5a 100644
+index db592aff4db49951a5823f1f323ad85b326a7aa1..550f3683893173f10e3cd1f2950932966f4fe7f1 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -56,5 +56,76 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -570,7 +545,7 @@ index ffe4c26ddc8de7a492028eb490a7af6f158143c9..54e9c619ef1bcf22990907cfc58b8177
  <!--_html_template_end_-->`;
  }
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21522e52f7 100644
+index 9b3632016dac01933b1df2126cb63043f66242ce..fc4b8a53a199b15e7d7a98d126fafe329e86dc8f 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -8,10 +8,14 @@
@@ -597,9 +572,9 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  import {DownloadsBrowserProxyImpl} from './downloads_browser_proxy.js';
  import {getCss} from './downloads_page.css.js';
  import {getHtml} from './downloads_page.html.js';
-@@ -48,6 +52,40 @@ export class SettingsDownloadsPageElement extends
- 
+@@ -50,6 +54,40 @@ export class SettingsDownloadsPageElement extends
        downloadDefaultDirectoryPref_: {type: Object},
+       // </if>
  
 +      aegisSettingsReady_: {
 +        type: Boolean,
@@ -638,10 +613,10 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
        // <if expr="is_chromeos">
        /**
         * The download location string that is suitable to display in the UI.
-@@ -66,6 +104,14 @@ export class SettingsDownloadsPageElement extends
-   protected accessor autoOpenDownloads_: boolean = false;
+@@ -70,6 +108,14 @@ export class SettingsDownloadsPageElement extends
    protected accessor downloadDefaultDirectoryPref_:
        chrome.settingsPrivate.PrefObject<string>|undefined = undefined;
+   // </if>
 +  protected accessor aegisSettingsReady_: boolean = false;
 +  protected accessor aegisParallelMode_: number = 0;
 +  protected accessor aegisReduceOnMetered_: boolean = true;
@@ -653,7 +628,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    // <if expr="is_chromeos">
    protected accessor downloadLocation_: string = '';
-@@ -74,8 +120,54 @@ export class SettingsDownloadsPageElement extends
+@@ -78,8 +124,54 @@ export class SettingsDownloadsPageElement extends
    protected accessor downloadBubblePartialViewControlledByPref_: boolean =
        loadTimeData.getBoolean('downloadBubblePartialViewControlledByPref');
  
@@ -708,7 +683,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    override connectedCallback() {
      super.connectedCallback();
-@@ -99,6 +191,92 @@ export class SettingsDownloadsPageElement extends
+@@ -105,6 +197,92 @@ export class SettingsDownloadsPageElement extends
          });
  
      this.browserProxy_.initializeDownloads();
@@ -802,7 +777,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    protected onChangeDownloadsPathClick_() {
 diff --git a/chrome/browser/ui/webui/downloads/downloads_ui.cc b/chrome/browser/ui/webui/downloads/downloads_ui.cc
-index afffe387238c18306c52a3745e716e34aab018c6..24c94d17c0cced53dbf5addc5a60001956ca75a9 100644
+index 328eed2d20eba2ee6a2ef31dd5b3481b3f3d832c..4854c18b252fbfd16536a929d4875b03e369d2e1 100644
 --- a/chrome/browser/ui/webui/downloads/downloads_ui.cc
 +++ b/chrome/browser/ui/webui/downloads/downloads_ui.cc
 @@ -13,6 +13,7 @@
@@ -1204,16 +1179,15 @@ index 94128626ef1ef88dc817039e8d05b6e34d9d749b..852a869588a00f85c1d07c2d7d854144
  // feature.
  TEST_F(ParallelDownloadUtilsTest, FinchConfigDisabled) {
 diff --git a/components/download/public/common/download_features.cc b/components/download/public/common/download_features.cc
-index fcb75d9f4b6cbb0b7a0bea7106d73384d17f9656..3efe51661ad18149daeb1724ab67e465ef8b1679 100644
+index 640fcaa4d1983e93064d1a2811f2e6cb85a1c78c..7f6f1e32672df00b5280d478fe25181448983f89 100644
 --- a/components/download/public/common/download_features.cc
 +++ b/components/download/public/common/download_features.cc
-@@ -4,14 +4,50 @@
+@@ -4,13 +4,49 @@
  
  #include "components/download/public/common/download_features.h"
  
 +#include <atomic>
 +
- #include "build/android_buildflags.h"
  #include "build/build_config.h"
  
  namespace download {
@@ -1259,7 +1233,7 @@ index fcb75d9f4b6cbb0b7a0bea7106d73384d17f9656..3efe51661ad18149daeb1724ab67e465
  BASE_FEATURE(kBackoffInDownloading, base::FEATURE_DISABLED_BY_DEFAULT);
  #endif
 diff --git a/components/download/public/common/download_features.h b/components/download/public/common/download_features.h
-index 1523fb89e5fec509c5b4b062b9749831a3df45b2..01ee84be65fc124d5860dc0ccf2d548c9c74245a 100644
+index ea125a513c736cce21119d2ac657574bc1636b21..ae75ee22c14299f21be792d07325e8ef02955a79 100644
 --- a/components/download/public/common/download_features.h
 +++ b/components/download/public/common/download_features.h
 @@ -14,6 +14,16 @@ namespace features {
@@ -1279,6 +1253,3 @@ index 1523fb89e5fec509c5b4b062b9749831a3df45b2..01ee84be65fc124d5860dc0ccf2d548c
  // Whether we allow the download job resume in a backoff.
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
  COMPONENTS_DOWNLOAD_EXPORT BASE_DECLARE_FEATURE(kBackoffInDownloading);
--- 
-2.52.0
-

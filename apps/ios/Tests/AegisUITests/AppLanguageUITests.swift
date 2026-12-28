@@ -52,9 +52,10 @@ final class AppLanguageUITests: XCTestCase {
         reveal(taiwan, in: app)
         XCTAssertTrue(taiwan.isSelected)
         app.navigationBars["語言"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         app.buttons["settings-done"].tap()
         XCTAssertEqual(app.textFields["address-field"].label, "搜索或輸入網址")
-        XCTAssertTrue(app.webViews.staticTexts["安心瀏覽，清楚掌控。"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["安心瀏覽，清楚掌控。"].waitForExistence(timeout: 8))
     }
 
     func testLiveSwitchPickerChromeStartPageAndPersistence() {
@@ -81,12 +82,13 @@ final class AppLanguageUITests: XCTestCase {
         // Reuse the same Settings scene and then return to its existing browser.
         reveal(german, in: app); german.tap()
         app.navigationBars["Sprache"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(app.navigationBars["Einstellungen"].waitForExistence(timeout: 5))
         app.buttons["settings-done"].tap()
         let address = app.textFields["address-field"]
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertEqual(address.label, "Suchen oder Adresse eingeben")
-        XCTAssertTrue(app.webViews.staticTexts["Sicher surfen. Die Kontrolle behalten."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sicher surfen. Die Kontrolle behalten."].waitForExistence(timeout: 8))
         openMenuItem("find-in-page", in: app)
         let find = app.textFields["find-text"]
         XCTAssertTrue(find.waitForExistence(timeout: 5))
@@ -153,6 +155,7 @@ final class AppLanguageUITests: XCTestCase {
         XCTAssertTrue(traditional.isSelected)
         capturePicker(app, name: "Language picker — 繁體中文 selected — standard text")
         app.navigationBars["語言"].buttons.element(boundBy: 0).tap()
+        if !app.buttons["settings-done"].isHittable { app.navigationBars.buttons.firstMatch.tap() }
         app.buttons["settings-done"].tap()
         XCTAssertEqual(address.label, "搜索或輸入網址")
         reveal(field, in: app)
@@ -175,6 +178,9 @@ final class AppLanguageUITests: XCTestCase {
     }
 
     private func openPicker(_ app: XCUIApplication) {
+        let general = app.buttons["general-browser-settings"]
+        reveal(general, in: app)
+        general.tap()
         let link = app.buttons["language-settings-link"]
         reveal(link, in: app); link.tap()
         XCTAssertTrue(app.buttons["language-choice-system"].waitForExistence(timeout: 5))
@@ -201,7 +207,38 @@ final class AppLanguageUITests: XCTestCase {
         }
     }
 
-    private func tapMenuItem(labels: [String], in app: XCUIApplication) {
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        _ = element.waitForExistence(timeout: 3)
+        // Search both directions for virtualized rows; gestures stay in the
+        // presented list (or the external document), including iPad sheets.
+        for down in [false, true] {
+            for _ in 0..<8 {
+                // iPad 左栏目录常驻，语言入口和地区选项属于右栏的表单。
+                let containing = element.exists && !element.identifier.isEmpty
+                    ? app.collectionViews.containing(.any, identifier: element.identifier).allElementsBoundByIndex : []
+                let surface = containing.last ?? app.collectionViews.allElementsBoundByIndex.last ?? app.webViews.firstMatch
+                XCTAssertTrue(surface.exists)
+                let bounds = surface.frame.intersection(app.frame)
+                let navigationBottom = app.navigationBars.allElementsBoundByIndex.last?.frame.maxY ?? bounds.minY
+                let top = max(bounds.minY, navigationBottom) + 8
+                let bottom = bounds.maxY - 8
+                if element.exists, element.isHittable,
+                   element.frame.midY >= top, element.frame.midY <= bottom,
+                   element.frame.midX >= bounds.minX, element.frame.midX <= bounds.maxX { return }
+                let startY = top + (bottom - top) * (down ? 0.3 : 0.7)
+                let endY = top + (bottom - top) * (down ? 0.7 : 0.3)
+                let origin = surface.coordinate(withNormalizedOffset: .zero)
+                origin.withOffset(CGVector(dx: bounds.midX - surface.frame.minX, dy: startY - surface.frame.minY))
+                    .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: bounds.midX - surface.frame.minX, dy: endY - surface.frame.minY)))
+            }
+        }
+        XCTFail("Unreachable control within visible content: \(element.identifier)")
+    }
+}
+
+extension XCTestCase {
+    @MainActor
+    func tapMenuItem(labels: [String], in app: XCUIApplication) {
         let item = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
         _ = item.waitForExistence(timeout: 5)
         for down in [false, true] {
@@ -236,31 +273,5 @@ final class AppLanguageUITests: XCTestCase {
             }
         }
         XCTFail("Unreachable menu item inside visible popup: \(labels)")
-    }
-
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        _ = element.waitForExistence(timeout: 3)
-        // Search both directions for virtualized rows; gestures stay in the
-        // presented list (or the external document), including iPad sheets.
-        for down in [false, true] {
-            for _ in 0..<8 {
-                let list = app.collectionViews.firstMatch
-                let surface = list.exists ? list : app.webViews.firstMatch
-                XCTAssertTrue(surface.exists)
-                let bounds = surface.frame.intersection(app.frame)
-                let navigationBottom = app.navigationBars.allElementsBoundByIndex.last?.frame.maxY ?? bounds.minY
-                let top = max(bounds.minY, navigationBottom) + 8
-                let bottom = bounds.maxY - 8
-                if element.exists, element.isHittable,
-                   element.frame.midY >= top, element.frame.midY <= bottom,
-                   element.frame.midX >= bounds.minX, element.frame.midX <= bounds.maxX { return }
-                let startY = top + (bottom - top) * (down ? 0.3 : 0.7)
-                let endY = top + (bottom - top) * (down ? 0.7 : 0.3)
-                let origin = surface.coordinate(withNormalizedOffset: .zero)
-                origin.withOffset(CGVector(dx: bounds.midX - surface.frame.minX, dy: startY - surface.frame.minY))
-                    .press(forDuration: 0.1, thenDragTo: origin.withOffset(CGVector(dx: bounds.midX - surface.frame.minX, dy: endY - surface.frame.minY)))
-            }
-        }
-        XCTFail("Unreachable control within visible content: \(element.identifier)")
     }
 }

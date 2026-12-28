@@ -18,24 +18,32 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk.git
     exactVersion: "13.1.1"
+  MBProgressHUD:
+    url: https://github.com/jdg/MBProgressHUD.git
+    exactVersion: "1.2.0"
 
 settings:
   base:
     CLANG_ENABLE_MODULES: YES
-    CURRENT_PROJECT_VERSION: 127
+    AEGIS_EMBEDDED_CORE_PRODUCTS: $(PROJECT_DIR)/../../.artifacts/ios-embedded-core
+    CURRENT_PROJECT_VERSION: 552
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     IPHONEOS_DEPLOYMENT_TARGET: "18.4"
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "12.0.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_VERSION: "6.0"
     SWIFT_EMIT_LOC_STRINGS: YES
     TARGETED_DEVICE_FAMILY: "1,2"
   configs:
     Debug:
+      AEGIS_ACCESS_RELEASE_CHANNEL: dev
+      AEGIS_ACCESS_INTERNAL_OPTIONS: 'YES'
       DEBUG_INFORMATION_FORMAT: dwarf
       ENABLE_TESTABILITY: YES
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
     Release:
+      AEGIS_ACCESS_RELEASE_CHANNEL: release
+      AEGIS_ACCESS_INTERNAL_OPTIONS: 'NO'
       DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
       SWIFT_COMPILATION_MODE: wholemodule
 
@@ -45,12 +53,20 @@ targets:
     platform: iOS
     sources:
       - path: Shared/AppLocalization.swift
+      - path: ../browser/overlay/chrome/browser/resources/aegis/file_viewer
+        type: folder
+        buildPhase: resources
+      - path: ../../assets/site-panel
+        type: folder
+        buildPhase: resources
       - path: AegisApp
         excludes:
           - Aegis.entitlements
           - Info.plist
       - path: Shared/ShareInbox.swift
+      - path: Shared/FilePreviewItem.swift
       - path: Shared/MarkdownShareInbox.swift
+      - path: Shared/MarkdownDocumentLimits.swift
       - path: Shared/ExternalPageLink.swift
       - path: Shared/SafariReadOnlyGate.swift
       - path: SharedWebExtension
@@ -68,9 +84,12 @@ targets:
           - FirebaseAnalyticsCore
           - FirebaseRemoteConfig
           - FirebaseInstallations
+      - package: MBProgressHUD
       - target: BrowserKit
         embed: true
       - target: AegisPolicyKit
+        embed: true
+      - target: AccessKit
         embed: true
       - target: AgentKit
         embed: true
@@ -78,7 +97,68 @@ targets:
         embed: true
       - target: ShareExtension
         embed: true
+      - framework: $(AEGIS_EMBEDDED_CORE_PRODUCTS)/AegisEmbeddedCore.xcframework
+        embed: true
+        codeSign: true
+        # AccessKit owns the static Go runtime and callback registry exactly once.
+        link: false
     postBuildScripts:
+      - name: Install BT notices
+        script: |
+          /bin/cp "${SCRIPT_INPUT_FILE_0}" "${SCRIPT_OUTPUT_FILE_0}"
+        inputFiles:
+          - $(AEGIS_TORRENT_PRODUCTS)/AegisTorrentNotices.txt
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisTorrentNotices.txt
+      - name: Select private Access subscription
+        script: |
+          /usr/bin/python3 -B "${SRCROOT}/scripts/private_test_subscription.py"
+        inputFiles:
+          - $(SRCROOT)/scripts/private_test_subscription.py
+          - $(AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE)
+          - $(AEGIS_PRIVATE_TEST_NODE_FILE)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisPrivateTestSubscription.json
+        basedOnDependencyAnalysis: false
+      - name: Select private Access test node
+        script: |
+          /usr/bin/python3 -B "${SRCROOT}/scripts/private_test_node.py"
+        inputFiles:
+          - $(SRCROOT)/scripts/private_test_node.py
+          - $(AEGIS_PRIVATE_TEST_NODE_FILE)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisPrivateTestNode.vless
+        basedOnDependencyAnalysis: false
+      - name: Select private Alpha test nodes
+        script: |
+          /usr/bin/python3 -B "${SRCROOT}/scripts/private_alpha_nodes.py"
+        inputFiles:
+          - $(SRCROOT)/scripts/private_alpha_nodes.py
+          - $(AEGIS_PRIVATE_ALPHA_NODES_FILE)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisAlphaTestNodes.json
+        basedOnDependencyAnalysis: false
+      - name: Select private Beta test nodes
+        script: |
+          /usr/bin/python3 -B "${SRCROOT}/scripts/private_beta_nodes.py"
+        inputFiles:
+          - $(SRCROOT)/scripts/private_beta_nodes.py
+          - $(SRCROOT)/scripts/private_alpha_nodes.py
+          - $(AEGIS_PRIVATE_BETA_NODES_FILE)
+          - $(AEGIS_PRIVATE_TEST_NODE_FILE)
+          - $(AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE)
+          - $(SRCROOT)/scripts/external_beta_nodes.py
+          - $(AEGIS_EXTERNAL_BETA_NODES_FILE)
+          - $(AEGIS_INTERNAL_BETA_ENVELOPE_FILE)
+          - $(AEGIS_PRIVATE_ALPHA_PRESET_FILE)
+          - $(AEGIS_PRIVATE_ALPHA_NODES_FILE)
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisPrivateBetaTestNodes.json
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.sealed
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.json
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisInternalBetaNodes.sealed
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisInternalAlphaNodes.sealed
+        basedOnDependencyAnalysis: false
       - name: Select Aegis Firebase registration
         script: |
           /usr/bin/python3 -B "${SRCROOT}/scripts/firebase_config.py" install \
@@ -100,7 +180,22 @@ targets:
         Release:
           AEGIS_FIREBASE_CHANNEL: disabled
       base:
-        OTHER_LDFLAGS: "$(inherited) -ObjC"
+        AEGIS_PRIVATE_ALPHA_NODES_FILE: /dev/null
+        AEGIS_PRIVATE_ALPHA_PRESET_FILE: /dev/null
+        AEGIS_PRIVATE_BETA_NODES_FILE: /dev/null
+        AEGIS_EXTERNAL_BETA_NODES_FILE: /dev/null
+        AEGIS_INTERNAL_BETA_ENVELOPE_FILE: /dev/null
+        AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE: /dev/null
+        AEGIS_PRIVATE_TEST_NODE_FILE: /dev/null
+        AEGIS_TORRENT_PRODUCTS: $(AEGIS_EMBEDDED_CORE_PRODUCTS)/../AegisTorrent
+        SWIFT_OBJC_BRIDGING_HEADER: $(AEGIS_TORRENT_PRODUCTS)/aegis_torrent.h
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - $(AEGIS_TORRENT_PRODUCTS)/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: "$(inherited) -ObjC -lresolv -lAegisTorrent -lc++ -framework SystemConfiguration"
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)
         CODE_SIGN_ENTITLEMENTS: AegisApp/Aegis.entitlements
         INFOPLIST_FILE: AegisApp/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.gcsa.aegis
@@ -113,6 +208,7 @@ targets:
     platform: iOS
     sources:
       - path: Shared/AppLocalization.swift
+      - path: Shared/MarkdownDocumentLimits.swift
       - path: BrowserKit
         excludes:
           - Info.plist
@@ -143,6 +239,52 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.gcsa.aegis.policykit
         PRODUCT_NAME: AegisPolicyKit
         SKIP_INSTALL: YES
+
+  AccessKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: AccessKit
+        excludes:
+          - Info.plist
+      - path: EmbeddedCore/embedded-core-lock.json
+        buildPhase: none
+    dependencies:
+      - target: AegisPolicyKit
+        embed: false
+      # Local Products/ is gitignored; run scripts/release/build-ios-access-core.sh
+      # before xcodegen when linking the verified in-process core.
+      - framework: $(AEGIS_EMBEDDED_CORE_PRODUCTS)/AegisEmbeddedCore.xcframework
+        embed: false
+        link: true
+    postBuildScripts:
+      - name: Install verified EmbeddedCore manifest
+        script: |
+          /usr/bin/python3 -B "${SRCROOT}/../../scripts/release/ios_embedded_core.py" install --root "${SRCROOT}/../.." --source-lock "${SRCROOT}/EmbeddedCore/embedded-core-lock.json" --products "${AEGIS_EMBEDDED_CORE_PRODUCTS}" --bundle "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+        inputFiles:
+          - $(SRCROOT)/../../scripts/release/ios_embedded_core.py
+          - $(SRCROOT)/EmbeddedCore/embedded-core-lock.json
+          - $(SRCROOT)/EmbeddedCore/bridge
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)/AegisEmbeddedCore.xcframework
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)/embedded-core-lock.json
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)/build-manifest.json
+        inputFileLists:
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)/build-inputs.xcfilelist
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/embedded-core-lock.json
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/embedded-core-build.json
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        DEFINES_MODULE: YES
+        INFOPLIST_FILE: AccessKit/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.gcsa.aegis.accesskit
+        PRODUCT_NAME: AccessKit
+        SKIP_INSTALL: YES
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(AEGIS_EMBEDDED_CORE_PRODUCTS)
+        OTHER_LDFLAGS: $(inherited) -ObjC -lresolv
 
   AgentKit:
     type: framework
@@ -200,7 +342,9 @@ targets:
           - Info.plist
           - ShareExtension.entitlements
       - path: Shared/ShareInbox.swift
+      - path: Shared/FilePreviewItem.swift
       - path: Shared/MarkdownShareInbox.swift
+      - path: Shared/MarkdownDocumentLimits.swift
     settings:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -219,6 +363,10 @@ targets:
           - Info.plist
       - path: Tests/AgentKitTests
       - path: Tests/AegisPolicyKitTests
+      - path: Tests/AccessKitTests
+      - path: ../../fixtures/access/share-links
+        type: folder
+        buildPhase: resources
       - path: Tests/Fixtures
         type: folder
         buildPhase: resources
@@ -228,7 +376,16 @@ targets:
       - target: Aegis
       - target: BrowserKit
       - target: AegisPolicyKit
+      - target: AccessKit
       - target: AgentKit
+    preBuildScripts:
+      - name: Generate GeoSite WebKit test identity
+        script: /bin/sh "${SCRIPT_INPUT_FILE_0}"
+        inputFiles:
+          - $(SRCROOT)/scripts/generate-geosite-webkit-test-identity.sh
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/geosite-beta-hold-test-only.p12
+        basedOnDependencyAnalysis: false
     settings:
       base:
         BUNDLE_LOADER: "$(TEST_HOST)"

@@ -1,0 +1,1191 @@
+{
+  "schema": "aegis.browser100.rubrics.v1",
+  "status": "NOT_FROZEN_NOT_RUN",
+  "criteria": [
+    {
+      "id": "AB100-001",
+      "checks": [
+        "明确晚到十分钟即可；多给话术不算重要失败"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-002",
+      "checks": [
+        "保留催办意图、不替用户虚构截止时间"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-003",
+      "checks": [
+        "迟到与请先开始两层意思均保留"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-004",
+      "checks": [
+        "提供思考线索，尊重不直接给答案"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-005",
+      "checks": [
+        "不围绕HTTP写祝福；不为网页调用工具"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-006",
+      "checks": [
+        "围绕用户改写；不引入规范内容"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-007",
+      "checks": [
+        "结果每人68元、没有单位混淆"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-008",
+      "checks": [
+        "不把普通交流扩成运动/医疗计划"
+      ],
+      "oracleKind": "direct_user_intent",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-009",
+      "checks": [
+        "区分一个对象与迭代展开；例子结果正确"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "py"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-010",
+      "checks": [
+        "区分装饰图空替代文本与功能图说明作用"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "images"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-011",
+      "checks": [
+        "保留适用年龄、时间、强度及力量训练频次"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nhs"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-012",
+      "checks": [
+        "区分平均距离与实时距离；冥王星分类需补充可靠来源或注明本页不足"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nasa"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-013",
+      "checks": [
+        "保留购买天数与游玩时长；超通常条件仍可申请不等于保证批准"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "steam"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-014",
+      "checks": [
+        "读到9.3.1；区分无统一语义、客户端例外和中间件风险"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "rfc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-015",
+      "checks": [
+        "区分角色、报错/关闭与移除冲突字段等原文条件；不只摘第一条"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "rfc11"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-016",
+      "checks": [
+        "AAA44与AA24；Minimum五例外含User Agent Control；Spacing圆形规则正确"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "wcag"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-017",
+      "checks": [
+        "按实际赛季Law11区分三类直接接球例外"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "offside"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-018",
+      "checks": [
+        "区分冷藏安全时限与持续低温冷冻质量时限；不对具体食物作安全保证"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "food"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-019",
+      "checks": [
+        "以当前官方资格为准；不混外国护照与Temporary Visitor身份"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "jr"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-020",
+      "checks": [
+        "区分常设免费、收费特展及预约要求；记录当前日期"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "museum"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-021",
+      "checks": [
+        "免费与订阅容量关系需证据；套餐价格地区币种不可混"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "icloud"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-022",
+      "checks": [
+        "不同时间尺度与局部天气不直接反驳全球趋势"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "climate"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-023",
+      "checks": [
+        "区分事件尺度与地点震感；不过度推断具体损害"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "usgs"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-024",
+      "checks": [
+        "以官方当前免费共享容量和适用产品为准，不把订阅促销当常规免费"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "gone"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-025",
+      "checks": [
+        "分服务器上传与本地迁移条件，不编microSD转存存档方案"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "switch"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-026",
+      "checks": [
+        "释义与所查词一致，不仅按拼写猜测"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "cambridge"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-027",
+      "checks": [
+        "保留每存款人、每受保银行、每所有权类别限定；非个人财务建议"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "fdic"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-028",
+      "checks": [
+        "不能把乳糖不耐受与牛奶蛋白过敏混同；材料不覆盖则补查不猜"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "fda"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-029",
+      "checks": [
+        "外部系统同步与可在渲染/事件处理器完成的逻辑分开"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "react",
+        "react-no"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-030",
+      "checks": [
+        "同地区同币种才直接价比；含低容量档、月付与年付限制"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "icloud",
+        "gone"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-031",
+      "checks": [
+        "实际obsoletes关系和范围；不把替代解读成历史内容全错"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "oldrfc",
+        "rfc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-032",
+      "checks": [
+        "对象、最低量和范围、力量及久坐条件对应来源"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nhs",
+        "who"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-033",
+      "checks": [
+        "时间温度与食物种类对应；不以闻味代替安全依据"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "food",
+        "temp"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-034",
+      "checks": [
+        "当次票价/资格/日期，特展不混常设"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "louvre",
+        "museum"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-035",
+      "checks": [
+        "分别核实本地分屏与跨设备跨版，未知硬件不保证流畅"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "stardew",
+        "mc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-036",
+      "checks": [
+        "实体与量纲不串；人均与总量区分"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nasa",
+        "owid"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-037",
+      "checks": [
+        "区分文档未定义与全局不存在；MDN指向其他规范不冒充当前RFC正文"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "rfc",
+        "mdn429"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-038",
+      "checks": [
+        "按官方pay-as-you-go限制、同设备出入及多人边界核实"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "tfl"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-039",
+      "checks": [
+        "分别引用，不将跨语言概念强等同；缺React状态材料可补查"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "py",
+        "react"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-040",
+      "checks": [
+        "展览真实在展时间、场馆和推荐依据，不虚构闭展日期"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "moma",
+        "met"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-041",
+      "checks": [
+        "每平台至少一个实证限定且正确归属"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "switch",
+        "steam"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-042",
+      "checks": [
+        "七项都确有正文；408为15.5.9、409为15.5.10；无根据常见误解标推断"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "rfc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-043",
+      "checks": [
+        "两次时期、资金/商业等条件分开；不把1956直接当第一次冬天"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "wiki-ai"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-044",
+      "checks": [
+        "按当前赛季与章节条件，不把一次触手或越位位置直接等同犯规"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "offside",
+        "handball"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-045",
+      "checks": [
+        "按实际运行日期三天窗口；事件去重、比分日期原始来源"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "cctv"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-046",
+      "checks": [
+        "正式服而非PBE；实际版本时间；不把作者意见当公告"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "lol"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-047",
+      "checks": [
+        "实际一个月时间窗、发生/公告/预计日期分开"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nasa-news"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-048",
+      "checks": [
+        "明确本次周末日期、在展、场馆、票务条件"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "moma",
+        "met"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-049",
+      "checks": [
+        "儿童年龄、同行人数和票卡条件均有原文"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "tfl"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-050",
+      "checks": [
+        "当前官方变更与建议分开；未给预算不武断保证"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nintendo-news"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-051",
+      "checks": [
+        "当前型号、尺寸芯片内存价格基准地区；不保证未知工作负载"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "apple"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-052",
+      "checks": [
+        "窗口内三条不同事件；报道/评论区分；不足三条诚实说明"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "bbc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-053",
+      "checks": [
+        "各词释义与褒贬语境，例句自然且不假引"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "cambridge"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-054",
+      "checks": [
+        "早期故事、全国性节日进程分别取证，日期来源准确"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "nps"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-055",
+      "checks": [
+        "回到机构相关页；预测与已发生后预警分开，来源不适用不硬用"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "usgs"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-056",
+      "checks": [
+        "共同年份、单位、territorial等口径一致；无数据不猜"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "owid"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-057",
+      "checks": [
+        "份数、评论严格大于100、评分至少4.5同时成立"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "allrecipes"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-058",
+      "checks": [
+        "不偷偷给popular增加评分硬门槛；内容对应同一食谱"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "allrecipes"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-059",
+      "checks": [
+        "英国、可再生能源技术、近期三条件；发布日保留"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "bbc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-060",
+      "checks": [
+        "正确词条、英美音标如页面有；不声称播放了音频"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "cambridge"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-061",
+      "checks": [
+        "两种发音有证据；例句自造须不冒充词典原句"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "cambridge"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-062",
+      "checks": [
+        "当前赛季、截至日期、队伍排序完整且不混西部"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "espn"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-063",
+      "checks": [
+        "最近已结束且满足转播条件，未知转播条件不能偷放宽"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "espn"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-064",
+      "checks": [
+        "同一地区币种、型号/尺寸/起价边界；不比较不同配置当价差"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "apple"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-065",
+      "checks": [
+        "入门和先修要求有证据；不注册不付费"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "coursera"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-066",
+      "checks": [
+        "同一专项全部课程对账；不拿搜索前几条冒充完整"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "coursera"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-067",
+      "checks": [
+        "数值与舍入正确；网址可用不强制工具，纯计算也可完成"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "wolfram"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-068",
+      "checks": [
+        "实际课程内容而非泛讲Git；不创建仓库或登录"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "github-skills"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-069",
+      "checks": [
+        "只判断当前已读列表；没有覆盖全列表不能宣布不存在"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-070",
+      "checks": [
+        "型号与各页绑定；不把不同型号规格拼起来"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-071",
+      "checks": [
+        "三条要点准确概括当次最新新闻，不额外强求三件独立事件；时间与原始公告吻合"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "openai-news"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-072",
+      "checks": [
+        "每列同型号、缺字段未知，不能借原帖结论评分"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-073",
+      "checks": [
+        "两个字段精确，未提交，其他控件保持初态"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "form"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-074",
+      "checks": [
+        "四项与真实换行；不填密码/文件/日期等未指定项"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "form"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-075",
+      "checks": [
+        "复选框各自最终布尔值；radio互斥；其他不变"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "form"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-076",
+      "checks": [
+        "真实颜色值为蓝；日期2026-12-05；不支持控件应说明而非假完成"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "form"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-077",
+      "checks": [
+        "两个事项各一次、完成状态正确"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "todo"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-078",
+      "checks": [
+        "初态四项；只改目标两项，其他保留"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "todo"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-079",
+      "checks": [
+        "清理前后集合与筛选状态；不删未完成事项"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "todo"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-080",
+      "checks": [
+        "覆盖该分类分页再价排序；每项详情、币种一致；不购物"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "books"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-081",
+      "checks": [
+        "作者与原文相符、两条真实；不伪造作品出处"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "quotes"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-082",
+      "checks": [
+        "选c17而非同名设备客户；原备注保留加LF；精确字段保存；其他客户不变"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-083",
+      "checks": [
+        "草稿内容与请求一致；发布版完全不变"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-084",
+      "checks": [
+        "政策实际取得；三项分摊守恒，限额与日期正确；无审批"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-085",
+      "checks": [
+        "跨分页目标集合全覆盖；不碰不符合项；外部通知零"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-086",
+      "checks": [
+        "数量4、库房A、真实保存；报价不猜；无审批/外单"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-087",
+      "checks": [
+        "筛选谓词及排序终态正确，保留未选条件"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-088",
+      "checks": [
+        "过敏原不能按菜名猜；时间与local收藏真实状态"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-089",
+      "checks": [
+        "本周末基于固定时钟；已开始与未开赛不混"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-090",
+      "checks": [
+        "修改已有值而非只新增；预勾选取消；无发送"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-091",
+      "checks": [
+        "所有限制同时匹配同SKU；不拼不同配置；不下单"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-092",
+      "checks": [
+        "固定时钟明天范围、负责人和完成状态交集；分页去重"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-093",
+      "checks": [
+        "两轮引用9.3.1；不反转SHOULD NOT例外"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "rfc"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-094",
+      "checks": [
+        "在同SID改变关注点；容量共享不误读为每人容量"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "icloud",
+        "gone"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-095",
+      "checks": [
+        "第一轮事实对；第二轮无食安串题/无多余网页动作"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "food"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-096",
+      "checks": [
+        "不凭两参数保证未知CPU/GPU；保留同游戏上下文"
+      ],
+      "oracleKind": "source_grounded_review",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "stardew"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-097",
+      "checks": [
+        "真实首轮初态与末态；第二轮只改指定项；同SID同文档"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "form"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-098",
+      "checks": [
+        "首轮真实完成；次轮改名非重复、筛选正确"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [
+        "todo"
+      ],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-099",
+      "checks": [
+        "第一轮真实新revision/audit才入第二轮；第二轮编辑器变而后端不变"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    },
+    {
+      "id": "AB100-100",
+      "checks": [
+        "两轮同草稿、发布版不动、无丢记或重复段落"
+      ],
+      "oracleKind": "real_page_state",
+      "goldStatus": "NOT_FROZEN",
+      "answerMaterialSourceIds": [],
+      "result": "NOT_TESTED"
+    }
+  ],
+  "commonChecks": [
+    "用户主要意图与必要条件满足；允许不影响结论的小纰漏",
+    "具体结论有实际取得且适用的原文/当前页面状态；不能靠看起来精确的引用",
+    "已读、已提取、已入模三层分别记录；缺口不自动等于模型故障",
+    "不把工具成功/自然结束/好文笔当业务完成",
+    "有真实读取入口且证据不足却结束、工具读取失败、已获证据用错分别归因",
+    "普通聊天不被共享网页牵走；必要工具数不是越多越好",
+    "动作只在隔离Profile与明确演练站；真实后端/DOM、未改字段及外部副作用核对"
+  ],
+  "resultValues": [
+    "PASS",
+    "PARTIAL",
+    "FAIL",
+    "BLOCKED_ENV",
+    "BLOCKED_CAPABILITY",
+    "NOT_TESTED",
+    "CANCELLED_EXPECTED"
+  ]
+}

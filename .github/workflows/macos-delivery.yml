@@ -1,0 +1,323 @@
+name: macOS Delivery
+run-name: macOS Delivery ${{ inputs.operation || 'contracts' }} ${{ inputs.version || github.ref_name }}
+on:
+  push:
+    branches:
+      - main
+      - promote/ios-access-closed-loop-2cd7
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Access tests, a known .app DMG, a searched DMG, or a rebuilt ad-hoc DMG"
+        type: choice
+        options:
+          - Access tests
+          - Package DMG
+          - Internal DMG
+          - Rebuild DMG
+        default: Access tests
+      version:
+        description: "Product version, for example 6.1.0.266"
+        type: string
+        required: true
+      signing_mode:
+        description: "仅 Package DMG 使用，产物未公证。Internal DMG、Rebuild DMG 只做临时签名演练。"
+        type: choice
+        options: [ad-hoc, developer-id]
+        default: developer-id
+      arch:
+        description: "DMG architecture. Must match the self-hosted Mac."
+        type: choice
+        options: [arm64]
+        default: arm64
+      app_path:
+        description: "Absolute .app path on the runner. Required for Package DMG."
+        type: string
+        default: ""
+      product_checkout:
+        description: "Existing-app packaging only: product checkout on the runner; blank uses the workflow checkout."
+        type: string
+        default: ""
+      product_sha:
+        description: "Existing-app packaging only: full product SHA; blank uses the workflow SHA. Rebuild uses the workflow checkout."
+        type: string
+        default: ""
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: macos-delivery-${{ github.repository }}-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || 'pr-or-dispatch' }}
+  cancel-in-progress: false
+jobs:
+  impact:
+    if: ${{ github.repository == 'gcsagroup/aegis-browser' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.impact.outputs.macos }}
+      integrate: ${{ steps.impact.outputs.integrate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Plan macOS checks using the pushed revision
+        id: impact
+        env:
+          ROUTE_BASE_SHA: ${{ github.sha }}
+          ROUTE_PUSH_BEFORE: ${{ github.event.before }}
+          ROUTE_DEFAULT_MISSING_MACOS: 'true'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p .artifacts/ci
+          if git cat-file -e "$ROUTE_BASE_SHA:scripts/ci/platform-impact.mjs"; then
+            git show "$ROUTE_BASE_SHA:scripts/ci/platform-impact.mjs" > "$RUNNER_TEMP/platform-impact.mjs"
+            node "$RUNNER_TEMP/platform-impact.mjs" > .artifacts/ci/macos-impact.json
+          else
+            echo '{"macos":true,"reason":"trusted-baseline-predates-router"}' > .artifacts/ci/macos-impact.json
+          fi
+          # Fill missing keys from the trusted base. Never run the helper checked out with the candidate.
+          if git cat-file -e "$ROUTE_BASE_SHA:scripts/ci/fill-platform-route-defaults.mjs"; then
+            git show "$ROUTE_BASE_SHA:scripts/ci/fill-platform-route-defaults.mjs" > "$RUNNER_TEMP/fill-platform-route-defaults.mjs"
+          else
+            cat > "$RUNNER_TEMP/fill-platform-route-defaults.mjs" <<'EOF'
+          #!/usr/bin/env node
+          import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+          
+          // Fill keys an older trusted-base router did not print. A value that is already
+          // printed stays, including an explicit false. New platforms default off so an
+          // old router cannot fan a change out onto Android, Windows or Linux.
+          const outputPath = process.env.GITHUB_OUTPUT;
+          const planPath = process.argv[2];
+          if (!outputPath || !planPath) throw new Error('GITHUB_OUTPUT and plan path required');
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- The runner supplies its own output file and the workflow names the plan artifact.
+          const output = readFileSync(outputPath, 'utf8');
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- The plan path is the artifact written by this same job.
+          const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+          const printed = new Map();
+          for (const line of output.split('\n')) {
+            const eq = line.indexOf('=');
+            if (eq > 0) printed.set(line.slice(0, eq), line.slice(eq + 1));
+          }
+          const additions = [];
+          const remember = (key, value) => {
+            additions.push(`${key}=${value}`);
+            if (key === 'docs') plan.docs = value;
+            else if (key === 'ios') plan.ios = value;
+            else if (key === 'android') plan.android = value;
+            else if (key === 'macos') plan.macos = value;
+            else if (key === 'windows') plan.windows = value;
+            else if (key === 'linux') plan.linux = value;
+            else if (key === 'integrate') plan.integrate = value;
+            else if (key === 'deep') plan.deep = value;
+          };
+          const current = key => {
+            if (printed.has(key)) return printed.get(key) === 'true';
+            if (key === 'docs') return plan.docs === true;
+            if (key === 'ios') return plan.ios === true;
+            if (key === 'android') return plan.android === true;
+            if (key === 'macos') return plan.macos === true;
+            if (key === 'windows') return plan.windows === true;
+            if (key === 'linux') return plan.linux === true;
+            if (key === 'integrate') return plan.integrate === true;
+            return plan.deep === true;
+          };
+          const apply = (key, value) => {
+            if (printed.has(key)) return;
+            printed.set(key, String(value));
+            remember(key, value);
+          };
+          const iosDefault = process.env.ROUTE_DEFAULT_MISSING_IOS;
+          const macosDefault = process.env.ROUTE_DEFAULT_MISSING_MACOS;
+          const docsDefault = process.env.ROUTE_DEFAULT_MISSING_DOCS;
+          if (iosDefault === 'true' || iosDefault === 'false') apply('ios', iosDefault === 'true');
+          if (macosDefault === 'true' || macosDefault === 'false') apply('macos', macosDefault === 'true');
+          if (docsDefault === 'true' || docsDefault === 'false') apply('docs', docsDefault === 'true');
+          apply('android', false);
+          apply('windows', false);
+          apply('linux', false);
+          const opened = current('ios') || current('macos');
+          apply('integrate', opened);
+          apply('deep', opened);
+          if (additions.length === 0) process.exit(0);
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- Same runner-owned output file as the read above.
+          appendFileSync(outputPath, `${output.endsWith('\n') || output.length === 0 ? '' : '\n'}${additions.join('\n')}\n`);
+          plan.platformReason = 'missing-platform-rule-default';
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- Same workflow-owned plan artifact as the read above.
+          writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+          EOF
+          fi
+          node "$RUNNER_TEMP/fill-platform-route-defaults.mjs" .artifacts/ci/macos-impact.json
+      - name: Check documentation consumers
+        run: node scripts/check-repo-contracts.mjs
+      - name: Upload macOS routing evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-impact-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .artifacts/ci/macos-impact.json
+          if-no-files-found: error
+          retention-days: 14
+  contracts:
+    needs: impact
+    if: ${{ github.event_name == 'push' && needs.impact.result == 'success' && needs.impact.outputs.macos == 'true' && needs.impact.outputs.integrate == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Install a C++ standard library for the Access native unit
+        run: sudo apt-get update && sudo apt-get install -y libstdc++-14-dev clang
+      - name: Access tests and unnotarized DMG contracts
+        run: |
+          python3 -B -m unittest scripts/release/test_macos_dmg.py scripts/release/test_macos_stable_matrix.py scripts/release/test_macos_developer_id.py scripts/release/test_macos_stable.py
+          bash scripts/release/macos-access-tests.sh
+  admission:
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.repository == 'quinn521/aegis-browser' || github.repository == 'gcsagroup/aegis-browser') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      operation: ${{ steps.plan.outputs.operation }}
+      runner: ${{ steps.plan.outputs.runner }}
+      signing_mode: ${{ steps.plan.outputs.signing_mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Require repository Admin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci/macos-operator.mjs --context delivery
+      - id: plan
+        name: Plan Access tests or unnotarized DMG
+        env:
+          MACOS_OPERATION: ${{ inputs.operation == 'Package DMG' && 'package' || 'access' }}
+          MACOS_VERSION: ${{ inputs.version }}
+          MACOS_SIGNING_MODE: ${{ inputs.operation == 'Package DMG' && inputs.signing_mode || 'ad-hoc' }}
+          MACOS_ARCH: ${{ inputs.arch }}
+          MACOS_APP_PATH: ${{ inputs.operation == 'Package DMG' && inputs.app_path || '' }}
+          MACOS_NOTARIZE: "false"
+          AEGIS_MACOS_RUNNER_LABEL: ${{ vars.AEGIS_MACOS_RUNNER_LABEL }}
+          AEGIS_IOS_RUNNER_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          AEGIS_MACOS_APP_ROOT: ${{ vars.AEGIS_MACOS_APP_ROOT }}
+          AEGIS_MACOS_DEVELOPER_ID: ${{ vars.AEGIS_MACOS_DEVELOPER_ID }}
+        run: python3 scripts/release/macos-dmg.py plan
+  access-tests:
+    name: access-tests
+    needs: admission
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation != 'Rebuild DMG' }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Run Access tests on the self-hosted Mac
+        run: bash scripts/release/macos-access-tests.sh
+  package:
+    name: package-dmg
+    needs:
+      - admission
+      - access-tests
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.admission.outputs.operation == 'package' }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    timeout-minutes: 40
+    env:
+      MACOS_OPERATION: package
+      MACOS_VERSION: ${{ inputs.version }}
+      MACOS_SIGNING_MODE: ${{ inputs.signing_mode }}
+      MACOS_ARCH: ${{ inputs.arch }}
+      MACOS_APP_PATH: ${{ inputs.app_path }}
+      MACOS_PRODUCT_CHECKOUT: ${{ inputs.product_checkout }}
+      MACOS_EXPECTED_SOURCE_SHA: ${{ inputs.product_sha }}
+      MACOS_NOTARIZE: "false"
+      AEGIS_MACOS_RUNNER_LABEL: ${{ vars.AEGIS_MACOS_RUNNER_LABEL }}
+      AEGIS_IOS_RUNNER_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+      AEGIS_MACOS_APP_ROOT: ${{ vars.AEGIS_MACOS_APP_ROOT }}
+      AEGIS_MACOS_DEVELOPER_ID: ${{ vars.AEGIS_MACOS_DEVELOPER_ID }}
+      AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: identity
+        name: Import Developer ID into a job-local keychain
+        if: ${{ inputs.signing_mode == 'developer-id' }}
+        env:
+          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD }}
+        run: python3 scripts/release/macos-developer-id.py setup
+      - name: Sign and write the unnotarized DMG
+        env:
+          AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT: ${{ steps.identity.outputs.fingerprint }}
+          AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64: ${{ inputs.signing_mode == 'developer-id' && secrets.AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64 || '' }}
+          AEGIS_MACOS_DEVELOPER_ID: ${{ inputs.signing_mode == 'developer-id' && steps.identity.outputs.identity || vars.AEGIS_MACOS_DEVELOPER_ID }}
+          AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+        run: |
+          export MACOS_ACTUAL_ARCH="$(uname -m)"
+          export MACOS_OUTPUT_DIR="${RUNNER_TEMP}/aegis-macos-dmg-${GITHUB_RUN_ID}"
+          python3 scripts/release/macos-dmg.py package
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ success() && inputs.signing_mode != '' }}
+        with:
+          name: macos-dmg-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/aegis-macos-dmg-${{ github.run_id }}/*.dmg
+            ${{ runner.temp }}/aegis-macos-dmg-${{ github.run_id }}/macos-delivery-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove the job-local Developer ID keychain
+        if: ${{ always() && inputs.signing_mode == 'developer-id' }}
+        run: python3 scripts/release/macos-developer-id.py cleanup
+  internal-dmg:
+    name: internal-dmg
+    needs:
+      - admission
+      - access-tests
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && (inputs.operation == 'Internal DMG' || inputs.operation == 'Rebuild DMG') && needs.admission.result == 'success' && (needs.access-tests.result == 'success' || (inputs.operation == 'Rebuild DMG' && needs.access-tests.result == 'skipped')) }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Package the searched app as an unnotarized internal DMG
+        if: ${{ inputs.operation == 'Internal DMG' }}
+        env:
+          MACOS_PRODUCT_CHECKOUT: ${{ inputs.product_checkout }}
+          MACOS_EXPECTED_SOURCE_SHA: ${{ inputs.product_sha }}
+          AEGIS_MACOS_APP_ROOT: ${{ vars.AEGIS_MACOS_APP_ROOT }}
+          AEGIS_IOS_RUNNER_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          MACOS_SIGNING_MODE: ad-hoc
+          MACOS_OUTPUT_DIR: ${{ runner.temp }}/aegis-macos-internal-${{ inputs.version }}
+        run: bash scripts/release/macos-internal-dmg.sh "${{ inputs.version }}" "${{ inputs.arch }}"
+      - name: Rebuild GCSA Aegis.app and ad-hoc sign the DMG
+        if: ${{ inputs.operation == 'Rebuild DMG' }}
+        env:
+          AEGIS_IOS_RUNNER_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          MACOS_SIGNING_MODE: ad-hoc
+          MACOS_OUTPUT_DIR: ${{ runner.temp }}/aegis-macos-internal-${{ inputs.version }}
+        run: bash scripts/release/macos-rebuild-dmg.sh "${{ inputs.version }}" "${{ inputs.arch }}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() }}
+        with:
+          name: macos-internal-${{ inputs.version }}-${{ inputs.arch }}
+          path: |
+            ${{ runner.temp }}/aegis-macos-internal-${{ inputs.version }}/*.dmg
+            ${{ runner.temp }}/aegis-macos-internal-${{ inputs.version }}/macos-delivery-receipt.json
+          if-no-files-found: error
+          retention-days: 14

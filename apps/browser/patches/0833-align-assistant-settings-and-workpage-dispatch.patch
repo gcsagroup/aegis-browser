@@ -1,0 +1,350 @@
+From 11a299cb93a9381ae6343961be2c0f4452475eca Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Sat, 19 Dec 2026 20:43:27 +0800
+Subject: [PATCH] Aegis: align model field errors and workpage input validation
+ with preview
+
+---
+ .../settings/aegis_page/aegis_page.html       | 15 +++-
+ .../settings/aegis_page/assistant_models.ts   | 86 ++++++++++++++++---
+ .../aegis_agent/assistant_browser_broker.cc   | 46 +++++++++-
+ .../aegis_agent/assistant_page_actions.cc     | 11 ++-
+ 4 files changed, 139 insertions(+), 19 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index f36b4f882b615855d2d437f4284e1e65e41e50bd..0bcddfc1f7d598668b7da20854d1a8562b4b5507 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -111,7 +111,7 @@
+  .assistant-catalog-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-top:12px; margin-top:20px; border-top:1px solid var(--line); font-size:12px; color:var(--cr-secondary-text-color); }
+  #assistant-discover { min-inline-size:128px; height:28px; min-height:28px; padding:0 10px; font-size:12px; }
+  .assistant-catalog-actions { display:flex; align-items:center; gap:4px; }
+- #assistant-url-error, #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
++ #assistant-url-error, #assistant-key-error, #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
+  #assistant-discovery-dialog { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 40px); padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--background); color:inherit; }
+  #assistant-discovery-dialog::backdrop { background:rgb(0 0 0 / 35%); }
+  #assistant-discovery-title { margin:0; padding-inline-end:32px; font-size:18px; font-weight:500; }
+@@ -447,13 +447,22 @@
+       <label>连接名称<input id="assistant-name" aria-describedby="assistant-name-error" required maxlength="80" placeholder="Example" /></label>
+       <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
+       <label>服务地址<input id="assistant-url" aria-describedby="assistant-url-error" type="url" required maxlength="4096" placeholder="https://api.example.com/v1" spellcheck="false" /></label>
+-      <p id="assistant-url-error" role="alert" hidden>$i18n{aegisOllamaHttpsRequired}</p>
++      <div id="assistant-url-error" hidden role="alert"><span data-locale="cn">此地址需要使用 HTTPS，请修改后重试。</span><span data-locale="tw">此位址需要使用 HTTPS，請修改後重試。</span><span data-locale="en">Use HTTPS for this address and try again.</span> <button type="button" id="assistant-use-https"><span data-locale="cn">改用 HTTPS</span><span data-locale="tw">改用 HTTPS</span><span data-locale="en">Use HTTPS</span></button></div>
+       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+-      <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
++      <label>API Key<input id="assistant-key" aria-describedby="assistant-key-error assistant-key-hint" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
++      <p id="assistant-key-error" role="alert" hidden></p>
++      <div id="assistant-key-messages" hidden>
++        <span data-kind="missing" data-cn="请填写 API Key。更换地址或协议后需要重新输入。" data-tw="請填寫 API Key。變更位址或協定後需要重新輸入。" data-en="Enter your API key again after changing the URL or protocol."></span>
++        <span data-kind="invalid" data-cn="无法使用此 API Key。请从服务商复制密钥原文后重新粘贴。" data-tw="無法使用此 API Key。請從服務商複製金鑰原文後重新貼上。" data-en="Copy the original API key from your provider and paste it again."></span>
++        <span data-kind="space" data-cn="第 {n} 个字符是空格，请删除密钥中间的空格。" data-tw="第 {n} 個字元是空格，請刪除金鑰中間的空格。" data-en="Remove the space at position {n} in the API key."></span>
++        <span data-kind="hidden" data-cn="第 {n} 个字符不可见，请重新复制纯文本密钥。" data-tw="第 {n} 個字元不可見，請重新複製純文字金鑰。" data-en="Invisible character at position {n}. Paste the API key as plain text."></span>
++        <span data-kind="unsupported" data-cn="第 {n} 个字符不受支持，请检查是否混入中文或全角符号。" data-tw="第 {n} 個字元不受支援，請檢查是否含有中文或全形符號。" data-en="Unsupported character at position {n}. Check for non-ASCII characters."></span>
++      </div>
+       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
+       <div class="assistant-catalog-heading"><span><span id="assistant-catalog-title">模型目录</span> <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+       <p id="assistant-discovery-error" role="alert" hidden></p>
+       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
++      <div id="assistant-catalog-problem" role="status" hidden></div>
+       <div id="assistant-model-list" aria-label="已添加的模型"></div>
+       <button id="assistant-add-model" type="button">＋ 添加模型</button>
+       <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index ece8ae4706d432cf39e770f273860916098e2897..a056292aeda5366577d53b5e25d45e5dc4e7e4fa 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -75,26 +75,56 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   const setDirty = (value: boolean) => { edited = value; dirty(value); };
+   const say = (message: string, error = false) => { status.textContent = message; status.hidden = !message; status.setAttribute('role', error ? 'alert' : 'status'); };
+   const sayDiscovery = (message: string) => {const node = element('discovery-error'); node.textContent = message; node.hidden = !message;};
++  function clearKeyError() {
++    const error = element('key-error');
++    error.hidden = true;
++    error.textContent = '';
++    field('key').removeAttribute('aria-invalid');
++  }
++  function showKeyError(code: string, fallback: string) {
++    const key = field('key');
++    // Explain DSH normalizeApiKey only after the host rejects the credential.
++    const value = key.value;
++    const invalid = /[^\x21-\x7e]/u.exec(value.trim());
++    let kind = 'missing';
++    if (code === 'INVALID_CREDENTIAL') {
++      kind = !invalid ? 'invalid' : invalid[0] === ' ' ? 'space' :
++          /[\s\p{Cc}\p{Cf}]/u.test(invalid[0]) ? 'hidden' : 'unsupported';
++    }
++    const messages = element('key-messages');
++    const copy = messages.querySelector<HTMLElement>('[data-kind="' + kind + '"]')?.dataset;
++    const error = element('key-error');
++    const index = value.length - value.trimStart().length + (invalid?.index ?? 0) + 1;
++    error.textContent = (copy ? text(copy['cn']!, copy['tw']!, copy['en']!) : fallback).replace('{n}', String(index));
++    error.hidden = false;
++    key.setAttribute('aria-invalid', 'true');
++    error.scrollIntoView?.({block: 'nearest'});
++  }
+   function catalogError() {
+     const ids = draftModels.map(model => model.id.trim());
+     if (!ids.length || ids.some(id => !id)) return text('请填写模型 ID，或删除空行后再保存。', '請填寫模型 ID 或刪除空白列再儲存。', 'Enter a model ID or remove the empty row.');
+     return new Set(ids).size !== ids.length ? text('模型 ID 不能重复，请修改或删除重复行。', '模型 ID 不可重複，請修改或刪除重複列。', 'Change or remove duplicate model IDs.') : '';
+   }
++  let httpsRequired = false;
+   function controls() {
+     renderValidationModels();
+     const address = field('url');
+     const urlError = element('url-error');
+-    const parsed = URL.parse(address.value.trim());
+-    const insecure = parsed?.protocol === 'http:' && parsed.hostname.replace(/\.$/, '') === 'ollama.com';
+-    urlError.hidden = form.hidden || !insecure;
+-    address.setAttribute('aria-invalid', String(insecure));
+-    address.setCustomValidity(insecure ? urlError.textContent! : '');
++    const language = doc.documentElement.lang.toLowerCase();
++    const locale = /^zh-(tw|hk|hant)/.test(language) ? 'tw' : !language || language.startsWith('zh') ? 'cn' : 'en';
++    for (const node of urlError.querySelectorAll<HTMLElement>('[data-locale]')) node.hidden = node.dataset['locale'] !== locale;
++    urlError.hidden = form.hidden || !httpsRequired;
++    address.setAttribute('aria-invalid', String(httpsRequired));
+     const missingName = !field('name').value.trim();
+     field('name').setCustomValidity(missingName ? '请输入连接名称。' : '');
+     element('name-error').hidden = form.hidden || !missingName;
+     const writing = !!pending && ['save', 'default', 'remove'].includes(pending.op);
+     let valid = true;
+     for (const node of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')) {node.disabled = writing; valid = valid && node.validity.valid;}
++    const problem = draftModels.length ? catalogError() : '';
++    const feedback = element('catalog-problem');
++    feedback.hidden = !problem;
++    feedback.textContent = problem;
+     save.disabled = !!pending || !state?.writable || !valid || !!catalogError();
+     save.textContent = pending?.op === 'test' ? text('正在验证…', '正在驗證…', 'Checking…') : source ? text('保存', '儲存', 'Save') : text('创建提供商', '儲存服務', 'Save service');
+     for (const node of root.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('[data-assistant-op]')) {
+@@ -104,7 +134,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     stop.hidden = pending?.op !== 'test' && pending?.op !== 'discover';
+     stop.textContent = pending?.op === 'discover' ? text('停止获取', '停止取得', 'Stop fetching') : text('停止验证', '停止驗證', 'Stop checking');
+     form.setAttribute('aria-busy', String(!!pending));
+-    discover.disabled = !!pending || insecure; discover.textContent = pending?.op === 'discover' ? text('正在获取模型…', '正在取得模型…', 'Fetching…') : text('获取可用模型', '取得可用模型', 'Fetch models');
++    discover.disabled = !!pending; discover.textContent = pending?.op === 'discover' ? text('正在获取模型…', '正在取得模型…', 'Fetching…') : text('获取可用模型', '取得可用模型', 'Fetch models');
+     addModel.disabled = writing || draftModels.length >= MAX_MODELS;
+     newButton.disabled = !!pending || !state?.writable; close.disabled = writing;
+     retryState.hidden = recovery !== 'retry'; reloadState.hidden = recovery !== 'reload'; retryState.disabled = reloadState.disabled = !!pending;
+@@ -120,7 +150,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     const preferred = source?.id === state?.default.provider ? state?.default.model : undefined;
+     validationModel.replaceChildren(...models.map(model => {
+       const option = doc.createElement('option'); option.value = model.id.trim();
+-      option.textContent = model.name?.trim() ? `${model.name.trim()} (${option.value})` : option.value;
++      option.textContent = model.name?.trim() && model.name.trim() !== option.value ? `${model.name.trim()} (${option.value})` : option.value;
+       return option;
+     }));
+     validationModel.value = models.some(model => model.id.trim() === selected) ? selected
+@@ -134,6 +164,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     if (restoreFocus && ownedFocus && !disposed && discover.isConnected) discover.focus({preventScroll: true});
+   }
+   function invalidate(message?: string) {
++    httpsRequired = false;
++    clearKeyError();
+     ++generation; const old = pending; pending = undefined; closeChooser(); sayDiscovery('');
+     if (old) void request({id: old.id, cancel: true}).catch(() => {});
+     controls(); if (message) old?.op === 'discover' ? sayDiscovery(message) : say(message);
+@@ -168,7 +200,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   }
+   async function run(op: string, body: object, accept: (value: Response) => void, testedModel?: string): Promise<number|undefined> {
+     if (disposed || pending) return undefined;
++    httpsRequired = false;
+     const value = {op, ...body};
++    clearKeyError();
+     if (!fitsRequest(value)) {const message = text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'); if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
+     closeChooser();
+     const current = ++generation, id = view.crypto.randomUUID(); pending = {id, op};
+@@ -185,6 +219,21 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       })]);
+       if (disposed || current !== generation) return undefined;
+       if (!result.ok) {
++        if (['discover', 'test', 'save'].includes(op) &&
++            ['INVALID_CREDENTIAL', 'KEY_REQUIRED', 'MISSING_CREDENTIAL'].includes(result.code ?? '')) {
++          say('');
++          sayDiscovery('');
++          showKeyError(result.code!, result.error || 'API Key');
++          return undefined;
++        }
++        if (result.code === 'HTTPS_REQUIRED' && ['discover', 'test', 'save'].includes(op)) {
++          httpsRequired = true;
++          say('');
++          sayDiscovery('');
++          controls();
++          field('url').focus();
++          return undefined;
++        }
+         if (op === 'state') recovery = 'retry';
+         else if (['SETTINGS_CONFLICT', 'SAVE_UNCONFIRMED', 'REMOVE_UNCONFIRMED', 'UNCONFIRMED', 'NOT_FOUND'].includes(result.code ?? '')) recovery = 'reload';
+         const message = responseError(op, result);
+@@ -204,7 +253,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       }
+     } finally {
+       if (timer !== undefined) clearTimeout(timer);
+-      if (current === generation) { pending = undefined; controls(); }
++      if (current === generation) {
++        pending = undefined;
++        controls();
++        if (!element('key-error').hidden) field('key').focus({preventScroll: true});
++      }
+     }
+     return undefined;
+   }
+@@ -283,10 +336,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       const row = doc.createElement('div'), id = doc.createElement('input'), name = doc.createElement('input'), remove = doc.createElement('button');
+       row.className = 'assistant-model-row';
+       id.className = 'assistant-model-id'; id.value = model.id; id.placeholder = text('模型 ID', '模型 ID', 'Model ID'); id.maxLength = 512; id.setAttribute('aria-label', text('模型 ID', '模型 ID', 'Model ID')); id.spellcheck = false;
+-      name.className = 'assistant-model-name'; name.value = model.name ?? ''; name.placeholder = text('显示名称（可选）', '顯示名稱（選填）', 'Display name (optional)'); name.maxLength = 128; name.setAttribute('aria-label', text('显示名称，可选', '顯示名稱，選填', 'Display name, optional'));
++      name.className = 'assistant-model-name'; name.value = model.name?.trim() === model.id.trim() ? '' : model.name ?? ''; name.placeholder = text('显示名称（可选）', '顯示名稱（選填）', 'Display name (optional)'); name.maxLength = 128; name.setAttribute('aria-label', text('显示名称，可选', '顯示名稱，選填', 'Display name, optional'));
+       id.oninput = () => {
+         if (disposed) return;
+-        if (model.id !== id.value) Object.assign(model, fallbackModel(id.value));
++        if (model.id !== id.value) Object.assign(model, fallbackModel(id.value), {name: name.value});
+         remove.setAttribute('aria-label', model.id ? text('移除模型 ', '移除模型 ', 'Remove model ') + model.id : text('移除未填写的模型', '移除未填寫的模型', 'Remove unnamed model'));
+         invalidate(); setDirty(true); say('');
+       };
+@@ -300,7 +353,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   }
+   function draft(models = draftModels): Draft {
+     return { ...(source ? {id: source.id} : {}), name: field('name').value.trim(), api: protocol.value, baseURL: field('url').value.trim(), auth: 'key', apiKey: field('key').value,
+-      models: models.map(model => {const {name, ...rest} = model; return {...rest, id: model.id.trim(), ...name?.trim() ? {name: name.trim()} : {}};}) };
++      models: models.map(model => {const {name, ...rest} = model; return {...rest, id: model.id.trim(), ...name?.trim() && name.trim() !== model.id.trim() ? {name: name.trim()} : {}};}) };
+   }
+   function populateEditor(provider?: Provider) {
+     if (!state) return;
+@@ -427,6 +480,17 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     if (event.target === validationModel) validationChanged = true;
+     invalidate(); if (!recovery) say(''); if (event.target !== validationModel) setDirty(true);
+   };
++  on(element('use-https'), 'click', () => {
++    const address = field('url');
++    const parsed = URL.parse(address.value.trim());
++    if (!httpsRequired || parsed?.protocol !== 'http:' || destination() !== lastDestination) return;
++    if (parsed.username || parsed.password) return;
++    parsed.protocol = 'https:';
++    address.value = parsed.href;
++    lastDestination = destination();
++    address.dispatchEvent(new doc.defaultView!.Event('input', {bubbles: true}));
++    address.focus();
++  });
+   on(form, 'input', changed); on(form, 'change', changed); on(search, 'input', renderModels);
+   on(form, 'submit', async event => {
+     event.preventDefault(); if (!form.reportValidity()) return;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 10f94ec1b4186ea8779ac5a0b76e309dae0f1933..814a5b32aa592d22ffdc62d0ef42cc00039051b7 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -375,10 +375,22 @@ class PrivateWorkpage final : public content::DevToolsAgentHostClient {
+       }
+       if(input_command){
+         if(!pages_.contains(proof))return false;
+-        if(*method!="Input.dispatchMouseEvent" && *method!="Input.insertText")return false;
++        if(*method!="Input.dispatchMouseEvent" && *method!="Input.insertText" &&
++           *method!="Input.dispatchKeyEvent")return false;
+         const auto* grant = client_.Get(proof);
+         if (!grant || grant->progress->revoked || grant->progress->failed ||
+             grant->expires <= base::TimeTicks::Now()) return false;
++        // Page navigation keys only. Never forward a shortcut, edit command or text.
++        if (*method == "Input.dispatchKeyEvent") {
++          const auto* key = msg.FindStringByDottedPath("params.key");
++          const auto* code = msg.FindStringByDottedPath("params.code");
++          const auto* phase = msg.FindStringByDottedPath("params.type");
++          if (grant->gesture != "key" || !key || !code || !phase ||
++              *key != grant->text || *key != *code ||
++              (*phase != "rawKeyDown" && *phase != "keyUp") ||
++              msg.FindIntByDottedPath("params.modifiers").value_or(-1) != 0)
++            return false;
++        }
+       }
+       auto json=base::WriteJson(msg);
+       if(!json)return false;
+@@ -4903,6 +4915,7 @@ void AssistantBrowserBroker::HandleWorkspace(
+       : *operation == "download_status" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "guid"}, {"controlEpoch"})
+       : *operation == "download" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp"}, {"controlEpoch", "url"})
+       : *operation == "navigate" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "url"}, {"controlEpoch"})
++      : *operation == "workpage-gesture" ? !Exact(payload, {"contextId","surfaceId","sessionId","requestId","token","operation","targetId","targetStamp","controlEpoch","query","playwrightSession"})
+       : (*operation == "read" || *operation == "action") ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "query"}, {"controlEpoch", "playwrightSession", "clickProtocol"})
+       : *operation == "show" ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "requestId", "token", "operation", "targetId", "targetStamp", "expectedSelectionStamp"}, {"controlEpoch"}) : true) ||
+       (*operation != "finish-input" && *operation != "list" && *operation != "control" && *operation != "adopt_current" && *operation != "open" && *operation != "download_status" && (!Identifier(target_id) || !Identifier(stamp))) ||
+@@ -5063,12 +5076,20 @@ void AssistantBrowserBroker::HandleWorkspace(
+     }
+     std::move(reply).Run({}, "stale-document"); return;
+   }
+-  if (*operation == "action") {
++  if (*operation == "action" || *operation == "workpage-gesture") {
++    if (!query) {std::move(reply).Run({},"protocol-error");return;}
+     if(binding->playwright_input && (!binding->playwright_input->revoked || !binding->playwright_input->Done())){
+       std::move(reply).Run({},"unavailable");return;
+     }
+     const auto* op=query->FindString("operation");
+-    if (op && (*op=="click" || *op=="fill")) {
++    const bool gesture = *operation == "workpage-gesture";
++    if (gesture && (!op || (*op!="move" && *op!="wheel" && *op!="key") ||
++        !Exact(*query,{"operation"},{"key"}) || (*op=="key")!=query->contains("key") ||
++        !WorkspaceControlTargetCurrent(context,*binding,*target_id,*stamp) ||
++        binding->workspace_stop_pending || binding->workspace_control_paused)) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    if (op && (gesture || *op=="click" || *op=="fill" || *op=="drag")) {
+       const auto* proof=payload.FindString("playwrightSession");
+       if (!proof || proof->size()!=32 || !control_epoch || controller!=binding) {
+         std::move(reply).Run({}, "scope-mismatch");return;
+@@ -5092,6 +5113,23 @@ void AssistantBrowserBroker::HandleWorkspace(
+             ctx.tabs.at(id)->tab->GetContents()->GetPrimaryMainFrame()==frame;
+       },weak_factory_.GetWeakPtr(),std::weak_ptr<NavigationBinding>(binding),context.id,*target_id,
+         *stamp,*control_epoch,wc->GetPrimaryMainFrame()->GetWeakDocumentPtr(),wc->GetLastCommittedURL());
++      if (gesture) {
++        const auto* key = query->FindString("key");
++        if (*op=="key" && (!key || (*key!="ArrowLeft" && *key!="ArrowRight" &&
++            *key!="ArrowUp" && *key!="ArrowDown" && *key!="Home" &&
++            *key!="End" && *key!="PageUp" && *key!="PageDown"))) {
++          std::move(reply).Run({},"invalid-target");return;
++        }
++        auto progress=std::make_shared<content::workpage_input::Progress>();
++        if (!binding->private_page || !binding->private_page->Arm(*proof,
++            content::workpage_input::Authorization{base::TimeTicks::Now()+base::Seconds(6),
++            std::move(guard),false,0,0,false,key?*key:"",progress,*op})) {
++          std::move(reply).Run({},"unavailable");return;
++        }
++        binding->playwright_input=std::move(progress);
++        binding->playwright_proof=*proof;
++        std::move(reply).Run(base::DictValue().Set("armed",true),{});return;
++      }
+       reply=base::BindOnce([](AssistantNativeChannel::Reply next, std::shared_ptr<NavigationBinding> lease,std::string proof,
+             content::workpage_input::Authorization grant,base::DictValue result,std::string error){
+           auto* target=result.FindDict("action");
+@@ -5113,7 +5151,7 @@ void AssistantBrowserBroker::HandleWorkspace(
+           base::TimeTicks::Now()+base::Seconds(6),std::move(guard),*op=="fill",0,query->FindInt("clickCount").value_or(1),
+           query->FindString("button")&&*query->FindString("button")=="right",
+           query->FindString("text")?*query->FindString("text"):"",
+-          std::make_shared<content::workpage_input::Progress>()});
++          std::make_shared<content::workpage_input::Progress>(),*op=="drag"?"drag":""});
+     }
+     HandleWorkspaceAction(context, rpc, binding, *target_id, *stamp, *query, std::move(reply)); return;
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 8679b60b301db2fa53921c3f7587196c05b5956d..c8f7ab5f1a8956ba7606fc79a6b2ce083bf81bee 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -341,7 +341,7 @@ bool AssistantPageActions::TargetsTab(const tabs::TabInterface& tab) const {
+ bool AssistantPageActions::ValidWorkspaceQuery(const base::DictValue& query) {
+   const auto* operation = query.FindString("operation");
+   return operation && (*operation == "observe" || *operation == "click" ||
+-      *operation == "fill" || *operation == "hover" ||
++      *operation == "fill" || *operation == "hover" || *operation == "drag" ||
+       (*operation == "scroll" && !query.contains("nodeId"))) &&
+       ExactQuery(query, *operation);
+ }
+@@ -1779,6 +1779,15 @@ void AssistantPageActions::Run(const std::string& rpc,
+       std::move(reply).Run({}, "invalid-target");
+       return;
+     }
++    if (workspace_hover) {
++      if (click_restrictions_.contains(from_id) || click_restrictions_.contains(to_id)) {
++        std::move(reply).Run({}, "invalid-target");return;
++      }
++      ClearObservedReference();
++      std::move(reply).Run(base::DictValue().Set("playwrightNode",from_id)
++          .Set("playwrightDestination",to_id),{});
++      return;
++    }
+     actor::DragAndReleaseToolRequest::OwnedEndpoints endpoints{
+         from->second, to->second};
+     action = std::make_unique<actor::DragAndReleaseToolRequest>(

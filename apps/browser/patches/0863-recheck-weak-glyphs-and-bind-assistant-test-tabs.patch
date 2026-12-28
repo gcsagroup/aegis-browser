@@ -1,0 +1,146 @@
+From b163d741060ffd92fb302265e1530158e6081174 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 02:33:00 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=BC=B1=E5=AD=97=E5=BD=A2=E4=BB=85=E5=9B=A0?=
+ =?UTF-8?q?=E9=82=BB=E5=AD=97=E6=94=B9=E5=8F=98=E6=97=B6=E4=BA=A4=E5=8F=89?=
+ =?UTF-8?q?=E5=A4=8D=E6=A0=B8=EF=BC=8C=E8=A1=A5=E9=BD=90=E5=8A=A9=E6=89=8B?=
+ =?UTF-8?q?=E6=B5=8B=E8=AF=95=E7=9A=84=E8=B5=84=E6=96=99=E5=92=8C=E6=A0=87?=
+ =?UTF-8?q?=E7=AD=BE=E7=8E=AF=E5=A2=83=EF=BC=8C=E6=A1=8C=E9=9D=A2=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=20516?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/actor_ui_state_manager_unittest.cc     |  1 +
+ chrome/browser/resources/aegis/offline_ocr.js | 29 ++++++++++++-------
+ .../assistant_tab_data_unittest.cc            |  6 ++--
+ .../ui/webui/help/aegis_github_update.h       |  6 ++--
+ 4 files changed, 26 insertions(+), 16 deletions(-)
+
+diff --git a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
+index cfa0e0a71371a2ff397c68210540040c4c1d045b..4193587ac79c382db3590257aa32cd53274eb251 100644
+--- a/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
++++ b/chrome/browser/actor/ui/actor_ui_state_manager_unittest.cc
+@@ -396,6 +396,7 @@ TEST_F(ActorUiStateManagerUiEventUiTabScopedTest,
+        AegisTaskKeepsSafetyUiWithoutGeminiTabIndicator) {
+   TaskId task_id = actor_keyed_service()->CreateAegisTaskForTesting();
+   actor_ui_state_manager()->OnUiEvent(StartTask(task_id));
++  AddTabToTask(task_id);
+   UiTabState expected_ui_tab_state{
+       .actor_overlay = {.is_active = true, .border_glow_visible = true},
+       .handoff_button = {.is_active = true, .controller = kActor},
+diff --git a/chrome/browser/resources/aegis/offline_ocr.js b/chrome/browser/resources/aegis/offline_ocr.js
+index 7131d14f276ee5008a043bed193638bc493ab559..ffa498efd4833eb7dfeaa2afe97fb4e78c3578bc 100644
+--- a/chrome/browser/resources/aegis/offline_ocr.js
++++ b/chrome/browser/resources/aegis/offline_ocr.js
+@@ -108,14 +108,14 @@ async function compareScripts(image, data, simplified, traditional) {
+   const fonts = ['"Microsoft YaHei", "Heiti SC", sans-serif',
+                  'SimSun, "Songti SC", serif', 'SimHei, "PingFang SC", sans-serif'];
+   const models = new Map();
+-  function glyph(c, font) {
+-    const key = font + c;
++  function glyph(c, font, size) {
++    const key = size + font + c;
+     if (!models.has(key)) {
+       canvas.width = canvas.height = 64;
+       ctx.fillStyle = 'white';
+       ctx.fillRect(0, 0, 64, 64);
+       ctx.fillStyle = 'black';
+-      ctx.font = '48px ' + font;
++      ctx.font = size + 'px ' + font;
+       ctx.fillText(c, 6, 48);
+       const pixels = ink(ctx, 64, 64);
+       if (!pixels) return;
+@@ -162,16 +162,14 @@ async function compareScripts(image, data, simplified, traditional) {
+         }
+       }
+       if (!boxes.length || a.length !== b.length || end !== a.length) return line;
+-      const votes = base.map((c, i) => {
+-        const [left, right] = boxes[i];
+-        if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
+-            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return 0;
+-        const input = shape(pixels, w, left, right);
++      const compare = (i, size) => {
++        const input = shape(pixels, w, ...boxes[i]);
+         const score = model => model?.reduce((sum, v, k) => sum + (input[k] - v) ** 2, 0);
+         // 同一对候选用相同字体比对，避免字库风格差异盖过实际笔画。
+         let s, t, best = Infinity;
+         for (const family of fonts) {
+-          const first = score(glyph(a[i], family)), second = score(glyph(b[i], family));
++          const first = score(glyph(a[i], family, size));
++          const second = score(glyph(b[i], family, size));
+           const distance = Math.min(first, second);
+           if (distance < best) {
+             best = distance;
+@@ -180,6 +178,12 @@ async function compareScripts(image, data, simplified, traditional) {
+           }
+         }
+         return (t - s) / (t + s) || 0;
++      };
++      const votes = base.map((c, i) => {
++        const [left, right] = boxes[i];
++        if (i >= end || right - left < h * .55 || right - left > h * 1.3 || a[i] === b[i] ||
++            (c !== a[i] && c !== b[i]) || !/^\p{Script=Han}{2}$/u.test(a[i] + b[i])) return 0;
++        return compare(i, 48);
+       });
+       let i = -1;
+       return line.replace(/\S/gu, c => {
+@@ -194,7 +198,12 @@ async function compareScripts(image, data, simplified, traditional) {
+             boxes[Math.max(i, k)][0] - boxes[Math.min(i, k)][1] < h * .3 ? votes[k] : 0;
+         const left = nearby(i - 1), right = nearby(i + 1);
+         const vote = votes[i] + (left * right > 0 ? .65 : .4) * (left + right);
+-        return vote > .05 ? a[i] : vote < -.05 ? b[i] : c;
++        const next = vote > .05 ? a[i] : vote < -.05 ? b[i] : c;
++        if (next === c || (Math.abs(votes[i]) > .05 && votes[i] * vote > 0)) return next;
++        // 细笔画随字号变化。若另一字号支持首轮结果，避免仅因邻字而换字。
++        const alternate = compare(i, 36);
++        if (c === a[i] ? alternate > .1 : alternate < -.1) return c;
++        return next;
+       });
+     });
+   } finally {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+index 2f99e80330098c55339d3a6c92dd5b5bfa41e31e..7132abc5fdab54ed927aa5d3f7d3ad7905c25521 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+@@ -13,8 +13,8 @@
+ #include "base/json/json_writer.h"
+ #include "base/test/scoped_command_line.h"
+ #include "base/values.h"
++#include "chrome/test/base/chrome_render_view_host_test_harness.h"
+ #include "content/public/browser/web_contents.h"
+-#include "content/public/test/test_renderer_host.h"
+ #include "content/public/test/web_contents_tester.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+@@ -30,10 +30,10 @@ RestoreData Record(const std::string& session) {
+   return {{AssistantTabData::kRestoreDataKey, base::WriteJson(value).value()}};
+ }
+ 
+-class AssistantTabRestoreDataTest : public content::RenderViewHostTestHarness {
++class AssistantTabRestoreDataTest : public ChromeRenderViewHostTestHarness {
+  public:
+   void SetUp() override {
+-    RenderViewHostTestHarness::SetUp();
++    ChromeRenderViewHostTestHarness::SetUp();
+     command_line_.GetProcessCommandLine()->AppendSwitchASCII(
+         "aegis-assistant-native-channel", "stdio-v2");
+   }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 2b95f3cd58bb5535797f072f335f23a7430448f8..ddbbc5a29443067f7b156cd2400c4d5496e8db86 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.515";
+-inline constexpr unsigned kMacInstallSerial = 515;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (515)";
++inline constexpr char kProductVersion[] = "12.0.0.516";
++inline constexpr unsigned kMacInstallSerial = 516;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (516)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

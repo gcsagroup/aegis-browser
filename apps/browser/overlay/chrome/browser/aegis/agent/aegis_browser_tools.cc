@@ -436,6 +436,54 @@ std::string WindowRevision(Profile* profile, const AgentTask& task) {
   return Hash(material);
 }
 
+// OpenTab 返回时首个网页可能尚未提交。若用空白页生成版本，后续关闭
+// 审批会把正常的首次加载误判为用户换页。提交后仍按原规则核对窗口版本。
+void VerifyCreatedWindow(base::WeakPtr<Profile> profile,
+                         base::WeakPtr<AgentTask> task,
+                         int window_id,
+                         int32_t tab_id,
+                         GURL target,
+                         base::TimeTicks deadline,
+                         std::string action_id,
+                         AegisBrowserTools::ToolResultCallback callback) {
+  const auto tab = profile ? FindTab(profile.get(), tab_id) : std::nullopt;
+  if (!task || task->state() != AgentTaskState::kRunning ||
+      task->HasExpired(base::Time::Now()) || !tab ||
+      !task->owned_tab_ids().contains(tab_id) ||
+      tab->browser->GetSessionID().id() != window_id) {
+    std::move(callback).Run(ErrorResult(action_id, AgentErrorCode::kStaleDocument,
+                                        "created window is unavailable"));
+    return;
+  }
+  auto* contents = tab->tab->GetContents();
+  auto* entry = contents ? contents->GetController().GetLastCommittedEntry()
+                         : nullptr;
+  if (contents && (!entry || entry->IsInitialEntry()) &&
+      base::TimeTicks::Now() < deadline) {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE, base::BindOnce(&VerifyCreatedWindow, profile, task, window_id,
+                                  tab_id, std::move(target), deadline,
+                                  std::move(action_id),
+                                  std::move(callback)),
+        base::Milliseconds(100));
+    return;
+  }
+  // 允许授权范围内的服务端重定向，但不能接管等待期间另行打开的同站页面。
+  if (!entry || entry->IsInitialEntry() ||
+      entry->GetPageType() != content::PAGE_TYPE_NORMAL ||
+      entry->GetOriginalRequestURL() != target ||
+      !task->scope().AllowsOrigin(contents->GetLastCommittedURL())) {
+    std::move(callback).Run(ErrorResult(action_id, AgentErrorCode::kStaleDocument,
+                                        "created window did not reach an approved page"));
+    return;
+  }
+  AgentToolResult result = SuccessResult(action_id, "window created");
+  result.value.Set("window_id", window_id);
+  result.value.Set("tab_id", tab_id);
+  result.value.Set("revision", WindowRevision(profile.get(), *task));
+  std::move(callback).Run(std::move(result));
+}
+
 bool HasActiveDownload(Profile* profile) {
   content::DownloadManager* manager = profile->GetDownloadManager();
   if (!manager) {
@@ -1488,13 +1536,11 @@ void AegisBrowserTools::ExecuteWindowTool(AgentTask* task,
                 return;
               }
               created->GetWindow()->Show();
-              AgentToolResult result =
-                  SuccessResult(action_id, "window created");
-              result.value.Set("window_id", created->GetSessionID().id());
-              result.value.Set("tab_id", id);
-              result.value.Set("revision",
-                               WindowRevision(self->profile_, *current_task));
-              std::move(done).Run(std::move(result));
+              VerifyCreatedWindow(
+                  self->profile_->GetWeakPtr(), current_task,
+                  created->GetSessionID().id(), id, std::move(target),
+                  base::TimeTicks::Now() + base::Seconds(10), action_id,
+                  std::move(done));
             },
             weak_ptr_factory_.GetWeakPtr(), task->GetWeakPtr(), url,
             call.action_id, std::move(callback)));
@@ -1620,7 +1666,19 @@ void AegisBrowserTools::ExecuteWorkspaceTool(AgentTask* task,
     base::ListValue tabs;
     for (const LocatedTab& located : TaskTabs(profile_, *task)) {
       base::DictValue value;
-      value.Set("url", SafeUrlForModel(located.tab->GetURL()));
+      // 只把完整路径、查询和片段写入当前资料的本地工作区。模型仍使用脱敏地址。
+      const GURL url = located.tab->GetURL();
+      if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
+          !task->scope().AllowsOrigin(url)) {
+        std::move(callback).Run(
+            ErrorResult(call.action_id, AgentErrorCode::kScopeViolation,
+                        "workspace contains an unapproved origin"));
+        return;
+      }
+      GURL::Replacements local;
+      local.ClearUsername();
+      local.ClearPassword();
+      value.Set("url", url.ReplaceComponents(local).spec());
       value.Set("pinned", located.tab->IsPinned());
       if (std::optional<tab_groups::TabGroupId> group_id =
               located.tab->GetGroup()) {

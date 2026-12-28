@@ -6,7 +6,7 @@
 
 | 字段 | 拟填写值 |
 | --- | --- |
-| 应用名称 | GCSA Aegis |
+| 应用名称 | Aegis Browser |
 | Marketing URL | https://www.gcsa.com/ |
 | Support URL | https://www.gcsa.com/about#contact |
 | Privacy Policy URL | https://gist.github.com/GCSA-ToolsTeam/7d8772461740216defce94e5be654cc5 |

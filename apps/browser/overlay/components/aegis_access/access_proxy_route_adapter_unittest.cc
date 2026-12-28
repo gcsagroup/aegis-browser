@@ -249,5 +249,44 @@ TEST(AccessProxyRouteAdapterTest, SupportsBracketedIpv6HttpLoopback) {
   EXPECT_EQ(info.proxy_chain().First().GetPort(), 19091u);
 }
 
+TEST(AccessProxyRouteAdapterTest, SupportsSocks5LoopbackEndpoint) {
+  RegisteredProxyEndpoint endpoint = TestEndpoint();
+  endpoint.transport = RegisteredProxyTransport::kSocks5;
+  endpoint.port = 18085;
+  net::ProxyInfo info;
+  info.UseNamedProxy("http://native.example:3128;direct://");
+
+  EXPECT_EQ(ApplyRoutePlanToProxyInfo(TestPlan(RouteAction::kUseRegisteredProxy),
+                                      &endpoint, &info),
+            ProxyRouteApplyStatus::kAppliedProxy);
+  ASSERT_EQ(info.proxy_list().size(), 1u);
+  EXPECT_FALSE(info.is_direct());
+  EXPECT_TRUE(info.proxy_chain().First().is_socks());
+  EXPECT_EQ(info.proxy_chain().First().GetHost(), "127.0.0.1");
+  EXPECT_EQ(info.proxy_chain().First().GetPort(), 18085u);
+}
+
+TEST(AccessProxyRouteAdapterTest, Socks5NonLoopbackFailsClosed) {
+  RegisteredProxyEndpoint endpoint = TestEndpoint();
+  endpoint.transport = RegisteredProxyTransport::kSocks5;
+  endpoint.host = "proxy.example";
+  ExpectInvalidEndpointFailsClosed(TestPlan(RouteAction::kUseRegisteredProxy),
+                                   &endpoint);
+}
+
+TEST(AccessProxyRouteAdapterTest, Socks1080IsBlockedWithoutChangingHttpPorts) {
+  auto endpoint = TestEndpoint();
+  endpoint.port = 1080;
+  endpoint.transport = RegisteredProxyTransport::kSocks5;
+  ExpectInvalidEndpointFailsClosed(TestPlan(RouteAction::kUseRegisteredProxy),
+                                   &endpoint);
+  endpoint.transport = RegisteredProxyTransport::kHttp;
+  net::ProxyInfo info;
+  EXPECT_EQ(ApplyRoutePlanToProxyInfo(TestPlan(RouteAction::kUseRegisteredProxy),
+                                      &endpoint, &info),
+            ProxyRouteApplyStatus::kAppliedProxy);
+  EXPECT_EQ(info.proxy_chain().First().GetPort(), 1080u);
+}
+
 }  // namespace
 }  // namespace aegis_access

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """一次性 Windows 托管构建：固定基线、完整编译及原生测试，保留失败证据。"""
 import argparse
+import base64
+import hashlib
+import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -9,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 import candidate
@@ -18,7 +23,67 @@ BROWSER = candidate.BROWSER
 DEPOT_COMMIT = '2fd34a8813b6f34336aad40976cc4223768177f8'
 SDK_VERSION = json.loads(Path(__file__).with_name('windows_sdk.json').read_text())['version']
 CHROMIUM_URL = 'https://chromium.googlesource.com/chromium/src.git'
-TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests', 'browser_tests']
+PREFLIGHT_PATHS = ('DEPS', 'build/toolchain/win/setup_toolchain.py', 'build/action_helpers.py',
+                   'build/gn_helpers.py', 'chrome/installer/mini_installer/chrome.release')
+TORRENT_TESTS = 'aegis_torrent_unittests'
+TORRENT_BROWSER_CASES = frozenset(['AegisTorrentWinBrowserTest.SandboxedDownloads'])
+ACCESS_CORE_TESTS = 'access_local_core_manager_unittests'
+ACCESS_CORE_CASES = frozenset([
+    'AccessCoreLogWindowsTest.KeepsPrivateAndRegularHistorySeparate',
+    'AccessCoreLogWindowsTest.ClearFencesAlreadyQueuedPipeBytes',
+    'AccessCoreLogWindowsTest.FirstExportFromCleanProfileCreatesArchive',
+    'AccessLogExportDialogWindowsTest.KeepsDefaultsAndRegistersOverwriteEvents',
+    'AccessLogExportDialogWindowsTest.RefusesExistingDestinationAndPreservesFile',
+    'AccessLogExportDialogWindowsTest.FreshSelectionCanFinishAfterRefusedOverwrite',
+    'AccessLocalCoreWinInputTest.BuildControlsLocalBinding',
+    'AccessLocalCoreWinTest.WrongPinCannotLaunchOrPublish',
+    # 验收必须包含真实套接字及父进程环境隔离，避免新增用例被执行清单遗漏。
+    'AccessLocalCoreWinTest.NetworkEnvironmentRejectsParentSecretsAndOverrides',
+    'AccessLocalCoreWinTest.StopCleansProcessTreeAndPrivateConfig',
+    'AccessLocalCoreWinTest.SessionEndingCleansWithoutUiReplies',
+])
+ENHANCEMENT_CASES = frozenset('EnhancementBrowserTest.' + name for name in [
+    'EarlyRulesIsolationStorageAndRevocation',
+    'TrialDoesNotPersistAndPrivateProfileStartsEmpty',
+    'CrossProcessFramesAreMatchedIndividually',
+    # 阅读器源码响应是原生用例，托管试运行必须收到它的成功回执。
+    'MarkdownReaderSourceResponses',
+    'MarkdownFirstBrowserOpenRendersWithoutReload',
+    'MarkdownFirstLocalLinkRendersWithoutReload',
+    'MarkdownFirstFileDropRendersWithoutReload',
+    'MarkdownUntrustedFrameRendersAndBlocksExecutableHTML',
+    'LocalFilePreviewUsesUntrustedFrame',
+    'LocalOfficeFileOpensViewerInsteadOfDownloading',
+    'FilePreviewGrantRequiresOwningTabAndDocument',
+    'FileDropFromWebsiteAndPreviewKeepsSystemOriginal',
+])
+ROUTING_CASES = {
+    'access_service_coordinator_unittests':
+        'AccessSiteProxyProductTest.DualSelectionReleasesPaidOnlyAfterCommittedLocalOff',
+    'access_network_context_transport_unittests':
+        'AccessPrivatePublicationTest.AccountSitesCoexistWithPrivateLocalSelection',
+}
+# These existing Native tests cover the migrated task/renderer boundary without
+# cloud credentials or a model fixture. Missing/skipped cases must fail the gate.
+ASSISTANT_NATIVE_CASES = frozenset([
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedStartCannotRestoreEndedControl',
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedMoveCannotRestoreEndedControl',
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedClickCannotRestoreEndedControl',
+    'AssistantWorkspaceBrowserTest.WorkspaceHoverCannotDispatchAfterHumanTakeoverOrEnd',
+    'AssistantWorkspaceBrowserTest.WorkspaceNoActorTakeoverCanEndWithoutRevivingLateDone',
+    'AssistantWorkspaceBrowserTest.SettledHumanCompletionRetiresWithoutDoneAndRequiresFreshNextRequest',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitThenGetRetainsExactActor',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitCannotCarryActorAcrossOrigins',
+    'AssistantDurationBrowserTest.BackgroundSearchUsesExactValueWithoutTakingFocus',
+    'AssistantDurationBrowserTest.BackgroundTextDoesNotReplaceAChangedField',
+    'AssistantAttributedPopupBrowserTest.ActorWindowOpenCreatesExactRendererChildDespiteSameUrlTab',
+    'AssistantAttributedPopupBrowserTest.ActorWindowOpenChildLosesAuthorityOnCancelDuringInsertion',
+])
+ASSISTANT_CONTENT_TESTS = 'assistant_content_tests'
+ASSISTANT_CONTENT_SOURCE = 'components/optimization_guide/content/browser/page_content_proto_util_unittest.cc'
+TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests',
+           ACCESS_CORE_TESTS, TORRENT_TESTS, *ROUTING_CASES, 'browser_tests',
+           'assistant_page_text_tests', 'assistant_action_browsertests', ASSISTANT_CONTENT_TESTS]
 
 
 class Runner:
@@ -37,8 +102,14 @@ class Runner:
         with (self.evidence / (label + '.log')).open('w', encoding='utf-8') as log:
             options = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
                        if os.name == 'nt' else {'start_new_session': True})
-            process = subprocess.Popen([str(x) for x in command], cwd=cwd,
-                                       env=env, stdout=log, stderr=subprocess.STDOUT, **options)
+            # 只有构建机原生 Git 允许按名称定位。工具链及产物均使用调用方选定的绝对路径，
+            # 不从源码工作目录查找程序。参数来自固定构建步骤，独立传递，不接受外部命令文本。
+            if command and command[0] == 'git':
+                command = [candidate.git_executable(), *command[1:]]
+            argv = candidate.command_argv(command, allow_path_lookup=False)
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+            process = subprocess.Popen(argv, cwd=cwd, env=env, shell=False,  # nosec B603
+                                       stdout=log, stderr=subprocess.STDOUT, **options)
             last_progress = time.monotonic()
             try:
                 while process.poll() is None:
@@ -97,18 +168,60 @@ def patch_checkout(runner, source, base, patches, label):
     return candidate.verify_tree(source, base, patches)
 
 
+def declared_gtest_cases(path):
+    source = path.read_text(encoding='utf-8')
+    cases = {suite + '.' + name for suite, name in re.findall(
+        r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source)}
+    if not cases:
+        raise ValueError('测试清单为空，不能标记通过')
+    return cases
+
+
+def assistant_content_cases(path):
+    source = path.read_text(encoding='utf-8')
+    parameters = {
+        'PageContentProtoUtilTestIframeSilentFail': 2,
+        'PageContentProtoUtilAutofillRedactionTest': 4,
+    }
+    declared = re.findall(r'^\s*TEST_P\(\s*(\w+)\s*,\s*(\w+)\s*\)', source, re.MULTILINE)
+    instances = re.findall(r'^\s*INSTANTIATE_TEST_SUITE_P\(\s*(\w+)\s*,\s*(\w+)\s*,',
+                           source, re.MULTILINE)
+    # Both suites use the pinned All prefix and GoogleTest's numbered suffix.
+    # Changes to the parameter values or suite wiring must also update this gate.
+    if ({suite for suite, _ in declared} != parameters.keys()
+            or sorted(instances) != sorted(('All', suite) for suite in parameters)):
+        raise ValueError('Content 参数化测试声明与验收清单不匹配')
+    return declared_gtest_cases(path) | {
+        f'All/{suite}.{name}/{index}'
+        for suite, name in declared
+        for index in range(parameters[suite])
+    }
+
+
 def check_test_summary(path, expected=None):
     data = json.loads(path.read_text(encoding='utf-8'))
     tests = data.get('per_iteration_data', [])
     if not tests or any(not iteration for iteration in tests):
         raise ValueError('测试摘要为空，不能标记通过')
     for iteration in tests:
-        if expected is not None and len(iteration) != expected:
-            raise ValueError('实际测试数量不匹配')
+        if expected is not None and iteration.keys() != expected:
+            raise ValueError('实际测试清单不匹配')
         if any(not runs or any(run.get('status') != 'SUCCESS' for run in runs)
                for runs in iteration.values()):
             raise ValueError('测试包含失败或跳过项')
     return len(tests[0])
+
+
+def check_plain_gtest_summary(path, expected):
+    """Reuse the repository's strict validator for GoogleTest's native JSON."""
+    if not expected:
+        raise ValueError('测试清单为空，不能标记通过')
+    spec = importlib.util.spec_from_file_location(
+        'windows_installer_fixture', BROWSER / 'scripts/windows-installer-fixture.py')
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    fixture.validate_results(json.loads(path.read_text(encoding='utf-8')), expected)
+    return len(expected)
 
 
 def prepare_depot(runner, work):
@@ -219,6 +332,42 @@ def check_chromium_toolchain(runner, source, work, env):
         'scriptSha256': candidate.sha256(script)})
 
 
+def preload_preflight_blobs(source, base, env, evidence):
+    """Gitiles 与 Git 使用同一官方源码，先按提交的对象 ID 校验，再交给 Git 正常检出。"""
+    if not re.fullmatch('[0-9a-f]{40}', base) or candidate.git(
+            source, 'rev-parse', 'FETCH_HEAD^{commit}', env=env) != base:
+        raise ValueError('预检获取的源码标签与固定提交不一致')
+    inputs = {}
+    with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
+        blob = Path(tmp) / 'blob'
+        for path in PREFLIGHT_PATHS:
+            expected = candidate.git(source, 'rev-parse', f'{base}:{path}', env=env)
+            conn = http.client.HTTPSConnection('chromium.googlesource.com', timeout=15)
+            try:
+                conn.request('GET', f'/chromium/src/+/{base}/{path}?format=TEXT')
+                response = conn.getresponse()
+                if response.status != 200:
+                    inputs[path] = {'gitFallback': True, 'httpStatus': response.status}
+                    continue
+                encoded = response.read(4 * 1024**2 + 1)
+            except (OSError, http.client.HTTPException) as error:
+                inputs[path] = {'gitFallback': True, 'networkError': type(error).__name__}
+                continue
+            finally:
+                conn.close()
+            if len(encoded) > 4 * 1024**2:
+                raise ValueError('官方预检文件超出读取上限：' + path)
+            data = base64.b64decode(b''.join(encoded.split()), validate=True)
+            blob.write_bytes(data)
+            if candidate.git(source, 'hash-object', '--no-filters', blob, env=env) != expected:
+                raise ValueError('官方预检文件与固定 Git 对象不匹配：' + path)
+            stored = candidate.git(source, 'hash-object', '-w', '--no-filters', blob, env=env)
+            if stored != expected:
+                raise ValueError('Git 预检对象写入校验失败：' + path)
+            inputs[path] = {'blob': stored, 'sha256': hashlib.sha256(data).hexdigest()}
+    candidate.write_json(evidence / 'source-prefetch.json', {'commit': base, 'inputs': inputs})
+
+
 def checkout_source(runner, work, env, url, revision, base, sparse=False):
     """保留固定版本和 origin，让随后 gclient 接管已有源码仓库。"""
     source = work / 'src'
@@ -230,8 +379,9 @@ def checkout_source(runner, work, env, url, revision, base, sparse=False):
     if sparse:
         # 免费机器检出真实 DEPS 和工具链入口；完整依赖由付费机器验证。
         runner.run('source-sparse', ['git', '-C', source, 'sparse-checkout', 'set',
-                   '--no-cone', '/DEPS', '/build/toolchain/win/setup_toolchain.py',
-                   '/build/action_helpers.py', '/build/gn_helpers.py'], work, env)
+                   '--no-cone', *('/' + path for path in PREFLIGHT_PATHS)], work, env)
+        if url == CHROMIUM_URL:
+            preload_preflight_blobs(source, base, env, runner.evidence)
     runner.run('source-checkout', ['git', '-C', source, 'checkout', '--detach', base], work, env)
     verify_source_identity(source, url, base)
     return source
@@ -259,6 +409,34 @@ def sync_source(runner, work, depot, env, url, base, *, dependencies=True):
     return command
 
 
+def check_link_installer_inputs(runner, source, env):
+    """用固定 Chromium 清单验证订阅核心的在线和离线打包输入。"""
+    template = source / 'chrome/installer/mini_installer/chrome.release'
+    prepare = BROWSER / 'overlay/chrome/browser/aegis/access/prepare_link_installer.py'
+    staging = source.parent / 'link-installer-inputs'
+    common = [sys.executable, prepare, '--template', template]
+    runner.run('link-installer-tests', [sys.executable, BROWSER / 'scripts/windows-link-installer_test.py', '-v'],
+               ROOT, env)
+    snapshots = {}
+    for mode in ('online', 'offline'):
+        assets = staging / mode / 'AegisLink'
+        manifest = staging / mode / 'chrome.release'
+        command = [*common, '--manifest', manifest, '--assets', assets]
+        if mode == 'offline':
+            command.extend(['--offline', staging / 'online' / 'AegisLink'])
+        runner.run('link-installer-' + mode, command, ROOT, env)
+        members = (manifest, assets / 'xray.exe', assets / 'LICENSE')
+        snapshots[mode] = {p.name: candidate.sha256(p) for p in members}
+    if snapshots['online'] != snapshots['offline']:
+        raise ValueError('订阅核心的在线和离线安装输入不一致')
+    candidate.write_json(runner.evidence / 'windows-link-installer-inputs.json', {
+        'productCommit': candidate.git(ROOT, 'rev-parse', 'HEAD'),
+        'chromiumCommit': candidate.git(source, 'rev-parse', 'HEAD'),
+        'templateSha256': candidate.sha256(template),
+        'packagingInputs': snapshots,
+    })
+
+
 def check_source_handoff(runner, work, depot, env):
     """真实 Chromium 接管和完整小仓库同步分开验收，明确资源边界。"""
     version = (BROWSER / 'CHROMIUM_VERSION').read_text().strip()
@@ -268,6 +446,7 @@ def check_source_handoff(runner, work, depot, env):
     checkout_source(runner, chromium, env, CHROMIUM_URL, 'refs/tags/' + version, base, sparse=True)
     sync_source(runner, chromium, depot, env, CHROMIUM_URL, base, dependencies=False)
     check_chromium_toolchain(runner, chromium / 'src', chromium, env)
+    check_link_installer_inputs(runner, chromium / 'src', env)
     candidate.write_json(runner.evidence / 'chromium-handoff.json', {
         'status': 'passed', 'commit': base, 'origin': CHROMIUM_URL,
         'scope': '真实固定版本稀疏检出与 gclient 接管；未下载完整 Chromium 依赖'})
@@ -381,17 +560,46 @@ def build(work, evidence):
         shutil.copy2(BROWSER / 'args/aegis-windows.gn', out / 'args.gn')
         result['status'] = 'building'
         candidate.write_json(evidence / 'result.json', result)
+        runner.run('torrent-dependencies', [sys.executable, '-B',
+                   BROWSER / 'scripts/bootstrap-torrent-deps.py',
+                   '--root', source / 'third_party/aegis_libtorrent'], source, env)
         runner.run('gn', [source / 'buildtools/win/gn.exe', 'gen', out, '--check'], source, env)
         runner.run('build', [source / 'third_party/ninja/ninja.exe', '-C', out, '-j', '28', *TARGETS], source, env)
+        runner.run('product-resources', [sys.executable, '-B', BROWSER / 'scripts/verify-file-viewer-resources.py',
+                   '--product', '--src', source, '--out', out, out / 'resources.pak'], source, env)
         result['build'] = 'passed'
-        for target, count, extra in [
+        suites = [
             ('aegis_browser_unittests', None, []),
-            ('browser_tests', 4, ['--gtest_filter=EnhancementBrowserTest.*'])]:
+            (ACCESS_CORE_TESTS, ACCESS_CORE_CASES, []),
+            (TORRENT_TESTS, None, []),
+            ('browser_tests', ENHANCEMENT_CASES | TORRENT_BROWSER_CASES,
+             ['--gtest_filter=EnhancementBrowserTest.*:AegisTorrentWinBrowserTest.*']),
+            ('assistant_page_text_tests', None, []),
+            (ASSISTANT_CONTENT_TESTS, assistant_content_cases(source / ASSISTANT_CONTENT_SOURCE), []),
+            ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
+             ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),
+        ]
+        for target, case in ROUTING_CASES.items():
+            suites.append((target, {case}, ['--gtest_filter=' + case]))
+        for target, expected_cases, extra in suites:
+            if target == 'assistant_page_text_tests':
+                # This target has its own InitGoogleTest/RUN_ALL_TESTS main, not
+                # Chromium's multiprocess launcher. Keep its native report ABI.
+                declared = declared_gtest_cases(
+                    BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/assistant_page_text_unittest.cc')
+                summary = evidence / (target + '.gtest.json')
+                runner.run(target, [out / (target + '.exe'),
+                           '--gtest_output=json:' + str(summary)], source, env)
+                result[target] = {'passed': check_plain_gtest_summary(summary, declared)}
+                continue
             summary = evidence / (target + '.json')
             runner.run(target, [out / (target + '.exe'), '--test-launcher-jobs=4',
                        '--test-launcher-retry-limit=0', '--test-launcher-print-test-stdio=always',
                        '--test-launcher-summary-output=' + str(summary), *extra], source, env)
-            result[target] = {'passed': check_test_summary(summary, count)}
+            result[target] = {'passed': check_test_summary(summary, expected_cases)}
+        runner.run('assistant-package', [sys.executable, '-B',
+                   source / 'chrome/tools/build/win/aegis_assistant.py', out], source, env)
+        result.update(packageKind='browser-with-assistant', assistantRuntimeIncluded=True)
         installer = evidence / 'mini_installer.exe'
         shutil.copy2(out / installer.name, installer)
         result.update(status='build_and_native_tests_passed', installerSha256=candidate.sha256(installer))
@@ -400,15 +608,10 @@ def build(work, evidence):
         result['errorNotes'] = getattr(error, '__notes__', [])
         raise
     finally:
-        if 'out' in locals() and (out / 'mini_installer.exe').is_file():
-            # 测试失败时也保留已完成的候选包，但绝不改变失败结论。
-            installer = evidence / 'mini_installer.exe'
-            if not installer.exists():
-                shutil.copy2(out / installer.name, installer)
-            result['installerSha256'] = candidate.sha256(installer)
         result['finishedAt'] = candidate.now()
         candidate.write_json(evidence / 'result.json', result)
-        summary = '\n'.join(['# Windows 托管试跑', '', '```json',
+        summary = '\n'.join(['# Windows 托管试跑', '',
+                             '```json',
                              json.dumps(result, ensure_ascii=False, indent=2), '```',
                              '原生测试与完整编译单独记录；交互界面验收、签名和发布未执行。', ''])
         (evidence / 'summary.md').write_text(summary, encoding='utf-8')

@@ -1,0 +1,197 @@
+{
+  "schema": "aegis.browser100.metrics.v1",
+  "date": "2026-11-15",
+  "scope": "Frozen bank run journals only; subsequent navigation repair regressions excluded; cumulative reported usage is not single-context length, billed cost or decode token/s. Missing failed-attempt and background-title costs remain unknown. Formal timing is turn/start to turn/end, not TTFT or pure inference.",
+  "ledgerSha256": "89cfb25422fb8c1f8bd8c38c8c7828e1a20c971a4ac1004a2ada834bbca73530",
+  "coverageAuditSha256": "3fab17071fdd816af7794bde10867bdfea6374474b0c83a0a52f42a971d5895f",
+  "main": {
+    "turns": 78,
+    "settledGenerations": 338,
+    "missingSettledUsage": 0,
+    "usage": {
+      "nonCacheInputTokens": 736602,
+      "cacheReadTokens": 8330048,
+      "outputTokens": 54826,
+      "reportedTotalTokens": 9121476
+    },
+    "toolCalls": 267,
+    "toolErrors": 124,
+    "failedOrStoppedAttempts": 4,
+    "formalDurations": {
+      "count": 78,
+      "totalMs": 3515993,
+      "medianMs": 34588.5,
+      "maxMs": 240233
+    },
+    "completedDurations": {
+      "count": 71,
+      "totalMs": 2540299,
+      "medianMs": 32691,
+      "maxMs": 151636
+    }
+  },
+  "compaction": {
+    "started": 34,
+    "ended": 34,
+    "summaries": 5,
+    "usage": {
+      "nonCacheInputTokens": 2042,
+      "cacheReadTokens": 177280,
+      "outputTokens": 2355,
+      "reportedTotalTokens": 181677
+    }
+  },
+  "unknown": [
+    "background title cost",
+    "failed/stopped attempt cost",
+    "first token latency",
+    "pure inference queue and decode speed",
+    "billing price"
+  ],
+  "byCapability": {
+    "ordinary": {
+      "turns": 8,
+      "formalDurations": {
+        "count": 8,
+        "totalMs": 119754,
+        "medianMs": 14375.5,
+        "maxMs": 33063
+      },
+      "toolCalls": 0,
+      "toolErrors": 0,
+      "settledGenerations": 8,
+      "usage": {
+        "nonCacheInputTokens": 30826,
+        "cacheReadTokens": 38432,
+        "outputTokens": 2524,
+        "reportedTotalTokens": 71782
+      }
+    },
+    "single_page": {
+      "turns": 16,
+      "formalDurations": {
+        "count": 16,
+        "totalMs": 615902,
+        "medianMs": 33474,
+        "maxMs": 72521
+      },
+      "toolCalls": 9,
+      "toolErrors": 2,
+      "settledGenerations": 25,
+      "usage": {
+        "nonCacheInputTokens": 120484,
+        "cacheReadTokens": 450816,
+        "outputTokens": 9964,
+        "reportedTotalTokens": 581264
+      }
+    },
+    "comparison": {
+      "turns": 9,
+      "formalDurations": {
+        "count": 9,
+        "totalMs": 285722,
+        "medianMs": 32290,
+        "maxMs": 63481
+      },
+      "toolCalls": 0,
+      "toolErrors": 0,
+      "settledGenerations": 9,
+      "usage": {
+        "nonCacheInputTokens": 67846,
+        "cacheReadTokens": 102112,
+        "outputTokens": 5316,
+        "reportedTotalTokens": 175274
+      }
+    },
+    "public_search": {
+      "turns": 12,
+      "formalDurations": {
+        "count": 12,
+        "totalMs": 420389,
+        "medianMs": 35786.5,
+        "maxMs": 44272
+      },
+      "toolCalls": 6,
+      "toolErrors": 0,
+      "settledGenerations": 18,
+      "usage": {
+        "nonCacheInputTokens": 28624,
+        "cacheReadTokens": 236832,
+        "outputTokens": 9855,
+        "reportedTotalTokens": 275311
+      }
+    },
+    "benchmark_query": {
+      "turns": 12,
+      "formalDurations": {
+        "count": 12,
+        "totalMs": 329554,
+        "medianMs": 26818.5,
+        "maxMs": 40360
+      },
+      "toolCalls": 11,
+      "toolErrors": 0,
+      "settledGenerations": 23,
+      "usage": {
+        "nonCacheInputTokens": 30092,
+        "cacheReadTokens": 306368,
+        "outputTokens": 7079,
+        "reportedTotalTokens": 343539
+      }
+    },
+    "browser_action": {
+      "turns": 9,
+      "formalDurations": {
+        "count": 9,
+        "totalMs": 1179193,
+        "medianMs": 150381,
+        "maxMs": 240233
+      },
+      "toolCalls": 198,
+      "toolErrors": 118,
+      "settledGenerations": 201,
+      "usage": {
+        "nonCacheInputTokens": 259338,
+        "cacheReadTokens": 6010432,
+        "outputTokens": 14581,
+        "reportedTotalTokens": 6284351
+      }
+    },
+    "browser_read_navigation": {
+      "turns": 1,
+      "formalDurations": {
+        "count": 1,
+        "totalMs": 30819,
+        "medianMs": 30819,
+        "maxMs": 30819
+      },
+      "toolCalls": 4,
+      "toolErrors": 2,
+      "settledGenerations": 4,
+      "usage": {
+        "nonCacheInputTokens": 14300,
+        "cacheReadTokens": 86560,
+        "outputTokens": 142,
+        "reportedTotalTokens": 101002
+      }
+    },
+    "multi_turn": {
+      "turns": 11,
+      "formalDurations": {
+        "count": 11,
+        "totalMs": 534660,
+        "medianMs": 36495,
+        "maxMs": 102944
+      },
+      "toolCalls": 39,
+      "toolErrors": 2,
+      "settledGenerations": 50,
+      "usage": {
+        "nonCacheInputTokens": 185092,
+        "cacheReadTokens": 1098496,
+        "outputTokens": 5365,
+        "reportedTotalTokens": 1288953
+      }
+    }
+  }
+}

@@ -25,7 +25,7 @@ public struct ScriptMetadata: Codable, Equatable, Sendable {
   ]
 
   public static func parse(_ source: String) throws -> ScriptMetadata {
-    guard source.utf8.count <= 65_536 else { throw EnhancementError.invalid("脚本超过 64 KiB。") }
+    guard source.utf8.count <= 65_536 else { throw EnhancementError.invalid(AegisLocalization.string("脚本超过 64 KiB。")) }
     let lines = source.components(separatedBy: .newlines)
     guard
       let start = lines.firstIndex(where: {
@@ -35,7 +35,7 @@ public struct ScriptMetadata: Codable, Equatable, Sendable {
       let end = lines[(start + 1)...].firstIndex(where: {
         $0.trimmingCharacters(in: .whitespaces) == "// ==/UserScript=="
       })
-    else { throw EnhancementError.invalid("请在脚本开头提供完整的 UserScript 元数据。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("请在脚本开头提供完整的 UserScript 元数据。")) }
     var result = ScriptMetadata()
     for line in lines[(start + 1)..<end] {
       let text = line.trimmingCharacters(in: .whitespaces)
@@ -48,7 +48,7 @@ public struct ScriptMetadata: Codable, Equatable, Sendable {
       switch key {
       case "name", "namespace", "version", "description":
         guard value.utf8.count <= (key == "description" ? 4000 : 800) else {
-          throw EnhancementError.invalid("元数据字段过长：" + key)
+          throw EnhancementError.invalid(AegisLocalization.additional("元数据字段过长：") + key)
         }
         if key == "name" {
           result.name = value
@@ -61,26 +61,26 @@ public struct ScriptMetadata: Codable, Equatable, Sendable {
         }
       case "match", "exclude":
         guard ScriptMatch.valid(value) else {
-          throw EnhancementError.invalid("@\(key) 只支持 HTTP/HTTPS 匹配规则。")
+          throw EnhancementError.invalid(AegisLocalization.additional("@\(key) 只支持 HTTP/HTTPS 匹配规则。"))
         }
         if key == "match" { result.matches.append(value) } else { result.excludes.append(value) }
       case "grant":
         guard value == "none" || supportedGrants.contains(value) else {
-          throw EnhancementError.invalid("不支持的权限：\(value)")
+          throw EnhancementError.invalid(AegisLocalization.additional("不支持的权限：\(value)"))
         }
         if value != "none", !result.grants.contains(value) { result.grants.append(value) }
       case "run-at":
         guard ["document-start", "document-end", "document-idle"].contains(value) else {
-          throw EnhancementError.invalid("执行时机无效。")
+          throw EnhancementError.invalid(AegisLocalization.additional("执行时机无效。"))
         }
         result.runAt = value
       case "noframes": result.noframes = true
-      default: throw EnhancementError.invalid("第一版尚不支持 @\(key)，请移除该依赖或改写脚本。")
+      default: throw EnhancementError.invalid(AegisLocalization.additional("第一版尚不支持 @\(key)，请移除该依赖或改写脚本。"))
       }
     }
     guard !result.name.isEmpty, (1...32).contains(result.matches.count), result.excludes.count <= 32
     else {
-      throw EnhancementError.invalid("脚本需要名称与 1–32 条 @match 规则。")
+      throw EnhancementError.invalid(AegisLocalization.additional("脚本需要名称与 1–32 条 @match 规则。"))
     }
     return result
   }
@@ -202,7 +202,7 @@ public struct ScriptValue: Codable, Equatable, Sendable {
   public init(json: String) throws {
     guard json.utf8.count <= 4096, let data = json.data(using: .utf8),
       (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) != nil
-    else { throw EnhancementError.invalid("存储值需要为 4 KiB 以内的 JSON。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("存储值需要为 4 KiB 以内的 JSON。")) }
     self.json = json
   }
 }
@@ -244,13 +244,13 @@ public final class WebsiteEnhancementStore: ObservableObject {
     guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
     do {
       let bytes = try Data(contentsOf: fileURL)
-      guard bytes.count <= 8_388_608 else { throw EnhancementError.invalid("脚本存储超过容量限制。") }
+      guard bytes.count <= 8_388_608 else { throw EnhancementError.invalid(AegisLocalization.additional("脚本存储超过容量限制。")) }
       let value = try JSONDecoder().decode(WebsiteEnhancementState.self, from: bytes)
       try Self.validate(value)
       state = value
       diskHash = Data(SHA256.hash(data: bytes))
     } catch {
-      self.error = "无法读取脚本存储，原文件已保留：" + error.localizedDescription
+      self.error = AegisLocalization.additional("无法读取脚本存储，原文件已保留：") + error.localizedDescription
       readable = false
     }
   }
@@ -258,10 +258,10 @@ public final class WebsiteEnhancementStore: ObservableObject {
     guard state.schema == 1, state.sites.count <= 200, state.scripts.count <= 64,
       Set(state.scripts.map(\.id)).count == state.scripts.count,
       Set(state.sites.map(\.origin)).count == state.sites.count
-    else { throw EnhancementError.invalid("脚本存储格式无效或超过容量限制。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("脚本存储格式无效或超过容量限制。")) }
     for site in state.sites {
       guard let url = URL(string: site.origin), ScriptMatch.origin(url) == site.origin else {
-        throw EnhancementError.invalid("网站范围无效。")
+        throw EnhancementError.invalid(AegisLocalization.additional("网站范围无效。"))
       }
     }
     for script in state.scripts {
@@ -269,38 +269,38 @@ public final class WebsiteEnhancementStore: ObservableObject {
         (script.disabledOrigins ?? []).allSatisfy({ origin in
           URL(string: origin).flatMap(ScriptMatch.origin) == origin
         })
-      else { throw EnhancementError.invalid("脚本的网站停用范围无效。") }
+      else { throw EnhancementError.invalid(AegisLocalization.additional("脚本的网站停用范围无效。")) }
       guard UUID(uuidString: script.id) != nil, script.revision > 0,
         ["isolated", "page"].contains(script.world),
         try ScriptMetadata.parse(script.source) == script.metadata, script.history.count <= 5,
         script.world != "page" || script.metadata.grants.isEmpty
-      else { throw EnhancementError.invalid("脚本内容或授权范围无效。") }
+      else { throw EnhancementError.invalid(AegisLocalization.additional("脚本内容或授权范围无效。")) }
     }
     for (id, values) in state.values {
       guard state.scripts.contains(where: { $0.id == id }), values.count <= 128,
         (try JSONEncoder().encode(values)).count <= 65_536
-      else { throw EnhancementError.invalid("脚本存储超限。") }
+      else { throw EnhancementError.invalid(AegisLocalization.additional("脚本存储超限。")) }
       for (key, value) in values {
-        guard !key.isEmpty, key.utf8.count <= 200 else { throw EnhancementError.invalid("存储键无效。") }
+        guard !key.isEmpty, key.utf8.count <= 200 else { throw EnhancementError.invalid(AegisLocalization.additional("存储键无效。")) }
         _ = try ScriptValue(json: value.json)
       }
     }
   }
   private func commit(_ value: WebsiteEnhancementState) throws {
-    guard readable else { throw EnhancementError.invalid(error ?? "脚本存储不可读。") }
+    guard readable else { throw EnhancementError.invalid(error ?? AegisLocalization.additional("脚本存储不可读。")) }
     var next = value
     next.revision += 1
     try Self.validate(next)
     let data = try JSONEncoder().encode(next)
     guard data.count <= 8_388_608 else {
-      throw EnhancementError.invalid("脚本及历史版本合计超过 8 MiB，请先移除不用的内容。")
+      throw EnhancementError.invalid(AegisLocalization.additional("脚本及历史版本合计超过 8 MiB，请先移除不用的内容。"))
     }
     if let fileURL {
       let current =
         try FileManager.default.fileExists(atPath: fileURL.path)
         ? Data(SHA256.hash(data: Data(contentsOf: fileURL))) : nil
       guard current == diskHash else {
-        throw EnhancementError.invalid("脚本存储已被另一处修改，请重新打开 App 后再操作。")
+        throw EnhancementError.invalid(AegisLocalization.additional("脚本存储已被另一处修改，请重新打开 App 后再操作。"))
       }
       try FileManager.default.createDirectory(
         at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -331,14 +331,14 @@ public final class WebsiteEnhancementStore: ObservableObject {
   ) throws -> UserScriptRecord {
     let metadata = try ScriptMetadata.parse(source)
     guard world != "page" || metadata.grants.isEmpty else {
-      throw EnhancementError.invalid("页面环境不提供 GM 权限，请使用 @grant none。")
+      throw EnhancementError.invalid(AegisLocalization.additional("页面环境不提供 GM 权限，请使用 @grant none。"))
     }
     var next = state
     var history: [UserScriptVersion] = []
     var newRevision = 1
     if let id {
       guard let old = next.scripts.first(where: { $0.id == id }), old.revision == revision else {
-        throw EnhancementError.invalid("脚本已在另一处修改，请重新打开后再保存。")
+        throw EnhancementError.invalid(AegisLocalization.additional("脚本已在另一处修改，请重新打开后再保存。"))
       }
       history = Array(
         (old.history + [
@@ -358,7 +358,7 @@ public final class WebsiteEnhancementStore: ObservableObject {
   public func setEnabled(_ id: String, revision: Int, enabled: Bool) throws {
     var next = state
     guard let i = next.scripts.firstIndex(where: { $0.id == id && $0.revision == revision }) else {
-      throw EnhancementError.invalid("脚本版本已变化。")
+      throw EnhancementError.invalid(AegisLocalization.additional("脚本版本已变化。"))
     }
     next.scripts[i].enabled = enabled
     next.scripts[i].revision += 1
@@ -377,7 +377,7 @@ public final class WebsiteEnhancementStore: ObservableObject {
     guard let origin = ScriptMatch.origin(url),
       let index = next.scripts.firstIndex(where: { $0.id == id && $0.revision == revision }),
       next.scripts[index].enabled
-    else { throw EnhancementError.invalid("请先授权启用脚本，并选择普通网站。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("请先授权启用脚本，并选择普通网站。")) }
     var origins = next.scripts[index].disabledOrigins ?? []
     origins.removeAll { $0 == origin }
     if !enabled { origins.append(origin) }
@@ -395,7 +395,7 @@ public final class WebsiteEnhancementStore: ObservableObject {
   public func rollback(_ id: String, revision: Int) throws -> UserScriptRecord {
     guard let script = state.scripts.first(where: { $0.id == id && $0.revision == revision }),
       let old = script.history.last
-    else { throw EnhancementError.invalid("没有可回退的版本。") }
+    else { throw EnhancementError.invalid(AegisLocalization.additional("没有可回退的版本。")) }
     return try saveScript(
       id: id, revision: revision, source: old.source, world: old.world, allFrames: old.allFrames)
   }

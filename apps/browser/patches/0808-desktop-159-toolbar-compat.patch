@@ -1,0 +1,76 @@
+From 5598d86df32e15af00fe7eafffddda4b4ab9b505 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 16:30:29 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Chromium=20159=20=E6=8C=89?=
+ =?UTF-8?q?=E9=92=AE=E9=A2=9C=E8=89=B2=E6=8E=A5=E5=8F=A3=E4=B8=8E=20Clang?=
+ =?UTF-8?q?=20=E5=9B=BE=E7=89=87=E5=B5=8C=E5=85=A5=E8=AF=8A=E6=96=AD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+沿用同一主题颜色标识，使用 MdTextButton 的 ColorVariant 接口。仅在既有图片嵌入代码的诊断作用域内兼容 Clang 24 的 C++26 扩展分类。
+---
+ chrome/browser/ui/views/toolbar/aegis_city_art.h        | 4 ++++
+ chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc     | 4 ++--
+ chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc | 4 ++--
+ 3 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_city_art.h b/chrome/browser/ui/views/toolbar/aegis_city_art.h
+index 2da82ac4899975243ee3733da8bb73a3b2250a9b..4f6af07d290babcf7a0bdf566cea176dfd2e378a 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_city_art.h
++++ b/chrome/browser/ui/views/toolbar/aegis_city_art.h
+@@ -12,6 +12,10 @@ namespace aegis::shield {
+ // 不将站点或城市发送到网络。自定义位置和“跟随本机”共用无地标的山景。
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wc23-extensions"
++// 新版 Clang 将 C++ 中的 #embed 归入 C++26 扩展。
++#if __has_warning("-Wc++26-extensions")
++#pragma clang diagnostic ignored "-Wc++26-extensions"
++#endif
+ inline base::span<const uint8_t> CityArt(std::string_view city, bool dark) {
+   if (city == "berlin") {
+     static constexpr uint8_t light_png[] = {
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 4993ff4aacf91b5a5aacc5bb5ce0a4037f7de4ae..abd0ed8c52de9437cbd8c06dfee0ba8dca55ff2d 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -179,7 +179,7 @@ class NodeButton : public views::MdTextButton {
+     UpdateAccessibleCheckedState();
+     SetImageLabelSpacing(kNodeIndicatorSpacing);
+     if (!selected) {
+-      SetBgColorIdOverride(ui::kColorSysSurface2);
++      SetBgColorOverride(ui::kColorSysSurface2);
+       SetEnabledTextColors(ui::kColorLabelForeground);
+     } else if (switching_hint_.empty()) {
+       SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(
+@@ -421,7 +421,7 @@ void AppendProxyMenu(
+         button->SetStyle(ui::ButtonStyle::kProminent);
+       else {
+         button->SetEnabledTextColors(ui::kColorLabelForeground);
+-        button->SetBgColorIdOverride(ui::kColorSysSurface2);
++        button->SetBgColorOverride(ui::kColorSysSurface2);
+       }
+       // 分段底色已标出当前模式，避免勾号挤动文字，保留读屏选中态。
+       button->GetViewAccessibility().SetCheckedState(
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index a9e978dab444eb9c9d463883470727a296802d37..f2101b07417e102df57e160cc6203800321caa1b 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -990,7 +990,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         std::move(action), std::move(title)));
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     button->SetCornerRadius(9);
+-    button->SetStrokeColorIdOverride(ui::kColorSeparator);
++    button->SetStrokeColorOverride(ui::kColorSeparator);
+ #endif
+   }
+   void Toggle(views::View* parent, std::u16string title, bool value,
+@@ -1433,7 +1433,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         std::move(callback), std::move(title)));
+     button->SetCustomPadding(gfx::Insets::VH(5, 8));
+     button->SetCornerRadius(9);
+-    button->SetStrokeColorIdOverride(ui::kColorSeparator);
++    button->SetStrokeColorOverride(ui::kColorSeparator);
+     return button;
+   }
+ 

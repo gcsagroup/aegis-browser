@@ -16,6 +16,21 @@ namespace aegis::agent {
 
 class AgentToolRegistry;
 
+// 浏览器自行生成的计划和操作结果。只选择内置文案，不改写模型或用户文本。
+class AgentUiText {
+ public:
+  explicit AgentUiText(std::string_view locale, std::string_view goal = {});
+  const char* operator()(const char* simplified,
+                         const char* english,
+                         const char* traditional) const {
+    return traditional_ ? traditional : chinese_ ? simplified : english;
+  }
+
+ private:
+  bool chinese_ = false;
+  bool traditional_ = false;
+};
+
 struct AgentPlanStep {
   std::string step_id;
   std::string title;
@@ -117,7 +132,8 @@ std::optional<std::string> BuildAgentPlanningPrompt(
 std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
     std::string_view user_goal,
     const AgentTaskScope& maximum_scope,
-    const AgentToolRegistry& registry);
+    const AgentToolRegistry& registry,
+    std::string_view ui_locale = {});
 
 // Builds a browser-authored, read-only recovery plan after the configured
 // model has failed its single bounded format repair. This never adds a tool,
@@ -125,7 +141,8 @@ std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
 std::optional<AgentModelEvent> BuildBrowserReadOnlyRecoveryPlan(
     std::string_view user_goal,
     const AgentTaskScope& maximum_scope,
-    const AgentToolRegistry& registry);
+    const AgentToolRegistry& registry,
+    std::string_view ui_locale = {});
 
 std::optional<AgentTaskPlan> ParseAndValidateTaskPlan(
     const AgentModelEvent& event,

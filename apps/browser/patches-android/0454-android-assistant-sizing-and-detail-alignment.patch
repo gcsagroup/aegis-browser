@@ -1,0 +1,158 @@
+From 9076c4639374fdfbbd7dedf8eb9891ec68ee2773 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:48:06 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=AF=B9=E9=BD=90=E5=8E=9F?=
+ =?UTF-8?q?=E7=94=9F=E7=9B=AE=E5=BD=95=E5=92=8C=E6=A8=A1=E5=9E=8B=E7=9B=B4?=
+ =?UTF-8?q?=E8=BE=BE=E9=A1=B5=E5=B9=B6=E4=BF=9D=E8=AF=81=E5=8A=A9=E6=89=8B?=
+ =?UTF-8?q?=E6=93=8D=E4=BD=9C=E5=8C=BA=E5=8F=AF=E8=A7=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../res/layout/aegis_agent_bottom_sheet.xml     |  4 ++--
+ .../aegis/AegisAgentBottomSheetCoordinator.java | 17 +++++++++++++++++
+ .../browser/settings/AegisSettingsCatalog.java  | 11 +++++------
+ .../browser/resources/aegis/mobile_settings.ts  | 14 +++++++++++++-
+ 4 files changed, 37 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+index ab3006a5a8d9199888d21f8a0cf99ba9d497673d..f200d603771df7c7f1bdd182f9486dc742a73083 100644
+--- a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
++++ b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+@@ -18,8 +18,7 @@
+     <ScrollView
+         android:id="@+id/aegis_agent_sheet_scroll_view"
+         android:layout_width="match_parent"
+-        android:layout_height="0dp"
+-        android:layout_weight="1">
++        android:layout_height="wrap_content">
+ 
+         <LinearLayout
+             android:layout_width="match_parent"
+@@ -140,6 +139,7 @@
+         </LinearLayout>
+     </ScrollView>
+     <LinearLayout
++        android:id="@+id/aegis_agent_composer"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:orientation="vertical"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index 25f8f18f6b392fdf6e2194e7f1a6614d53cddc01..bf0cf39679b6735b3e872228d0715760c6084756 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -7,6 +7,7 @@ import android.content.res.Resources;
+ import android.net.Uri;
+ import android.view.LayoutInflater;
+ import android.view.View;
++import android.view.ViewGroup;
+ import android.widget.EditText;
+ import android.widget.ScrollView;
+ 
+@@ -104,7 +105,11 @@ public final class AegisAgentBottomSheetCoordinator {
+     public static boolean show(Context context, BottomSheetController controller,
+             Tab tab, Launcher launcher) {
+         View view = LayoutInflater.from(context).inflate(R.layout.aegis_agent_bottom_sheet, null);
++        // 底表会先按内容预量，再把页面加入默认铺满的容器。两次都要按实际内容排版。
++        view.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
++                ViewGroup.LayoutParams.WRAP_CONTENT));
+         ScrollView scroll = view.findViewById(R.id.aegis_agent_sheet_scroll_view);
++        View composer = view.findViewById(R.id.aegis_agent_composer);
+         EditText goal = view.findViewById(R.id.aegis_agent_sheet_goal);
+         View history = view.findViewById(R.id.aegis_agent_history);
+         View extra = view.findViewById(R.id.aegis_agent_extra);
+@@ -257,6 +262,18 @@ public final class AegisAgentBottomSheetCoordinator {
+             if (goal.getMinHeight() != minHeight) goal.setMinHeight(minHeight);
+             int lines = narrow ? 1 : compact ? 2 : 4;
+             if (goal.getMaxLines() != lines) goal.setMaxLines(lines);
++            history.setVisibility(draft.undo && display.height() >= 220 * density
++                    ? View.VISIBLE : View.GONE);
++            // 小屏和大字只限制模板区的高度，输入和主按钮在滚动区外。
++            int room = Math.max(0, display.height() - scroll.getTop() - composer.getHeight()
++                    - Math.round(24 * density));
++            int height = scroll.getChildAt(0).getMeasuredHeight() > room
++                    ? room : ViewGroup.LayoutParams.WRAP_CONTENT;
++            ViewGroup.LayoutParams params = scroll.getLayoutParams();
++            if (params.height != height) {
++                params.height = height;
++                scroll.setLayoutParams(params);
++            }
+         });
+         boolean shown = controller.requestShowContent(content, true);
+         if (!shown) content.destroy();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index 94f3dac1f86a0b0dc84fda790cc1ec09f3f6388e..12f813f84bbd05174f21e2810af423433e7f8057 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -14,6 +14,7 @@ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.components.browser_ui.settings.ExpandablePreferenceGroup;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.site_settings.SingleWebsiteSettings;
+ 
+@@ -109,7 +110,7 @@ public final class AegisSettingsCatalog {
+         int lang = language(context);
+         for (int i = 0; i < SECTIONS.length; i++) {
+             String key = CATEGORY + i;
+-            Preference group = new Preference(context);
++            ExpandablePreferenceGroup group = new ExpandablePreferenceGroup(context, null);
+             group.setKey(key);
+             group.setOrder(100 * i);
+             group.setTitle(SECTIONS[i][lang]);
+@@ -142,10 +143,9 @@ public final class AegisSettingsCatalog {
+             Preference entry = mScreen.getPreference(i);
+             String key = entry.getKey();
+             if (key == null) continue;
+-            if (key.startsWith(CATEGORY)) {
+-                int index = entry.getOrder() / 100;
+-                String label = SECTIONS[index][lang];
+-                entry.setTitle(label + (key.equals(mExpanded) ? "  −" : "  ＋"));
++            if (entry instanceof ExpandablePreferenceGroup category && key.startsWith(CATEGORY)) {
++                category.setTitle(SECTIONS[category.getOrder() / 100][lang]);
++                category.setExpanded(key.equals(mExpanded));
+                 continue;
+             }
+             int group = section(key);
+@@ -171,7 +171,6 @@ public final class AegisSettingsCatalog {
+                 index.addEntry(id, new SettingsIndexData.Entry.Builder(id, key,
+                         item[lang + 1], MainSettings.class.getName())
+                         .setHeader(SECTIONS[i][lang])
+-                        .setSummary(SECTIONS[i][lang])
+                         .setKeywords(item[4] + "," + SECTIONS[i][lang]).build());
+             }
+         }
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index 9907685f92486f3bb251662cd2072471b26a114c..b79320a479045e77d667a48b4cf5324afd1c283c 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -161,6 +161,14 @@ export function initializeMobileSettings(
+     if (header instanceof HTMLElement) header.hidden = native && !!group;
+     main.classList.toggle('native-detail', native && !!group);
+     main.dataset['detail'] = fragment;
++    const directModel = native && (fragment === 'model-provider' || fragment === 'model-api-key');
++    if (assistant) assistant.hidden = directModel;
++    if (privacyAi) privacyAi.hidden = directModel;
++    const fields = document.getElementById('model-fields');
++    const modelTitle = fields?.parentElement?.querySelector<HTMLElement>('h2');
++    const setupHint = fields?.querySelector<HTMLElement>(':scope > p:first-child');
++    if (modelTitle) modelTitle.hidden = directModel;
++    if (setupHint) setupHint.hidden = directModel;
+     if (native && !group && ['account', 'network', 'quota'].includes(fragment)) {
+       nav.hidden = true;
+       heading.textContent = text('此资料暂不支持账号服务', 'Account services are unavailable for this profile.',
+@@ -182,7 +190,11 @@ export function initializeMobileSettings(
+     if (target && group) {
+       const control = document.getElementById(target[1]);
+       if (control) {
+-        control.scrollIntoView?.({block: 'center'});
++        if (directModel && fragment === 'model-provider') {
++          window.scrollTo(0, 0);
++        } else {
++          control.scrollIntoView?.({block: 'center'});
++        }
+         if (control.matches('button, input, select')) control.focus({preventScroll: true});
+       }
+     } else if (focus) {

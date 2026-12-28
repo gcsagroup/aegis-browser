@@ -1,13 +1,16 @@
 # Third-party notices
 
-Thanks to the projects below. This list covers direct dependencies and selected
-development tools; not all are included in browser builds.
+Thanks to the projects below. This list covers direct dependencies, design
+references and selected development tools.
 Aegis-authored source uses [Apache-2.0](LICENSE), unless otherwise noted.
 Third-party components retain their own licenses and notices.
 
 ## Browser components
 
-- **Chromium 155.0.8059.80** ([license](https://chromium.googlesource.com/chromium/src/+/43a195105613ac83c21d3f14de279f4a045c7da0/LICENSE)): preserve source notices and generated `chrome://credits` in distributions. See the pinned [credits generator](https://chromium.googlesource.com/chromium/src/+/43a195105613ac83c21d3f14de279f4a045c7da0/tools/licenses/licenses.py). Current source pins are [CHROMIUM_VERSION](apps/browser/CHROMIUM_VERSION) and [CHROMIUM_COMMIT](apps/browser/CHROMIUM_COMMIT); historical packages retain their own versions.
+- **离线文件查看器** 使用 Mammoth 1.13.1、SheetJS CE 0.20.3，以及既有的 Markdown-it 和 DOMPurify。随包保存来源、校验值与许可文本。[文件查看器第三方声明](apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor/NOTICE.txt)
+
+- **Chromium 159.0.8154.113** ([license](https://chromium.googlesource.com/chromium/src/+/d5259508ce2741a8a95a777bc5322901f84ffbf2/LICENSE)): preserve source notices and generated `chrome://credits` in distributions. See the pinned [credits generator](https://chromium.googlesource.com/chromium/src/+/d5259508ce2741a8a95a777bc5322901f84ffbf2/tools/licenses/licenses.py). Current source pins are [CHROMIUM_VERSION](apps/browser/CHROMIUM_VERSION) and [CHROMIUM_COMMIT](apps/browser/CHROMIUM_COMMIT); historical packages retain their own versions.
+- **Sparkle 2.10.1** 随 macOS 更新包分发。完整版权声明随框架保存在 `Resources/Aegis-Sparkle-LICENSE.txt`。[上游许可和第三方声明](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE)
 - **libtorrent-rasterbar 2.1.1** (optional, [BSD-3-Clause](apps/browser/overlay/third_party/aegis_libtorrent/LICENSE)): [pin and provenance](apps/browser/overlay/third_party/aegis_libtorrent/README.aegis); mirror provenance remains release-pending.
   Its compiled bundled components retain their own notices:
   [try_signal](apps/browser/overlay/third_party/aegis_libtorrent/TRY_SIGNAL_LICENSE.txt)
@@ -19,12 +22,23 @@ Third-party components retain their own licenses and notices.
   accompany the Mac App; its unmodified routing header is bundled as a separate resource.
 - **Boost headers** used by the macOS torrent integration: [Boost Software License 1.0](apps/browser/overlay/third_party/aegis_libtorrent/BOOST_LICENSE_1_0.txt). The build still uses host-provided headers; a license notice does not establish a reproducible dependency version.
 
-The macOS packager installs [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
-inside `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
+The macOS DMG and stable-channel packagers install [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
+from the verified product checkout into `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
+If the app contains the pinned Aegis build of Xray-core, the packager also adds its
+runtime notices and links to the matching [upstream source](https://github.com/XTLS/Xray-core/tree/676eaf66f8f05d4d558ee7a74b4736623d3feeb9)
+and [Aegis modifications and build instructions](https://github.com/gcsagroup/aegis-browser/tree/24803e103817388b30670cd15c045ea5432e88b8/apps/browser/access-owned-core).
+The modified Xray source covered by MPL-2.0 is available under that license.
 The Chromium metadata in `third_party/aegis_libtorrent` and
 `third_party/aegis_webui_licenses` makes these dependencies discoverable by the
 credits generator on applicable platforms. Source metadata is not proof that a
 particular rebuilt binary contains the generated credits.
+
+## Design acknowledgements
+
+We thank the SwitchyOmega authors for the proxy profiles and switching rules
+that informed the Access design, and the ZeroOmega authors for the Options
+interface reference. Both projects use GPL-3.0-or-later.
+[SwitchyOmega](https://github.com/FelisCatus/SwitchyOmega) · [ZeroOmega](https://github.com/zero-peak/ZeroOmega)
 
 ## iOS bundled resources and SDKs
 
@@ -40,7 +54,8 @@ retains attribution, the file header, MIT terms and the original repository
 license. It does not infer an upstream dual-license grant. The source hash,
 revision and conversion provenance are in [security-rules-sources.json](apps/ios/BrowserKit/Resources/security-rules-sources.json).
 
-The current source also resolves Firebase 13.1.1 and its SDK dependency graph.
+The iOS project resolves Firebase 13.1.1, its SDK dependency graph, and
+MBProgressHUD 1.2.0 (MIT) for the rule-update dialog.
 The [SDK license inventory](scripts/licenses/sdk-licenses/manifest.json) retains
 the repository license at each exact Swift Package revision, including optional
 packages; resolution is not proof that every package is linked. These are not
@@ -49,6 +64,21 @@ and precompiled SDK binaries retain the applicable Google SDK/service terms.
 See [Firebase's upstream explanation](https://github.com/firebase/firebase-ios-sdk/blob/dc6dfd442b1f3ec215ed62b8beb2623ffab010d6/README.md#L59-L61).
 Component-specific notices are retained as well, including
 [Crashlytics' bundled libunwind copyright and MIT terms](scripts/licenses/sdk-licenses/firebase-crashlytics.txt).
+
+Access builds link a Go runtime. The [Go runtime inventory](scripts/licenses/access-core/go-runtime.json)
+records module versions and source locations. The [app notices](apps/ios/AegisApp/ThirdPartyNotices.txt)
+include the applicable license and copyright texts, including the separate Go
+protobuf, Go gRPC, and REALITY notices.
+
+### iOS 1.0.4 (9) GitHub prerelease
+
+The notices for the IPA with SHA-256
+`51122e62d34f09248140e364416d1251dbfa3cb5e6bbd609d85e890c6a60ce40`
+are supplemented by the [release-specific Access runtime notices](scripts/licenses/history/ios-1.0.4-9-access.txt).
+The supplement has SHA-256 `ab25d44d4b020ba6c661284f4a98cca53571c617e45f12cefbc70b3de2cefd45`.
+The prerelease's [Go module pins](https://github.com/gcsagroup/aegis-browser/blob/c5b4257a221b7d4434a113d2c13d870139b8d6fa/apps/ios/EmbeddedCore/bridge/go.mod)
+identify the corresponding Go dependency sources. The supplement includes
+pinned source links for Xray-core and REALITY.
 
 `python3 -B scripts/licenses/third_party_notices.py check` rejects stale generated
 notices or changed SDK pins. The iOS export verifier requires the notices and
@@ -68,7 +98,7 @@ Development dependencies from the [root](package.json) and
 | [tsup](https://github.com/egoist/tsup) | 8.5.1 | MIT |
 | [ESLint and @eslint/js](https://github.com/eslint/eslint) | 9.39.3 each | MIT |
 | [typescript-eslint](https://github.com/typescript-eslint/typescript-eslint) | 8.72.1 | MIT |
-| [Vitest and @vitest/coverage-v8](https://github.com/vitest-dev/vitest) | 3.2.7 each | MIT |
+| [Vitest and @vitest/coverage-v8](https://github.com/vitest-dev/vitest) | 5.0.5 each | MIT |
 | [c8](https://github.com/bcoe/c8) | 12.0.0 | ISC |
 | [jsdom](https://github.com/jsdom/jsdom) | 30.1.3 | MIT |
 | [yaml](https://github.com/eemeli/yaml) | 2.9.1 | ISC |

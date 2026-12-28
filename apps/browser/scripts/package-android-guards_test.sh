@@ -63,6 +63,9 @@ expect_failure "package:android 接受了路径穿越版本" \
     DIST_DIR="$TEST_ROOT/version-dist" \
     bash "$SCRIPT_DIR/package-android.sh"
 [[ ! -e "$TEST_ROOT/version-dist" ]] || fail "版本路径负例创建了 dist"
+expect_failure "接受了错误的 Android 产品版本" "与 Android 实际产品版本不一致" \
+  env CHROMIUM_ROOT="$PACKAGE_ROOT" AEGIS_PACKAGE_VERSION=0.1.0 \
+    DIST_DIR="$TEST_ROOT/version-dist" bash "$SCRIPT_DIR/package-android.sh"
 
 OUTSIDE_OUT="$TEST_ROOT/outside-out"
 mkdir -p "$OUTSIDE_OUT/apks"
@@ -132,6 +135,10 @@ env PATH="$FAKE_BIN:$PATH" \
   FAKE_NODE_MODE=success \
   bash "$SCRIPT_DIR/package-android.sh" >/dev/null
 [[ -f "$SUCCESS_NODE" ]] || fail "合法路径未调用 identity"
+versions="$(python3 "$SCRIPT_DIR/verify-build-source.py" --android-package-inputs versions)"
+read -r chromium_version product_version <<< "$versions"
+[[ -f "$SUCCESS_DIST/GCSA-aegis-$product_version-chromium-$chromium_version-android-arm64.apk" ]] || \
+  fail "具名 APK 没有使用 Android 独立 pin 和产品版本"
 [[ "$(cat "$SUCCESS_DIST/GCSA-aegis.apk")" == "representative-apk" ]] || \
   fail "代表性 APK 内容不匹配"
 [[ "$(find "$SUCCESS_DIST" -mindepth 1 -maxdepth 1 -type f | wc -l | tr -d ' ')" == "4" ]] || \

@@ -20,26 +20,28 @@ const compiled = ts.transpileModule(selected.map(n => n.getText(tree)).join('\n'
 const elements = new Map();
 const element = id => {
   if (!elements.has(id)) elements.set(id, {value: '总结新页面', dataset: {}, textContent: '',
-    events: {}, addEventListener(name, callback) {this.events[name] = callback;}});
+    events: {}, querySelectorAll() {return [];}, querySelector() {return null;}, scrollIntoView() {}, after() {}, addEventListener(name, callback) {this.events[name] = callback;}});
   return elements.get(id);
 };
 let resolveCreate, rejectCreate, resolvePlan;
-const context = vm.createContext({queueMicrotask: globalThis.queueMicrotask, reportSettingsDraft: () => {}, element, document: {querySelector: element},
-  loadTimeData: {getString: key => key}, busy: false, snapshot: null, selectedWorkflow: null,
-  goalUserEdited: true, autoRunTaskId: '', creatingTask: false, creatingTaskPreviousId: '', selectedTaskId: null, taskCreationError: '', AgentMode: {kAct: 1}, Workflow: {kResearch: 1},
+const context = vm.createContext({queueMicrotask: globalThis.queueMicrotask, reportSettingsDraft: () => {}, element, document: {querySelector: element, addEventListener() {}},
+  packText: zh => zh, reviewing: false, settingsMode: false, activeView: 'task',
+  updateResearchSelection() {}, requestAnimationFrame: callback => callback(),
+  loadTimeData: {getString: key => key, getBoolean: () => false}, busy: false, snapshot: null, selectedWorkflow: null,
+  goalUserEdited: true, creatingTask: false, creatingTaskPreviousId: '', selectedTaskId: null, taskCreationError: '', AgentMode: {kAct: 1}, Workflow: {kResearch: 1},
   proxy: {handler: {
     createTask: () => new Promise((resolve, reject) => {resolveCreate = resolve; rejectCreate = reject;}),
     requestPlan: () => new Promise(resolve => {resolvePlan = resolve;}),
   }},
 });
 for (const name of ['renderView','renderModel','renderTypeSafe','renderRoutingObservations','renderPlan','renderResult','renderTimeline','renderDownloadEvidence',
-  'renderMonitors','renderCheckoutSummary','maybeAutoRun','detectModels','selectDetectedModel',
+  'renderMonitors','renderCheckoutSummary','detectModels','selectDetectedModel',
   'syncDetectedModel','resetDetectedModels','saveModel','saveModelRouting','saveTypeSafe','addCurrentModelToPool']) context[name] = () => {};
 vm.runInContext(compiled, context);
 context.bindActions();
 const a = {taskId: 'A', state: 'completed', resultOutcome: 'completed', mode: 'act',
   monitors: [], unfinishedItems: [], lastError: '', modelConfigured: true, agentEnabled: true,
-  resultSummary: '旧任务结果'};
+  resultSummary: '旧任务结果', timeline: []};
 const b = {...a, taskId: 'B', state: 'planning', resultOutcome: '', resultSummary: ''};
 const observations = [];
 const capture = (label, expected) => observations.push({label, expected,
@@ -54,7 +56,13 @@ resolveCreate({snapshot: b});
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(typeof resolvePlan, 'function', '必须已进入真实规划调用');
 capture('创建成功后立即显示新任务', c => c.snapshot.taskId === 'B' && c.snapshot.resultSummary === '');
+// 快速模型的计划推送可能先于 requestPlan 的初始响应到达。
+context.render({...b, state: 'awaiting_task_consent', plan: {steps: [{title: '读取标题'}]}});
 resolvePlan({snapshot: b}); await flushEvents();
+assert.equal(context.snapshot.state, 'awaiting_task_consent', '迟到的规划响应不能覆盖已生成的计划');
+assert.equal(element('start-button').hidden, false);
+assert.equal(element('start-button').disabled, false);
+assert.equal(element('start-button').textContent, '确认执行 1 个步骤');
 context.render(a);
 capture('迟到旧任务快照不覆盖新任务', c => c.snapshot.taskId === 'B');
 // 对照：已有任务暂停期间仍保留任务，不应由未来修复一律清空。
@@ -136,6 +144,34 @@ assert.match(element('approval-detail').textContent, /riskLevel2/);
 assert.match(element('approval-data-flow').textContent, /https:\/\/source.example/);
 assert.equal(element('approval-target-url').textContent, transferTask.pendingApproval.targetUrl);
 assert.equal(element('approval-target-url').hidden, false);
+// 执行回执可能晚于单步审批。旧的执行状态不能让待批准的按钮消失。
+// 原生快照仅返回最近 50 条。批准后的新回执即使长度相同也要正常渲染。
+for (const count of [1, 49, 50, 51, 100]) {
+  const task = {...transferTask, taskId: 'approval-' + count};
+  context.selectedTaskId = null;
+  const events = Array.from({length: count}, (_, i) =>
+    ({title: 'running', timestamp: String(i + 1)}));
+  const executing = {...task, state: 'running', pendingApproval: null,
+    timeline: events.slice(-50)};
+  events.push({title: 'awaiting_action_approval', timestamp: String(count + 1)});
+  const awaiting = {...task, timeline: events.slice(-50)};
+  context.render(executing);
+  await context.withBusy(async () => {
+    context.render(awaiting);
+    return {snapshot: structuredClone(executing)};
+  });
+  assert.equal(context.snapshot.state, 'awaiting_action_approval', '审批前事件数 ' + count);
+  assert.equal(element('approval-card').hidden, false);
+  assert.equal(element('approve-button').disabled, false);
+  events.push({title: 'running', timestamp: String(count + 2)});
+  context.render({...executing, timeline: events.slice(-50)});
+  assert.equal(element('approval-card').hidden, true);
+  assert.equal(context.snapshot.state, 'running');
+}
+context.selectedTaskId = null;
+context.render({...transferTask, pendingApproval: {...transferTask.pendingApproval,
+  toolName: 'window.close', origin: '', isDataTransfer: false}});
+assert.doesNotMatch(element('approval-detail').textContent, /·\s*·/);
 context.render({...transferTask, pendingApproval: {...transferTask.pendingApproval,
   toolName: 'page.click', targetUrl: '', targetDescription: '执行操作 <示例>'}});
 assert.equal(element('approval-target-url').textContent, '执行操作 <示例>');
@@ -184,3 +220,52 @@ context.window.history.replaceState = () => {throw new Error('history unavailabl
 assert.equal(context.consumeLaunchRequest().autoStart, false, '消费失败必须手动启动');
 assert.equal(context.consumeLaunchRequest().goal, 'manual');
 console.log('PASS: 原生启动一次性消费、刷新返回恢复、新请求和消费失败');
+
+// 收到计划只能更新界面。反复推送、禁用、旧按钮或连击不得代替一次有效授权。
+{
+  const plan = {...b, taskId: '用户复核', state: 'awaiting_task_consent',
+    plan: {steps: [{title: '读取标题'}, {title: '整理摘要'}]}};
+  const calls = [];
+  context.proxy.handler.consentAndRun = async taskId => {
+    calls.push(taskId);
+    return {snapshot: {...plan, state: 'running'}};
+  };
+  context.creatingTask = false;
+  context.selectedTaskId = null;
+  context.busy = false;
+  const start = element('start-button');
+  context.render({...plan, agentEnabled: false});
+  start.events.click();
+  context.render(plan);
+  context.render(plan);
+  assert.equal(element('status').textContent, 'statusApproval');
+  assert.equal(start.textContent, '确认执行 2 个步骤');
+  assert.equal(start.hidden, false);
+  assert.equal(start.disabled, false);
+  start.dataset.task = '上一任务';
+  start.events.click();
+  assert.deepEqual(calls, []);
+  context.render(plan);
+  start.events.click();
+  start.events.click();
+  await flushEvents();
+  assert.deepEqual(calls, [plan.taskId]);
+  assert.equal(start.hidden, true);
+  assert.equal(start.disabled, true);
+  console.log('PASS: 展示计划后等待确认，旧任务、禁用与重复点击不授权');
+}
+
+// 先开设置页，再从侧栏发起任务。保存连接的回执会带回新的任务编号。
+{
+  context.settingsMode = true;
+  context.selectedTaskId = null;
+  context.render({...a, taskId: '', modelName: '旧模型'});
+  context.render({...b, modelName: '新模型', modelConnectionRevision: '2'});
+  assert.equal(context.snapshot.modelName, '新模型', '任务变化不能吞掉设置页的保存回执');
+  assert.equal(context.snapshot.modelConnectionRevision, '2');
+  context.render({...b, state: 'completed', modelName: '新模型', modelConnectionRevision: '2'});
+  context.render({...b, modelName: '修改后的模型', modelConnectionRevision: '3'});
+  assert.equal(context.snapshot.modelName, '修改后的模型');
+  assert.equal(context.snapshot.modelConnectionRevision, '3');
+  console.log('PASS: 独立设置页在助手任务切换后仍能回读新连接及其版本');
+}

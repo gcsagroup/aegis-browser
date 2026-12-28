@@ -1,0 +1,67 @@
+From 28b7648b2252130bcd6aefc75053764432e783d7 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 09:19:10 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=A0=B8=E9=AA=8C=20Windows=20=E8=AE=A2?=
+ =?UTF-8?q?=E9=98=85=E6=A0=B8=E5=BF=83=E5=AE=98=E6=96=B9=E5=BD=92=E6=A1=A3?=
+ =?UTF-8?q?=E3=80=81=E8=AE=B8=E5=8F=AF=E8=AF=81=E5=8F=8A=E8=BF=90=E8=A1=8C?=
+ =?UTF-8?q?=E6=97=B6=E5=9B=BA=E5=AE=9A=E6=91=98=E8=A6=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/access/access_local_core_manager.cc | 2 +-
+ chrome/browser/aegis/access/prepare_link_installer.py    | 9 ++++++++-
+ chrome/browser/aegis/access/windows_link_core.sha256     | 4 ++--
+ 3 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.cc b/chrome/browser/aegis/access/access_local_core_manager.cc
+index afd5de54793f75d7ad8b98ada9bd5e227b7af833..49ff6403b788f2fa31b84bc9303b741841d1ee89 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.cc
++++ b/chrome/browser/aegis/access/access_local_core_manager.cc
+@@ -533,7 +533,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+       bundled.Set("binaryPath", root.AppendASCII("AegisLink")
+                                     .AppendASCII("xray.exe").AsUTF8Unsafe());
+       bundled.Set("binarySha256",
+-                  "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e");
++                  "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185");
+       manifest_json = base::WriteJson(bundled).value_or("");
+       node_json = subscription_;
+     } else if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
+diff --git a/chrome/browser/aegis/access/prepare_link_installer.py b/chrome/browser/aegis/access/prepare_link_installer.py
+index 763fcb4c174b31a2be159b8683ec17fc6ec8e27b..26dd33b68d3e6959abc4ab0d9a75f806b6e76211 100644
+--- a/chrome/browser/aegis/access/prepare_link_installer.py
++++ b/chrome/browser/aegis/access/prepare_link_installer.py
+@@ -12,6 +12,8 @@ import zipfile
+ 
+ 
+ RELEASE = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
++# 发布者 .dgst 和 GitHub 发行资产记录共同确认的 ZIP 摘要。
++ARCHIVE_SHA256 = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
+ 
+ def read_pins(path):
+     """只接受两个发行文件的 SHA-256 清单；清单不能增加安装路径。"""
+@@ -58,8 +60,13 @@ def prepare(template, manifest, assets, offline=None):
+             archive = stage / "upstream.zip"
+             # 固定官方发布 URL，只读取两个指定成员；不按压缩包内的路径解压。
+             opener = urllib.request.build_opener(ReleaseRedirect())
++            digest = hashlib.sha256()
+             with opener.open(RELEASE, timeout=90) as source, archive.open("wb") as dest:
+-                shutil.copyfileobj(source, dest)
++                while chunk := source.read(1024 * 1024):
++                    digest.update(chunk)
++                    dest.write(chunk)
++            if digest.hexdigest() != ARCHIVE_SHA256:
++                raise ValueError("官方发行归档摘要不匹配")
+             with zipfile.ZipFile(archive) as source:
+                 for name in PINS:
+                     with source.open(name) as entry, (stage / name).open("wb") as dest:
+diff --git a/chrome/browser/aegis/access/windows_link_core.sha256 b/chrome/browser/aegis/access/windows_link_core.sha256
+index 8bb1b410d5b4f33001884a77766161b41daa8967..430586ffd7e703a8efc1a106783fa3d505d4727c 100644
+--- a/chrome/browser/aegis/access/windows_link_core.sha256
++++ b/chrome/browser/aegis/access/windows_link_core.sha256
+@@ -1,2 +1,2 @@
+-b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e  xray.exe
+-2684de17300e0a434686f1ec7f8af6045207a4b457a3fe04b2b9ce655e7c5d50  LICENSE
++1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185  xray.exe
++1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5  LICENSE

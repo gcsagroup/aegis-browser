@@ -1,15 +1,23 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {JSDOM} from 'jsdom';
 
 // 运行真实产品函数与事件绑定；该测试不替代 macOS 侧栏实机验收。
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const root = new URL('../overlay/chrome/browser/resources/aegis_agent/', import.meta.url);
 const source = readFileSync(new URL('agent.ts', root), 'utf8');
-const html = readFileSync(new URL('agent.html', root), 'utf8');
-assert.match(html, /<select id="model-options" hidden>/);
-assert(!html.includes('<datalist') && !html.includes('list="model-options"'));
+// 只加载仓库中的模板，验证选择器的初始状态及旧补全控件的移除。
+const dom = await JSDOM.fromFile(fileURLToPath(new URL('agent.html', root)));
+try {
+  const doc = dom.window.document;
+  assert.ok(doc.querySelector('select#model-options[hidden]'));
+  assert.equal(doc.querySelector('datalist, [list="model-options"]'), null);
+} finally {
+  dom.window.close();
+}
 const tree = ts.createSourceFile('agent.ts', source, ts.ScriptTarget.Latest, true);
 const names = ['renderModelKeyState', 'beginPoolEdit', 'option', 'renderModelPoolDraft', 'renderModel', 'resetDetectedModels', 'selectDetectedModel',
   'syncDetectedModel', 'detectModels', 'friendlyModelError', 'bindActions',
@@ -46,12 +54,12 @@ function harness(name = models[1]) {
   const snapshot = {modelConfigured: true, modelProvider: 'openai',
     modelBaseUrl: 'http://127.0.0.1:8000/v1', modelName: name, lastError: '',
     modelSelectionMode: 0, modelPool: [], modelCatalogRevision: 1, modelKeyConfigured: false};
-  const context = vm.createContext({element: field, snapshot, modelBusy: false,
+  const context = vm.createContext({element: field, snapshot, modelBusy: false, scanVersion: 0, scanning: false,
     modelRoutingBusy: false, modelFormInitialized: false, lastRenderedModelForm: '', lastRenderedModelPoolDraft: '',
     addCurrentModelToPool: () => {}, modelConnectionBaseline: '', editingPoolId: '', editingPoolRevision: -1, poolDraftDirty: false,
     ModelSelectionMode: {kFixed: 0, kLocalOnly: 4}, packText: zh => zh, URL, window: {confirm: () => true},
     loadTimeData: {getString: key => key},
-    document: {createElement: () => ({children: [], classList: {toggle() {}}, append(...items) {this.children.push(...items);}, addEventListener() {}})}, proxy: {handler: {
+    document: {addEventListener() {}, createElement: () => ({children: [], classList: {toggle() {}}, append(...items) {this.children.push(...items);}, addEventListener() {}})}, proxy: {handler: {
       listModels: async () => {
         modelRequests++;
         if (response instanceof Error) throw response;
@@ -198,6 +206,34 @@ await check('检测期间禁用选择，响应完成后恢复', async () => {
   done({ok: true, models});
   await pending;
   assert.equal(h.field('model-options').disabled, false);
+});
+await check('切换地址清除待提交密钥，过期结果不能覆盖新服务', async () => {
+  const h = harness('');
+  let complete;
+  h.respond(() => new Promise(resolve => { complete = resolve; }));
+  h.field('model-api-key').value = 'synthetic-old';
+  const first = h.fire('detect-models-button', 'click');
+  h.field('model-base-url').value = 'https://new.example.test/v1';
+  await h.fire('model-base-url', 'input');
+  assert.equal(h.field('model-api-key').value, '');
+  h.respond({ok: true, models: ['second']});
+  await h.fire('detect-models-button', 'click');
+  complete({ok: true, models: ['first']});
+  await first;
+  assert.equal(h.field('model-name').value, 'second');
+  assert.equal(h.field('model-options').value, 'second');
+});
+await check('停止等待后不应用晚到结果，不清空原稿', async () => {
+  const h = harness();
+  let complete;
+  h.respond(() => new Promise(resolve => { complete = resolve; }));
+  const pending = h.fire('detect-models-button', 'click');
+  await h.fire('cancel-scan', 'click');
+  complete({ok: true, models: ['stale']});
+  await pending;
+  assert.equal(h.field('model-name').value, models[1]);
+  assert.equal(h.field('model-options').hidden, true);
+  assert.equal(h.field('model-feedback').textContent, '');
 });
 await check('路由模式在忙碌渲染前冻结并按用户选择提交', async () => {
   const h = harness();

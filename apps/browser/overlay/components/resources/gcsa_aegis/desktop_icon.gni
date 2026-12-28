@@ -1,0 +1,7 @@
+# 桌面产品页共用安装器图标。其他平台及品牌仍从自己的资源包取图。
+import("//build/config/chrome_build.gni")
+
+aegis_use_desktop_icon =
+    branding_path_component == "gcsa_aegis" && (is_win || is_mac || is_linux)
+aegis_icon_target = "//components/resources/gcsa_aegis"
+aegis_icon_gen_dir = "$root_gen_dir/components/resources/gcsa_aegis"

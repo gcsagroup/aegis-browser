@@ -1,0 +1,178 @@
+From 2db1d5b3ac394c94cee83e1efa58c0da0a0492cb Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 15:22:59 +0800
+Subject: [PATCH] Bundle the pinned Windows subscription core beside the
+ versioned browser resources
+
+---
+ .../aegis/access/access_local_core_manager.cc |  5 ++
+ .../aegis/access/prepare_link_installer.py    | 55 ++++++++++++++++++
+ chrome/installer/mini_installer/BUILD.gn      | 56 ++++++++++++++++++-
+ 3 files changed, 113 insertions(+), 3 deletions(-)
+ create mode 100644 chrome/browser/aegis/access/prepare_link_installer.py
+
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.cc b/chrome/browser/aegis/access/access_local_core_manager.cc
+index 090ac60e4474bc3c5c3587e56bc68746cea3c058..afd5de54793f75d7ad8b98ada9bd5e227b7af833 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.cc
++++ b/chrome/browser/aegis/access/access_local_core_manager.cc
+@@ -523,7 +523,12 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+     // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
+     if (!subscription_.empty()) {
+       base::FilePath root;
++      // Windows 安装器按版本部署 chrome.dll 和订阅核心；解包预览的两者也在同一资源根目录。
++#if BUILDFLAG(IS_WIN)
++      if (!base::PathService::Get(base::DIR_ASSETS, &root)) return false;
++#else
+       if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
++#endif
+       base::DictValue bundled;
+       bundled.Set("binaryPath", root.AppendASCII("AegisLink")
+                                     .AppendASCII("xray.exe").AsUTF8Unsafe());
+diff --git a/chrome/browser/aegis/access/prepare_link_installer.py b/chrome/browser/aegis/access/prepare_link_installer.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2bb7ff3a1fdd3359b917ad06c7cbd892e9e1830d
+--- /dev/null
++++ b/chrome/browser/aegis/access/prepare_link_installer.py
+@@ -0,0 +1,55 @@
++"""为 Windows x64 安装包准备用户订阅所需的公开 Xray 核心、许可证和归档清单。"""
++import argparse
++import hashlib
++import os
++from pathlib import Path
++import shutil
++import tempfile
++import urllib.request
++import zipfile
++
++
++RELEASE = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
++PINS = {
++    "xray.exe": "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e",
++    "LICENSE": "2684de17300e0a434686f1ec7f8af6045207a4b457a3fe04b2b9ce655e7c5d50",
++}
++
++
++def prepare(template, manifest, assets, offline=None):
++    """先验证完整输入再发布清单。离线目录与官方发布包遵循相同的字节级校验。"""
++    original = template.read_text(encoding="utf-8")
++    if original.count("[GENERAL]\n") != 1 or "AegisLink\\" in original:
++        raise ValueError("不支持的安装包清单")
++    assets.mkdir(parents=True, exist_ok=True)
++    manifest.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(dir=assets) as temp:
++        stage = Path(temp)
++        if offline:
++            for name in PINS:
++                shutil.copyfile(offline / name, stage / name)
++        else:
++            archive = stage / "upstream.zip"
++            # 固定官方发布 URL，只读取两个指定成员；不按压缩包内的路径解压。
++            with urllib.request.urlopen(RELEASE, timeout=90) as source, archive.open("wb") as dest:
++                shutil.copyfileobj(source, dest)
++            with zipfile.ZipFile(archive) as source:
++                for name in PINS:
++                    with source.open(name) as entry, (stage / name).open("wb") as dest:
++                        shutil.copyfileobj(entry, dest)
++        for name, expected in PINS.items():
++            if hashlib.sha256((stage / name).read_bytes()).hexdigest() != expected:
++                raise ValueError(f"安装资源摘要不匹配：{name}")
++        for name in PINS:
++            os.replace(stage / name, assets / name)
++    entries = "".join(f"AegisLink\\{name}: %(VersionDir)s\\AegisLink\\\n" for name in PINS)
++    manifest.write_text(original.replace("[GENERAL]\n", "[GENERAL]\n" + entries), encoding="utf-8")
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    for option in ("template", "manifest", "assets"):
++        parser.add_argument("--" + option, type=Path, required=True)
++    parser.add_argument("--offline", type=Path)
++    args = parser.parse_args()
++    prepare(args.template, args.manifest, args.assets, args.offline)
+diff --git a/chrome/installer/mini_installer/BUILD.gn b/chrome/installer/mini_installer/BUILD.gn
+index 1a61cb9e0b70f2650a9bfc92a4dad9cbba23aa18..728c9f1d36ac558a4a7321d1308ec7f2c864e58b 100644
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -17,6 +17,9 @@ import("//ui/gl/features.gni")
+ import("//v8/gni/v8.gni")
+ 
+ declare_args() {
++  # Windows x64 订阅核心的可选离线输入目录；默认从固定官方版本准备。
++  aegis_link_windows_core_dir = ""
++
+   # The Chrome archive is maximally compressed in official builds to reduce the
+   # size of the installer. By default: non-official or component builds, build
+   # modes targeting developers, use maximum-speed instead of maximum-compression
+@@ -196,12 +199,51 @@ if (aegis_private_test_node_enabled) {
+   }
+ }
+ 
++base_release_file = "chrome.release"
++if (aegis_private_test_node_enabled) {
++  base_release_file = "$target_gen_dir/aegis_private_chrome.release"
++}
++
++if (current_cpu == "x64") {
++  action("aegis_link_installer_files") {
++    script = "//chrome/browser/aegis/access/prepare_link_installer.py"
++    inputs = [ base_release_file ]
++    outputs = [
++      "$target_gen_dir/aegis_link_chrome.release",
++      "$root_out_dir/AegisLink/xray.exe",
++      "$root_out_dir/AegisLink/LICENSE",
++    ]
++    args = [
++      "--template",
++      rebase_path(base_release_file, root_build_dir),
++      "--manifest",
++      rebase_path(outputs[0], root_build_dir),
++      "--assets",
++      rebase_path("$root_out_dir/AegisLink", root_build_dir),
++    ]
++    # 离线打包复用已缓存的官方核心，脚本仍校验可执行文件和许可证摘要。
++    if (aegis_link_windows_core_dir != "") {
++      inputs += [
++        "$aegis_link_windows_core_dir/xray.exe",
++        "$aegis_link_windows_core_dir/LICENSE",
++      ]
++      args += [
++        "--offline",
++        rebase_path(aegis_link_windows_core_dir, root_build_dir),
++      ]
++    }
++    if (aegis_private_test_node_enabled) {
++      deps = [ ":aegis_private_access_installer_release" ]
++    }
++  }
++}
++
+ action("mini_installer_archive") {
+   script = "//chrome/tools/build/win/create_installer_archive.py"
+ 
+-  release_file = "chrome.release"
+-  if (aegis_private_test_node_enabled) {
+-    release_file = "$target_gen_dir/aegis_private_chrome.release"
++  release_file = base_release_file
++  if (current_cpu == "x64") {
++    release_file = "$target_gen_dir/aegis_link_chrome.release"
+   }
+ 
+   inputs = [
+@@ -256,6 +298,14 @@ action("mini_installer_archive") {
+     "//third_party/icu:icudata",
+   ]
+ 
++  if (current_cpu == "x64") {
++    inputs += [
++      "$root_out_dir/AegisLink/xray.exe",
++      "$root_out_dir/AegisLink/LICENSE",
++    ]
++    deps += [ ":aegis_link_installer_files" ]
++  }
++
+   if (aegis_private_test_node_enabled) {
+     inputs += [
+       "$root_out_dir/AegisAlphaAccess/core-manifest.json",
+-- 
+2.56.0.windows.4
+

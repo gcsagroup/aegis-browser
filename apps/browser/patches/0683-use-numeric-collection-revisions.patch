@@ -1,0 +1,239 @@
+From 0e113330002e314ffdbaec3fac7dce930aa51809 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Wed, 9 Dec 2026 13:43:31 +0800
+Subject: [PATCH] Use exact numeric revisions for native account sync
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |  1 +
+ chrome/browser/resources/aegis/account.js     |  3 +-
+ .../browser/resources/aegis/account_base.js   |  6 ++-
+ .../browser/resources/aegis/account_crypto.js |  4 +-
+ .../browser/resources/aegis/account_sync.js   | 10 ++--
+ .../resources/aegis/account_version.js        | 51 +++++++++++++++++++
+ .../ui/webui/aegis/link_account_handler.cc    | 16 ++++--
+ 7 files changed, 76 insertions(+), 15 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_version.js
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 6262555f2c0646ff05e586c1f954c78ba5baa710..2e84d08db2a994a140cff7acdf005ca3a98a017b 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -52,6 +52,7 @@ generate_grd("enhancement_resources") {
+     "enhancements_shared/vendor/markdown-it.min.js",
+     "enhancements_shared/vendor/highlight-LICENSE",
+     "settings_shared.css",
++    "account_version.js",
+   ]
+ }
+ 
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 8c02483040e797245308fe77f82117323612900f..45498a8ec04d852108f43ab2a43852c4ef988076 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -2,6 +2,7 @@
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize } from "./account_sync.js";
++import { collectionCall } from "./account_version.js";
+ import { openSignoutDialog } from "./account_signout.js";
+ import {
+   catalog,
+@@ -250,7 +251,7 @@ async function refresh(mode = "identity") {
+         // 关闭开关或换号后，连正在等待解密、冲突确认或锁的任务也不得发出新的写请求。
+         const guardedCall = (action, input) => {
+           if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
+-          return call(action, input);
++          return collectionCall(call, action, input);
+         };
+         const sync = (importLocal = false) =>
+           synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
+diff --git a/chrome/browser/resources/aegis/account_base.js b/chrome/browser/resources/aegis/account_base.js
+index 82d234c085585c7085af608554288733c33b9e89..2a28b57080d4b6ae8380c129d2a1a905ee729e77 100644
+--- a/chrome/browser/resources/aegis/account_base.js
++++ b/chrome/browser/resources/aegis/account_base.js
+@@ -1,5 +1,6 @@
+ // 每种资料的上次成功状态以账号密钥加密保存在 IndexedDB，三方合并只在受信账号页内存进行。
+ import { seal, unseal } from "./account_crypto.js";
++import { parseStoredBase, versionToken } from "./account_version.js";
+ let database;
+ function open() {
+   if (!database)
+@@ -31,10 +32,11 @@ export async function readBase(binding, master) {
+   return (
+     await unseal(saved, master, binding, () => {
+       throw new Error("invalid");
+-    })
++    }, parseStoredBase)
+   ).value;
+ }
+ /** 只有写入事务提交才算保存成功，下次可从同一版本重试。 */
+ export async function saveBase(binding, master, value) {
+-  await access(binding, await seal(value, master, binding));
++  const record = value.version === undefined ? value : { ...value, version: versionToken(value.version) };
++  await access(binding, await seal(record, master, binding));
+ }
+diff --git a/chrome/browser/resources/aegis/account_crypto.js b/chrome/browser/resources/aegis/account_crypto.js
+index 5600b62ad43ceca633b915a5242d2903df38e716..edcf51718151fd33ed793799eb3e3c17bb9cdd5f 100644
+--- a/chrome/browser/resources/aegis/account_crypto.js
++++ b/chrome/browser/resources/aegis/account_crypto.js
+@@ -65,7 +65,7 @@ export async function seal(data, master, binding) {
+ }
+ 
+ /** 先验证信封格式，再向旧版数据的拥有者请求迁移。口令始终留在设备上。 */
+-export async function unseal(encoded, master, binding, requestLegacy) {
++export async function unseal(encoded, master, binding, requestLegacy, decodeJSON = JSON.parse) {
+   if (typeof encoded !== "string" || encoded.length > 4 * Math.ceil(maxEnvelope / 3))
+     throw new Error("limit");
+   const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+@@ -90,7 +90,7 @@ export async function unseal(encoded, master, binding, requestLegacy) {
+   } catch {
+     throw new Error(legacy ? "unlock" : "invalid");
+   }
+-  return { value: JSON.parse(decoder.decode(plain)), legacy };
++  return { value: decodeJSON(decoder.decode(plain)), legacy };
+ }
+ 
+ /** 比较本地内容，无变更时不重写密文，双方均有修改时由用户选择保留哪一份。 */
+diff --git a/chrome/browser/resources/aegis/account_sync.js b/chrome/browser/resources/aegis/account_sync.js
+index 578c673d127beedf5fb5f877d7655aa3d3de01a5..05c9e2b8fd92ca62fcbd83f9edaf7e21f7603eae 100644
+--- a/chrome/browser/resources/aegis/account_sync.js
++++ b/chrome/browser/resources/aegis/account_sync.js
+@@ -43,11 +43,11 @@ export async function synchronize(
+     let base = await store.read(binding, master);
+     if (base?.epoch !== scope.epoch) {
+       if (scope.importLocal) throw new Error("account");
+-      const migrating = scope.migrating && base?.version && !base.epoch;
++      const migrating = scope.migrating && base?.value !== undefined && !base.epoch;
+       // 重新登录同一账号时，只有与该账号加密基线完全一致的已同步部分可直接接续。
+       // 登出期间发生的本机变更不能自动当作上传或删除意图。
+       const unchanged =
+-        base?.version &&
++        base?.value !== undefined &&
+         base.ids &&
+         matches(
+           partitionLocal(kind, entries, base.ids).value,
+@@ -77,9 +77,9 @@ export async function synchronize(
+     const part = partitionLocal(kind, entries, ids);
+     const raw = await call("read", input);
+     // 换号前整类保留的偏好不能静默上传。云端尚无副本时也没有冲突要提示。
+-    if (part.value === undefined && raw.version === "0") return;
++    if (part.value === undefined && raw.version === 0) return;
+     const remote =
+-      raw.version === "0"
++      raw.version === 0
+         ? undefined
+         : await unseal(raw.envelope, master, binding, requestLegacy);
+     const cloud = remote?.value;
+@@ -101,7 +101,7 @@ export async function synchronize(
+     let explicit = false;
+     if (!remote && kind === "bookmark_tree") {
+       const legacy = await call("read", { ...input, collection: "bookmarks" });
+-      if (legacy.version !== "0") {
++      if (legacy.version !== 0) {
+         const old = await unseal(
+           legacy.envelope,
+           master,
+diff --git a/chrome/browser/resources/aegis/account_version.js b/chrome/browser/resources/aegis/account_version.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7e763967a8eab8b0f9d4eb2b51cea0d332c4c7f
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_version.js
+@@ -0,0 +1,51 @@
++// 集合同步的 JSON 边界。WebUI 原生桥的数值经过 double，因此两侧传递完整 JSON 正文，在此读取整数原文。
++const maxCollectionVersion = (1n << 63n) - 1n;
++
++/** 生成数字 token。安全整数直接传输，较大的 int64 用原始整数写入 JSON。 */
++export function versionToken(value) {
++  if (typeof value === "bigint" && value >= 0n && value <= maxCollectionVersion)
++    return JSON.rawJSON(value.toString());
++  if (Number.isSafeInteger(value) && value >= 0) return value;
++  throw new Error("invalid");
++}
++
++// 只处理快照自身的版本。用户资料内部也可含 version 字段，不能将其作为同步元数据解释。
++function parseRecord(text, response) {
++  const tokens = new WeakMap();
++  const parsed = JSON.parse(text, function (key, value, context) {
++    if (key === "version" && typeof value === "number") tokens.set(this, context.source);
++    return value;
++  });
++  const record = response ? parsed?.data : parsed;
++  if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error("invalid");
++  const digits = tokens.get(record);
++  if (digits === undefined) {
++    if (response) throw new Error("invalid");
++    // 本机尚未写过的基线可只有隔离信息。历史基线的内容仍用于合并，文本版本不能作为写入条件。
++    delete record.version;
++  } else {
++    if (!/^(0|[1-9][0-9]{0,18})$/.test(digits)) throw new Error("invalid");
++    if (!Number.isSafeInteger(record.version)) {
++      const exact = BigInt(digits);
++      if (exact > maxCollectionVersion) throw new Error("invalid");
++      record.version = exact;
++    }
++  }
++  return record;
++}
++
++/** 解密本机基线后恢复完整版本；记录的其他内容及未同步的私有条目仍由合并层管理。 */
++export function parseStoredBase(text) {
++  return parseRecord(text, false);
++}
++
++/** 沿用原生会话和账号校验，将读取和条件写入绑定到相同的完整版本。 */
++export async function collectionCall(call, action, input) {
++  if (action !== "read" && action !== "write") return call(action, input);
++  if (action === "read") return parseRecord(await call(action, input), true);
++  const { expected_version, envelope } = input.change;
++  const change = JSON.stringify({ expected_version: versionToken(expected_version), envelope });
++  const saved = parseRecord(await call(action, { ...input, change }), true);
++  if (BigInt(saved.version) !== BigInt(expected_version) + 1n) throw new Error("invalid");
++  return saved;
++}
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 0bc5307ffea99e4072d461f4b3e0ae74d27c51f0..e14d817b940979103572a6b94876f602a1c58fff 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -4,7 +4,6 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/json/json_reader.h"
+-#include "base/json/json_writer.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -306,13 +305,15 @@ void LinkAccountHandler::Fetch(std::string callback,
+     request->headers.SetHeader("X-Aegis-Browser-Account", user_id_);
+   }
+   if (action == "write") {
+-    auto* change = input.FindDict("change");
+-    if (!change || csrf_.empty() ||
+-        !base::JSONWriter::Write(*change, &payload) ||
+-        payload.size() > 3 * 1024 * 1024) {
++    // WebUI 已生成带整数 token 的 JSON。保留原文以免 base::Value 经 double 舍入 int64。
++    // 路径、账号、CSRF 和正文上限仍由原生桥控制，门户严格解码允许的字段。
++    const auto* change = input.FindString("change");
++    if (!change || change->empty() || change->size() > 3 * 1024 * 1024 ||
++        csrf_.empty()) {
+       RejectJavascriptCallback(base::Value(callback), base::Value("invalid"));
+       return;
+     }
++    payload = *change;
+     request->method = "PUT";
+     request->headers.SetHeader("Origin", origin.Serialize());
+     request->headers.SetHeader("X-CSRF-Token", csrf_);
+@@ -391,6 +392,11 @@ void LinkAccountHandler::Received(std::string action,
+     RejectJavascriptCallback(id, base::Value("conflict"));
+     return;
+   }
++  if ((action == "read" || action == "write") && status == 200 && body) {
++    // 仅集合回执交给 WebUI 从原文解析版本；会话和账号密钥继续由各自分支处理。
++    ResolveJavascriptCallback(id, base::Value(std::move(*body)));
++    return;
++  }
+   auto json = body && status == 200
+                   ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
+                   : std::nullopt;
+-- 
+2.56.0.windows.4
+

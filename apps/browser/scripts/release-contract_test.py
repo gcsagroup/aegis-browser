@@ -15,6 +15,19 @@ spec.loader.exec_module(contract)
 
 
 class ContractTests(unittest.TestCase):
+    def test_regular_mac_candidate_accepts_only_the_bridge_cutover(self):
+        product = '0.8.0.1'
+        header = ('inline constexpr char kProductVersion[] = "0.8.0.1";\n'
+                  'inline constexpr char kProductVersionLabel[] = "Ver 0.8.0 (001)";\n'
+                  'inline constexpr unsigned kMacInstallSerial = 396;\n')
+        self.write(self.src / self.header, header)
+        self.write(self.browser / 'overlay' / self.header, header)
+        self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-0.8.0.1}"')
+        self.assertEqual(contract.validate_version(self.src, self.browser, '10.1.0.395', platform='mac'), (product, 1))
+        for previous, platform in (('10.1.0.394', 'mac'), ('9.2.0.379', 'mac'), ('10.1.0.395', 'windows')):
+            with self.subTest(previous=previous, platform=platform), self.assertRaises(ValueError):
+                contract.validate_version(self.src, self.browser, previous, platform=platform)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -22,11 +35,18 @@ class ContractTests(unittest.TestCase):
         self.browser = self.root / 'browser'
         self.src = self.root / 'src'
         self.header = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
-        self.write(self.src / self.header, 'kProductVersion[] = "2.1.0.126"; // Ver 2.1 (126)')
+        self.write(self.src / self.header, 'inline constexpr char kProductVersion[] = "2.1.0.126";\n'
+                                          'inline constexpr char kProductVersionLabel[] = "Ver 2.1 (126)";')
         self.write(self.browser / 'overlay' / self.header, (self.src / self.header).read_text())
         self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-2.1.0.126}"')
         self.write(self.browser / 'args/aegis-android.gn',
                    'android_override_version_name = "Ver 2.1 (126)"\nandroid_override_version_code = "2001000126"')
+        self.android_patch = self.browser / 'patches-android/0001-version.patch'
+        self.write(self.android_patch.parent / 'series', self.android_patch.name)
+        target = self.header.as_posix()
+        self.write(self.android_patch, f'diff --git a/{target} b/{target}\nnew file mode 100644\n'
+                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1,2 @@\n+'
+                   + (self.src / self.header).read_text().replace('\n', '\n+') + '\n')
         self.write(self.browser / 'overlay/chrome/common/aegis/features.h', 'BASE_DECLARE_FEATURE(kAegisEnabled);')
         self.features = {'schemaVersion': 1, 'features': [
             {'id': 'kAegisEnabled', 'platforms': sorted(contract.PLATFORMS)}]}
@@ -40,6 +60,14 @@ class ContractTests(unittest.TestCase):
 
     def save_features(self):
         self.write(self.browser / 'release-feature-contract.json', json.dumps(self.features))
+
+    def test_native_targets_require_distinct_build_target_names(self):
+        for targets in ('unit_tests', ['-t'], ['../target'], ['x', 'x'], [None]):
+            with self.subTest(targets=targets):
+                self.features['features'][0]['nativeTargets'] = targets
+                self.save_features()
+                with self.assertRaisesRegex(ValueError, '原生构建目标'):
+                    contract.load(self.browser)
 
     def receipt(self):
         _, sha = contract.load(self.browser)
@@ -62,9 +90,28 @@ class ContractTests(unittest.TestCase):
         version, number = contract.validate_version(browser / 'overlay', browser)
         self.assertEqual(int(version.split('.')[-1]), number)
 
+    def test_independent_android_candidate_uses_its_own_header(self):
+        text = (self.src / self.header).read_text()
+        android_src = self.root / 'android-src'
+        self.write(android_src / self.header, text + '\n')
+        desktop = ('inline constexpr char kProductVersion[] = "2.1.1.1";\n'
+                   'inline constexpr unsigned kMacInstallSerial = 127;\n'
+                   'inline constexpr char kProductVersionLabel[] = "Ver 2.1.1 (001)";')
+        self.write(self.src / self.header, desktop)
+        self.write(self.browser / 'overlay' / self.header, desktop)
+        package = self.browser / 'scripts/package.sh'
+        package.write_text(package.read_text().replace('2.1.0.126', '2.1.1.1'))
+        self.assertEqual(contract.validate_version(self.src, self.browser, '2.1.0.126', platform='windows'), ('2.1.1.1', 1))
+        for previous in ('2.1.1.1', '2.1.1.2', '2.2.0.1'):
+            with self.assertRaisesRegex(ValueError, '递增'):
+                contract.validate_version(self.src, self.browser, previous, platform='windows')
+        self.assertEqual(contract.validate_version(android_src, self.browser, platform='android'), ('2.1.0.126', 126))
+        with self.assertRaisesRegex(ValueError, '版本头不一致'):
+            contract.validate_version(self.src, self.browser, platform='android')
+
     def test_current_major_uses_continuous_android_code(self):
         for path in [self.src / self.header, self.browser / 'overlay' / self.header,
-                     self.browser / 'scripts/package.sh', self.browser / 'args/aegis-android.gn']:
+                     self.browser / 'scripts/package.sh', self.browser / 'args/aegis-android.gn', self.android_patch]:
             text = path.read_text().replace('2.1.0.126', '5.0.0.208').replace(
                 'Ver 2.1 (126)', 'Ver 5.0 (208)').replace('2001000126', '2005000208')
             path.write_text(text)
@@ -128,15 +175,75 @@ class ContractTests(unittest.TestCase):
                 tests.add(fixture + '.' + name)
         for key in ['reading-library', 'reading-translation', 'pdf-text-notes',
                     'foreground-page-watch', 'kAegisWebsiteEnhancements',
-                    'kAegisUserScripts', 'kAegisMarkdownReader']:
+                    'kAegisUserScripts', 'kAegisMarkdownReader',
+                    'mac-site-content-language', 'mac-site-fingerprint-exceptions',
+                    'mac-strict-site-proxy']:
             row = by_id[key]
-            for platform in ['mac-arm64', 'win-x64']:
-                for pattern in row['testFiltersByPlatform'][platform]:
+            platforms = ['mac-arm64'] if key.startswith('mac-') else ['mac-arm64', 'win-x64']
+            for platform in platforms:
+                patterns = row['testFiltersByPlatform'][platform]
+                self.assertTrue(patterns, key)
+                for pattern in patterns:
                     self.assertTrue(any(fnmatch.fnmatchcase(name, pattern) for name in tests), pattern)
         self.assertNotIn('android-arm64', by_id['kAegisMarkdownReader']['platforms'])
 
+    def test_site_language_and_privacy_regressions_use_their_own_platform(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        quality = (browser / 'scripts/run-script-quality-checks.sh').read_text()
+        for key, script in [('mac-site-content-language', 'verify-site-language-runtime.mjs'),
+                            ('mac-storage-partition', 'verify-storage-partition-runtime.mjs'),
+                            ('mac-web-battery', 'verify-web-battery-runtime.mjs')]:
+            self.assertEqual(rows[key]['platforms'], ['mac-arm64'])
+            self.assertIn('scripts/' + script, rows[key]['regressionScripts'])
+            self.assertIn('./scripts/' + script + ' --self-test', quality)
+        row = rows['android-site-content-language']
+        self.assertEqual(row['platforms'], ['android-arm64'])
+        filters = row['testFiltersByPlatform']['android-arm64']
+        self.assertIn('org.chromium.chrome.browser.page_info.PageInfoViewTest.'
+                      'testSiteContentLanguageFromPageInfo', filters)
+        self.assertIn('AegisServiceModelSettingsTest.'
+                      'SiteContentLanguageIsolatesExactHostAndPrivateProfile', filters)
+
+    def test_desktop_sync_and_mac_update_have_scheduled_regressions(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        quality = (browser / 'scripts/run-script-quality-checks.sh').read_text()
+        for name, platforms in [('macos-sparkle-update', ['mac-arm64']),
+                                ('aegis-link-desktop-sync', ['mac-arm64', 'win-x64'])]:
+            self.assertEqual(rows[name]['platforms'], platforms)
+            self.assertTrue(rows[name]['regressionScripts'])
+            for script in rows[name]['regressionScripts']:
+                self.assertIn('./' + script, quality)
+
+    def test_desktop_routes_preserve_the_windows_only_subscription_menu(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        menu = rows['windows-subscription-route']
+        self.assertEqual(menu['platforms'], ['win-x64'])
+        self.assertIn('unit_tests', menu['nativeTargets'])
+        self.assertIn('AegisProxyMenuTest.*', menu['testFilters'])
+        self.assertEqual(rows['mac-strict-site-proxy']['platforms'], ['mac-arm64'])
+        for name, native_case in [
+                ('desktop-internal-address-branding', 'BrowserNavigatorTest.AegisWebUIBookmark'),
+                ('desktop-shield-site-protection', 'AegisPrivacyProtectionBrowserTest.ShieldSeparatesActivityFromCurrentRisk'),
+                ('aegis-link-desktop-sync', 'AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView'),
+                ('desktop-settings-navigation', 'AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage')]:
+            self.assertEqual(set(rows[name]['platforms']), {'mac-arm64', 'win-x64'})
+            self.assertIn(native_case, rows[name]['testFilters'])
+
+    def test_missing_regression_script_invalidates_the_baseline(self):
+        self.features['features'][0]['regressionScripts'] = ['scripts/missing_test.py']
+        self.save_features()
+        with self.assertRaisesRegex(ValueError, '缺少.*回归脚本'):
+            contract.load(self.browser)
+
     def test_single_header_bump_cannot_build(self):
-        self.write(self.src / self.header, 'kProductVersion[] = "2.1.0.127"; // Ver 2.1 (127)')
+        self.write(self.src / self.header, 'inline constexpr char kProductVersion[] = "2.1.0.127";\n'
+                                          'inline constexpr char kProductVersionLabel[] = "Ver 2.1 (127)";')
         with self.assertRaisesRegex(ValueError, '版本头不一致'):
             contract.validate_version(self.src, self.browser)
 
@@ -150,6 +257,12 @@ class ContractTests(unittest.TestCase):
             path.write_text(old)
 
     def test_new_feature_flag_requires_contract_entry(self):
+        self.android_patch = self.browser / 'patches-android/0001-version.patch'
+        self.write(self.android_patch.parent / 'series', self.android_patch.name)
+        target = self.header.as_posix()
+        self.write(self.android_patch, f'diff --git a/{target} b/{target}\nnew file mode 100644\n'
+                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1 @@\n+'
+                   + (self.src / self.header).read_text() + '\n')
         self.write(self.browser / 'overlay/chrome/common/aegis/features.h',
                    'BASE_DECLARE_FEATURE(kAegisEnabled);\nBASE_DECLARE_FEATURE(kAegisNew);')
         with self.assertRaisesRegex(ValueError, 'kAegisNew'):

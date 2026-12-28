@@ -1,0 +1,78 @@
+From eede4501d72013c1ba4136328529eb268f7f54d9 Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 16:08:09 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=9A=90=E8=97=8F=E7=8B=AC=E7=AB=8B=E9=97=AE?=
+ =?UTF-8?q?=E7=AD=94=E4=B8=AD=E7=9A=84=E4=BB=BB=E5=8A=A1=E6=8E=A7=E5=88=B6?=
+ =?UTF-8?q?=E5=8F=8A=E6=97=B6=E9=97=B4=E7=BA=BF=EF=BC=8C=E5=8C=BA=E5=88=86?=
+ =?UTF-8?q?=E9=AB=98=E7=BA=A7=E6=93=8D=E4=BD=9C=E6=A8=A1=E5=9E=8B=E6=9C=8D?=
+ =?UTF-8?q?=E5=8A=A1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis_agent/agent.ts               | 4 ++++
+ chrome/browser/resources/settings/aegis_page/aegis_page.ts  | 2 --
+ .../resources/settings/aegis_page/assistant_models.ts       | 3 ++-
+ chrome/browser/ui/webui/help/aegis_github_update.h          | 6 +++---
+ 4 files changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 80cc93d04ef5fe34a0401999d7fef7c9456181e2..32439bac85b38e7d939056fe6a8dc9fc5e6d877e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -396,6 +396,10 @@ function initializeQuestions(separate = false) {
+   if (separate) {
+     // Windows 安装包的任务与工作流由独立助手处理，不复用问答正文或授权。
+     element('tool-drawer').hidden = true;
++    // 独立问答不会启动任务渲染器，初始模板的控制栏和时间线也不能露出。
++    for (const group of document.querySelectorAll<HTMLElement>('.controls, .activity-card')) {
++      group.hidden = true;
++    }
+     const reading = document.createElement('button');
+     reading.textContent = t('阅读库', 'Reading library', '閱讀庫');
+     reading.onclick = () => {
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 0254c11fbc4e7193e256207ab2a0447d0a95a787..c96d3ddfd655f43f3282f754c847ded61ff2bec7 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -533,8 +533,6 @@ export class SettingsAegisPageElement extends PolymerElement {
+     i18n.translate(this.checkedRoot_());
+     if (this.mode === 'ai' && this.assistantRuntime_) {
+       const root = this.checkedRoot_();
+-      this.element_('assistant-models-title').textContent = text(
+-          '高级操作的模型服务', '進階操作的模型服務', 'Models for advanced actions');
+       const panel = this.element_<HTMLDetailsElement>('vision-panel');
+       let stopVision: (() => void)|undefined;
+       const stopModels = initializeAssistantModels(root,
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index 05fe68122c129a6186819438b0970d681d2ed0bd..863f1b278b6c22872ca27255db7282ca7989397d 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -40,7 +40,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   const newButton = element<HTMLButtonElement>('new'), close = element<HTMLButtonElement>('close-editor'), discover = element<HTMLButtonElement>('discover');
+   const retryState = element<HTMLButtonElement>('state-retry'), reloadState = element<HTMLButtonElement>('state-reload');
+   const dialog = element<HTMLDialogElement>('discovery-dialog'), candidateSearch = element<HTMLInputElement>('discovery-search'), candidateToggle = element<HTMLButtonElement>('discovery-toggle');
+-  element('models-title').textContent = text('模型服务', '模型服務', 'Model services');
++  element('models-title').textContent = text(
++      '高级操作的模型服务', '進階操作的模型服務', 'Models for advanced actions');
+   newButton.textContent = text('添加模型服务', '新增模型服務', 'Add model service');
+   close.textContent = text('取消', '取消', 'Cancel');
+   addModel.textContent = text('＋ 添加模型', '＋ 新增模型', '+ Add model');
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 45c7f528fdd4b5795af42b1bfb82bb1b4c25079b..f28d5cdd9ca0d93507a869d03d5a6ce4ea1e2a58 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,9 +21,9 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.541";
+-inline constexpr unsigned kMacInstallSerial = 541;
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (541)";
++inline constexpr char kProductVersion[] = "12.0.0.542";
++inline constexpr unsigned kMacInstallSerial = 542;
++inline constexpr char kProductVersionLabel[] = "Ver 12.0.0 (542)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

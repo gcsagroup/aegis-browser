@@ -93,6 +93,19 @@ bool AreAgentSystemNotificationsAllowed(const Profile* profile) {
 
 namespace {
 
+std::string_view AgentBrowserLocale() {
+  if (!g_browser_process) {
+    return "en";
+  }
+  return g_browser_process->GetApplicationLocale();
+}
+
+const char* AgentBrowserText(const char* simplified,
+                             const char* english,
+                             const char* traditional) {
+  return AgentUiText(AgentBrowserLocale())(simplified, english, traditional);
+}
+
 constexpr base::TimeDelta kInvocationContextTtl = base::Minutes(5);
 constexpr base::TimeDelta kUnfinishedTaskRetention = base::Days(7);
 constexpr base::TimeDelta kCompletedTaskRetention = base::Days(30);
@@ -1792,7 +1805,7 @@ void AegisAgentService::RequestPlanAttempt(const std::string& task_id,
 
   if (repair_attempt == 0) {
     auto native_plan = BuildBrowserDownloadCancellationPlan(
-        task->goal(), task->scope(), tool_registry_);
+        task->goal(), task->scope(), tool_registry_, AgentBrowserLocale());
     if (native_plan) {
       std::string plan_error;
       if (!AcceptModelPlan(task_id, *native_plan, &plan_error)) {
@@ -2329,7 +2342,10 @@ bool AegisAgentService::CompleteFinalUserTakeover(
   browser_tools_.ForgetTask(task_id, /*preserve_bookmark_undo=*/true);
   AgentCompletionSummary completion{
       .outcome = "completed",
-      .summary = "自动化步骤已完成；最终操作由用户接管并确认。"};
+      .summary = AgentBrowserText(
+          "自动化步骤已完成；最终操作由用户接管并确认。",
+          "Automated steps completed. You took control and confirmed the final action.",
+          "自動化步驟已完成。使用者已接管並確認最後的操作。")};
   FinishRuntime(task_id, true, std::string(), std::move(completion));
   return true;
 }
@@ -2396,8 +2412,12 @@ void AegisAgentService::RequestNextModelTurn(const std::string& task_id) {
     // 原生读取失败不交给模型猜测。仍使用已冻结的来源和实际成功的观察。
     AgentCompletionSummary draft;
     draft.outcome = "partial";
-    draft.summary = "部分来源不可读取";
-    draft.unfinished_items = {"来源读取未全部完成"};
+    draft.summary =
+        AgentBrowserText("部分来源不可读取", "Some sources could not be read",
+                         "部分來源無法讀取");
+    draft.unfinished_items = {AgentBrowserText("来源读取未全部完成",
+                                               "Not all sources were read",
+                                               "來源讀取尚未全部完成")};
     const auto selected = research_selections_.find(task_id);
     const auto record =
         selected == research_selections_.end()
@@ -2405,7 +2425,8 @@ void AegisAgentService::RequestNextModelTurn(const std::string& task_id) {
             : BuildAgentResearchRecord(*task, draft, runtime.evidence_history,
                                        selected->second);
     auto partial =
-        record ? BuildPartialResearchCompletion(*record) : std::nullopt;
+        record ? BuildPartialResearchCompletion(*record, AgentBrowserLocale())
+               : std::nullopt;
     if (!partial) {
       Transition(task_id, AgentTaskState::kFailed, "未取得可保存的研究正文");
       FinishRuntime(task_id, false, "所选来源没有可核对的正文", std::nullopt);
@@ -3681,7 +3702,7 @@ void AegisAgentService::FinishSummaryTextReview(const std::string &task_id,
   }
   auto completion = std::move(*runtime->second->pending_summary_completion);
   runtime->second->pending_summary_completion.reset();
-  ApplyAgentSummaryTextReview(&completion, event);
+  ApplyAgentSummaryTextReview(&completion, event, AgentBrowserLocale());
   FinishValidatedRuntimeCompletion(task_id, std::move(completion));
 }
 
@@ -3704,8 +3725,10 @@ void AegisAgentService::FinishValidatedRuntimeCompletion(
   if (monitoring && completion.outcome == "completed") {
     completion.outcome = "monitoring";
     if (!AgentGoalRequestsTranslation(task->goal())) {
-      completion.summary =
-          "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。";
+      completion.summary = AgentBrowserText(
+          "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。",
+          "Planned steps completed. Monitoring will continue as approved while the browser is running.",
+          "計畫步驟已完成。瀏覽器執行期間會依已同意的計畫繼續監控。");
     }
   }
   if (!Transition(task_id, AgentTaskState::kVerifying,
@@ -3745,11 +3768,16 @@ bool AegisAgentService::FinishWithBrowserVerifiedFallback(
       task->network_requests_used() >= task->scope().budgets.max_network_requests;
   AgentCompletionSummary completion{
       .outcome = "completed",
-      .summary = model_budget_exhausted
-                     ? "计划中的浏览器操作均已完成并通过核对。最终模型请求预算"
-                       "已耗尽，已保留浏览器核对结果。"
-                     : "计划中的浏览器操作均已完成并通过核对。AI 最终整理格式"
-                       "不正确，已保留浏览器核对结果。"};
+      .summary =
+          model_budget_exhausted
+              ? AgentBrowserText(
+                    "计划中的浏览器操作均已完成并通过核对。最终模型请求预算已耗尽，已保留浏览器核对结果。",
+                    "The browser completed and verified all planned actions. The final model request budget was exhausted. The browser kept the verified results.",
+                    "瀏覽器已完成並核對計畫中的所有操作。最終模型請求額度已用完，已保留瀏覽器核對結果。")
+              : AgentBrowserText(
+                    "计划中的浏览器操作均已完成并通过核对。AI 最终整理格式不正确，已保留浏览器核对结果。",
+                    "The browser completed and verified all planned actions. The final AI response had an invalid format. The browser kept the verified results.",
+                    "瀏覽器已完成並核對計畫中的所有操作。AI 最終回覆格式不正確，已保留瀏覽器核對結果。")};
   base::flat_set<std::string> verified_urls;
   for (const AgentExecutionEvidence& evidence :
        runtime_it->second->evidence_history) {
@@ -3773,24 +3801,38 @@ bool AegisAgentService::FinishWithBrowserVerifiedFallback(
                           [](const auto& monitor) { return monitor.enabled; });
   if (AgentGoalRequestsTranslation(task->goal())) {
     completion.outcome = "partial";
-    completion.summary = "已保留浏览器读取来源，但尚未确认译文的目标语言、"
-                         "忠实性及完整性，不能认定翻译完成。";
-    completion.unfinished_items.push_back("尚未交付经过复核的完整忠实译文。");
+    completion.summary = AgentBrowserText(
+        "已保留浏览器读取来源，但尚未确认译文的目标语言、忠实性及完整性，不能认定翻译完成。",
+        "The browser kept the sources. The target language, accuracy and coverage of the translation are unverified. Translation is incomplete.",
+        "已保留瀏覽器讀取的來源，但尚未確認譯文的目標語言、忠實性及完整性，不能認定翻譯完成。");
+    completion.unfinished_items.push_back(
+        AgentBrowserText("尚未交付经过复核的完整忠实译文。",
+                         "A complete, verified translation is still needed.",
+                         "尚未提供經過複核的完整忠實譯文。"));
   } else if (monitoring) {
     completion.outcome = "monitoring";
-    completion.summary =
-        "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。";
+    completion.summary = AgentBrowserText(
+        "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。",
+        "Planned steps completed. Monitoring will continue as approved while the browser is running.",
+        "計畫步驟已完成。瀏覽器執行期間會依已同意的計畫繼續監控。");
   } else if (task->scope().selected_pages_research ||
              AgentTaskRequiresPageEvidence(task->goal(), task->scope())) {
     // 读到正文只证明浏览器操作成功，不证明模型已交付用户要求的内容结果。
     completion.outcome = "partial";
-    completion.summary = model_budget_exhausted
-                             ? "已读取并核对网页内容，但最终模型请求预算已耗尽，"
-                               "尚未完成内容整理。已保留读取来源。"
-                             : "已读取并核对网页内容，但 AI 最终结果格式连续两次"
-                               "不正确，尚未完成内容整理。已保留读取来源。";
-    completion.unfinished_items.push_back(
-        "AI 最终说明未完成；请先查看已核对的浏览器回执及来源。");
+    completion.summary =
+        model_budget_exhausted
+            ? AgentBrowserText(
+                  "已读取并核对网页内容，但最终模型请求预算已耗尽，尚未完成内容整理。已保留读取来源。",
+                  "The browser read and verified the page. The final model request budget was exhausted. The summary is incomplete and the sources were kept.",
+                  "已讀取並核對網頁內容，但最終模型請求額度已用完，尚未完成內容整理。已保留讀取來源。")
+            : AgentBrowserText(
+                  "已读取并核对网页内容，但 AI 最终结果格式连续两次不正确，尚未完成内容整理。已保留读取来源。",
+                  "The browser read and verified the page. The AI response format was invalid twice. The summary is incomplete and the sources were kept.",
+                  "已讀取並核對網頁內容，但 AI 最終結果格式連續兩次不正確，尚未完成內容整理。已保留讀取來源。");
+    completion.unfinished_items.push_back(AgentBrowserText(
+        "AI 最终说明未完成；请先查看已核对的浏览器回执及来源。",
+        "The final AI summary is incomplete. See the verified browser results and sources.",
+        "AI 最終說明尚未完成。請先查看已核對的瀏覽器紀錄及來源。"));
   }
   if (!Transition(
           task_id, AgentTaskState::kVerifying,
@@ -3818,27 +3860,28 @@ void AegisAgentService::FinishRuntime(
     return;
   }
   if (ok && completion) {
-    NormalizeAgentBookmarkCheckCompletion(&*completion,
-                                          it->second->evidence_history,
-                                          it->second->translation_review_passed);
+    const auto ui_locale = AgentBrowserLocale();
+    NormalizeAgentBookmarkCheckCompletion(
+        &*completion, it->second->evidence_history,
+        it->second->translation_review_passed, ui_locale);
     if (const auto* task = GetTask(task_id)) {
       NormalizeAgentResearchSaveContent(&*completion, *task);
       if (const auto selected = research_selections_.find(task_id);
           selected != research_selections_.end()) {
         NormalizeAgentResearchComparison(&*completion, *task,
                                          it->second->evidence_history,
-                                         selected->second);
+                                         selected->second, ui_locale);
       }
-      NormalizeAgentBookmarkApplyCompletion(&*completion, *task,
-                                            it->second->evidence_history);
+      NormalizeAgentBookmarkApplyCompletion(
+          &*completion, *task, it->second->evidence_history, ui_locale);
       NormalizeAgentTabGroupCompletion(&*completion, *task,
-                                       it->second->evidence_history);
+                                       it->second->evidence_history, ui_locale);
       NormalizeAgentTabCloseCompletion(&*completion, *task,
-                                       it->second->evidence_history);
+                                       it->second->evidence_history, ui_locale);
       NormalizeAgentDownloadCompletion(&*completion, task->goal(),
                                        task->scope(),
                                        it->second->download_history,
-                                       it->second->evidence_history);
+                                       it->second->evidence_history, ui_locale);
     }
   }
   auto download_evidence =
@@ -3897,7 +3940,8 @@ void AegisAgentService::FinishRuntime(
   }
   if (ok && completion) {
     if (const auto* task = GetTask(task_id)) {
-      UpdateAgentResearchSaveCompletion(&*completion, *task, false);
+      UpdateAgentResearchSaveCompletion(&*completion, *task, false,
+                                        AgentBrowserLocale());
     }
     completion_summaries_[task_id] = *completion;
   } else {
@@ -4069,7 +4113,8 @@ void AegisAgentService::SaveResearch(const std::string& task_id,
           auto completion = service->completion_summaries_.find(id);
           const auto* task = service->GetTask(id);
           if (task && completion != service->completion_summaries_.end()) {
-            UpdateAgentResearchSaveCompletion(&completion->second, *task, true);
+            UpdateAgentResearchSaveCompletion(&completion->second, *task, true,
+                                              AgentBrowserLocale());
           }
         }
         std::move(done).Run(std::move(error));
@@ -6005,7 +6050,10 @@ void AegisAgentService::OnToolExecuted(const std::string& task_id,
     // 撤销已经通过快照回读，不能继续把旧的整理结果当作当前状态。
     AgentCompletionSummary restored;
     restored.outcome = "completed";
-    restored.summary = "已撤销本次收藏整理，浏览器已核对恢复后的原始收藏树。";
+    restored.summary = AgentBrowserText(
+        "已撤销本次收藏整理，浏览器已核对恢复后的原始收藏树。",
+        "Bookmark changes undone. The browser verified the restored bookmarks.",
+        "已復原本次書籤整理，瀏覽器已核對復原後的書籤樹狀結構。");
     completion_summaries_[task_id] = std::move(restored);
     task->RecordEvent("收藏整理已撤销", "原始收藏树已回读核对");
   }
@@ -6096,7 +6144,7 @@ bool AegisAgentService::TryReadOnlyPlanningRecovery(const std::string& task_id,
     return false;
   }
   std::optional<AgentModelEvent> recovery = BuildBrowserReadOnlyRecoveryPlan(
-      task->goal(), task->scope(), tool_registry_);
+      task->goal(), task->scope(), tool_registry_, AgentBrowserLocale());
   if (!recovery) {
     *error = "no safe read-only planning recovery is available";
     return false;

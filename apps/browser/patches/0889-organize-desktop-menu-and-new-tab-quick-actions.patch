@@ -1,0 +1,883 @@
+From 76750a0fc466f2b76bcac088a14c56e48d3a80cd Mon Sep 17 00:00:00 2001
+From: Codex <codex@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:42:05 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BC=98=E5=8C=96=E6=A1=8C=E9=9D=A2=E8=8F=9C?=
+ =?UTF-8?q?=E5=8D=95=E5=B1=82=E6=AC=A1=E5=92=8C=E8=B5=B7=E5=A7=8B=E9=A1=B5?=
+ =?UTF-8?q?=E6=90=9C=E7=B4=A2=E3=80=81=E7=BB=A7=E7=BB=AD=E6=B5=8F=E8=A7=88?=
+ =?UTF-8?q?=E4=B8=8E=E5=B8=B8=E7=94=A8=E5=85=A5=E5=8F=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/toolbar/app_menu_model.cc   | 348 +++++++++---------
+ .../webui/cr_components/most_visited/BUILD.gn |   6 +-
+ .../most_visited/most_visited_handler.cc      |  63 ++++
+ .../most_visited/most_visited_handler.h       |   4 +
+ .../most_visited/most_visited.css             | 143 +++++++
+ .../most_visited/most_visited.html.ts         |  49 +++
+ .../most_visited/most_visited.mojom           |   4 +
+ .../most_visited/most_visited.ts              |  50 ++-
+ 8 files changed, 494 insertions(+), 173 deletions(-)
+
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index d5ea540e1cc78fd405b12362edf8a67822b3d453..4614ea1edaaa85d6c37cecd98a0487af62eaf420 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2272,46 +2272,158 @@ void AppMenuModel::Build() {
+     }
+   }
+ 
++  const std::string menu_locale = g_browser_process->GetApplicationLocale();
+   AddSeparator(ui::NORMAL_SEPARATOR);
+-
+-#if !BUILDFLAG(IS_CHROMEOS)
+-  sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
+-      this, browser()->GetProfile(),
+-      BrowserWindow::FromBrowser(browser())->GetColorProvider()));
+-  auto* const profile_submenu_model =
+-      static_cast<ProfileSubMenuModel*>(sub_menus_.back().get());
+-  AddSubMenu(kProfileMenuPlaceholder, profile_submenu_model->profile_name(),
+-             profile_submenu_model);
+-  SetIconForCommandId(kProfileMenuPlaceholder,
+-                      profile_submenu_model->avatar_image_model());
+-  SetElementIdentifierAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
+-                         kProfileMenuItem);
+-  SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
+-                      profile_submenu_model->accessible_name());
+-  AddSeparator(ui::SPACING_SEPARATOR);
+-#endif
++  AddTitle(menu_locale == "zh-TW" ? u"目前網頁"
++           : menu_locale.starts_with("zh") ? u"当前页面"
++                                            : u"Current page");
+ 
+   if (aegis::features::IsAgentPanelEnabled() &&
+       IsAegisProfileSupported(browser_->GetProfile())) {
+     AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_AEGIS_AGENT,
+                                      IDS_SHOW_AEGIS_AGENT, omnibox::kSparkIcon);
+-    AddSeparator(ui::SPACING_SEPARATOR);
+   }
+ 
+-  if (!browser_->GetProfile()->IsGuestSession()) {
+-    sub_menus_.push_back(
+-        std::make_unique<PasswordsAndAutofillSubMenuModel>(this));
+-    AddSubMenuWithStringIdAndVectorIcon(
+-        this, kPasswordsAndAutofillMenuPlaceholder,
+-        IDS_PASSWORDS_AND_AUTOFILL_MENU, sub_menus_.back().get(),
++  if (aegis::CanTranslateInReading(
++          browser_->GetTabStripModel()->GetActiveWebContents())) {
++    AddItemWithIcon(
++        aegis::kTranslateInReading,
++        menu_locale == "zh-TW" ? u"翻譯網頁"
++        : menu_locale.starts_with("zh") ? u"翻译网页" : u"Translate page",
++        ui::ImageModel::FromVectorIcon(omnibox::kTranslateIcon,
++                                       ui::kColorMenuIcon,
++                                       ui::SimpleMenuModel::kDefaultIconSize));
++  }
++
++  AddItemWithStringIdAndVectorIcon(
++      this, IDC_PRINT, IDS_PRINT,
++      features::IsRoundedIconsEnabled() ? kPrintIcon : kPrintMenuOldIcon);
++
++  sub_menus_.push_back(
++      std::make_unique<SaveAndShareSubMenuModel>(this, browser_));
++  int string_id = media_router::MediaRouterEnabled(browser()->GetProfile())
++                      ? IDS_CAST_SAVE_AND_SHARE_MENU
++                      : IDS_SAVE_AND_SHARE_MENU;
++  AddSubMenuWithStringIdAndVectorIcon(
++      this, kSaveAndShareMenuPlaceholder, string_id, sub_menus_.back().get(),
++      features::IsRoundedIconsEnabled() ? kFileSaveIcon
++                                        : kFileSaveChromeRefreshOldIcon);
++  SetElementIdentifierAt(
++      GetIndexOfCommandId(kSaveAndShareMenuPlaceholder).value(),
++      kSaveAndShareMenuItem);
++
++#if BUILDFLAG(IS_CHROMEOS)
++  // Always show this option if we're in tablet mode on Chrome OS.
++  if (display::Screen::Get()->InTabletMode()) {
++    AddItemWithStringIdAndVectorIcon(
++        this, IDC_TOGGLE_REQUEST_TABLET_SITE, IDS_TOGGLE_REQUEST_TABLET_SITE,
++        chrome::IsRequestingTabletSite(browser_)
++            ? features::IsRoundedIconsEnabled()
++                  ? kMobileCheckIcon
++                  : kRequestMobileSiteCheckedOldIcon
++        : features::IsRoundedIconsEnabled()
++            ? kMobileIcon
++            : kRequestMobileSiteUncheckedOldIcon);
++  }
++#endif
++
++  CreateFindAndEditSubMenu();
++
++  if (glic::GlicEnabling::IsEnabledForProfile(browser_->GetProfile())) {
++    AddItemWithStringIdAndVectorIcon(this, IDC_OPEN_GLIC,
++                                     IDS_GLIC_THREE_DOT_MENU_ITEM,
++                                     glic::GlicVectorIconManager::GetVectorIcon(
++                                         IDR_GLIC_BUTTON_VECTOR_ICON));
++    SetIsNewFeatureAt(
++        GetIndexOfCommandId(IDC_OPEN_GLIC).value(),
++        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
++            features::kGlicAppMenuNewBadge));
++  }
++
++  if (ttc::TtcKeyedService* service =
++          ttc::TtcKeyedService::Get(browser_->GetProfile());
++      service && service->IsEnabled()) {
++    const gfx::VectorIcon& icon =
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++        vector_icons::kAudioSparkIcon;
++#else
+         features::IsRoundedIconsEnabled()
+-            ? vector_icons::kPasswordManagerIcon
+-            : vector_icons::kPasswordManagerOldIcon);
+-    SetElementIdentifierAt(
+-        GetIndexOfCommandId(kPasswordsAndAutofillMenuPlaceholder).value(),
+-        kPasswordAndAutofillMenuItem);
++            ? vector_icons::kMicFilledIcon
++            : vector_icons::kMicChromeRefreshOldIcon;
++#endif
++    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TTC_MENU,
++                                     IDS_TTC_ENTRYPOINT_LABEL, icon);
++  }
++
++  if (auto* controller = lens::LensOverlayEntryPointController::From(browser());
++      controller && controller->IsEnabled()) {
++    const gfx::VectorIcon& icon =
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++        vector_icons::kGoogleLensMonochromeLogoIcon;
++#else
++        features::IsRoundedIconsEnabled()
++            ? vector_icons::kSearchIcon
++            : vector_icons::kSearchChromeRefreshOldIcon;
++#endif
++    const gfx::VectorIcon& search_spark_icon =
++        features::IsRoundedIconsEnabled() ? omnibox::kSearchSparkIcon
++                                          : omnibox::kSearchSparkOldIcon;
++    Profile* const profile = browser_->GetProfile();
++    const bool show_ask_google =
++        contextual_tasks::ShouldShowAskGoogleContextMenu(profile);
++    const bool use_submenu =
++        contextual_tasks::ShouldUseContextualTasksContextMenuSubmenu(profile);
++    ui::SimpleMenuModel* target_model = this;
++    if (use_submenu) {
++      sub_menus_.push_back(std::make_unique<ui::SimpleMenuModel>(this));
++      target_model = sub_menus_.back().get();
++    }
++
++    if (show_ask_google) {
++      AddItemWithStringIdAndVectorIcon(
++          target_model, IDC_ASK_GOOGLE_ABOUT_THIS_PAGE,
++          IDS_ASK_GOOGLE_ABOUT_THIS_PAGE, search_spark_icon);
++      const size_t ask_google_command_index =
++          target_model->GetIndexOfCommandId(IDC_ASK_GOOGLE_ABOUT_THIS_PAGE)
++              .value();
++      target_model->SetElementIdentifierAt(ask_google_command_index,
++                                           kAskGoogleAboutThisPageItem);
++      target_model->SetIsNewFeatureAt(
++          ask_google_command_index,
++          BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
++              contextual_tasks::kContextualTasksUpdatedEntryPoints));
++    }
++
++    AddItemWithStringIdAndVectorIcon(
++        target_model, IDC_CONTENT_CONTEXT_LENS_OVERLAY,
++        lens::GetLensOverlayEntrypointLabelAltIds(), icon);
++    const size_t lens_command_index =
++        target_model->GetIndexOfCommandId(IDC_CONTENT_CONTEXT_LENS_OVERLAY)
++            .value();
++    target_model->SetElementIdentifierAt(lens_command_index, kShowLensOverlay);
++    target_model->SetIsNewFeatureAt(
++        lens_command_index,
++        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
++            lens::features::kLensOverlay));
++
++    if (use_submenu) {
++      AddSubMenuWithStringIdAndVectorIcon(
++          this, kContextualTasksMenuPlaceholder,
++          IDS_CONTEXTUAL_SEARCH_SEARCH_WITH_GOOGLE, target_model,
++          search_spark_icon);
++      SetElementIdentifierAt(
++          GetIndexOfCommandId(kContextualTasksMenuPlaceholder).value(),
++          kContextualTasksSubmenuItem);
++    }
+   }
+ 
++  CreateZoomMenu();
++
++  AddSeparator(ui::NORMAL_SEPARATOR);
++  AddTitle(menu_locale == "zh-TW" ? u"我的內容"
++           : menu_locale.starts_with("zh") ? u"我的内容"
++                                            : u"My content");
++
+   if (!browser_->GetProfile()->IsOffTheRecord()) {
+     auto recent_tabs_sub_menu =
+         std::make_unique<RecentTabsSubMenuModel>(provider_, browser_);
+@@ -2360,11 +2472,10 @@ void AppMenuModel::Build() {
+   }
+ 
+   if (IsAegisProfileSupported(browser_->GetProfile())) {
+-    const std::string locale = g_browser_process->GetApplicationLocale();
+     AddItemWithIcon(
+         IDC_AEGIS_MARKDOWN,
+-        locale == "zh-TW" ? u"閱讀庫"
+-        : locale.starts_with("zh") ? u"阅读库" : u"Reading library",
++        menu_locale == "zh-TW" ? u"閱讀庫"
++        : menu_locale.starts_with("zh") ? u"阅读库" : u"Reading library",
+         ui::ImageModel::FromVectorIcon(
+             features::IsRoundedIconsEnabled() ? kMenuBookIcon
+                                                : kMenuBookChromeRefreshOldIcon,
+@@ -2384,6 +2495,41 @@ void AppMenuModel::Build() {
+         kTabGroupsMenuItem);
+   }
+ 
++  if (!browser_->GetProfile()->IsGuestSession()) {
++    sub_menus_.push_back(
++        std::make_unique<PasswordsAndAutofillSubMenuModel>(this));
++    AddSubMenuWithStringIdAndVectorIcon(
++        this, kPasswordsAndAutofillMenuPlaceholder,
++        IDS_PASSWORDS_AND_AUTOFILL_MENU, sub_menus_.back().get(),
++        features::IsRoundedIconsEnabled()
++            ? vector_icons::kPasswordManagerIcon
++            : vector_icons::kPasswordManagerOldIcon);
++    SetElementIdentifierAt(
++        GetIndexOfCommandId(kPasswordsAndAutofillMenuPlaceholder).value(),
++        kPasswordAndAutofillMenuItem);
++  }
++
++  AddSeparator(ui::NORMAL_SEPARATOR);
++  AddTitle(menu_locale == "zh-TW" ? u"瀏覽器設定"
++           : menu_locale.starts_with("zh") ? u"浏览器设置"
++                                            : u"Browser settings");
++
++#if !BUILDFLAG(IS_CHROMEOS)
++  sub_menus_.push_back(std::make_unique<ProfileSubMenuModel>(
++      this, browser()->GetProfile(),
++      BrowserWindow::FromBrowser(browser())->GetColorProvider()));
++  auto* const profile_submenu_model =
++      static_cast<ProfileSubMenuModel*>(sub_menus_.back().get());
++  AddSubMenu(kProfileMenuPlaceholder, profile_submenu_model->profile_name(),
++             profile_submenu_model);
++  SetIconForCommandId(kProfileMenuPlaceholder,
++                      profile_submenu_model->avatar_image_model());
++  SetElementIdentifierAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
++                         kProfileMenuItem);
++  SetAccessibleNameAt(GetIndexOfCommandId(kProfileMenuPlaceholder).value(),
++                      profile_submenu_model->accessible_name());
++#endif
++
+   // Extensions and Skills sub menu.
+   auto* skills_and_extensions_action = actions::ActionManager::Get().FindAction(
+       kActionSkillsAndExtensionsSubmenu,
+@@ -2436,143 +2582,6 @@ void AppMenuModel::Build() {
+   SetElementIdentifierAt(GetIndexOfCommandId(IDC_CLEAR_BROWSING_DATA).value(),
+                          kClearBrowsingDataMenuItem);
+ 
+-  AddSeparator(ui::NORMAL_SEPARATOR);
+-  CreateZoomMenu();
+-  AddSeparator(ui::NORMAL_SEPARATOR);
+-
+-  AddItemWithStringIdAndVectorIcon(
+-      this, IDC_PRINT, IDS_PRINT,
+-      features::IsRoundedIconsEnabled() ? kPrintIcon : kPrintMenuOldIcon);
+-
+-  if (glic::GlicEnabling::IsEnabledForProfile(browser_->GetProfile())) {
+-    AddItemWithStringIdAndVectorIcon(this, IDC_OPEN_GLIC,
+-                                     IDS_GLIC_THREE_DOT_MENU_ITEM,
+-                                     glic::GlicVectorIconManager::GetVectorIcon(
+-                                         IDR_GLIC_BUTTON_VECTOR_ICON));
+-    SetIsNewFeatureAt(
+-        GetIndexOfCommandId(IDC_OPEN_GLIC).value(),
+-        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
+-            features::kGlicAppMenuNewBadge));
+-  }
+-
+-  if (ttc::TtcKeyedService* service =
+-          ttc::TtcKeyedService::Get(browser_->GetProfile());
+-      service && service->IsEnabled()) {
+-    const gfx::VectorIcon& icon =
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-        vector_icons::kAudioSparkIcon;
+-#else
+-        features::IsRoundedIconsEnabled()
+-            ? vector_icons::kMicFilledIcon
+-            : vector_icons::kMicChromeRefreshOldIcon;
+-#endif
+-    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TTC_MENU,
+-                                     IDS_TTC_ENTRYPOINT_LABEL, icon);
+-  }
+-
+-  if (auto* controller = lens::LensOverlayEntryPointController::From(browser());
+-      controller && controller->IsEnabled()) {
+-    const gfx::VectorIcon& icon =
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+-        vector_icons::kGoogleLensMonochromeLogoIcon;
+-#else
+-        features::IsRoundedIconsEnabled()
+-            ? vector_icons::kSearchIcon
+-            : vector_icons::kSearchChromeRefreshOldIcon;
+-#endif
+-    const gfx::VectorIcon& search_spark_icon =
+-        features::IsRoundedIconsEnabled() ? omnibox::kSearchSparkIcon
+-                                          : omnibox::kSearchSparkOldIcon;
+-    Profile* const profile = browser_->GetProfile();
+-    const bool show_ask_google =
+-        contextual_tasks::ShouldShowAskGoogleContextMenu(profile);
+-    const bool use_submenu =
+-        contextual_tasks::ShouldUseContextualTasksContextMenuSubmenu(profile);
+-    ui::SimpleMenuModel* target_model = this;
+-    if (use_submenu) {
+-      sub_menus_.push_back(std::make_unique<ui::SimpleMenuModel>(this));
+-      target_model = sub_menus_.back().get();
+-    }
+-
+-    if (show_ask_google) {
+-      AddItemWithStringIdAndVectorIcon(
+-          target_model, IDC_ASK_GOOGLE_ABOUT_THIS_PAGE,
+-          IDS_ASK_GOOGLE_ABOUT_THIS_PAGE, search_spark_icon);
+-      const size_t ask_google_command_index =
+-          target_model->GetIndexOfCommandId(IDC_ASK_GOOGLE_ABOUT_THIS_PAGE)
+-              .value();
+-      target_model->SetElementIdentifierAt(ask_google_command_index,
+-                                           kAskGoogleAboutThisPageItem);
+-      target_model->SetIsNewFeatureAt(
+-          ask_google_command_index,
+-          BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
+-              contextual_tasks::kContextualTasksUpdatedEntryPoints));
+-    }
+-
+-    AddItemWithStringIdAndVectorIcon(
+-        target_model, IDC_CONTENT_CONTEXT_LENS_OVERLAY,
+-        lens::GetLensOverlayEntrypointLabelAltIds(), icon);
+-    const size_t lens_command_index =
+-        target_model->GetIndexOfCommandId(IDC_CONTENT_CONTEXT_LENS_OVERLAY)
+-            .value();
+-    target_model->SetElementIdentifierAt(lens_command_index, kShowLensOverlay);
+-    target_model->SetIsNewFeatureAt(
+-        lens_command_index,
+-        BrowserUserEducationInterface::From(browser())->MaybeShowNewBadgeFor(
+-            lens::features::kLensOverlay));
+-
+-    if (use_submenu) {
+-      AddSubMenuWithStringIdAndVectorIcon(
+-          this, kContextualTasksMenuPlaceholder,
+-          IDS_CONTEXTUAL_SEARCH_SEARCH_WITH_GOOGLE, target_model,
+-          search_spark_icon);
+-      SetElementIdentifierAt(
+-          GetIndexOfCommandId(kContextualTasksMenuPlaceholder).value(),
+-          kContextualTasksSubmenuItem);
+-    }
+-  }
+-
+-  if (aegis::CanTranslateInReading(
+-          browser_->GetTabStripModel()->GetActiveWebContents())) {
+-    const std::string locale = g_browser_process->GetApplicationLocale();
+-    AddItemWithIcon(
+-        aegis::kTranslateInReading,
+-        locale == "zh-TW" ? u"翻譯網頁"
+-        : locale.starts_with("zh") ? u"翻译网页" : u"Translate page",
+-        ui::ImageModel::FromVectorIcon(omnibox::kTranslateIcon,
+-                                       ui::kColorMenuIcon,
+-                                       ui::SimpleMenuModel::kDefaultIconSize));
+-  }
+-  CreateFindAndEditSubMenu();
+-
+-  sub_menus_.push_back(
+-      std::make_unique<SaveAndShareSubMenuModel>(this, browser_));
+-  int string_id = media_router::MediaRouterEnabled(browser()->GetProfile())
+-                      ? IDS_CAST_SAVE_AND_SHARE_MENU
+-                      : IDS_SAVE_AND_SHARE_MENU;
+-  AddSubMenuWithStringIdAndVectorIcon(
+-      this, kSaveAndShareMenuPlaceholder, string_id, sub_menus_.back().get(),
+-      features::IsRoundedIconsEnabled() ? kFileSaveIcon
+-                                        : kFileSaveChromeRefreshOldIcon);
+-  SetElementIdentifierAt(
+-      GetIndexOfCommandId(kSaveAndShareMenuPlaceholder).value(),
+-      kSaveAndShareMenuItem);
+-
+-#if BUILDFLAG(IS_CHROMEOS)
+-  // Always show this option if we're in tablet mode on Chrome OS.
+-  if (display::Screen::Get()->InTabletMode()) {
+-    AddItemWithStringIdAndVectorIcon(
+-        this, IDC_TOGGLE_REQUEST_TABLET_SITE, IDS_TOGGLE_REQUEST_TABLET_SITE,
+-        chrome::IsRequestingTabletSite(browser_)
+-            ? features::IsRoundedIconsEnabled()
+-                  ? kMobileCheckIcon
+-                  : kRequestMobileSiteCheckedOldIcon
+-        : features::IsRoundedIconsEnabled()
+-            ? kMobileIcon
+-            : kRequestMobileSiteUncheckedOldIcon);
+-  }
+-#endif
+-
+   sub_menus_.push_back(std::make_unique<ToolsMenuModel>(this, browser_));
+   AddSubMenuWithStringIdAndVectorIcon(
+       this, kMoreToolsMenuPlaceholder, IDS_MORE_TOOLS_MENU,
+@@ -2582,7 +2591,6 @@ void AppMenuModel::Build() {
+   SetElementIdentifierAt(GetIndexOfCommandId(kMoreToolsMenuPlaceholder).value(),
+                          kMoreToolsMenuItem);
+ 
+-  AddSeparator(ui::NORMAL_SEPARATOR);
+ // The help submenu is only displayed on official Chrome builds. As the
+ // 'About' item has been moved to this submenu, it's reinstated here for
+ // Chromium builds.
+diff --git a/chrome/browser/ui/webui/cr_components/most_visited/BUILD.gn b/chrome/browser/ui/webui/cr_components/most_visited/BUILD.gn
+index 1340eb7aa552e578db2ef3dffe4f35fb98ba3858..a3a18e72069da3d7bfef359aeb4d96f26e28a82e 100644
+--- a/chrome/browser/ui/webui/cr_components/most_visited/BUILD.gn
++++ b/chrome/browser/ui/webui/cr_components/most_visited/BUILD.gn
+@@ -46,7 +46,11 @@ source_set("most_visited") {
+     "//url",
+   ]
+   if (!is_android) {
+-    deps += [ "//chrome/browser/web_applications" ]
++    deps += [
++      "//chrome/browser/history",
++      "//chrome/browser/web_applications",
++      "//chrome/common",
++    ]
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
+index e574b0ebd3f4fdda431450d397a75023160f3487..fec2349f4a03b5229863853047e5d9326233c8e9 100644
+--- a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
++++ b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.cc
+@@ -5,9 +5,11 @@
+ #include "chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.h"
+ 
+ #include <map>
++#include <optional>
+ #include <vector>
+ 
+ #include "base/feature_list.h"
++#include "base/functional/bind.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/scoped_observation.h"
+ #include "base/strings/utf_string_conversions.h"
+@@ -49,8 +51,14 @@
+ #include "ui/base/window_open_disposition_utils.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/web_applications/preinstalled_web_app_manager.h"
+ #include "chrome/browser/web_applications/web_app_provider.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/history/core/browser/history_service.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents_delegate.h"
++#include "content/public/common/url_constants.h"
+ #endif
+ 
+ namespace {
+@@ -180,6 +188,61 @@ void MostVisitedHandler::SetShortcutsVisible(bool visible) {
+   most_visited_sites_->SetShortcutsVisible(visible);
+ }
+ 
++void MostVisitedHandler::GetAegisRecentPage(
++    GetAegisRecentPageCallback callback) {
++#if !BUILDFLAG(IS_ANDROID)
++  // 地址栏等也使用此组件。只让可见的普通新标签页读取本机历史。
++  const GURL& page = web_contents_->GetLastCommittedURL();
++  if (profile_->IsRegularProfile() && !profile_->IsOffTheRecord() &&
++      web_contents_->GetVisibility() == content::Visibility::VISIBLE &&
++      page.SchemeIs(content::kChromeUIScheme) &&
++      (page.host() == chrome::kChromeUINewTabPageHost ||
++       page.host() == chrome::kChromeUINewTabPageThirdPartyHost) &&
++      most_visited_sites_->IsShortcutsVisible()) {
++    auto* history_service = HistoryServiceFactory::GetForProfile(
++        profile_, ServiceAccessType::IMPLICIT_ACCESS);
++    if (history_service) {
++      history::QueryOptions options;
++      options.max_count = 1;
++      options.client_ids = {""};
++      options.policy_for_404_visits = history::VisitQuery404sPolicy::kExclude404s;
++      history_service->QueryHistory(
++          std::u16string(), options,
++          base::BindOnce(
++              [](GetAegisRecentPageCallback reply, history::QueryResults rows) {
++                if (!rows.empty()) {
++                  const GURL& url = rows[0].url();
++                  if (url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
++                      !url.has_password() && !url.has_query() && !url.has_ref()) {
++                    std::move(reply).Run(url, base::UTF16ToUTF8(rows[0].title()));
++                    return;
++                  }
++                }
++                std::move(reply).Run(std::nullopt, std::string());
++              },
++              std::move(callback)),
++          &recent_requests_);
++      return;
++    }
++  }
++#endif
++  std::move(callback).Run(std::nullopt, std::string());
++}
++
++void MostVisitedHandler::FocusAegisSearch() {
++#if !BUILDFLAG(IS_ANDROID)
++  // 第三方搜索引擎没有内置搜索框，沿用浏览器地址栏和默认搜索引擎。
++  const GURL& page = web_contents_->GetLastCommittedURL();
++  if (page.SchemeIs(content::kChromeUIScheme) &&
++      page.host() == chrome::kChromeUINewTabPageThirdPartyHost &&
++      web_contents_->GetVisibility() == content::Visibility::VISIBLE &&
++      web_contents_->GetPrimaryMainFrame()->HasTransientUserActivation() &&
++      web_contents_->GetDelegate()) {
++    web_contents_->GetDelegate()->SetFocusToLocationBar();
++  }
++#endif
++}
++
+ void MostVisitedHandler::AddMostVisitedTile(
+     const GURL& url,
+     const std::string& title,
+diff --git a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.h b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.h
+index 24b4d49f836ae417340be0382f49aa88e07a8372..4e34991dfdeaff62083d244bb26a6182452d615b 100644
+--- a/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.h
++++ b/chrome/browser/ui/webui/cr_components/most_visited/most_visited_handler.h
+@@ -9,6 +9,7 @@
+ 
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
++#include "base/task/cancelable_task_tracker.h"
+ #include "chrome/browser/ui/search/most_visited_metrics_logger.h"
+ #include "chrome/common/search/ntp_logging_events.h"
+ #include "components/ntp_tiles/most_visited_sites.h"
+@@ -76,6 +77,8 @@ class MostVisitedHandler : public most_visited::mojom::MostVisitedPageHandler,
+   virtual void SetShortcutsVisible(bool visible);
+ 
+   // most_visited::mojom::MostVisitedPageHandler:
++  void GetAegisRecentPage(GetAegisRecentPageCallback callback) override;
++  void FocusAegisSearch() override;
+   void AddMostVisitedTile(const GURL& url,
+                           const std::string& title,
+                           AddMostVisitedTileCallback callback) override;
+@@ -124,6 +127,7 @@ class MostVisitedHandler : public most_visited::mojom::MostVisitedPageHandler,
+ 
+   bool MaybeRemoveStaleShortcuts();
+ 
++  base::CancelableTaskTracker recent_requests_;
+   raw_ptr<Profile> profile_;
+ // TODO(b/502297163): Implement for Android.
+ #if !BUILDFLAG(IS_ANDROID)
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.css b/ui/webui/resources/cr_components/most_visited/most_visited.css
+index e9d6276b911795b793cbe3cbd73781d29f316e45..4d43e5c9cf75c58e4b9ec781d15353204c227ca5 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.css
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.css
+@@ -465,3 +465,146 @@ cr-toast-manager {
+   --cr-dialog-width: min(380px, calc(100vw - 32px));
+ }
+ </if>
++
++.start {
++  --surface: #fff;
++  --ink: #1f2937;
++  --accent: #1559b1;
++  color: var(--ink);
++  margin: 2px auto 0;
++  width: min(var(--ntp-search-box-width, 640px), 100vw - 40px);
++}
++
++:host([is-dark_]) .start {
++  --surface: #292d35;
++  --ink: #f1f4f9;
++  --accent: #a5ccff;
++}
++
++.start h1,
++.start h2 {
++  color: var(--most-visited-text-color);
++  text-shadow: var(--most-visited-text-shadow);
++}
++
++.start h1 {
++  font-size: 2.6rem;
++  letter-spacing: -.035em;
++  margin: 0 0 24px;
++  text-align: center;
++}
++
++.start h2 {
++  font-size: .93rem;
++  font-weight: 500;
++  margin: 24px 0 8px;
++  text-align: center;
++}
++
++.start nav {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  justify-content: center;
++}
++
++.start a,
++.start button {
++  align-items: center;
++  background: var(--surface);
++  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
++  border-radius: 22px;
++  box-sizing: border-box;
++  color: inherit;
++  cursor: pointer;
++  display: flex;
++  font: inherit;
++  font-size: .9rem;
++  gap: 8px;
++  min-height: 40px;
++  padding: 8px 16px;
++  text-decoration: none;
++}
++
++.start svg {
++  fill: none;
++  flex: none;
++  height: 18px;
++  stroke: var(--accent);
++  stroke-linecap: round;
++  stroke-linejoin: round;
++  stroke-width: 1.8;
++  width: 18px;
++}
++
++.start .search {
++  border-radius: 28px;
++  box-shadow: 0 2px 9px #0001;
++  font-size: 1rem;
++  margin-bottom: 18px;
++  min-height: 52px;
++  width: 100%;
++}
++
++.start .resume {
++  border-radius: 16px;
++  gap: 14px;
++  margin-top: 20px;
++  padding: 14px 20px;
++  text-align: start;
++}
++
++.start .resume span {
++  flex: 1;
++  min-width: 0;
++}
++
++.start strong,
++.start small {
++  display: block;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.start strong {
++  font-weight: 500;
++  margin-top: 4px;
++}
++
++.start small {
++  color: var(--accent);
++  font-size: .81rem;
++}
++
++.start a:hover,
++.start button:hover {
++  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
++  border-color: var(--accent);
++}
++
++.start :focus-visible {
++  outline: 2px solid var(--accent);
++  outline-offset: 2px;
++}
++
++.start + #container {
++  margin-inline: auto;
++}
++
++/* 第三方搜索起始页与短窗口内，避免居中把搜索推到可滚动区域之外。 */
++:host([aegis-third-party]) {
++  margin-block: auto;
++  padding-block: 24px;
++}
++
++@media (max-width: 420px) {
++  .start a {
++    font-size: .85rem;
++    padding-inline: 10px;
++  }
++
++  .start nav {
++    gap: 6px;
++  }
++}
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.html.ts b/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
+index b7f41ce7e49c6581d46dbb5cfe4d576eaed7c09d..530b09bc21334526a91347b67b7d449946b542c1 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.html.ts
+@@ -9,6 +9,55 @@ import type {MostVisitedElement} from './most_visited.js';
+ export function getHtml(this: MostVisitedElement) {
+   // clang-format off
+   return html`<!--_html_template_start_-->
++${this.aegisStart_ ? html`
++  <section class="start">
++    ${this.thirdPartyStart_ ? html`
++      <h1>Aegis</h1>
++      <button class="search" @click="${this.focusAegisSearch_}">
++        <svg viewBox="0 0 24 24" aria-hidden="true">
++          <circle cx="10" cy="10" r="7"></circle><path d="M15 15l6 6"></path>
++        </svg>
++        ${this.startLabel_('搜索或输入网址', '搜尋或輸入網址', 'Search or type a URL')}
++      </button>
++    ` : nothing}
++    <nav aria-label="${this.startLabel_('我的内容', '我的內容', 'My content')}">
++      <a href="chrome://history/">
++        <svg viewBox="0 0 24 24" aria-hidden="true">
++          <path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"></path>
++        </svg>
++        ${this.startLabel_('历史记录', '瀏覽記錄', 'History')}
++      </a>
++      <a href="chrome://bookmarks/">
++        <svg viewBox="0 0 24 24" aria-hidden="true">
++          <path d="M6 3h12v18l-6-4-6 4z"></path>
++        </svg>
++        ${this.startLabel_('书签', '書籤', 'Bookmarks')}
++      </a>
++      <a href="chrome://downloads/">
++        <svg viewBox="0 0 24 24" aria-hidden="true">
++          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"></path>
++        </svg>
++        ${this.startLabel_('下载内容', '下載內容', 'Downloads')}
++      </a>
++    </nav>
++    ${this.recentPage_ ? html`
++      <a class="resume" href="${this.recentPage_.url}" referrerpolicy="no-referrer">
++        <svg viewBox="0 0 24 24" aria-hidden="true">
++          <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18"></path>
++        </svg>
++        <span>
++          <small>${this.startLabel_('继续浏览', '繼續瀏覽', 'Continue browsing')}
++            · <bdi>${this.recentPage_.site}</bdi></small>
++          <strong dir="auto">${this.recentPage_.title}</strong>
++        </span>
++        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
++      </a>
++    ` : nothing}
++    ${this.visible_ && (this.tiles_.length > 0 || this.showAdd_) ? html`
++      <h2>${this.startLabel_('常用站点', '常用網站', 'Shortcuts')}</h2>
++    ` : nothing}
++  </section>
++` : nothing}
+ <div id="container" ?hidden="${!this.visible_}"
+     role="${this.inReorderMode_ ? 'application' : nothing}"
+     .style="--tile-background-color: ${this.getBackgroundColorStyle_()};
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.mojom b/ui/webui/resources/cr_components/most_visited/most_visited.mojom
+index 243424f834412e1488c8854c7c41ebb0ff137cb6..05c247c27d04554931f3a072a33684b6c107ea5a 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.mojom
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.mojom
+@@ -49,6 +49,10 @@ interface MostVisitedPageHandlerFactory {
+ 
+ // Browser-side handler for requests from WebUI page.
+ interface MostVisitedPageHandler {
++  // 起始页仅获取当前普通资料的一个近期网页，不为快捷方式预取此网址。
++  GetAegisRecentPage() => (url.mojom.Url? url, string title);
++  FocusAegisSearch();
++
+   // Adds tile.
+   AddMostVisitedTile(url.mojom.Url url, string title) => (bool success);
+   // Deletes |tile|.
+diff --git a/ui/webui/resources/cr_components/most_visited/most_visited.ts b/ui/webui/resources/cr_components/most_visited/most_visited.ts
+index a84df05c567f3d46c5bfde6187279d5e0e5fcfd0..02f77221b2f8e5a4684ce9b7f8a6eb94e5fc4af7 100644
+--- a/ui/webui/resources/cr_components/most_visited/most_visited.ts
++++ b/ui/webui/resources/cr_components/most_visited/most_visited.ts
+@@ -20,7 +20,7 @@ import {skColorToRgba} from '//resources/js/color_utils.js';
+ import {EventTracker} from '//resources/js/event_tracker.js';
+ import {FocusOutlineManager} from '//resources/js/focus_outline_manager.js';
+ import {loadTimeData} from '//resources/js/load_time_data.js';
+-import {isMac} from '//resources/js/platform.js';
++import {isAndroid, isMac} from '//resources/js/platform.js';
+ import {hasKeyModifiers, htmlEscape} from '//resources/js/util.js';
+ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
+ import type {PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
+@@ -111,6 +111,7 @@ export class MostVisitedElement extends MostVisitedElementBase {
+   static override get properties() {
+     return {
+       theme: {type: Object},
++      recentPage_: {type: Object, state: true},
+       /**
+        * If true, disables editing/removing shortcuts, hides action buttons and
+        * the add shortcut button, and prevents tile dragging.
+@@ -219,6 +220,45 @@ export class MostVisitedElement extends MostVisitedElementBase {
+     };
+   }
+ 
++  // 仅内置起始页显示。地址栏、无痕窗口和其他复用此组件的页面保持独立。
++  protected readonly thirdPartyStart_ =
++      location.hostname === 'new-tab-page-third-party';
++  protected readonly aegisStart_ = !isAndroid &&
++      (location.hostname === 'new-tab-page' || this.thirdPartyStart_);
++  protected accessor recentPage_: {url: string, title: string, site: string}|null =
++      null;
++  private recentRequest_ = 0;
++
++  protected startLabel_(zh: string, tw: string, en: string): string {
++    const locale = document.documentElement.lang || navigator.language;
++    return /^zh-(TW|HK|Hant)/i.test(locale) ? tw :
++        locale.startsWith('zh') ? zh : en;
++  }
++
++  protected focusAegisSearch_() {
++    this.browserProxy_.handler.focusAegisSearch();
++  }
++
++  private async refreshRecentPage_() {
++    const request = ++this.recentRequest_;
++    this.recentPage_ = null;
++    if (!this.aegisStart_ || document.hidden || !this.visible_) {
++      return;
++    }
++    const {url, title} = await this.browserProxy_.handler.getAegisRecentPage();
++    if (request !== this.recentRequest_ || !url || !this.isConnected) {
++      return;
++    }
++    const page = new URL(url);
++    if (page.protocol === 'https:' || page.protocol === 'http:') {
++      this.recentPage_ = {
++        url: page.href,
++        title: title.trim() || page.hostname,
++        site: page.host,
++      };
++    }
++  }
++
+   accessor theme: MostVisitedTheme|null = null;
+   accessor nonEditable: boolean = false;
+   accessor hideTitle: boolean = false;
+@@ -313,6 +353,8 @@ export class MostVisitedElement extends MostVisitedElementBase {
+ 
+   override connectedCallback() {
+     super.connectedCallback();
++    this.toggleAttribute(
++        'aegis-third-party', this.aegisStart_ && this.thirdPartyStart_);
+ 
+     this.isRtl_ = window.getComputedStyle(this)['direction'] === 'rtl';
+ 
+@@ -334,6 +376,7 @@ export class MostVisitedElement extends MostVisitedElementBase {
+         });
+     performance.mark('most-visited-mojo-start');
+     this.eventTracker_.add(document, 'visibilitychange', () => {
++      this.refreshRecentPage_();
+       // This updates the most visited tiles every time the NTP tab gets
+       // activated.
+       if (document.visibilityState === 'visible') {
+@@ -370,7 +413,10 @@ export class MostVisitedElement extends MostVisitedElementBase {
+     if ((changedPrivateProperties.has('info_') ||
+          changedProperties.has('maxTiles')) &&
+         this.info_ !== null) {
+-      this.visible_ = this.info_.visible;
++      if (this.visible_ !== this.info_.visible) {
++        this.visible_ = this.info_.visible;
++        this.refreshRecentPage_();
++      }
+       this.customLinksEnabled_ = this.info_.customLinksEnabled;
+       this.enterpriseShortcutsEnabled_ = this.info_.enterpriseShortcutsEnabled;
+       const totalMax =

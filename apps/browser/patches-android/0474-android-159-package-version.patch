@@ -1,0 +1,81 @@
+From c0216ea037d860d8aeea5e16ac2851f71a1fc387 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 09:18:34 +0000
+Subject: [PATCH] =?UTF-8?q?=E6=8C=89=20Chromium=20159=20=E6=89=93=E5=8C=85?=
+ =?UTF-8?q?=E7=9B=AE=E6=A0=87=E4=BC=A0=E9=80=92=20Aegis=20Android=20?=
+ =?UTF-8?q?=E7=89=88=E6=9C=AC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/BUILD.gn                       | 20 +++++++++++++++++++
+ chrome/android/modules/chrome_bundle_tmpl.gni |  6 +++++-
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 4013da40eb990fad53368c5c2c3ae86bb04202a6..f26b6422f3067c12cf230599a519665a7efa2e5f 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -55,10 +55,22 @@ if (_is_default_toolchain) {
+ }
+ 
+ if (_is_default_toolchain) {
++  # Chromium 159 改由打包目标接收版本，产品版本只传给 Aegis 和它的拆分模块。
++  declare_args() {
++    android_override_version_code = ""
++    android_override_version_name = ""
++  }
++  assert((android_override_version_code == "") ==
++         (android_override_version_name == ""))
++
+   template("chrome_public_bundle") {
+     _base_module_target_name = "${invoker.target_name}__base_bundle_module"
+ 
+     chrome_public_apk_or_module_tmpl(_base_module_target_name) {
++      if (android_override_version_code != "") {
++        version_code = android_override_version_code
++        version_name = android_override_version_name
++      }
+       forward_variables_from(invoker,
+                              [
+                                "assert_no_deps",
+@@ -85,6 +97,10 @@ if (_is_default_toolchain) {
+     }
+ 
+     chrome_bundle(target_name) {
++      if (android_override_version_code != "") {
++        version_code = android_override_version_code
++        version_name = android_override_version_name
++      }
+       forward_variables_from(invoker,
+                              [
+                                "bundle_name",
+@@ -2120,6 +2136,10 @@ if (_is_default_toolchain) {
+   }
+ 
+   chrome_public_apk_or_module_tmpl("chrome_public_apk") {
++    if (android_override_version_code != "") {
++      version_code = android_override_version_code
++      version_name = android_override_version_name
++    }
+     target_type = "android_apk"
+     apk_name = "ChromePublic"
+     if (defined(android_app_secondary_abi)) {
+diff --git a/chrome/android/modules/chrome_bundle_tmpl.gni b/chrome/android/modules/chrome_bundle_tmpl.gni
+index 4d8861e4ea01034ef0bc00e27c7f4255e24d046d..2a16748911ab6cda2e2b906da9a842a92d5c35f3 100644
+--- a/chrome/android/modules/chrome_bundle_tmpl.gni
++++ b/chrome/android/modules/chrome_bundle_tmpl.gni
+@@ -110,7 +110,11 @@ template("chrome_bundle") {
+                                "override_target_sdk",
+                              ])
+       module_desc = _module_desc
+-      version_name = chrome_version_name
++      if (defined(invoker.version_name)) {
++        version_name = invoker.version_name
++      } else {
++        version_name = chrome_version_name
++      }
+       version_code = _version_code
+       min_sdk_version = _min_sdk_version
+ 

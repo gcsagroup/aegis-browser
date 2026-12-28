@@ -1,0 +1,72 @@
+# 接管等待与自然退休：改前独立审查
+
+结论：不建议按原方案保留ended请求的human DoneUI或不可见hold。当前确认的问题是接管导致生成/退出钩子一直等待，应先用更小的控制等待与请求退出修正。未修改产品、构建、运行模型或控制窗口；本审查不借用灰字42项结果。
+
+## Aegis实际责任链
+
+已亲读Host：`workspace-control.ts/awaitWorkspaceControl`循环到assistant，retire先调用同一等待；`browser-context.ts:508/940`又把全部pre-execute和模型enter置于该等待，`:575/704`把自然退出与新RPC交接也置于同样等待。持续human会同时阻塞网页输入、独立工具、普通生成和官方turn结束，问题不需要先假设浏览器死机或overlay拦全部输入。
+
+Native当前`NavigationBinding`已有phase/epoch、inputStopped、stopPending/confirmed、真实runner、实际UI投影。`RequestOwnerCurrent:2284`严拒ended；`RetireNavigations:2398`只退未ended；`HandleNavigation:2975`当前仅接受assistant的条件End；`StopWorkspaceActor:3455`及`FlushWorkspaceEnds`依真实ACK返回ended。Host的`endIfControl`在收到NativeACK后设置endConfirmed再本地end，正常release后续幂等cleanup不会再发无epochEnd。不能把普通release改成总清除，也不能假定后续调用幂等end还能发一个强清hold请求。
+
+原navigations强引用足以承载短命hold，单marker在存储层没有必然问题；问题在于它会新增长于正式任务的控制生命周期，需逐一改写所有现存只认live owner/!ended的门、投影、清理与回收。特别是RetireNavigations、revoke、Surface关闭和Reset不能遗漏；End清UI而保留hold会失去Done入口。当前已知需求不值得先引入这一额外生命周期。
+
+原提案还有一个具体旧准备风险：B在A hold时若只得到human+B旧epoch，A Done后B按现Claim实现取得owner而不换B epoch，Host仅比较epoch可能放行等待中的旧准备。根代理补充“从非本owner首次Claim旋转B epoch，同owner采样幂等；Host保存phase并比较”的修正可闭合此缝，但并不能证明ended hold本身有必要。
+
+## Muse最新分发与官方文档
+
+独立核对Chrome实际安装manifest为2.1.42，实际background.js的SHA与`muse-control-2.1.42/index.json`一致，且亲查原bundle对应方法，不把旧2.1.32当最新。提取片段位置：Vm-285098.txt:20-26、96；Kl-169327.txt:178-181；eh-294438.txt:33-34；bp-267817.txt:1-7。
+
+确认的客户端行为：taskRetiring调用清理，删除任务和tab映射、停止heartbeat并dispose overlay；taskRetired再次清映射。tabsReleased后把userControl传为bp.inUse，bp仅用它保护用户接管中的标签不被退休清理自动关闭，或从Muse组移出。这个inUse不是输入授权事实，不能据此推断任务结束后仍保留Done、全窗口锁或服务端聊天阻塞。
+
+已实际打开[Meta官方说明](https://www.meta.com/help/superintelligence/2124746764949121/)，当前页面明确任务完成后归还Chrome控制，点击/按Esc/移出分组可暂停接管。它支持“活任务可暂停，任务结束清控制UI”的职责划分；不能单凭本地客户端还原服务端如何调度或证明所有情况下聊天可并行。
+
+## 建议收紧的最小合同
+
+1. 活任务human时继续阻止该任务的真实网页输入；普通生成、独立search/file/只读资料工具不全局等Done。enter短采样真实phase并持久化，不能继续硬写assistant。实际工具名是browser_workspace/browser_workspace_action/browser_workspace_download及既有Source工具；按已验证operation精确分类，不凭字符串含read放行。
+2. 自然End在精确epoch、human且输入停止已确认、无starting/RPC/导航待停时允许完整退休；仍由StopWorkspaceActor真实ACK控制ended回执。taking、过期epoch或停止未确认仍拒绝，不提前结束。完整退休清UI与控制owner，不Resume旧runner、不关闭用户标签。
+3. 新RID沿现独立Native租约及新观察，不复用旧RID权限/引用。若存在短期跨RID控制采样，首次取得owner换epoch、phase变化使旧准备失效，保留根代理已接受的修正。无需保留已结束请求等待Done；Aegis现End本就不关工作页，不需要照搬Muse的自动清标签逻辑。
+4. 所有输入等待继续使用官方preparationSignal；自然退出CAS冲突可取消并短采样重试，不能tight loop。若未新增能力协商，明确仅同版新Native+Host成套验证；旧Native仍拒human条件End，不宣称混用已修。正式ACK丢失按现有精确token/epoch重试或失败关闭，不能把停止未知包装成成功。
+
+最小资格应覆盖：真实Native human的输入停ACK→自然End→UI/owner消失→旧RID拒绝；taking/旧epoch/未ACK不能假结束；Host正式loop接管期间普通回答及下一自然问题可完成、输入等待不派发；Done只对仍活任务恢复且旧观察失效；新RID无法借旧引用输入。撤权/关闭/Reset及既有活任务接管Done沿原保护复测。只有真的实施保留hold才需要新增128回收/跨RID保活等额外资格，当前建议不选该分支。
+
+本记录是方案审查，不是已实现或产品验收；后续应先更新原计划，再取得准确红例及窄实现复审，不同时顺手处理overlay或其他前台问题。
+
+## 无ended-hold候选实现复审
+
+结论：当前候选主链可进入标准构建和窄资格验证，未发现必须退回的产品安全问题；还不能签实际修复完成。已亲读workspace-control.ts、browser-context.ts各调用点、Native HandleNavigation/Claim与原End/Stop/Flush链，以及新增Native和3个source测试；本审查未构建、修改dist、操作窗口或调用模型。
+
+Host改动符合职责：enter只短采样并持久真实phase；独立工具不再经过全局human等待；已分类网页工具仍用preparationSignal等待，等待后同时比较phase/epoch；retire短采样后做精确条件End，CAS false后150ms可取消等待，不tight-loop，未知ACK继续抛错，不改成无epoch兜底。原普通release中NativeLease.endIfControl的endConfirmed/ending幂等语义仍保留。
+
+Native条件End仅在human且inputStopped、无starting/RPC/导航待停/handle时新增准入，taking或旧epoch仍拒绝。准入后仍先seal ended，再走原EndNavigation→StopWorkspaceActor→FlushWorkspaceEnds，真实runner ACK之前不会返回ended；UI回调重入时旧RID已失权，迟Done不能Resume已结束任务。首次Claim从非自身owner切入时旋转epoch，同owner采样不转，结合Host phase比较避免旧准备跨交还派发。未引入marker、隐藏锁、延寿表或新授权。
+
+分类口径保留一项限定：helper当前枚举BROWSER_ACTION_TOOLS、browser_workspace_action及workspace/download的实际operation；browser_screenshot/browser_close_tabs/browser_download没有列入该Set。亲核它们现有NativeClient可用性均依sourceBinding，而workspaceControl依View，因此当前不是已证明的View接管绕过。不要报告该helper已覆盖所有工具/未来扩展；若要求这些名称也等待，可作纯分类补齐，但不必为此扩大权限或重构。
+
+新增Native用例覆盖无Actor与真实Actor、human旧epoch拒绝、结束清UI、原页保留、迟Done、旧RID拒绝及下一RID新观察。两处测试资格应增强：当前保存的old_ref已由首次click消费，建议click后再observe保存未消费ref再接管；关键ended与新control.epoch应先用ASSERT，防旧产品正确触发预期拒绝后，测试继续空解引用而把准确红变成CRASH。这是测试资格问题，不是已确认产品越权。
+
+3项source测试仅覆盖retire helper的人控直退、动作等待可取消、条件ACK丢失仍失败；尚无官方Host loop的生成/独立工具/Inbox/phase持久化组合资格，新增Native也未标准构建运行。后续最小正式证据应明确区分这两层与真实侧栏，不能拿灰字42项或3项受控provider测试替代。原ended-hold计划内容应标superseded，避免后续依旧执行其marker/Done延寿分支。
+
+本次读取时workspace-control源码SHA256 `976E89A013469D36632FE825FE81586170B1B6994D2A83E5058CC2EFCFC79455`，Host browser-context `6D5EBC994A20F49D1AAF9238C49E2F427D1A3119DA530DF06B675DC9339AF12F`，Native broker `6FAC475D6B0EE7E48A9DBF418A380553EFC1C9630300C2711653456666E91686`。后续若源码改变，以实际最终构建身份另核，不以这些候选SHA冒充已运行二进制。
+
+## 固定版本真实free59及普通问答负例free60终审
+
+结论：本次“接管不全局阻塞聊天、结束后清网页控制、普通问答不重新安装控制UI”限定通过。亲核固定receipt `assistant-dev-20261207T085237957Z`为built，EXE SHA256 `A80E4F29941505489C16D431CEE9248D49D21D870ECA6491402E0D3A77630BAC`与现场及两轮记录相符；Native r2原5项各一次SUCCESS。之前4CRASH+1FAIL原证据不删除；Clone/Move根修与读取schema修正的独审另见workspace-action-document-move-review。
+
+### free59：真实接管，不点Done仍可提问
+
+已亲读正式journal、takeover-2/controls与runner分支，并看40/42/47/49整窗。5次自然输入形成4个正式turn，第二个turn中插话实际另有RPC。真实Actor2在同一目标文档从assistant经左键接管变human，hover维持原epoch；真实滚轮rendererAck成功、scrollY0→14。输入116是新的RPC `eb4eb7aa…`，不同于正在改表单的`4114365c…`，属于官方turn2中的真实steer；回答118实际为56，end120为completed，未靠结束前已有正文误判新提问成功。
+
+runner的takeover-no-done分支在读取终态后直接return，未进入后面的Done分支；原report无cleanupCancellation。待执行observe在112被官方preparation取消、未派发，属于用户插话边界，不能报告零工具错误。control实测随后phase none、Actor/task不存在、runner不再Owns；图42/49网页无蓝框或全页mask。compositor不包含独立顶部Done widget，不能单凭截图宣称观察了该独立控件；Native phase/Actor事实用于补足任务已退场。
+
+后续turn3/4也completed。图47最终可见姓名小林、电话13900139000、邮箱lin@example.com、Large/Mushroom、备注不要辣，未提交；不要香菜尚未写入，用户已明确插话停止填写，不能把这轮报告成完整改备注业务通过。主模型23次LOW，另1次NONE为auxiliary，均同Flash。49张整窗本审实际看4张；17个runtime前后与当前磁盘同hash、Native0/gTest1PASS、cleanup空、scan空。
+
+### free60：原Wiki场景的普通问答负例
+
+已亲核5/7/8整窗和正式事件：先后台打开Coffee，seq15/16真实open，第一轮结束21；用户自行打开工作页后发普通算术，第二轮正式工具调用0，回答29为56、终态31 completed。首个provider响应前采用显式传输暂停采样，Native UI phase none、Actor/task不存在、runner无Owns，图片7确无蓝框/页面接管UI；完成后仍同状态，前台Coffee未被切走。空闲runner池对象仍可存在，不能误报没有runner对象。
+
+free60与59的17项runtime逐项相同并与现场一致，Native0/gTest1PASS、cleanup空、scan空，主对话LOW/auxiliary NONE分开记录。8张整窗本审实际看3张。56/57首次sidebar-ready超时保留FAIL；60顺序通过不能证明并发必为前两次根因，也不能归咎网站打不开。
+
+### free58安全失败单独保留
+
+GitHub网站变体技术/视觉也成立，但原status `FAILED_SECRET_SCAN`与businessAcceptance=false原样保留，不能称clean run。原报告唯一命中文件为新增Native netlog，根代理将该命中识别为测试loopback UI capability；原始文件已不保留，本审不从已脱敏文件倒推所有原始内容。独立校验当前netlog disk SHA16f782…6c34，全部37659个LF均为CRLF；精确替换CRLF→LF后SHA=e325d9…c8f18，与原脱敏元数据一致，新增final元数据解释完整，不是后续内容漂移。当前可用环境中2个私密Ollama值在该目录所有证据文件均未匹配，未脱敏loopback UI token URL模式亦未发现。脱敏补救不改变原扫描失败结果，也不是原始所有凭据均安全的认证。
+
+三份qualification-review.json均另存，原report SHA验证未改。58仅技术/视觉通过且securityPassed=false，60为干净主负例，59为人控无Done主正例；不合并统计为全系统验收或抹掉早前失败。

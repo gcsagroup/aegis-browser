@@ -6,6 +6,7 @@ struct BrowserAddressField: UIViewRepresentable {
     @Binding var address: String
     @Binding var focused: Bool
     let displayText: String
+    var displayAddress: String? = nil
     let selectionRequest: Int
     let submit: (String) -> Void
 
@@ -31,14 +32,14 @@ struct BrowserAddressField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextField, context: Context) {
         let _ = localizationLocale
-        field.placeholder = AegisLocalization.string("搜索或输入网址")
-        field.accessibilityLabel = field.placeholder
+        field.refreshPlaceholder(AegisLocalization.string("搜索或输入网址"))
         let coordinator = context.coordinator
         coordinator.parent = self
         let text = focused ? address : displayText
         if field.text != text, field.markedTextRange == nil { field.text = text }
-        field.textAlignment = focused ? .left : .center
-        field.accessibilityValue = address
+        let alignment: NSTextAlignment = focused ? .left : .center
+        if field.textAlignment != alignment { field.textAlignment = alignment }
+        field.accessibilityValue = focused ? address : (displayAddress ?? address)
         if focused {
             let needsSelection = coordinator.lastSelectionRequest != selectionRequest || !field.isFirstResponder
             coordinator.lastSelectionRequest = selectionRequest
@@ -46,7 +47,8 @@ struct BrowserAddressField: UIViewRepresentable {
                 // 等 SwiftUI 完成地址栏布局后再交接焦点，原生输入框保留至少 44 点点击区域。
                 Task { @MainActor [weak field, weak coordinator] in
                     guard let field, let coordinator, coordinator.parent.focused, field.window != nil else { return }
-                    field.becomeFirstResponder()
+                    if !field.isFirstResponder { field.becomeFirstResponder() }
+                    guard field.markedTextRange == nil else { return }
                     field.selectAll(nil)
                 }
             }
@@ -66,11 +68,14 @@ struct BrowserAddressField: UIViewRepresentable {
         init(_ parent: BrowserAddressField) { self.parent = parent }
 
         func textFieldDidBeginEditing(_ field: UITextField) {
-            field.text = parent.address
+            // 程序主动聚焦时由 updateUIView 负责选中，避免第二次异步全选清除输入法组合文字。
+            guard !parent.focused else { return }
+            parent.address = parent.displayAddress ?? parent.address
+            if field.markedTextRange == nil { field.text = parent.address }
             field.textAlignment = .left
-            if !parent.focused { parent.focused = true }
+            parent.focused = true
             Task { @MainActor [weak field] in
-                guard let field, field.isFirstResponder else { return }
+                guard let field, field.isFirstResponder, field.markedTextRange == nil else { return }
                 field.selectAll(nil)
             }
         }
@@ -79,13 +84,17 @@ struct BrowserAddressField: UIViewRepresentable {
             // updateUIView 主动结束编辑时状态已经是 false，避免在视图更新中重复写入。
             if parent.focused { parent.focused = false }
             field.text = parent.displayText
-            field.accessibilityValue = parent.address
+            field.accessibilityValue = parent.displayAddress ?? parent.address
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
             let destination = field.text ?? ""
             parent.address = destination
             parent.focused = false
+            // Finish editing synchronously before navigation can replace the
+            // WebView. A deferred SwiftUI update can otherwise leave the old
+            // input session's keyboard covering the newly loaded page.
+            field.resignFirstResponder()
             parent.submit(destination)
             return true
         }
@@ -94,5 +103,28 @@ struct BrowserAddressField: UIViewRepresentable {
             parent.address = field.text ?? ""
             field.accessibilityValue = parent.address
         }
+    }
+}
+
+extension UITextField {
+    /// 系统会在更新占位文字时重建输入状态。保留原有组合文字和选区，不提前提交用户正在选词的内容。
+    func refreshPlaceholder(_ label: String) {
+        guard placeholder != label || accessibilityLabel != label else { return }
+        let marked = markedTextRange
+        let composition = marked.flatMap { text(in: $0) }
+        let previous = text
+        let start = marked.map { offset(from: beginningOfDocument, to: $0.start) }
+        let selection = selectedTextRange
+        let cursor = selection.map { offset(from: beginningOfDocument, to: $0.start) }
+        let length = selection.map { offset(from: $0.start, to: $0.end) } ?? 0
+        placeholder = label
+        accessibilityLabel = label
+        guard isFirstResponder, markedTextRange == nil, let composition, !composition.isEmpty,
+              let previous, let start, start >= 0, start + composition.utf16.count <= previous.utf16.count else { return }
+        text = (previous as NSString).replacingCharacters(in: NSRange(location: start, length: composition.utf16.count), with: "")
+        guard let position = position(from: beginningOfDocument, offset: start) else { return }
+        selectedTextRange = textRange(from: position, to: position)
+        let relative = max(0, min((cursor ?? start) - start, composition.utf16.count))
+        setMarkedText(composition, selectedRange: NSRange(location: relative, length: min(length, composition.utf16.count - relative)))
     }
 }

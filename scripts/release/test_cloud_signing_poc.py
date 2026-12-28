@@ -3,10 +3,12 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def load(name, filename):
@@ -17,10 +19,142 @@ def load(name, filename):
 
 
 poc = load('cloud_poc', 'cloud-signing-poc.py')
+archive_transfer = load('cloud_archive_arguments', 'cloud-archive.py')
 verifier = load('cloud_verifier', 'verify-signed-ios.py')
+PORTAL_ENV = {'AEGIS_LINK_PRODUCTION_PORTAL': 'https://link.example.com'}
 
 
 class CloudSigningTests(unittest.TestCase):
+    def test_stage_copies_only_tracked_site_artwork_and_share_link_fixtures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            tracked = ('assets/site-panel/city.png', 'fixtures/access/share-links/test.json')
+            for name in (*tracked, 'assets/site-panel/local.png'):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b'fixture')
+            with patch.object(poc, 'ROOT', root), patch.object(poc, 'run') as run:
+                run.side_effect = [('\0'.join(tracked) + '\0').encode(), b'']
+                work = poc.stage(root / 'stage', {}, build_core=False)
+            for name in tracked:
+                self.assertIn(str(Path(name).parent), run.call_args_list[0].args)
+                self.assertEqual((work / name).read_bytes(), b'fixture')
+            self.assertFalse((work / 'assets/site-panel/local.png').exists())
+
+    def test_distribution_checks_include_expired_matching_identities(self):
+        def lookup(*args, **_options):
+            return (b'0 valid identities' if '-v' in args else
+                    b'1) ABC "Apple Distribution: expired fixture" (CSSMERR_TP_CERT_EXPIRED)\n0 valid identities')
+        with patch.object(poc, 'run', side_effect=lookup):
+            self.assertTrue(poc.keychain_has_distribution('/owned/development.keychain-db'))
+            with self.assertRaisesRegex(ValueError, 'Distribution private identity'):
+                poc.no_distribution_identity()
+
+    def test_key_access_adapter_scrubs_secrets_for_inventory_and_native_commands(self):
+        environment = {'PATH': '/usr/bin', 'HOME': '/owned', 'DEVELOPER_DIR': '/fixed/Xcode',
+                       'AEGIS_ASC_KEY_BASE64': 'asc-secret', 'GH_TOKEN': 'gh-secret',
+                       'GITHUB_TOKEN': 'gh-secret', 'SDKROOT': '/product/iphoneos'}
+        with patch.object(poc, 'run', return_value=b'') as run:
+            runtime = poc.key_access_runtime(environment)
+            runtime.keychains()
+            runtime.keychain_has_distribution('/owned/development.keychain-db')
+            runtime.run('/usr/bin/security', 'find-certificate', env={'GH_TOKEN': 'injected'})
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs['env'], {'PATH': '/usr/bin', 'HOME': '/owned', 'DEVELOPER_DIR': '/fixed/Xcode'})
+        self.assertNotIn('-v', run.call_args_list[1].args)
+
+    def test_protected_keychain_filter_rejects_case_variants_and_database_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            protected = root / 'Library/Keychains/login.keychain-db'
+            protected.parent.mkdir(parents=True)
+            protected.write_bytes(b'encrypted fixture')
+            alias = root / 'renamed.keychain-db'
+            os.link(protected, alias)
+            with patch.object(Path, 'home', return_value=root):
+                self.assertTrue(poc.unretainable_keychain(alias))
+                self.assertTrue(poc.unretainable_keychain(root / 'Login.keychain-db'))
+                alias.unlink()
+                alias.symlink_to(protected)
+                self.assertTrue(poc.unretainable_keychain(alias))
+
+    def test_prepared_inline_selection_is_reused_without_unlocking_or_resolving_twice(self):
+        options = SimpleNamespace(team='ABCDEFGHIJ', version='1.0.2', build='16', profile='beta')
+        signing = SimpleNamespace(resolve=Mock(), require_identity=Mock(), verify_archive=Mock())
+        access = SimpleNamespace(prepare=Mock(), verify=Mock())
+        proof = {'style': 'manual'}
+        prepared = (signing, ['CODE_SIGN_STYLE=Manual'], proof, access, Path('/owned/development.keychain-db'))
+        with patch.object(poc, 'module', side_effect=AssertionError('Prepared selection must not be resolved again')), \
+                patch.object(poc, 'run'):
+            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', PORTAL_ENV, {},
+                                     SimpleNamespace(verify_development=Mock()), prepared)
+        signing.resolve.assert_not_called()
+        access.prepare.assert_not_called()
+        access.verify.assert_called_once()
+
+    def test_inline_development_archive_uses_the_explicit_selection_without_overwriting_it(self):
+        options = SimpleNamespace(team='ABCDEFGHIJ', version='1.0.2', build='16', profile='beta')
+        proof = {'style': 'manual', 'certificateSha1': 'A' * 40}
+        arguments = ['CODE_SIGN_STYLE=Manual', 'CODE_SIGN_IDENTITY=' + 'A' * 40,
+                     'PROVISIONING_PROFILE_SPECIFIER=explicit-profile']
+        signing = SimpleNamespace(resolve=Mock(return_value=(arguments, proof)), require_identity=Mock(), verify_archive=Mock())
+        trust = SimpleNamespace(verified_profile=Mock())
+        transfer = SimpleNamespace(verify_development=Mock())
+        access = SimpleNamespace(prepare=Mock(return_value=None), verify=Mock())
+        evidence = {}
+        def modules(_name, filename):
+            if filename == 'development_key_access.py':
+                return access
+            return signing if filename == 'development_signing.py' else trust
+        with patch.object(poc, 'module', side_effect=modules), patch.object(poc, 'run') as run:
+            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', PORTAL_ENV, evidence, transfer)
+        command = run.call_args.args
+        self.assertIn('AEGIS_LINK_PRODUCTION_PORTAL=https://link.example.com', command)
+        self.assertTrue(all(value in command for value in arguments))
+        self.assertNotIn('CODE_SIGN_STYLE=Automatic', command)
+        self.assertNotIn('PROVISIONING_PROFILE_SPECIFIER=', command)
+        signing.require_identity.assert_called_once()
+        signing.verify_archive.assert_called_once()
+        access.prepare.assert_called_once()
+        access.verify.assert_called_once()
+        transfer.verify_development.assert_called_once()
+        self.assertEqual(evidence['developmentSigning'], proof)
+        self.assertIs(evidence['archiveCompleted'], True)
+
+    def test_invalid_explicit_selection_stops_inline_archive_before_native_work(self):
+        options = SimpleNamespace(team='ABCDEFGHIJ', version='1.0.2', build='16', profile='beta')
+        signing = SimpleNamespace(resolve=Mock(side_effect=ValueError('Invalid explicit selection')))
+        trust = SimpleNamespace(verified_profile=Mock())
+        with patch.object(poc, 'module', side_effect=lambda _n, f: signing if f == 'development_signing.py' else trust), \
+                patch.object(poc, 'run') as run, self.assertRaisesRegex(ValueError, 'Invalid explicit'):
+            poc.build_inline_archive(Path('/work'), Path('/output'), options, 'development', {}, {}, Mock())
+        run.assert_not_called()
+
+    def test_ad_hoc_and_unsigned_archives_skip_the_development_keychain(self):
+        options = SimpleNamespace(team='ABCDEFGHIJ', version='1.0.2', build='16', profile='beta')
+        for mode, marker in (('ad-hoc', 'CODE_SIGN_IDENTITY=-'), ('unsigned', 'CODE_SIGNING_ALLOWED=NO')):
+            with self.subTest(mode=mode):
+                evidence = {}
+                transfer = SimpleNamespace(signing_arguments=archive_transfer.signing_arguments,
+                                           verify_recorded_archive=Mock())
+                with patch.object(poc, 'module', side_effect=AssertionError('Development configuration is not used')), \
+                        patch.object(poc, 'run') as run:
+                    poc.build_inline_archive(Path('/work'), Path('/output'), options, mode, PORTAL_ENV, evidence, transfer)
+                self.assertIn(marker, run.call_args.args)
+                self.assertIn('AEGIS_LINK_PRODUCTION_PORTAL=https://link.example.com', run.call_args.args)
+                transfer.verify_recorded_archive.assert_called_once()
+                self.assertEqual(evidence['archiveSignaturesVerified'], mode)
+                self.assertNotIn('developmentSigning', evidence)
+
+    def test_transfer_requires_independent_digest_and_cannot_be_combined_with_reuse(self):
+        for values in [dict(archive_input=Path('/fixture'), archive_manifest_sha256=None),
+                       dict(archive_input=None, archive_manifest_sha256='a' * 64),
+                       dict(archive_input=Path('/fixture'), archive_manifest_sha256='bad'),
+                       dict(archive_input=Path('/fixture'), archive_manifest_sha256='a' * 64, archive_from='prior')]:
+            options = SimpleNamespace(**dict(dict(version='1.0.2', build='16', team='ABCDEFGHIJ', archive_from=None), **values))
+            with self.subTest(values=values), patch.object(poc, 'source', side_effect=AssertionError('Native work started')), \
+                    self.assertRaisesRegex(ValueError, 'producer manifest digest'):
+                poc.experiment(options, {})
+
     def test_hosted_proof_requires_a_fresh_github_runner_and_refuses_archive_reuse(self):
         good = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'macOS'}
         self_hosted = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'self-hosted', 'RUNNER_OS': 'macOS'}
@@ -53,8 +187,11 @@ class CloudSigningTests(unittest.TestCase):
                        'archiveCompleted': True, 'distributionP12Imported': False,
                        'distributionIdentityAbsentBeforeArchive': True}
             poc.write(previous / 'poc-receipt.json', receipt)
-            with patch.object(poc, 'run', return_value=b''):
+            with patch.object(poc, 'run', return_value=b'') as git:
                 self.assertEqual(poc.reusable_archive('first', '1.0.1', '16', 'ABCDEFGHIJ')[1], identity)
+            for scope in ('apps/browser/mobile-torrent', 'apps/browser/scripts/bootstrap-torrent-deps.py',
+                          'apps/browser/overlay/third_party/aegis_libtorrent', 'assets/site-panel', 'fixtures/access/share-links'):
+                self.assertIn(scope, git.call_args.args)
             with patch.object(poc, 'run', return_value=b'native source differs'), self.assertRaisesRegex(ValueError, 'Native inputs'):
                 poc.reusable_archive('first', '1.0.1', '16', 'ABCDEFGHIJ')
             app.write_bytes(b'tampered')

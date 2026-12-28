@@ -1,0 +1,40 @@
+From 999e2a0fb67312541b6fed6b3848d5079c04dad8 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 12:31:50 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E7=94=A8=20Chromium=20?=
+ =?UTF-8?q?=E5=8F=97=E6=A3=80=E6=8C=87=E9=92=88=E4=BF=9D=E5=AD=98=E5=BD=93?=
+ =?UTF-8?q?=E5=89=8D=E9=A1=B5=E9=9D=A2=E5=92=8C=E9=85=8D=E7=BD=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis_website_acceleration_page_info_android.cc          | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/page_info/aegis_website_acceleration_page_info_android.cc b/chrome/browser/page_info/aegis_website_acceleration_page_info_android.cc
+index 53e5a8c8112b4333a0bf70c68204242897df8902..732c117225a275371e7936e16a9df20f5b3905b6 100644
+--- a/chrome/browser/page_info/aegis_website_acceleration_page_info_android.cc
++++ b/chrome/browser/page_info/aegis_website_acceleration_page_info_android.cc
+@@ -15,6 +15,7 @@
+ #include "base/callback_list.h"
+ #include "base/functional/bind.h"
+ #include "base/json/json_writer.h"
++#include "base/memory/raw_ptr.h"
+ #include "base/values.h"
+ #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
+ #include "chrome/browser/aegis/access/access_site_intent.h"
+@@ -37,8 +38,8 @@ constexpr int32_t kSiteChoiceUseService = 1;
+ constexpr int32_t kSiteChoiceUseOriginal = 2;
+ 
+ struct EligiblePageInfoTarget {
+-  content::WebContents* web_contents = nullptr;
+-  Profile* profile = nullptr;
++  raw_ptr<content::WebContents> web_contents = nullptr;
++  raw_ptr<Profile> profile = nullptr;
+   GURL committed_url;
+   int navigation_entry_id = 0;
+ };
+-- 
+2.52.0
+

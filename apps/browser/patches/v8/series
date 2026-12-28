@@ -1,3 +1,5 @@
 0001-feat-aegis-add-bytecode-shadow-observation.patch
 0002-fix-aegis-use-bounded-trace-telemetry.patch
 0003-fix-shadow-disabled-tracing-build.patch
+0004-site-default-timezone-callback.patch
+0005-fix-site-timezone-icu-status-shadowing.patch

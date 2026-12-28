@@ -88,7 +88,8 @@ void BounceObserver::OnChainHandled(
     // Browser logs can outlive an Incognito session; keep site identity only
     // in the Profile-scoped in-memory event store.
     LOG(INFO) << "Aegis: clearing cookies for a bounce tracker";
-    service->RecordBounceClear(redirect->site);
+    service->RecordBounceClear(redirect->site, chain->initial_site,
+                               chain->final_site);
     DeleteSiteCookies(redirect->site);
   }
 }

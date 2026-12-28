@@ -1,0 +1,209 @@
+From 39836565e27081cfea02163dc057c2597ee6fd63 Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Thu, 10 Dec 2026 15:40:07 +0800
+Subject: [PATCH] Reveal shield scrollbars on scroll or hover
+
+---
+ .../ui/views/toolbar/aegis_proxy_menu.cc      |  3 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  6 ++-
+ .../controls/scrollbar/overlay_scroll_bar.cc  | 25 ++++++++++-
+ .../controls/scrollbar/overlay_scroll_bar.h   | 11 ++++-
+ .../controls/scrollbar/scrollbar_unittest.cc  | 41 +++++++++++++++++++
+ 5 files changed, 80 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index d4b350cb08b4fa9dbd34ba8378c4930bb0e4b0a8..44699268c7e4b69b534596bec3087c7ab7db2bb0 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -485,7 +485,8 @@ void AppendProxyMenu(
+       scroll->SetHorizontalScrollBarMode(
+           views::ScrollView::ScrollBarMode::kDisabled);
+       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
+-          views::ScrollBar::Orientation::kVertical));
++          views::ScrollBar::Orientation::kVertical,
++          views::OverlayScrollBar::RevealOn::kScroll));
+       scroll->ClipHeightTo(0, kVisibleNodes * kNodeHeight +
+                                   (kVisibleNodes - 1) * kNodeSpacing);
+       list = scroll->SetContents(std::make_unique<views::View>());
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index b6329516eaf8c50a31a9fc7d6e9f0a8d607d00f8..52e782e2465066832c1fb90a13cebfbc41de9352 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -734,9 +734,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         views::BoxLayout::Orientation::kVertical));
+     auto scroll = std::make_unique<views::ScrollView>();
+     scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
+-    if (kUnifiedShield)
++    if (kUnifiedShield) {
+       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
+-          views::ScrollBar::Orientation::kVertical));
++          views::ScrollBar::Orientation::kVertical,
++          views::OverlayScrollBar::RevealOn::kScroll));
++    }
+     scroll->ClipHeightTo(kUnifiedShield ? 36 : 80, kUnifiedShield ? 580 : 720);
+     body_ = scroll->SetContents(CreatePanel(kSectionSpacing));
+     AddChildView(std::move(scroll));
+diff --git a/ui/views/controls/scrollbar/overlay_scroll_bar.cc b/ui/views/controls/scrollbar/overlay_scroll_bar.cc
+index 15eb7a190680ed91b456155b9818191377eae01d..0c7a1b44f74045957039886bbd9efbf103f21a94 100644
+--- a/ui/views/controls/scrollbar/overlay_scroll_bar.cc
++++ b/ui/views/controls/scrollbar/overlay_scroll_bar.cc
+@@ -112,6 +112,12 @@ void OverlayScrollBar::Thumb::OnPaint(gfx::Canvas* canvas) {
+ 
+ void OverlayScrollBar::Thumb::OnBoundsChanged(
+     const gfx::Rect& previous_bounds) {
++  if (scroll_bar_->reveal_on_ == RevealOn::kThumbBoundsChange) {
++    RevealUntilIdle();
++  }
++}
++
++void OverlayScrollBar::Thumb::RevealUntilIdle() {
+   scroll_bar_->Show();
+   // Don't start the hide countdown if the thumb is still hovered or pressed.
+   if (GetState() == Button::STATE_NORMAL) {
+@@ -140,12 +146,15 @@ void OverlayScrollBar::Thumb::OnStateChanged() {
+ BEGIN_METADATA(OverlayScrollBar, Thumb)
+ END_METADATA
+ 
+-OverlayScrollBar::OverlayScrollBar(Orientation orientation)
+-    : ScrollBar(orientation) {
++OverlayScrollBar::OverlayScrollBar(Orientation orientation, RevealOn reveal_on)
++    : ScrollBar(orientation), reveal_on_(reveal_on) {
+   SetNotifyEnterExitOnChild(true);
+   SetPaintToLayer();
+   layer()->SetMasksToBounds(true);
+   layer()->SetFillsBoundsOpaquely(false);
++  if (reveal_on_ == RevealOn::kScroll) {
++    layer()->SetOpacity(0.0f);
++  }
+ 
+   // Allow the thumb to take up the whole size of the scrollbar.  Layout need
+   // only set the thumb cross-axis coordinate; ScrollBar::Update() will set the
+@@ -184,6 +193,18 @@ int OverlayScrollBar::GetThickness() const {
+   return kThumbThickness;
+ }
+ 
++void OverlayScrollBar::Update(int viewport_size,
++                              int content_size,
++                              int contents_scroll_offset) {
++  ScrollBar::Update(viewport_size, content_size, contents_scroll_offset);
++  // 首次布局和内容刷新都会改变滑块尺寸，只有内容偏移变化才需要提示滚动。
++  if (reveal_on_ == RevealOn::kScroll &&
++      contents_scroll_offset != last_scroll_offset_) {
++    last_scroll_offset_ = contents_scroll_offset;
++    static_cast<Thumb*>(GetThumb())->RevealUntilIdle();
++  }
++}
++
+ void OverlayScrollBar::Show() {
+   layer()->SetOpacity(1.0f);
+   hide_timer_.Stop();
+diff --git a/ui/views/controls/scrollbar/overlay_scroll_bar.h b/ui/views/controls/scrollbar/overlay_scroll_bar.h
+index 55e3473e16e145adba522bc431dad14ff19e1317..25202b9d76016e7de4cd83307490d4cbdf03e227 100644
+--- a/ui/views/controls/scrollbar/overlay_scroll_bar.h
++++ b/ui/views/controls/scrollbar/overlay_scroll_bar.h
+@@ -17,7 +17,10 @@ class VIEWS_EXPORT OverlayScrollBar : public ScrollBar {
+   METADATA_HEADER(OverlayScrollBar, ScrollBar)
+ 
+  public:
+-  explicit OverlayScrollBar(Orientation orientation);
++  // 两种模式都支持悬停和拖动；弹窗可选择只在内容滚动时自动显示滑块。
++  enum class RevealOn { kThumbBoundsChange, kScroll };
++  explicit OverlayScrollBar(Orientation orientation,
++                            RevealOn reveal_on = RevealOn::kThumbBoundsChange);
+ 
+   OverlayScrollBar(const OverlayScrollBar&) = delete;
+   OverlayScrollBar& operator=(const OverlayScrollBar&) = delete;
+@@ -31,6 +34,9 @@ class VIEWS_EXPORT OverlayScrollBar : public ScrollBar {
+   bool OverlapsContent() const override;
+   gfx::Rect GetTrackBounds() const override;
+   int GetThickness() const override;
++  void Update(int viewport_size,
++              int content_size,
++              int contents_scroll_offset) override;
+ 
+  private:
+   class Thumb : public BaseScrollBarThumb {
+@@ -45,6 +51,7 @@ class VIEWS_EXPORT OverlayScrollBar : public ScrollBar {
+     ~Thumb() override;
+ 
+     void Init();
++    void RevealUntilIdle();
+ 
+    protected:
+     // BaseScrollBarThumb:
+@@ -67,6 +74,8 @@ class VIEWS_EXPORT OverlayScrollBar : public ScrollBar {
+   void StartHideCountdown();
+ 
+   base::OneShotTimer hide_timer_;
++  const RevealOn reveal_on_;
++  int last_scroll_offset_ = 0;
+ };
+ 
+ }  // namespace views
+diff --git a/ui/views/controls/scrollbar/scrollbar_unittest.cc b/ui/views/controls/scrollbar/scrollbar_unittest.cc
+index 64275ef7614540dbb1a70a6bc9ebdc7c4eccaeff..900eb2cff3eed1cf5d1a0339a92445fd3f4ed543 100644
+--- a/ui/views/controls/scrollbar/scrollbar_unittest.cc
++++ b/ui/views/controls/scrollbar/scrollbar_unittest.cc
+@@ -8,11 +8,14 @@
+ #include "base/time/time.h"
+ #include "build/build_config.h"
+ #include "ui/base/mojom/menu_source_type.mojom.h"
++#include "ui/compositor/layer.h"
+ #include "ui/events/test/event_generator.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/vector2d.h"
++#include "ui/native_theme/overlay_scrollbar_constants.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/controls/scrollbar/base_scroll_bar_thumb.h"
++#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+ #include "ui/views/controls/scrollbar/scroll_bar.h"
+ #include "ui/views/controls/scrollbar/scroll_bar_views.h"
+ #include "ui/views/test/view_metadata_test_utils.h"
+@@ -73,6 +76,44 @@ class TestScrollbarContainer : public View {
+ 
+ }  // namespace
+ 
++class OverlayScrollBarTest : public ViewsTestBase {
++ public:
++  OverlayScrollBarTest()
++      : ViewsTestBase(base::test::TaskEnvironment::TimeSource::MOCK_TIME) {}
++};
++
++// 弹窗首次溢出和后台重排都应保持安静，实际滚动与悬停仍能唤出滑块。
++TEST_F(OverlayScrollBarTest, RevealOnScrollIgnoresLayout) {
++  OverlayScrollBar bar(ScrollBar::Orientation::kVertical,
++                       OverlayScrollBar::RevealOn::kScroll);
++  bar.SetBounds(0, 0, bar.GetThickness(), 100);
++  bar.Update(100, 250, 0);
++  EXPECT_EQ(0.0f, bar.layer()->opacity());
++  bar.Update(100, 400, 0);
++  EXPECT_EQ(0.0f, bar.layer()->opacity());
++
++  bar.Update(100, 400, 80);
++  EXPECT_GT(bar.GetPosition(), 0);
++  EXPECT_EQ(1.0f, bar.layer()->opacity());
++  task_environment()->FastForwardBy(ui::GetOverlayScrollbarFadeDelay());
++  EXPECT_EQ(0.0f, bar.layer()->GetTargetOpacity());
++  bar.Update(100, 600, 80);
++  EXPECT_EQ(0.0f, bar.layer()->GetTargetOpacity());
++
++  bar.OnMouseEntered(ui::MouseEvent(ui::EventType::kMouseEntered, gfx::PointF(),
++                                    gfx::PointF(), base::TimeTicks(), 0, 0));
++  EXPECT_EQ(1.0f, bar.layer()->GetTargetOpacity());
++}
++
++// 其他使用方沿用原有行为，仍可在首次布局时提示存在更多内容。
++TEST_F(OverlayScrollBarTest, DefaultRevealsOnLayout) {
++  OverlayScrollBar bar(ScrollBar::Orientation::kVertical);
++  bar.SetBounds(0, 0, bar.GetThickness(), 100);
++  bar.layer()->SetOpacity(0.0f);
++  bar.Update(100, 250, 0);
++  EXPECT_EQ(1.0f, bar.layer()->opacity());
++}
++
+ class ScrollBarViewsTest : public ViewsTestBase {
+  public:
+   static constexpr int kScrollBarID = 123;
+-- 
+2.56.0.windows.4
+

@@ -1,0 +1,53 @@
+From 9a3ffa5355e577195b09d06a473b626908c873e9 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sun, 29 Nov 2026 19:45:10 +0800
+Subject: [PATCH] =?UTF-8?q?fix(browser):=20=E4=BF=9D=E7=95=99=E8=B4=A6?=
+ =?UTF-8?q?=E6=88=B7=E5=8F=A3=E4=BB=A4=E4=B8=8E=E5=AF=86=E9=92=A5=E7=9A=84?=
+ =?UTF-8?q?=E5=BC=82=E6=AD=A5=E6=B8=85=E7=90=86?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/account.js        | 6 +++---
+ chrome/browser/resources/aegis/account_crypto.js | 7 ++-----
+ 2 files changed, 5 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index a53b7f606467913501ceff491937899217191bb4..b45ae04e531af5f76aaaa734527e4d5fb3f0ff36 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -192,12 +192,12 @@ async function choose(kind) {
+   return decision(el("decision"));
+ }
+ async function requestLegacy() {
+-  try {
++  return (async () => {
+     await decision(el("legacy"));
+     return el("oldPass").value;
+-  } finally {
++  })().finally(() => {
+     el("oldPass").value = "";
+-  }
++  });
+ }
+ el("sync").onchange = (event) => {
+   if (!user || !kinds.includes(event.target.id)) return;
+diff --git a/chrome/browser/resources/aegis/account_crypto.js b/chrome/browser/resources/aegis/account_crypto.js
+index cc26f9e0f4f9f56a4b605de796b71203a874b4fa..5600b62ad43ceca633b915a5242d2903df38e716 100644
+--- a/chrome/browser/resources/aegis/account_crypto.js
++++ b/chrome/browser/resources/aegis/account_crypto.js
+@@ -32,11 +32,8 @@ async function legacyKey(password, salt) {
+ export async function importAccountKey(encoded) {
+   const raw = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+   if (raw.length !== 32) throw new Error("invalid");
+-  try {
+-    return await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+-  } finally {
+-    raw.fill(0);
+-  }
++  const importKey = async () => crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
++  return importKey().finally(() => { raw.fill(0); });
+ }
+ 
+ function collectionKey(master, salt, binding) {

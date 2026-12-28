@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "status": "verified_build",
+  "note": "Reproducible thin bridge runtime, validation and logging ABI. Slice hashes were measured from two independently built source-pinned frameworks; strict mode verifies the pinned toolchain and slices. CI rebuilds record their actual source-pinned provenance.",
+  "xrayCore": {
+    "repository": "https://github.com/XTLS/Xray-core",
+    "tag": "v26.11.9",
+    "commit": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",
+    "tree": "717e944e218f098a8448f1f2f925bb7a8fa02559",
+    "license": "MPL-2.0",
+    "module": "github.com/xtls/xray-core",
+    "go": "1.27",
+    "stableAPI": [
+      "StartInstance",
+      "Dial"
+    ],
+    "functionsGo": "https://github.com/XTLS/Xray-core/blob/v26.11.9/core/functions.go"
+  },
+  "libXray": {
+    "repository": "https://github.com/XTLS/libXray",
+    "tag": "v26.11.9",
+    "commit": "5a0f7d8d1c28b34afb5727b04b26a10f6dbac7e3",
+    "tree": "1698bc59f045fbceaedc9dafa297802b393dd3ba",
+    "license": "MIT",
+    "module": "github.com/xtls/libxray",
+    "appleBuild": "python3 build/main.py apple gomobile",
+    "pinsXrayCore": "v26.11.9",
+    "role": "license/source reference only; product ABI is the thin bridge"
+  },
+  "bridge": {
+    "module": "aegis.browser/ios/embeddedcore",
+    "path": "apps/ios/EmbeddedCore/bridge",
+    "build": "gomobile bind -target ios,iossimulator -iosversion 15.0 -o Products/AegisEmbeddedCore.xcframework ."
+  },
+  "toolchain": {
+    "go": "1.27.3",
+    "gomobile": "golang.org/x/mobile@v0.0.0-20261011034528-197770444867",
+    "xcode": "27B52",
+    "iosVersion": "15.0",
+    "sdkVersions": {
+      "iphoneos": "27.2",
+      "iphonesimulator": "27.2"
+    },
+    "sdkBuildVersions": {
+      "iphoneos": "24B8118",
+      "iphonesimulator": "24B8118"
+    }
+  },
+  "rejected": {
+    "previousSourceCommit": "db72a9c96f3c3ea1b6f592d66b7bb396d1cb1ed4",
+    "reason": "XTLS/Xray-core Contents/Commits API returns no such ref (2026-11-10). Do not invent a digest."
+  },
+  "artifacts": {
+    "iosArm64Sha256": "e6b3f401438c259f456e84de08af6c2806a5aa1caa88c1ac647e65af4a01ea18",
+    "iosArm64SimulatorSha256": "abd79b15e0aa292af76032c01f83d4a7b64a78e8d3277256bfbf241ebded4f4b",
+    "xcframework": "AegisEmbeddedCore.xcframework"
+  }
+}

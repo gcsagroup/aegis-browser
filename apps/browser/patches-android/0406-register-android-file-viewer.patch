@@ -1,0 +1,539 @@
+From b80553b97c1586e20dfab8786bdf6e157a9b8e7a Mon Sep 17 00:00:00 2001
+From: Aegis <build@localhost>
+Date: Sat, 12 Dec 2026 13:41:42 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=B3=A8=E5=86=8C=E9=9A=94=E7=A6=BB?=
+ =?UTF-8?q?=E6=96=87=E4=BB=B6=E6=9F=A5=E7=9C=8B=E5=99=A8=E5=8F=8A=E5=8E=9F?=
+ =?UTF-8?q?=E7=94=9F=E9=80=89=E5=8F=96=E5=92=8C=E5=A4=96=E9=83=A8=E6=89=93?=
+ =?UTF-8?q?=E5=BC=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  12 ++
+ chrome/browser/aegis/file_preview.cc          |  90 ++++++++++
+ chrome/browser/aegis/file_preview.h           |  38 ++++
+ chrome/browser/resources/aegis/BUILD.gn       |  17 ++
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   2 +
+ .../ui/webui/aegis/aegis_file_handler.cc      | 167 ++++++++++++++++++
+ .../ui/webui/aegis/aegis_file_handler.h       |  31 ++++
+ chrome/browser/ui/webui/aegis/aegis_ui.cc     |  37 +++-
+ chrome/browser/ui/webui/aegis/aegis_ui.h      |  11 ++
+ .../webui/chrome_untrusted_web_ui_configs.cc  |   1 +
+ 10 files changed, 405 insertions(+), 1 deletion(-)
+ create mode 100644 chrome/browser/aegis/file_preview.cc
+ create mode 100644 chrome/browser/aegis/file_preview.h
+ create mode 100644 chrome/browser/ui/webui/aegis/aegis_file_handler.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/aegis_file_handler.h
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index 090bfd3bafe995445587382fd8d3f7a14383bf9c..93826ef716701d44143360aae100d8642bf3ad95 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -95,6 +95,18 @@ source_set("agent_model_transport") {
+   ]
+ }
+ 
++source_set("file_preview") {
++  sources = [
++    "file_preview.cc",
++    "file_preview.h",
++  ]
++  public_deps = [
++    "//base",
++    "//content/public/browser",
++    "//url",
++  ]
++}
++
+ source_set("profile_support") {
+   public = [ "aegis_profile_support.h" ]
+   sources = [ "aegis_profile_support.cc" ]
+diff --git a/chrome/browser/aegis/file_preview.cc b/chrome/browser/aegis/file_preview.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..aeae4deafac36f6f65157fc0ce82e5a542ffbd66
+--- /dev/null
++++ b/chrome/browser/aegis/file_preview.cc
+@@ -0,0 +1,90 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/aegis/file_preview.h"
++
++#include <memory>
++#include <utility>
++
++#include "base/strings/string_util.h"
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "base/unguessable_token.h"
++#include "build/build_config.h"
++#include "content/public/browser/web_contents.h"
++
++namespace aegis {
++namespace {
++
++const char kPendingFileKey = 0;
++
++struct PendingFile final : base::SupportsUserData::Data {
++  FilePreviewSource source;
++  GURL viewer;
++  base::TimeTicks expires;
++};
++
++}  // namespace
++
++bool IsPreviewFileName(const base::FilePath& name) {
++  const auto extension = base::ToLowerASCII(name.FinalExtension());
++#if BUILDFLAG(IS_ANDROID)
++  // 桌面仍使用原有 Markdown 阅读器。Android 系统授权由共享查看页接收。
++  if (extension == FILE_PATH_LITERAL(".md") ||
++      extension == FILE_PATH_LITERAL(".markdown")) {
++    return true;
++  }
++#endif
++  // 旧版 Word 也到达查看页，由页面说明兼容范围并提供系统打开。
++  return extension == FILE_PATH_LITERAL(".doc") ||
++         extension == FILE_PATH_LITERAL(".txt") ||
++         extension == FILE_PATH_LITERAL(".log") ||
++         extension == FILE_PATH_LITERAL(".json") ||
++         extension == FILE_PATH_LITERAL(".csv") ||
++         extension == FILE_PATH_LITERAL(".docx") ||
++         extension == FILE_PATH_LITERAL(".xlsx") ||
++         extension == FILE_PATH_LITERAL(".xls");
++}
++
++GURL PrepareFilePreview(content::WebContents& contents,
++                        const base::FilePath& path,
++                        const std::string& display_name) {
++  bool local =
++      path.IsAbsolute() && !path.IsNetwork() && !path.ReferencesParent();
++#if BUILDFLAG(IS_ANDROID)
++  local = local || path.IsContentUri();
++#endif
++  if (!local) {
++    return GURL();
++  }
++  const auto name = base::FilePath::FromUTF8Unsafe(display_name);
++  if (path.empty() || display_name.empty() ||
++      !base::IsStringUTF8(display_name) || name != name.BaseName() ||
++      display_name.find_first_of("/\\") != std::string::npos ||
++      !IsPreviewFileName(name)) {
++    return GURL();
++  }
++  auto pending = std::make_unique<PendingFile>();
++  pending->source = {path, display_name};
++  const GURL viewer(std::string(kFilePreviewPage) + "#" +
++                    base::UnguessableToken::Create().ToString());
++  pending->viewer = viewer;
++  pending->expires = base::TimeTicks::Now() + base::Minutes(1);
++  contents.SetUserData(&kPendingFileKey, std::move(pending));
++  return viewer;
++}
++
++std::optional<FilePreviewSource> TakeFilePreview(
++    content::WebContents& contents) {
++  auto* pending =
++      static_cast<PendingFile*>(contents.GetUserData(&kPendingFileKey));
++  if (!pending || contents.GetLastCommittedURL() != pending->viewer) {
++    return std::nullopt;
++  }
++  std::optional<FilePreviewSource> result;
++  if (base::TimeTicks::Now() < pending->expires) {
++    result = std::move(pending->source);
++  }
++  contents.RemoveUserData(&kPendingFileKey);
++  return result;
++}
++
++}  // namespace aegis
+diff --git a/chrome/browser/aegis/file_preview.h b/chrome/browser/aegis/file_preview.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d2d0706b70de462f72342150bc643137baf3549
+--- /dev/null
++++ b/chrome/browser/aegis/file_preview.h
+@@ -0,0 +1,38 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_AEGIS_FILE_PREVIEW_H_
++#define CHROME_BROWSER_AEGIS_FILE_PREVIEW_H_
++
++#include <cstddef>
++#include <optional>
++#include <string>
++
++#include "base/files/file_path.h"
++#include "url/gurl.h"
++
++namespace content {
++class WebContents;
++}
++
++namespace aegis {
++
++inline constexpr char kFilePreviewPage[] = "chrome://aegis/files.html";
++inline constexpr size_t kFilePreviewMaxBytes = 20 * 1024 * 1024;
++
++struct FilePreviewSource {
++  base::FilePath path;
++  std::string name;
++};
++
++bool IsPreviewFileName(const base::FilePath& name);
++
++// 仅由浏览器在取得本地选择、拖放或系统读取授权后调用。地址不含文件路径。
++GURL PrepareFilePreview(content::WebContents& contents,
++                        const base::FilePath& path,
++                        const std::string& display_name);
++
++// 仅向同一标签中已提交的准确查看页交付一次。调用方负责核对调用框架。
++std::optional<FilePreviewSource> TakeFilePreview(
++    content::WebContents& contents);
++
++}  // namespace aegis
++#endif  // CHROME_BROWSER_AEGIS_FILE_PREVIEW_H_
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index f44582824d83c6c7a796a7b5b9f82317403e186a..f5e9f6652d6d6d0d9677f1f64530cba7d9be1fe8 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -8,6 +8,23 @@ generate_grd("capture_resources") {
+   out_grd = "$target_gen_dir/capture_resources.grdp"
+   input_files_base_dir = rebase_path(".", "//")
+   input_files = [
++    "files.html",
++    "files.js",
++    "files.css",
++    "file_viewer/viewer.html",
++    "file_viewer/viewer.css",
++    "file_viewer/viewer.js",
++    "file_viewer/parser.js",
++    "file_viewer/worker.js",
++    "file_viewer/vendor/mammoth.min.js",
++    "file_viewer/vendor/xlsx.full.min.js",
++    "file_viewer/vendor/markdown-it.min.js",
++    "file_viewer/vendor/purify.min.js",
++    "file_viewer/vendor/DOMPurify-LICENSE",
++    "file_viewer/vendor/markdown-it-LICENSE",
++    "file_viewer/vendor/Mammoth-LICENSE.txt",
++    "file_viewer/vendor/SheetJS-LICENSE.txt",
++    "file_viewer/vendor/NOTICE.txt",
+     "capture.html",
+     "capture.css",
+     "capture.js",
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 4eebb83c0a7dd1cef08abe19a68fbcdffd9fb1b7..bcdae2770a073acfbbc31057e47a4137b3d1165d 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -74,6 +74,8 @@ source_set("aegis") {
+   sources = [
+     "aegis_capture_handler.cc",
+     "aegis_capture_handler.h",
++    "aegis_file_handler.cc",
++    "aegis_file_handler.h",
+     "aegis_ui.cc",
+     "aegis_ui.h",
+     "aegis_ui_handler.cc",
+diff --git a/chrome/browser/ui/webui/aegis/aegis_file_handler.cc b/chrome/browser/ui/webui/aegis/aegis_file_handler.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..0dc703eb8ad343085394f4c74a83dd998681820c
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/aegis_file_handler.cc
+@@ -0,0 +1,167 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/aegis/aegis_file_handler.h"
++
++#include <utility>
++
++#include "base/base64.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/task/thread_pool.h"
++#include "build/build_config.h"
++#include "chrome/browser/aegis/file_preview.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_ui.h"
++
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
++#endif
++
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/platform_util.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "components/tabs/public/tab_interface.h"
++#endif
++
++namespace {
++
++base::DictValue ReadSource(aegis::FilePreviewSource source) {
++  base::DictValue result;
++  result.Set("name", std::move(source.name));
++  std::string bytes;
++  if (!base::ReadFileToStringWithMaxSize(source.path, &bytes,
++                                         aegis::kFilePreviewMaxBytes)) {
++    result.Set("error", bytes.size() >= aegis::kFilePreviewMaxBytes
++                            ? "too-large"
++                            : "unreadable");
++    return result;
++  }
++  result.Set("base64", base::Base64Encode(bytes));
++  return result;
++}
++
++}  // namespace
++
++AegisFileHandler::AegisFileHandler() = default;
++AegisFileHandler::~AegisFileHandler() = default;
++
++void AegisFileHandler::RegisterMessages() {
++  web_ui()->RegisterMessageCallback(
++      "aegisPickPreviewFile",
++      base::BindRepeating(&AegisFileHandler::Pick, base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "aegisTakePreviewFile",
++      base::BindRepeating(&AegisFileHandler::Take, base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "aegisOpenPreviewExternally",
++      base::BindRepeating(&AegisFileHandler::OpenExternally,
++                          base::Unretained(this)));
++}
++
++bool AegisFileHandler::IsViewer() const {
++  auto* contents = web_ui()->GetWebContents();
++  return web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
++         contents->GetLastCommittedURL().GetWithoutRef() ==
++             GURL(aegis::kFilePreviewPage);
++}
++
++void AegisFileHandler::OnJavascriptDisallowed() {
++  weak_.InvalidateWeakPtrs();
++  document_ = GURL();
++  original_.clear();
++}
++
++void AegisFileHandler::Pick(const base::ListValue& args) {
++  if (!IsViewer() || args.size() != 1 || !args[0].is_string()) {
++    return;
++  }
++  AllowJavascript();
++  bool opened = false;
++#if BUILDFLAG(IS_ANDROID)
++  auto* contents = web_ui()->GetWebContents();
++  if (contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++    opened = aegis::PickAndroidFile(contents);
++  }
++#elif BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  auto* contents = web_ui()->GetWebContents();
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(contents);
++  auto* browser =
++      tab && tab->IsActivated() ? tab->GetBrowserWindowInterface() : nullptr;
++  if (browser && chrome::IsCommandEnabled(browser, IDC_OPEN_FILE) &&
++      contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++    opened = chrome::ExecuteCommand(browser, IDC_OPEN_FILE);
++  }
++#endif
++  ResolveJavascriptCallback(args[0], base::Value(opened));
++}
++
++void AegisFileHandler::Take(const base::ListValue& args) {
++  if (!IsViewer() || args.size() != 1 || !args[0].is_string()) {
++    return;
++  }
++  AllowJavascript();
++  weak_.InvalidateWeakPtrs();
++  auto* contents = web_ui()->GetWebContents();
++  auto source = aegis::TakeFilePreview(*contents);
++  document_ = contents->GetLastCommittedURL();
++  original_.clear();
++  if (!source) {
++    base::DictValue error;
++    error.Set("error", "expired");
++    ResolveJavascriptCallback(args[0], error);
++    return;
++  }
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  original_ = source->path;
++#endif
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(&ReadSource, std::move(*source)),
++      base::BindOnce(&AegisFileHandler::FinishRead, weak_.GetWeakPtr(),
++                     args[0].Clone()));
++}
++
++void AegisFileHandler::FinishRead(base::Value callback,
++                                  base::DictValue result) {
++  if (IsJavascriptAllowed() && IsViewer() &&
++      web_ui()->GetWebContents()->GetLastCommittedURL() == document_) {
++    result.Set("canOpenExternally", !original_.empty());
++    ResolveJavascriptCallback(callback, result);
++  }
++}
++
++void AegisFileHandler::OpenExternally(const base::ListValue& args) {
++  if (!IsViewer() || args.size() != 1 || !args[0].is_string()) {
++    return;
++  }
++  AllowJavascript();
++#if BUILDFLAG(IS_ANDROID)
++  auto* contents = web_ui()->GetWebContents();
++  if (contents->GetLastCommittedURL() == document_ && !original_.empty() &&
++      contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++    ResolveJavascriptCallback(args[0], base::Value(aegis::OpenAndroidFileExternally(contents, original_)));
++    return;
++  }
++#elif BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  auto* contents = web_ui()->GetWebContents();
++  if (contents->GetLastCommittedURL() == document_ && !original_.empty() &&
++      contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++    platform_util::OpenItem(
++        Profile::FromWebUI(web_ui()), original_, platform_util::OPEN_FILE,
++        base::BindOnce(
++            [](base::WeakPtr<AegisFileHandler> self, base::Value callback,
++               platform_util::OpenOperationResult result) {
++              if (self && self->IsJavascriptAllowed() && self->IsViewer()) {
++                self->ResolveJavascriptCallback(
++                    callback,
++                    base::Value(result == platform_util::OPEN_SUCCEEDED));
++              }
++            },
++            weak_.GetWeakPtr(), args[0].Clone()));
++    return;
++  }
++#endif
++  ResolveJavascriptCallback(args[0], base::Value(false));
++}
+diff --git a/chrome/browser/ui/webui/aegis/aegis_file_handler.h b/chrome/browser/ui/webui/aegis/aegis_file_handler.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a94d3b829e46bf435b3479d7461df4b9c3cd0da5
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/aegis_file_handler.h
+@@ -0,0 +1,31 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_FILE_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_FILE_HANDLER_H_
++
++#include "base/files/file_path.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/web_ui_message_handler.h"
++#include "url/gurl.h"
++
++class AegisFileHandler final : public content::WebUIMessageHandler {
++ public:
++  AegisFileHandler();
++  ~AegisFileHandler() override;
++  void RegisterMessages() override;
++  void OnJavascriptDisallowed() override;
++
++ private:
++  bool IsViewer() const;
++  void Pick(const base::ListValue& args);
++  void Take(const base::ListValue& args);
++  void OpenExternally(const base::ListValue& args);
++  void FinishRead(base::Value callback, base::DictValue result);
++
++  // 由当前文档持有。页面不能指定打开位置，也不能跨导航复用。
++  GURL document_;
++  base::FilePath original_;
++  base::WeakPtrFactory<AegisFileHandler> weak_{this};
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_FILE_HANDLER_H_
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui.cc b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+index b324ace001b160c85881b4fffbe713c3b9fb9b7f..506a90ab741455b235ea66365f52d79fbb111fdd 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+@@ -3,6 +3,8 @@
+ 
+ #include "chrome/browser/ui/webui/aegis/aegis_ui.h"
+ 
++#include "chrome/browser/ui/webui/aegis/aegis_file_handler.h"
++
+ #include <string>
+ #include <utility>
+ 
+@@ -756,12 +758,45 @@ AegisUI::AegisUI(content::WebUI* web_ui) : content::WebUIController(web_ui) {
+   source->AddString("aiControlLimit", strings.ai_control_limit);
+   source->AddString("note", strings.note);
+ 
+-  webui::SetupWebUIDataSource(source, kAegisResources, IDR_AEGIS_AEGIS_HTML);
++  // 文档解析器只在无特权来源可用，不在 chrome://aegis 下提供同一份脚本。
++  webui::SetupWebUIDataSource(source, {}, IDR_AEGIS_AEGIS_HTML);
++  for (const auto& resource : kAegisResources) {
++    if (!std::string_view(resource.path).starts_with("file_viewer/")) {
++      source->AddResourcePath(resource.path, resource.id);
++    }
++  }
++  web_ui->AddMessageHandler(std::make_unique<AegisFileHandler>());
+   web_ui->AddMessageHandler(std::make_unique<AegisUIHandler>());
+   web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
+ #if !BUILDFLAG(IS_ANDROID)
+   web_ui->AddMessageHandler(std::make_unique<AegisGestureHandler>());
+ #endif
++  web_ui->AddRequestableScheme(content::kChromeUIUntrustedScheme);
++  source->OverrideContentSecurityPolicy(network::mojom::CSPDirectiveName::FrameSrc,
++      "frame-src chrome-untrusted://aegis-files;");
++}
++
++AegisFilesUI::AegisFilesUI(content::WebUI* web_ui)
++    : ui::UntrustedWebUIController(web_ui) {
++  auto* source = content::WebUIDataSource::CreateAndAdd(
++      Profile::FromWebUI(web_ui), "chrome-untrusted://aegis-files/");
++  constexpr std::string_view prefix = "file_viewer/";
++  for (const auto& resource : kAegisResources) {
++    const std::string_view path(resource.path);
++    if (path.starts_with(prefix)) {
++      source->AddResourcePath(path.substr(prefix.size()), resource.id);
++    }
++  }
++  source->AddFrameAncestor(GURL("chrome://aegis"));
++  using network::mojom::CSPDirectiveName;
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ScriptSrc, "script-src 'self';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::WorkerSrc, "worker-src 'self' blob:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::StyleSrc, "style-src 'self' 'unsafe-inline';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ImgSrc, "img-src data:;");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ConnectSrc, "connect-src 'none';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::FrameSrc, "frame-src 'none';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::ObjectSrc, "object-src 'none';");
++  source->OverrideContentSecurityPolicy(CSPDirectiveName::TrustedTypes, "trusted-types dompurify aegis-file-scripts;");
+ }
+ 
+ AegisUI::~AegisUI() = default;
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui.h b/chrome/browser/ui/webui/aegis/aegis_ui.h
+index 6fcfe02adaab4afb3c46aedc578fcdd88b681e49..4ce0c5a2823dd4b807dbac3f2dc31696376eb02d 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui.h
++++ b/chrome/browser/ui/webui/aegis/aegis_ui.h
+@@ -34,6 +34,17 @@ class AegisCaptureUI : public content::WebUIController {
+   WEB_UI_CONTROLLER_TYPE_DECL();
+ };
+ 
++class AegisFilesUI : public ui::UntrustedWebUIController {
++ public:
++  explicit AegisFilesUI(content::WebUI* web_ui);
++};
++
++class AegisFilesUIConfig : public content::DefaultWebUIConfig<AegisFilesUI> {
++ public:
++  AegisFilesUIConfig()
++      : DefaultWebUIConfig(content::kChromeUIUntrustedScheme, "aegis-files") {}
++};
++
+ class AegisOfflineOCRUI : public ui::UntrustedWebUIController {
+  public:
+   explicit AegisOfflineOCRUI(content::WebUI* web_ui);
+diff --git a/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc
+index ea8280af9666154b6fe4d54826c3c76df6814373..6829f4a657b69f371719d6fe9f72bcc43057d644 100644
+--- a/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc
+@@ -75,6 +75,7 @@ void RegisterChromeUntrustedWebUIConfigs() {
+ #if defined(TOOLKIT_VIEWS) || BUILDFLAG(IS_ANDROID)
+   map.AddUntrustedWebUIConfig(std::make_unique<AegisAgentUIConfig>());
+   map.AddUntrustedWebUIConfig(std::make_unique<AegisOfflineOCRUIConfig>());
++  map.AddUntrustedWebUIConfig(std::make_unique<AegisFilesUIConfig>());
+ #endif
+ 
+ #if defined(TOOLKIT_VIEWS)
+-- 
+2.52.0
+

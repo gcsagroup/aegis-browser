@@ -1,0 +1,29 @@
+From 8a44e3c37d5d32ee15950dbec2e34865399315a0 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 04:13:26 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Chromium=20159=20=E4=BB=A3?=
+ =?UTF-8?q?=E7=90=86=E8=8F=9C=E5=8D=95=E6=B5=8B=E8=AF=95=E7=9A=84=E6=8C=89?=
+ =?UTF-8?q?=E9=92=AE=E9=85=8D=E8=89=B2=E6=96=AD=E8=A8=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index 74049ba2d31043197b32b4df82b38abbb0818429..8af5282f814e7287fd5dbc68d2ef8f978d18a2d5 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -143,8 +143,8 @@ TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
+     EXPECT_TRUE(other->HasFocus());
+     other->SetState(views::Button::STATE_HOVERED);
+     EXPECT_EQ(other->GetStyle(), selected->GetStyle());
+-    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorSysSurface2);
+-    EXPECT_FALSE(other->GetStrokeColorIdOverride().has_value());
++    EXPECT_EQ(other->GetBgColorOverride(), ui::kColorSysSurface2);
++    EXPECT_FALSE(other->GetStrokeColorOverride().has_value());
+     EXPECT_FALSE(other->GetImageModel(views::Button::STATE_NORMAL).has_value());
+     EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
+               ax::mojom::CheckedState::kFalse);

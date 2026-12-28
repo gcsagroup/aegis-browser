@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 管理当前标签的增强会话与文档读取；跨导航的异步操作须核对来源。
 #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
 #include <memory>
 #include "base/containers/span.h"
@@ -9,6 +10,7 @@
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
@@ -18,16 +20,30 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/grit/aegis_resources_map.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/common/referrer.h"
 #include "net/base/filename_util.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/resource/resource_bundle.h"
 #include "url/origin.h"
 namespace aegis {
 namespace {
+constexpr int kMarkdownMaximumBytes = 16 * 1024 * 1024;
+constexpr char kMarkdownPreviewURL[] = "chrome://aegis/markdown.html";
+
+// 在线原文需同时满足来源与响应类型约束，避免把以 .md 结尾的 HTML 当作文档。
+bool IsOnlineMarkdown(const GURL& url, std::string_view mime) {
+  if (!url.SchemeIsHTTPOrHTTPS())
+    return false;
+  if (mime == "text/markdown" || mime == "text/x-markdown")
+    return true;
+  return mime == "text/plain" &&
+         (base::EndsWith(url.path(), ".md", base::CompareCase::INSENSITIVE_ASCII) ||
+          base::EndsWith(url.path(), ".markdown", base::CompareCase::INSENSITIVE_ASCII));
+}
+
 std::map<std::string, EnhancementTabHelper*>& Helpers() {
   static base::NoDestructor<std::map<std::string, EnhancementTabHelper*>> h;
   return *h;
@@ -615,8 +631,15 @@ void EnhancementTabHelper::ReadPage(bool markdown, Reply reply) {
   }
   const std::string expression =
       markdown
-          ? R"JS((()=>{if(!/^(text\/(plain|markdown|x-markdown))($|;)/i.test(document.contentType))throw Error('当前响应不是 Markdown 或纯文本');const text=document.body?.innerText||'';if(new TextEncoder().encode(text).length>2097152)throw Error('文档超过 2 MiB');return {text,title:document.title||location.pathname,baseURL:location.href};})())JS"
-          : R"JS((()=>({url:location.href,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
+          ? base::StringPrintf(R"JS(((maximumBytes) => {
+              if (!/^(text\/(plain|markdown|x-markdown))($|;)/i.test(document.contentType))
+                throw Error('当前响应不是 Markdown 或纯文本');
+              const text = (document.querySelector('body > pre') || document.body)?.textContent || '';
+              if (text.length > maximumBytes || new TextEncoder().encode(text).length > maximumBytes)
+                return {tooLarge: true};
+              return {text, title: document.title || location.pathname, baseURL: location.href};
+            })(%d))JS", kMarkdownMaximumBytes)
+          : R"JS((()=>({url:location.origin,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
   Send("Runtime.evaluate",
        base::DictValue()
            .Set("expression", expression)
@@ -651,14 +674,48 @@ void EnhancementTabHelper::DidFinishNavigation(
   if (!handle->IsInPrimaryMainFrame() || !handle->HasCommitted() ||
       handle->IsSameDocument())
     return;
+  markdown_delivered_ = false;
   menus_.clear();
   statuses_.clear();
   std::erase_if(bindings_, [](const auto& i) { return i.second.trial; });
   if (!host_)
     Rebuild();
 }
+GURL EnhancementTabHelper::MarkdownReaderURL() const {
+  auto* contents = web_contents();
+  if (!MainContext() || contents->GetPrimaryMainFrame()->IsErrorDocument() ||
+      contents->GetController().GetPendingEntry() ||
+      !IsOnlineMarkdown(contents->GetLastCommittedURL(), contents->GetContentsMimeType())) {
+    return GURL();
+  }
+  return GURL("chrome://aegis/markdown.html#tab=" + id_ + "&document=" +
+              base::NumberToString(navigation_id_));
+}
+void EnhancementTabHelper::OpenMarkdownPreview(base::DictValue document) {
+  auto& controller = web_contents()->GetController();
+  if (controller.GetPendingEntry())
+    return;
+  // 原文已成功载入并通过权限检查。保留原文历史项会在后退时重复预览。
+  content::NavigationController::LoadURLParams params{GURL(kMarkdownPreviewURL)};
+  params.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+  params.should_replace_current_entry = true;
+  auto navigation = controller.LoadURLWithParams(params);
+  auto* entry = navigation ? navigation->GetNavigationEntry() : nullptr;
+  if (!entry)
+    return;
+  markdown_entry_id_ = entry->GetUniqueID();
+  markdown_ = std::move(document);
+}
+
 base::DictValue EnhancementTabHelper::TakeMarkdown() {
-  return std::move(markdown_);
+  // 刷新或前进可重新显示同一份快照。其他同名页面、手动预览和设置页
+  // 不能取得正文，也不能通过历史记录里的路径重新读取文件。
+  auto* entry = web_contents()->GetController().GetLastCommittedEntry();
+  if (!entry || entry->GetUniqueID() != markdown_entry_id_ ||
+      entry->GetURL() != GURL(kMarkdownPreviewURL) || markdown_delivered_)
+    return {};
+  markdown_delivered_ = true;
+  return markdown_.Clone();
 }
 void EnhancementTabHelper::ReadMarkdownFile(base::FilePath path,
                                             GURL source,
@@ -670,10 +727,10 @@ void EnhancementTabHelper::ReadMarkdownFile(base::FilePath path,
           [](base::FilePath path, GURL source, bool local) {
             std::string text;
             auto size = base::GetFileSize(path);
-            if (!size || *size > 2097152 ||
-                !base::ReadFileToStringWithMaxSize(path, &text, 2097152) ||
+            if (!size || *size > kMarkdownMaximumBytes ||
+                !base::ReadFileToStringWithMaxSize(path, &text, kMarkdownMaximumBytes) ||
                 !base::IsStringUTF8(text) || text.contains('\0'))
-              return Failure("文档超过 2 MiB、不是 UTF-8，或已无法读取。");
+              return Failure("文档超过 16 MiB、不是 UTF-8，或已无法读取。");
             return base::DictValue()
                 .Set("text", text)
                 .Set("title", path.BaseName().AsUTF8Unsafe())
@@ -720,19 +777,12 @@ void EnhancementTabHelper::DidFinishLoad(content::RenderFrameHost* frame,
                   self->web_contents()->GetLastCommittedURL() != source ||
                   result.FindString("error"))
                 return;
-              self->markdown_ = std::move(result);
-              self->web_contents()->GetController().LoadURL(
-                  GURL("chrome://aegis/markdown.html"), content::Referrer(),
-                  ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+              self->OpenMarkdownPreview(std::move(result));
             },
             weak_.GetWeakPtr(), navigation_id_, url));
     return;
   }
-  if (!url.SchemeIsHTTPOrHTTPS())
-    return;
-  const std::string path = base::ToLowerASCII(std::string(url.path()));
-  if (!path.ends_with(".md") && !path.ends_with(".markdown") &&
-      web_contents()->GetContentsMimeType() != "text/markdown")
+  if (!IsOnlineMarkdown(url, web_contents()->GetContentsMimeType()))
     return;
   // 首次导航时，加载完成可能早于增强会话的执行环境事件。记录文档，
   // 等主框架与执行环境都可用再读取；后续导航立即取消，避免预览串页。
@@ -758,12 +808,9 @@ void EnhancementTabHelper::TryAutoPreviewMarkdown() {
                            result.FindDictByDottedPath("result.result.value");
                        if (!value || !value->FindString("text"))
                          return;
-                       self->markdown_ = value->Clone();
-                       self->markdown_.Set("local", false);
-                       self->web_contents()->GetController().LoadURL(
-                           GURL("chrome://aegis/markdown.html"),
-                           content::Referrer(),
-                           ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+                       auto document = value->Clone();
+                       document.Set("local", false);
+                       self->OpenMarkdownPreview(std::move(document));
                      },
                      weak_.GetWeakPtr(), url, navigation_id_));
 }

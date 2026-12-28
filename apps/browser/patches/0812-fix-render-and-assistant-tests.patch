@@ -1,0 +1,239 @@
+From 17dcfc21e1190b1fbf19db4644f87b845c045d4d Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 20:52:59 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=E6=B8=B2=E6=9F=93=E5=B8=A7?=
+ =?UTF-8?q?=E3=80=81=E7=AB=99=E7=82=B9=E7=AD=96=E7=95=A5=E5=92=8C=E5=8A=A9?=
+ =?UTF-8?q?=E6=89=8B=E7=AA=97=E5=8F=A3=E6=B5=8B=E8=AF=95=EF=BC=8C=E6=A1=8C?=
+ =?UTF-8?q?=E9=9D=A2=E6=9E=84=E5=BB=BA=20456?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../actor/execution_engine_unittest.cc        | 11 +++-
+ .../actor_login_siwg_controller_unittest.cc   |  9 ++-
+ .../assistant_browser_broker_unittest.cc      | 62 +++++++++++++++----
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 4 files changed, 69 insertions(+), 17 deletions(-)
+
+diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
+index fce46c9c8d91b5c65112b1316f32356a9f792cec..b793fd0b538a11bdd1ab0ab64141d4ea8e2bfb88 100644
+--- a/chrome/browser/actor/execution_engine_unittest.cc
++++ b/chrome/browser/actor/execution_engine_unittest.cc
+@@ -185,6 +185,13 @@ class FakeChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
+       CollectAegisPageSignalsCallback callback) override {
+     std::move(callback).Run(0, 0, {}, "", "");
+   }
++  void GetAegisSubmissionPreview(
++      int32_t node_id,
++      const std::string& expected_document_url,
++      bool enter,
++      GetAegisSubmissionPreviewCallback callback) override {
++    std::move(callback).Run(nullptr);
++  }
+   void LoadBlockedPlugins(const std::string& identifier) override {}
+   void SetShouldDeferMediaLoad(bool should_defer) override {}
+ 
+@@ -2053,7 +2060,7 @@ TEST_F(AegisExecutionEngineUrlGatingTest,
+       switches::kDisableActorSafetyChecks);
+   const GURL url("https://outside-scope.test/");
+   auto& engine = GetExecutionEngine();
+-  engine.origin_gating_checker().AllowNavigationTo(url::Origin::Create(url),
++  engine.GetOriginGatingChecker().AllowNavigationTo(url::Origin::Create(url),
+                                                    /*is_user_confirmed=*/true);
+   SetPolicyReason(EnterprisePolicyChecker::UrlBlockReason::kExplicitlyBlocked);
+   base::test::TestFuture<MayActOnUrlBlockReason> allowed;
+@@ -2071,7 +2078,7 @@ TEST_F(AegisExecutionEngineUrlGatingTest,
+   content::NavigationSimulator::NavigateAndCommitFromBrowser(
+       web_contents(), GURL("https://approved.test/"));
+   auto& engine = GetExecutionEngine();
+-  engine.origin_gating_checker().AllowNavigationTo(
++  engine.GetOriginGatingChecker().AllowNavigationTo(
+       url::Origin::Create(destination), /*is_user_confirmed=*/true);
+   SetPolicyReason(EnterprisePolicyChecker::UrlBlockReason::kExplicitlyBlocked);
+   content::MockNavigationHandle navigation(destination, main_rfh());
+diff --git a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
+index dedd94dfba4c0dca53cd5b74f484e056b148d43c..6d512073e3836a93cc845456e43a4b5e2ce80084 100644
+--- a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
++++ b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller.h"
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -21,6 +22,7 @@
+ #include "base/test/mock_callback.h"
+ #include "base/test/scoped_feature_list.h"
+ #include "base/test/test_future.h"
++#include "base/time/time.h"
+ #include "chrome/common/actor.mojom.h"
+ #include "chrome/common/chrome_render_frame.mojom.h"
+ #include "chrome/test/base/chrome_render_view_host_test_harness.h"
+@@ -115,6 +117,10 @@ class MockChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
+               CollectAegisPageSignals,
+               (bool, CollectAegisPageSignalsCallback),
+               (override));
++  MOCK_METHOD(void,
++              GetAegisSubmissionPreview,
++              (int32_t, const std::string&, bool, GetAegisSubmissionPreviewCallback),
++              (override));
+   MOCK_METHOD(void, LoadBlockedPlugins, (const std::string&), (override));
+   MOCK_METHOD(void, SetShouldDeferMediaLoad, (bool), (override));
+   MOCK_METHOD(void,
+@@ -139,7 +145,8 @@ class MockChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
+               (mojo::PendingReceiver<
+                    page_content_annotations::mojom::PageStabilityMonitor>,
+                const actor::TaskId&,
+-               bool),
++               bool,
++               std::optional<base::TimeDelta>),
+               (override));
+   MOCK_METHOD(void,
+               GetCrossDocumentScriptToolResult,
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+index 8cb14f5f1c56a3e6ed55757a53f385e507a1141c..4c998491cbc84cf1f993d4ca9b48dcc9c26c6aca 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -10,11 +10,16 @@
+ #include "base/test/bind.h"
+ #include "base/test/scoped_command_line.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/create_browser_window.h"
++#include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
+ #include "chrome/browser/image_editor/screenshot_flow.h"
+ #include "chrome/test/base/browser_with_test_window_test.h"
++#include "chrome/test/base/test_browser_window.h"
++#include "chrome/test/base/testing_profile.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -27,24 +32,57 @@
+ 
+ namespace aegis::assistant {
+ namespace {
++// 159 的基础夹具只提供配置和任务环境，两个用例都需要真实的标签模型。
++class AssistantWindowTest : public BrowserWithTestWindowTest {
++ protected:
++  void SetUp() override {
++    ASSERT_NO_FATAL_FAILURE(BrowserWithTestWindowTest::SetUp());
++    window_ = CreateBrowserWithTestWindowForParams(
++        BrowserWindowCreateParams(*profile(), /*from_user_gesture=*/true));
++    ASSERT_TRUE(window_);
++  }
++
++  void TearDown() override {
++    if (window_) {
++      window_->GetTabStripModel()->CloseAllTabs();
++      window_.reset();
++    }
++    BrowserWithTestWindowTest::TearDown();
++  }
++
++  BrowserWindowInterface* browser() { return window_.get(); }
++
++  void AddBlankTab() {
++    NavigateParams params(browser(), GURL("about:blank"),
++                          ui::PAGE_TRANSITION_TYPED);
++    params.disposition = WindowOpenDisposition::kNewForegroundTab;
++    Navigate(&params);
++    ASSERT_TRUE(params.navigated_or_inserted_contents);
++    CommitPendingLoad(&params.navigated_or_inserted_contents->GetController());
++  }
++
++ private:
++  std::unique_ptr<BrowserWindowInterface> window_;
++};
++
+ // Exercise the real broker transaction; no model, subprocess or live webpage.
+-class AssistantConversationTest : public BrowserWithTestWindowTest {
++class AssistantConversationTest : public AssistantWindowTest {
+  protected:
+   void SetUp() override {
+-    BrowserWithTestWindowTest::SetUp();
++    ASSERT_NO_FATAL_FAILURE(AssistantWindowTest::SetUp());
+     command_.GetProcessCommandLine()->AppendSwitchASCII(
+         "aegis-assistant-native-channel", "stdio-v2");
+-    AddTab(browser(), GURL("about:blank"));
+-    AddTab(browser(), GURL("about:blank"));
++    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
++    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
+     for (int i = 0; i < 2; ++i) {
+       auto* data = AssistantTabData::GetOrCreateForWebContents(
+-          browser()->tab_strip_model()->GetWebContentsAt(i));
++          browser()->GetTabStripModel()->GetWebContentsAt(i));
+       data->SetBinding("X"); data->SetShared("X", true);
+     }
+   }
+   void TearDown() override {
+     broker_.reset();
+-    BrowserWithTestWindowTest::TearDown();
++    AssistantWindowTest::TearDown();
+   }
+   void Open() {
+     broker_ = std::make_unique<AssistantBrowserBroker>(profile(),
+@@ -213,7 +251,7 @@ TEST_F(AssistantConversationTest, StaleSelectionAndCollisionRejectWithoutMutatio
+   auto stale = Change(before); stale.Set("catalogRevision", 0);
+   std::string error; Call("context/rebind", std::move(stale), &error);
+   EXPECT_EQ("stale-document", error); EXPECT_EQ(before, Catalog());
+-  auto* model = browser()->tab_strip_model();
++  auto* model = browser()->GetTabStripModel();
+   auto* other = model->GetWebContentsAt(model->active_index() == 0 ? 1 : 0);
+   AssistantTabData::FromWebContents(other)->SetShared("Y", true);
+   const auto collision = Catalog();
+@@ -222,7 +260,7 @@ TEST_F(AssistantConversationTest, StaleSelectionAndCollisionRejectWithoutMutatio
+ }
+ 
+ TEST_F(AssistantConversationTest, HistoryMovesOnlyBindingWithoutNewTabOrNewPageGrant) {
+-  auto* model = browser()->tab_strip_model();
++  auto* model = browser()->GetTabStripModel();
+   auto* current = AssistantTabData::GetOrCreateForWebContents(browser()->GetActiveTabInterface()->GetContents());
+   current->SetShared("Z", true);
+   auto* other = AssistantTabData::GetOrCreateForWebContents(model->GetWebContentsAt(0));
+@@ -368,13 +406,13 @@ TEST(AssistantCaptureURLTest, SandboxedRasterImageIsEligibleForPixelsOnly) {
+ 
+ // Synthetic pixels exercise the real native PNG/buffer lifecycle without
+ // launching capture UI or claiming an actual user screenshot was taken.
+-class AssistantCaptureTest : public BrowserWithTestWindowTest {
++class AssistantCaptureTest : public AssistantWindowTest {
+  protected:
+   void SetUp() override {
+-    BrowserWithTestWindowTest::SetUp();
++    ASSERT_NO_FATAL_FAILURE(AssistantWindowTest::SetUp());
+     command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
+     command_.GetProcessCommandLine()->AppendSwitchASCII("aegis-assistant-native-channel", "stdio-v2");
+-    AddTab(browser(), GURL("about:blank"));
++    ASSERT_NO_FATAL_FAILURE(AddBlankTab());
+     auto* tab = browser()->GetActiveTabInterface();
+     content::RenderFrameHostTester::For(tab->GetContents()->GetPrimaryMainFrame())->InitializeRenderFrameIfNeeded();
+     AssistantTabData::GetOrCreateForWebContents(tab->GetContents())->SetBinding("X");
+@@ -386,7 +424,7 @@ class AssistantCaptureTest : public BrowserWithTestWindowTest {
+   }
+   void TearDown() override {
+     capture_.reset(); task_environment()->RunUntilIdle();
+-    BrowserWithTestWindowTest::TearDown();
++    AssistantWindowTest::TearDown();
+   }
+   void Pixels(int width = 256, int height = 256) {
+     SkBitmap bitmap; bitmap.allocN32Pixels(width, height);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 6a9486c65e743118cd2d02ace15561ecac723f51..5452f87532055b6d9b5fc6cd9af9fffc02a55784 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.455";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (455)";
++inline constexpr char kProductVersion[] = "12.0.0.456";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (456)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

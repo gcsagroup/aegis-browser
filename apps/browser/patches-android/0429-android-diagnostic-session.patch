@@ -1,0 +1,64 @@
+From 19e6cd0366ef0fa0fdf00945a86f2f481ffe1bb1 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:05:02 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=A0=B8=E5=BF=83=E8=AF=8A=E6=96=AD?=
+ =?UTF-8?q?=E7=BB=91=E5=AE=9A=E5=B7=B2=E6=A0=B8=E5=AF=B9=E7=9A=84=E8=B4=A6?=
+ =?UTF-8?q?=E5=8F=B7=EF=BC=8C=E6=8D=A2=E5=8F=B7=E6=97=B6=E4=B8=A2=E5=BC=83?=
+ =?UTF-8?q?=E6=97=A7=E9=A2=84=E8=A7=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/account_proxy.js | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 4cb2b74735141ad4fc3206198b3cc2d3506fc59e..69fe4341fafe6fa2995a6ce12f28c6bb4c3713ba 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -246,6 +246,7 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+   }
+   const t = (cn, en) => (zh ? cn : en);
+   let showDiagnostics;
++  let diagnosticsAccount = "";
+   const manualOption = new Option(t("手动（默认）", "Manual (default)"), "manual");
+   const autoOption = new Option(t("自动", "Auto"), "auto");
+   const globalOption = new Option(t("全局", "Global"), "global");
+@@ -582,7 +583,9 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       if (seq !== sequence) return;
+       if (!state || typeof state.mode !== "string") throw Error();
+       panel.hidden = false;
+-      const allowed = state.androidCoreDiagnostics === true && state.status !== "signed_out";
++      // 手动模式退出登录后状态仍可能是 manual。诊断必须同时匹配门户会话和原生账号。
++      const allowed = state.androidCoreDiagnostics === true && state.status !== "signed_out" &&
++        diagnosticsAccount !== "" && state.account === diagnosticsAccount;
+       if (allowed && !showDiagnostics) {
+         showDiagnostics = androidCoreDiagnostics(panel, signal, call, zh);
+       }
+@@ -665,10 +668,14 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       await update({ importCustomRules: { fileName: file.name, content } });
+     };
+   }
+-  return (enabled) => {
++  return (enabled, verifiedAccount = "") => {
+     panelEnabled = Boolean(enabled);
++    const next = panelEnabled && typeof verifiedAccount === "string" ? verifiedAccount : "";
++    // 两个已登录账号可以直接切换。等新状态返回前先撤销旧快照、清理确认和未完成的预览。
++    if (diagnosticsAccount !== next) showDiagnostics?.(false);
++    diagnosticsAccount = next;
+     if (!panelEnabled) {
+-      showDiagnostics?.(false);
++      sequence++;
+       clearTimeout(timer);
+       panel.hidden = true;
+       return;
+@@ -948,7 +955,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       setQuota(undefined, true);
+       if (accountActions) accountActions.hidden = proxyControls;
+       show(proxyControls ? user : null);
+-      showWebsiteAccel(Boolean(user.websiteAcceleration));
++      showWebsiteAccel(Boolean(user.websiteAcceleration), account);
+       const subscription = await call("subscription", { account });
+       if (request !== revision) return;
+       const { active, status, details } = planDetails(subscription, zh);

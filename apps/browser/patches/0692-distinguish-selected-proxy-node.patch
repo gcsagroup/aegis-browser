@@ -1,0 +1,183 @@
+From 76b9ef1e7ec1da9aefa42016224087b8b55491c6 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 18:53:26 +0800
+Subject: [PATCH] Distinguish selected proxy node
+
+---
+ .../ui/views/toolbar/aegis_proxy_menu.cc      | 51 ++++++++-------
+ .../toolbar/aegis_proxy_menu_unittest.cc      | 63 ++++++++++++++++++-
+ 2 files changed, 92 insertions(+), 22 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 44699268c7e4b69b534596bec3087c7ab7db2bb0..2de2022a18ba5518777ecfd735d655df61272458 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -34,6 +34,7 @@
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/style/typography.h"
++#include "ui/views/vector_icons.h"
+ #include "ui/views/view_utils.h"
+ 
+ namespace aegis::link {
+@@ -163,32 +164,34 @@ class NodeButton : public views::MdTextButton {
+              const base::Value* value,
+              bool testing,
+              CopyText copy)
+-      : views::MdTextButton(std::move(select), name),
++      : views::MdTextButton(std::move(select), name, views::style::CONTEXT_BUTTON_MD,
++                            /*use_text_color_for_icon=*/false),
+         selected_(selected),
+         switching_hint_(selected && connecting
+                             ? copy(u"切换中", u"Switching", u"切換中")
+                             : std::u16string()),
+         copy_(copy) {
+-    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kDefault);
++    // 蓝底勾号表示当前节点；空心圆和中性边框标明其余行也可点击。
++    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
+     label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
+-    GetViewAccessibility().SetCheckedState(selected ? ax::mojom::CheckedState::kTrue
+-                                                  : ax::mojom::CheckedState::kFalse);
+-    // 共用原生按钮的前置图标槽。换节点时只有新目标用光圈替代勾号，文字不移位。
+-    if (selected) {
+-      SetImageLabelSpacing(4);
+-      if (switching_hint_.empty()) {
+-        SetImageModel(views::Button::STATE_NORMAL,
+-                      ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
+-                                                     ui::kColorSysPrimary, kNodeIndicatorSize));
+-      } else {
+-        auto* slot = image_container_view();
+-        slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
+-        slot->SetUseDefaultFillLayout(true);
+-        slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
+-            ProxyActivityIndicator::Kind::kSwitching));
+-      }
++    UpdateAccessibleCheckedState();
++    // 三种标记共用图标槽，切换节点或等待连接时文字保持对齐。
++    SetImageLabelSpacing(4);
++    if (switching_hint_.empty()) {
++      SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(
++          selected ? vector_icons::kCheckCircleFilledIcon : views::kCircleIcon,
++          selected ? ui::kColorSysPrimary : ui::kColorIconSecondary,
++          kNodeIndicatorSize));
+     } else {
+-      SetBgColorIdOverride(ui::kColorSysSurface2);
++      auto* slot = image_container_view();
++      slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
++      slot->SetUseDefaultFillLayout(true);
++      slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
++          ProxyActivityIndicator::Kind::kSwitching));
++    }
++    if (!selected) {
++      SetBgColorIdOverride(ui::kColorBubbleBackground);
++      SetStrokeColorIdOverride(ui::kColorSysNeutralOutline);
+       SetEnabledTextColors(ui::kColorLabelForeground);
+     }
+     SetCornerRadius(8);
+@@ -250,12 +253,18 @@ class NodeButton : public views::MdTextButton {
+       GetViewAccessibility().RemoveDescription();
+     else
+       GetViewAccessibility().SetDescription(description);
+-    SetCustomPadding(gfx::Insets::TLBR(6, selected_ ? 12 : 30, 6,
+-                                       latency_ ? kResultWidth + 20 : 12));
++    SetCustomPadding(gfx::Insets::TLBR(6, 12, 6, latency_ ? kResultWidth + 20 : 12));
+     InvalidateLayout();
+   }
+ 
+  private:
++  // Views 会在悬停、按下和松开时刷新读屏状态；选中标记始终跟随当前节点。
++  void UpdateAccessibleCheckedState() override {
++    GetViewAccessibility().SetCheckedState(
++        selected_ ? ax::mojom::CheckedState::kTrue
++                  : ax::mojom::CheckedState::kFalse);
++  }
++
+   views::ProposedLayout CalculateProposedLayout(
+       const views::SizeBounds& bounds) const override {
+     auto layout = views::MdTextButton::CalculateProposedLayout(bounds);
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index 8e2db60f8a789c50f9d9a8448311c270a662f12b..b4f74ecda0578cb697fb2eb964ffe87b9c19e4e0 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -1,12 +1,15 @@
+-// 在原生 Views 控件树中验证本站状态的位置、文案与隐藏条件，不访问订阅服务。
++// 在原生 Views 控件树中验证代理菜单的状态、布局和交互，不访问订阅服务。
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+ 
+ #include <optional>
++#include <string>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
++#include "ui/accessibility/ax_enums.mojom.h"
++#include "ui/base/models/image_model.h"
+ #include "ui/color/color_id.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
+@@ -103,6 +106,64 @@ TEST_F(AegisProxyMenuTest, AccountWithoutNodesKeepsSubscriptionStatus) {
+   }
+ }
+ 
++// 当前节点独占强调底色和勾号；另一个节点获得悬停或键盘焦点时仍是可选的普通行。
++TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
++  for (const bool first_selected : {true, false}) {
++    auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
++    auto* panel = widget->SetContentsView(std::make_unique<views::View>());
++    auto nodes = base::ListValue();
++    nodes.Append(base::DictValue().Set("id", "a").Set("name", "US197"));
++    nodes.Append(base::DictValue().Set("id", "b").Set("name", "US216"));
++    auto state = base::DictValue()
++                     .Set("account", "user")
++                     .Set("mode", "auto")
++                     .Set("node", first_selected ? "a" : "b")
++                     .Set("nodes", std::move(nodes));
++    std::string requested;
++    auto select = base::BindRepeating(
++        [](std::string* target, std::string owner, std::string id) {
++          EXPECT_EQ(owner, "user");
++          *target = std::move(id);
++        },
++        &requested);
++    AppendProxyMenu(panel, state, "", base::DoNothing(), &Chinese,
++                    select, base::DoNothing(), base::DoNothing());
++    widget->Show();
++    const auto& rows = panel->children().back()->children();
++    ASSERT_EQ(rows.size(), 2u);
++    auto* selected =
++        views::AsViewClass<views::MdTextButton>(rows[first_selected ? 0 : 1]);
++    auto* other =
++        views::AsViewClass<views::MdTextButton>(rows[first_selected ? 1 : 0]);
++    ASSERT_TRUE(selected);
++    ASSERT_TRUE(other);
++    other->RequestFocus();
++    EXPECT_TRUE(other->HasFocus());
++    other->SetState(views::Button::STATE_HOVERED);
++    EXPECT_EQ(other->GetStyle(), ui::ButtonStyle::kText);
++    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorBubbleBackground);
++    EXPECT_EQ(other->GetStrokeColorIdOverride(), ui::kColorSysNeutralOutline);
++    const auto& empty = other->GetImageModel(views::Button::STATE_NORMAL);
++    ASSERT_TRUE(empty && empty->IsVectorIcon());
++    EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
++              ax::mojom::CheckedState::kFalse);
++    other->SetState(views::Button::STATE_PRESSED);
++    EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
++              ax::mojom::CheckedState::kFalse);
++    selected->SetState(views::Button::STATE_HOVERED);
++    EXPECT_EQ(selected->GetStyle(), ui::ButtonStyle::kTonal);
++    const auto& checked = selected->GetImageModel(views::Button::STATE_NORMAL);
++    ASSERT_TRUE(checked && checked->IsVectorIcon());
++    EXPECT_NE(empty->GetVectorIcon().vector_icon(),
++              checked->GetVectorIcon().vector_icon());
++    EXPECT_EQ(selected->GetViewAccessibility().GetCheckedState(),
++              ax::mojom::CheckedState::kTrue);
++    EXPECT_TRUE(requested.empty());
++    views::test::ButtonTestApi(other).NotifyDefaultMouseClick();
++    EXPECT_EQ(requested, first_selected ? "b" : "a");
++  }
++}
++
+ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+   // 固定模式、内部页和无法确认的连接不显示分流标签。
+   constexpr char kHost[] = "ip.example.test";

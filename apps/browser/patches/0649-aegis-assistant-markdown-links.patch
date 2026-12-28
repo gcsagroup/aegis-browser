@@ -1,0 +1,105 @@
+From cd838eb895f5f369083ace9276d57a8db77a411d Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:53 +0800
+Subject: [PATCH] aegis assistant markdown links
+
+---
+ .../aegis_agent/assistant_browser_broker.cc   | 71 +++++++++++++++++++
+ .../aegis_agent/assistant_native_channel.cc   |  2 +-
+ 2 files changed, 72 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index d0a75d48b04f71070ced2b835a993266994576ef..8f9e0acd87777806afd2eb8c5c0ed1239d5761ba 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -601,6 +601,77 @@ void AssistantBrowserBroker::HandleRequest(
+     data->MarkHistory(opening_session_id);
+     std::move(reply).Run(base::DictValue().Set("tabId", TabId(tab)), {}); return;
+   }
++  if (method == "context/open-link") {
++    const auto* source_tab_id = payload.FindString("sourceTabId");
++    const auto* target_url = payload.FindString("url");
++    if (!Exact(payload, {"contextId", "sessionId", "sourceTabId", "url"}) ||
++        !Identifier(source_tab_id) || !target_url || target_url->empty() ||
++        target_url->size() > 4096 ||
++        std::ranges::any_of(*target_url, [](unsigned char ch) {
++          return ch <= 0x1f || ch == 0x7f;
++        })) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    const GURL url(*target_url);
++    if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
++        url.has_username() || url.has_password() || url.spec().size() > 4096) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    auto window = context.window;
++    if (!profile_ || !profile_->IsRegularProfile() || !window ||
++        window->IsDeleteScheduled() || window->GetProfile() != profile_) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    auto* model = window->GetTabStripModel();
++    auto* source = window->GetActiveTabInterface();
++    if (!model || !source || source->GetProfile() != profile_ ||
++        source->GetBrowserWindowInterface() != window.get() ||
++        !source->GetContents() ||
++        model->GetIndexOfWebContents(source->GetContents()) < 0 ||
++        TabId(source) != *source_tab_id) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    auto* source_data = AssistantTabData::FromWebContents(source->GetContents());
++    if (!source_data || source_data->binding() != *session) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    // Only the authenticated product click path calls this method. It is not a
++    // model tool, and it never forwards navigation from the sidebar document.
++    AssistantTabData::CreationScope creation_scope;
++    const std::string opening_context_id = *context_id;
++    const std::string opening_session_id = *session;
++    const std::string opening_source_id = *source_tab_id;
++    auto owner = weak_factory_.GetWeakPtr();
++    auto* contents = chrome::AddAndReturnTabAt(window.get(), url, -1, true);
++    if (!owner) { std::move(reply).Run({}, "service-lost"); return; }
++    auto current_context = contexts_.find(opening_context_id);
++    if (!profile_ || !profile_->IsRegularProfile() || !window ||
++        window->IsDeleteScheduled() || window->GetProfile() != profile_ ||
++        current_context == contexts_.end() ||
++        current_context->second->window.get() != window.get()) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    model = window->GetTabStripModel();
++    const int index = contents && model ? model->GetIndexOfWebContents(contents) : -1;
++    auto* tab = index >= 0 ? model->GetTabAtIndex(index) : nullptr;
++    if (!tab || tab->GetContents() != contents || tab->GetProfile() != profile_ ||
++        tab->GetBrowserWindowInterface() != window.get() ||
++        TabId(tab) == opening_source_id) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    auto* data = AssistantTabData::GetOrCreateForWebContents(tab->GetContents());
++    if (data->creation().kind != "pending") {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    AssistantTabData::Creation creation;
++    creation.kind = "user-link"; creation.user_initiated = true;
++    creation.source_tab_id = opening_source_id;
++    creation.source_session_id = opening_session_id;
++    data->SetCreation(std::move(creation));
++    // The product verifies the official session and applies its pin limit;
++    // this browser-owned creation fact is not a binding or read grant.
++    std::move(reply).Run(base::DictValue().Set("tabId", TabId(tab)), {}); return;
++  }
+   if (method == "context/pins") {
+     const auto* tab_ids = payload.FindList("tabIds"); const auto* docs = payload.FindList("documents");
+     if (!Exact(payload, {"contextId", "sessionId", "tabIds", "documents"}) ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index a2d913bcb9814d24828e93b833967c0b0c3d57a9..15b81055a1775ccc59d178ca297a12b835fbc267 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   if (!Identifier(id) || !method || !payload ||
+       (*method != "context/catalog" && *method != "context/bind" &&
+        *method != "context/pins" && *method != "context/open-session" &&
+-       *method != "context/read") || incoming_ids_.contains(*id) ||
++       *method != "context/open-link" && *method != "context/read") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+   incoming_ids_.insert(*id); incoming_order_.push_back(*id);
+   if (incoming_order_.size() > 4096) {

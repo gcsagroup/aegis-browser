@@ -1,0 +1,31 @@
+From 9fa3ddcbffa100c162e88a8be9ba97df93ca6dbe Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 12:34:26 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=AD=A3=E7=A1=AE=E6=9E=84?=
+ =?UTF-8?q?=E9=80=A0=E7=99=BB=E5=BD=95=E7=BB=93=E6=9D=9F=E5=90=8E=E7=9A=84?=
+ =?UTF-8?q?=E8=B4=A6=E6=88=B7=E5=AF=BC=E8=88=AA=E5=8F=82=E6=95=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/aegis/link_session.cc | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis/link_session.cc b/chrome/browser/ui/webui/aegis/link_session.cc
+index 6dff5b11c904f75d7910fe30146aaf4deabe9a3b..6256c9cf61729510bba65f3ef6625cf9c6bf4dcf 100644
+--- a/chrome/browser/ui/webui/aegis/link_session.cc
++++ b/chrome/browser/ui/webui/aegis/link_session.cc
+@@ -81,8 +81,7 @@ void ClearSession(Profile* profile) {
+ 
+ void FinishBrowserLogin(content::WebContents* contents) {
+ #if BUILDFLAG(IS_ANDROID)
+-  content::NavigationController::LoadURLParams target(
+-      GURL(kAndroidAccountPage));
++  content::NavigationController::LoadURLParams target{GURL(kAndroidAccountPage)};
+   target.should_replace_current_entry = true;
+   target.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+   contents->GetController().LoadURLWithParams(target);
+-- 
+2.52.0
+

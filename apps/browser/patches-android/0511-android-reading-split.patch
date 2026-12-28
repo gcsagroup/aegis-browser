@@ -1,0 +1,305 @@
+From 9422f22158ae81a08e88d43c77eead2d10b6dc32 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:55:41 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E9=98=85=E8=AF=BB=E5=88=86=E5=B1=8F?=
+ =?UTF-8?q?=E6=B2=BF=E7=94=A8=E5=8E=9F=E6=A0=87=E7=AD=BE=E5=B9=B6=E4=BD=BF?=
+ =?UTF-8?q?=E7=94=A8=E7=B3=BB=E7=BB=9F=E7=9B=B8=E9=82=BB=E7=AA=97=E5=8F=A3?=
+ =?UTF-8?q?=EF=BC=8C=E6=9B=B4=E6=96=B0=E6=9E=84=E5=BB=BA=E5=8F=B7=E8=87=B3?=
+ =?UTF-8?q?=20488?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/multiwindow/MultiWindowUtils.java |  2 +-
+ .../browser/settings/AegisSettings.java       | 52 +++++++++++++++++++
+ .../aegis_agent/reading_workspace.ts          |  2 +
+ .../ui/webui/aegis/aegis_ui_handler.cc        | 15 ++++++
+ .../browser/ui/webui/aegis/aegis_ui_handler.h |  4 ++
+ .../aegis_agent/aegis_agent_page_handler.cc   |  2 +
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |  2 +
+ .../ui/webui/aegis_agent/reading_workspace.cc | 17 ++++--
+ .../ui/webui/aegis_agent/reading_workspace.h  |  5 ++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 10 files changed, 97 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
+index 9cc1cfc626147af6d125f6f98babcd6d3f03298f..48a997b709d895695412cbc7bea0cd6a75ba2acb 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
+@@ -379,7 +379,7 @@ public class MultiWindowUtils implements ActivityStateListener {
+      *
+      * @return {@code True} if Chrome can get itself into multi-window mode.
+      */
+-    /* package */ static boolean canEnterMultiWindowMode() {
++    public static boolean canEnterMultiWindowMode() {
+         // Automotive is currently restricted to a single window.
+         if (DeviceInfo.isAutomotive()) return false;
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 9601be8872e3c471f9597142cb3a18e09cd9b3c4..cea422bcd7b104df35748875f61f79295664532b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -14,6 +14,7 @@ import android.widget.Toast;
+ import androidx.appcompat.app.AlertDialog;
+ import androidx.fragment.app.Fragment;
+ 
++import org.jni_zero.CalledByNative;
+ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+@@ -27,7 +28,11 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.multiwindow.MultiInstanceManager.NewWindowAppSource;
++import org.chromium.chrome.browser.multiwindow.MultiInstanceOrchestratorFactory;
++import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tabmodel.TabModelUtils;
+ import org.chromium.chrome.browser.download.AegisTorrentActivity;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.components.browser_ui.settings.SettingsFragment;
+@@ -48,6 +53,8 @@ import org.chromium.ui.base.ViewAndroidDelegate;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+ import org.chromium.url.GURL;
+ 
++import java.util.List;
++
+ /** 在原生设置页面栈内承载 Aegis 设置，复用当前用户配置且不创建浏览器标签页。 */
+ @JNINamespace("aegis")
+ @NullMarked
+@@ -157,6 +164,51 @@ public final class AegisSettings extends Fragment
+         return mThinWebView.getView();
+     }
+ 
++    // 保留两张原标签的历史、表单和滚动位置。新窗口由浏览器现有的窗口管理器创建。
++    @CalledByNative
++    private static @JniType("std::string") String splitReadingTabs(
++            @JniType("content::WebContents*") WebContents settings,
++            @JniType("TabAndroid*") Tab first,
++            @JniType("TabAndroid*") Tab second) {
++        var host = settings.getTopLevelNativeWindow();
++        var window = first.getWindowAndroid();
++        if (host == null || !(host.getActivity().get() instanceof SettingsActivity activity)
++                || !activity.hasWindowFocus() || activity.isFinishing()
++                || window == null || !(window.getActivity().get() instanceof ChromeTabbedActivity browser)
++                || browser.isFinishing() || browser.isDestroyed()
++                || activity.getTaskId() != browser.getTaskId()
++                || second.getWindowAndroid() != window
++                || first == second || first.isIncognito() || second.isIncognito()) {
++            return "split_unavailable";
++        }
++        var model = browser.getCurrentTabModel();
++        int index = model.indexOf(first);
++        if (index < 0 || model.indexOf(second) < 0) return "tabs_changed";
++        if (!MultiWindowUtils.isMultiInstanceApi31Enabled()
++                || (!browser.isInMultiWindowMode() && !MultiWindowUtils.canEnterMultiWindowMode())) {
++            return "split_unavailable";
++        }
++        if (!MultiWindowUtils.isLinkNavigationToNewWindowSupported()) {
++            return "split_limit";
++        }
++        TabModelUtils.setIndex(model, index);
++        MultiInstanceOrchestratorFactory.getInstance()
++                .moveTabsToNewWindow(browser, List.of(second), () -> {
++                    // 部分系统会把相邻窗口请求降级为独立全屏窗口。
++                    var target = second.getWindowAndroid();
++                    if (target == null) return;
++                    var other = target.getActivity().get();
++                    if (other == null || other.isInMultiWindowMode()) return;
++                    String[] message = {"系统仅打开了新窗口，可在最近任务中选择分屏。",
++                            "Opened in a separate window. Choose Split screen in Recents.",
++                            "系統僅開啟新視窗，可在最近工作中選擇分割畫面。"};
++                    Toast.makeText(other, message[AegisSettingsCatalog.language(other)],
++                            Toast.LENGTH_LONG).show();
++                }, NewWindowAppSource.SETTINGS);
++        activity.finishSettings();
++        return "";
++    }
++
+     // 翻译只借用阅读的本机引擎和模型授权，不压入设置栈或切换来源标签。
+     static void translatePage(ChromeTabbedActivity browser, Tab tab, WebContents source,
+             boolean model) {
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index ebbe6f675bbf585741d16ed6c8b3b6fe363eec83..2b70dd8262f35b5620eb6b96963c12f91c7b4abf 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -152,6 +152,7 @@ export class ReadingWorkspace {
+         if (this.pageTranslation) element('capture').hidden = false;
+         const messages: Record<string, string> = {
+           library_changed: 'Changed', tabs_changed: 'TextUnavailable',
++          split_unavailable: 'SplitUnavailable', split_limit: 'SplitLimit',
+           page_text_unavailable: 'TextUnavailable',
+           translation_unavailable: 'TranslationUnavailable',
+           translation_incomplete: 'TranslationUnavailable',
+@@ -160,6 +161,7 @@ export class ReadingWorkspace {
+           secure_storage_unavailable: 'Storage', stored_library_unreadable: 'Storage',
+         };
+         element('status').textContent = label(messages[reply.error] || 'Error');
++        if (request['op'] === 'split') element('status').scrollIntoView({block: 'nearest'});
+         return false;
+       }
+       const state = JSON.parse(reply.result) as ReadingState;
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+index 458d07a5e712833770b30fc25ed782ce34d55de1..4044ec7ae934c8ceca12f567d8d3ef1a138776e0 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.cc
+@@ -60,7 +60,10 @@
+ #include "url/origin.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
++#include "base/android/jni_android.h"
++#include "base/android/jni_string.h"
+ #include "base/supports_user_data.h"
++#include "chrome/browser/android/tab_android.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/weak_document_ptr.h"
+ 
+@@ -197,6 +200,18 @@ class AndroidSettingsSource final : public base::SupportsUserData::Data {
+ namespace aegis {
+ 
+ #if BUILDFLAG(IS_ANDROID)
++std::string SplitAndroidReadingTabs(content::WebContents* settings,
++                                     tabs::TabInterface* first,
++                                     tabs::TabInterface* second) {
++  if (!first || !second || !settings->GetUserData(&kSettingsSourceKey) ||
++      settings->GetBrowserContext()->IsOffTheRecord()) {
++    return "split_unavailable";
++  }
++  return Java_AegisSettings_splitReadingTabs(
++      base::android::AttachCurrentThread(), settings,
++      TabAndroid::FromTabInterface(first), TabAndroid::FromTabInterface(second));
++}
++
+ content::WebContents* AndroidSettingsSourceTab(content::WebContents* settings) {
+   auto* source = static_cast<AndroidSettingsSource*>(
+       settings->GetUserData(&kSettingsSourceKey));
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+index 25fd7a5b8d33b18db8450984cba8ce0f485c4e5e..08c98682d6d79538fabf2085cc732e7d9fdfc53c 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
++++ b/chrome/browser/ui/webui/aegis/aegis_ui_handler.h
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/web_ui_message_handler.h"
+ 
+ class TabListInterface;
++namespace tabs { class TabInterface; }
+ 
+ namespace content {
+ class WebContents;
+@@ -30,6 +31,9 @@ class WebContents;
+ namespace aegis {
+ 
+ #if BUILDFLAG(IS_ANDROID)
++std::string SplitAndroidReadingTabs(content::WebContents* settings,
++                                     tabs::TabInterface* first,
++                                     tabs::TabInterface* second);
+ content::WebContents* AndroidSettingsSourceTab(content::WebContents* settings);
+ #endif
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index fe6bf0cf8ee85cffa4a2207a3ba105886d96ad6f..19ada2752adb6562df2c2c3254fc7a8c4dd6e95f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -620,6 +620,8 @@ void AegisAgentPageHandler::ReadingCommand(
+     auto* contents = ui_ ? ui_->web_ui()->GetWebContents() : nullptr;
+     if (contents && profile_ && contents->GetBrowserContext() == profile_.get() &&
+         !profile_->IsOffTheRecord()) {
++      reading_workspace_->BindReadingHost(
++          contents->GetPrimaryMainFrame()->GetWeakDocumentPtr());
+       const std::string_view query = contents->GetLastCommittedURL().query();
+       if (query == "view=reading&translate=local" || query == "view=reading&translate=model") {
+         auto* source = aegis::AndroidSettingsSourceTab(contents);
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index cf692366eb8a363357157a4971dad80312de6dad..b3fa97890081955683e0abff3aefb1d0e7f4c673 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -210,6 +210,8 @@ void AddStrings(content::WebUIDataSource *source) {
+   add("readingRefresh", "Refresh tabs and library", "刷新标签与资料", "重新整理分頁與資料");
+   add("readingGroup", "Workspace name", "工作区名称", "工作區名稱");
+   add("readingStash", "Save selected tabs", "暂存所选标签", "暫存所選分頁");
++  add("readingSplitUnavailable", "Cannot split these tabs in this window. Select two regular tabs in a supported window.", "当前窗口无法分屏，请在支持分屏的窗口选择两个普通标签。", "目前視窗無法分割畫面，請在支援的視窗選擇兩個一般分頁。");
++  add("readingSplitLimit", "Window limit reached. Close a browser window and retry.", "已达窗口上限，请关闭一个浏览器窗口后重试。", "已達視窗上限，請關閉一個瀏覽器視窗後重試。");
+   add("readingSplit", "Split two selected tabs", "分屏所选两个标签", "分割所選兩個分頁");
+   add("readingRestore", "Open this workspace", "打开此工作区", "開啟此工作區");
+   add("readingPage", "PDF page", "PDF 页码", "PDF 頁碼");
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 9c682582e9bbcfee7d9554b64c60a0969d02c82d..d8eb1acf941be6c46b4f93d7131f653b09355ad6 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -28,7 +28,7 @@
+ #include "components/os_crypt/async/browser/os_crypt_async.h"
+ #include "components/os_crypt/async/common/encryptor.h"
+ #include "components/prefs/pref_service.h"
+-#include "components/split_tabs/split_tab_visual_data.h"
++#include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/web_contents.h"
+@@ -502,10 +502,17 @@ void AegisReadingWorkspace::Dispatch(
+       if (!exists) additions.Append(std::move(item));
+     }
+     if (op == "split") {
+-      // 继续使用旧接口内部的默认并排布局。
+-      const bool ok =
+-          tabs->CreateSplit(handles, split_tabs::SplitTabVisualData()).has_value();
+-      Reply(std::move(callback), {}, ok ? "" : "split_unavailable"); return;
++      // Android 的 TabModel 未实现桌面分屏。沿用上面的标签、地址与用户校验。
++      auto* frame = reading_host_.AsRenderFrameHostIfValid();
++      if (!frame || !frame->IsInPrimaryMainFrame()) {
++        Reply(std::move(callback), {}, "split_unavailable");
++        return;
++      }
++      auto error = aegis::SplitAndroidReadingTabs(
++          content::WebContents::FromRenderFrameHost(frame),
++          handles[0].Get(), handles[1].Get());
++      Reply(std::move(callback), {}, std::move(error));
++      return;
+     }
+     auto next = records_.Clone();
+     for (auto& item : additions) next.Append(std::move(item));
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index 437e4dfb10bda58aa86d5070c92841798e421663..eef5f6d4fe17d78d5322bb0f66edca77546fca23 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -5,6 +5,7 @@
+ #include <map>
+ #include <memory>
+ #include <string>
++#include <utility>
+ 
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
+@@ -31,6 +32,9 @@ class AegisReadingWorkspace {
+   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
+   ~AegisReadingWorkspace();
+   void Run(const std::string& request, Callback callback);
++  void BindReadingHost(content::WeakDocumentPtr host) {
++    reading_host_ = std::move(host);
++  }
+   void BindPageTranslation(bool model, content::WeakDocumentPtr document);
+   void ImportLocalPdf(const std::string& name, int page, const std::string& text);
+   static bool ValidateRecords(const base::ListValue& records);
+@@ -62,6 +66,7 @@ class AegisReadingWorkspace {
+   base::DictValue draft_;
+   bool page_translation_ = false;
+   bool page_model_ = false;
++  content::WeakDocumentPtr reading_host_;
+   content::WeakDocumentPtr source_document_;
+   GURL source_url_;
+   base::TimeTicks captured_at_;
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 0f3efa67cc0d996dd9a52bac56c0ee9a9252b7de..cf9fe69335836d2aca74be0feba5bff9b478e466 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.487";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (487)";
++inline constexpr char kProductVersion[] = "12.0.0.488";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (488)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

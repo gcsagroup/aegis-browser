@@ -72,7 +72,12 @@ std::string TopLevelHostForContext(ExecutionContext* context) {
 }
 
 uint64_t TokenForContext(ExecutionContext* context, FarblingSurface surface) {
-  return FarblingTokenForSite(TopLevelSiteForContext(context), surface);
+  const std::string host = context->GetSecurityOrigin()
+                               ? context->GetSecurityOrigin()->Host().Utf8()
+                               : std::string();
+  return FarblingTokenForSiteAtEpoch(
+      TopLevelSiteForContext(context), surface,
+      CurrentFingerprintEpochForHost(host));
 }
 
 uint64_t AudioNoiseForSample(uint64_t token, size_t sample_index) {

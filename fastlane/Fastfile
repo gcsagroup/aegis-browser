@@ -41,6 +41,7 @@ end
     desc 'Package then upload the same verified artifact'
     lane :release do |options|
       flow = pipeline(product, options)
+      flow.request.validate_stage!('release')
       UI.user_error!('Select a destination before release') if flow.request.destination == 'artifacts'
       flow.preflight_upload
       digest = flow.package

@@ -21,6 +21,25 @@
 #include "url/origin.h"
 
 namespace aegis::agent {
+
+AgentUiText::AgentUiText(std::string_view locale, std::string_view goal) {
+  chinese_ = locale.starts_with("zh");
+  traditional_ = locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
+  if (!locale.empty() || goal.empty()) {
+    return;
+  }
+  // 无浏览器语言的独立调用仍可按中文目标回退，重音、表情与假名不算中文。
+  const std::u16string text = base::UTF8ToUTF16(goal);
+  chinese_ =
+      std::ranges::any_of(
+          text, [](char16_t c) { return c >= 0x3400 && c <= 0x9fff; }) &&
+      std::ranges::none_of(text, [](char16_t c) {
+        return (c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7af);
+      });
+  traditional_ = chinese_ && (goal.contains("證據") || goal.contains("屬於"));
+}
+
 namespace {
 
 constexpr size_t kMaxPlanSteps = 50;
@@ -1302,10 +1321,12 @@ BuildAgentPlanningPrompt(std::string_view user_goal,
   return json;
 }
 
-std::optional<AgentModelEvent>
-BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
-                                     const AgentTaskScope &maximum_scope,
-                                     const AgentToolRegistry &registry) {
+std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
+    std::string_view user_goal,
+    const AgentTaskScope& maximum_scope,
+    const AgentToolRegistry& registry,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, user_goal);
   const std::string requested =
       base::ToLowerASCII(RequestedGoalText(user_goal));
   const bool cancel_after = std::ranges::any_of(
@@ -1328,11 +1349,20 @@ BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
   event.arguments.Set("schema_version", kAgentSchemaVersion);
   event.arguments.Set("summary", std::string(user_goal));
   base::ListValue steps;
-  for (const auto &[tool, title] :
-       {std::pair{"page.observe", "读取当前下载页面"},
-        std::pair{"download.find_official", "核对下载来源"},
-        std::pair{"download.start", "逐次批准后开始下载"},
-        std::pair{"download.cancel", "取消本任务刚开始的下载"}}) {
+  for (const auto& [tool, title] :
+       {std::pair{"page.observe",
+                  ui("读取当前下载页面", "Read the current download page",
+                     "讀取目前下載頁面")},
+        std::pair{
+            "download.find_official",
+            ui("核对下载来源", "Check the download source", "核對下載來源")},
+        std::pair{"download.start",
+                  ui("逐次批准后开始下载", "Start each download after approval",
+                     "逐次核准後開始下載")},
+        std::pair{"download.cancel",
+                  ui("取消本任务刚开始的下载",
+                     "Cancel the download just started by this task",
+                     "取消此任務剛開始的下載")}}) {
     base::DictValue step;
     step.Set("id",
              "browser-download-" + base::NumberToString(steps.size() + 1));
@@ -1348,10 +1378,14 @@ BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
   return event;
 }
 
-std::optional<AgentModelEvent>
-BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
-                                 const AgentTaskScope &maximum_scope,
-                                 const AgentToolRegistry &registry) {
+std::optional<AgentModelEvent> BuildBrowserReadOnlyRecoveryPlan(
+    std::string_view user_goal,
+    const AgentTaskScope& maximum_scope,
+    const AgentToolRegistry& registry,
+    std::string_view ui_locale) {
+  // 默认英语目标仍遵循下游的任务语言校验，非 ASCII 字符不能自行决定中文。
+  const AgentUiText ui(base::IsStringASCII(user_goal) ? "en" : ui_locale,
+                       user_goal);
   if (user_goal.empty() || !base::IsStringUTF8(user_goal) ||
       !maximum_scope.IsValid() ||
       maximum_scope.AllowsTool("shopping.prepare_checkout") ||
@@ -1360,23 +1394,20 @@ BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
     return std::nullopt;
   }
 
-  const bool chinese = !base::IsStringASCII(user_goal);
   AgentModelEvent event;
   event.type = AgentModelEventType::kToolCall;
   event.tool_call_id = "browser-read-only-recovery";
   event.tool_name = "agent.submit_plan";
   event.arguments.Set("schema_version", kAgentSchemaVersion);
   event.arguments.Set(
-      "summary", chinese
-                     ? "模型计划格式异常，Aegis 将使用已批准的只读步骤继续。"
-                     : "The model plan format failed; Aegis will continue with "
-                       "approved read-only steps.");
+      "summary",
+      ui("模型计划格式异常，Aegis 将使用已批准的只读步骤继续。",
+         "The model plan format failed; Aegis will continue with approved read-only steps.",
+         "模型計畫格式異常，Aegis 將使用已核准的唯讀步驟繼續。"));
 
   base::ListValue steps;
   int next_step = 1;
-  auto add_step = [&](std::string_view tool_name,
-                      std::string_view chinese_title,
-                      std::string_view english_title) {
+  auto add_step = [&](std::string_view tool_name, std::string_view title) {
     const AgentToolDescriptor *descriptor = registry.Find(tool_name);
     if (!descriptor || !maximum_scope.AllowsTool(std::string(tool_name)) ||
         descriptor->risk != AgentRiskLevel::kR0ReadOnly ||
@@ -1388,34 +1419,42 @@ BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
     }
     base::DictValue step;
     step.Set("id", "browser-safe-" + base::NumberToString(next_step++));
-    step.Set("title", chinese ? chinese_title : english_title);
+    step.Set("title", title);
     step.Set("tool", tool_name);
     steps.Append(std::move(step));
   };
 
   if (IsBookmarkGoal(user_goal) && maximum_scope.AllowsTool("bookmark.list")) {
-    add_step("bookmark.list", "读取收藏夹", "Read bookmarks");
+    add_step("bookmark.list", ui("读取收藏夹", "Read bookmarks", "讀取書籤"));
     if (BookmarkGoalChecksUrls(user_goal)) {
-      add_step("bookmark.check_urls", "检查收藏链接是否有效",
-               "Check bookmark links");
+      add_step("bookmark.check_urls",
+               ui("检查收藏链接是否有效", "Check bookmark links",
+                  "檢查書籤連結是否有效"));
     }
     if (BookmarkGoalOrganizes(user_goal)) {
-      add_step("bookmark.plan", "生成可预览的收藏夹整理方案",
-               "Create a bookmark organization preview");
+      add_step("bookmark.plan", ui("生成可预览的收藏夹整理方案",
+                                   "Create a bookmark organization preview",
+                                   "建立書籤整理預覽"));
     }
   } else if (maximum_scope.AllowsTool("download.find_official")) {
-    add_step("page.observe", "读取已批准的下载来源页面",
-             "Read the approved download source page");
-    add_step("download.find_official", "核对官方下载来源",
-             "Verify the official download source");
+    add_step("page.observe", ui("读取已批准的下载来源页面",
+                                "Read the approved download source page",
+                                "讀取已核准的下載來源頁面"));
+    add_step("download.find_official",
+             ui("核对官方下载来源", "Verify the official download source",
+                "核對官方下載來源"));
   } else if (maximum_scope.AllowsTool("page.observe")) {
-    add_step("page.observe", "读取当前页面", "Read the current page");
-    add_step("page.extract", "提取与目标相关的页面内容",
-             "Extract page content relevant to the goal");
+    add_step("page.observe",
+             ui("读取当前页面", "Read the current page", "讀取目前頁面"));
+    add_step("page.extract", ui("提取与目标相关的页面内容",
+                                "Extract page content relevant to the goal",
+                                "擷取與目標相關的頁面內容"));
   } else {
-    add_step("tab.list", "读取当前标签页", "Read current tabs");
+    add_step("tab.list",
+             ui("读取当前标签页", "Read current tabs", "讀取目前分頁"));
     if (steps.empty()) {
-      add_step("window.list", "读取当前窗口", "Read current windows");
+      add_step("window.list",
+               ui("读取当前窗口", "Read current windows", "讀取目前視窗"));
     }
   }
 

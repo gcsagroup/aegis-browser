@@ -1,0 +1,49 @@
+From a92d4683594b3315733b686e43c90b19c1b176ab Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 02:05:44 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=B0=86=E5=90=AF=E5=8A=A8?=
+ =?UTF-8?q?=E9=98=B6=E6=AE=B5=E5=90=8E=E5=8F=B0=E9=99=90=E5=88=B6=E7=BB=9F?=
+ =?UTF-8?q?=E8=AE=A1=E7=A7=BB=E5=87=BA=E7=95=8C=E9=9D=A2=E7=BA=BF=E7=A8=8B?=
+ =?UTF-8?q?=EF=BC=8C=E6=9E=84=E5=BB=BA=20473?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chrome/browser/init/ProcessInitializationHandler.java     | 4 +++-
+ chrome/browser/ui/webui/help/aegis_github_update.h            | 4 ++--
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+index 9f6267c..14922d5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java
+@@ -513,7 +513,9 @@ public class ProcessInitializationHandler {
+                     }
+                 });
+ 
+-        UmaUtils.recordBackgroundRestrictions();
++        // 统计需要同步查询 Android 系统服务，避免在启动时阻塞界面和焦点事件。
++        PostTask.postTask(
++                TaskTraits.BEST_EFFORT_MAY_BLOCK, UmaUtils::recordBackgroundRestrictions);
+ 
+         // Needed for field trial metrics to be properly collected in minimal browser mode.
+         ChromeCachedFlags.getInstance().cacheMinimalBrowserFlags();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 6156710..a0e307d 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.472";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (472)";
++inline constexpr char kProductVersion[] = "12.0.0.473";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (473)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

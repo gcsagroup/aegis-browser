@@ -67,6 +67,32 @@ PublishedAccessPolicySnapshot Snapshot(std::vector<AccessPolicyRule> rules) {
   return PublishedAccessPolicySnapshot{TestOwner(), 7, std::move(rules)};
 }
 
+TEST(AccessPolicyEvaluatorTest, RequiredNodeFollowsPageAcrossDestinations) {
+  auto strict = Rule("strict-site:www.example.test:https", PolicyScope::kSite,
+                     "www.example.test", AccessMode::kProxy);
+  auto http_source = strict;
+  http_source.rule_id = "strict-site:www.example.test:http";
+  http_source.top_level_site = "http://example.test";
+  const auto policy = Snapshot({strict, http_source});
+  const GURL source("https://www.example.test/");
+  const auto cdn = DocumentContext("https://outside.test/asset");
+  EXPECT_EQ(AccessMode::kProxy, EvaluateRequiredSiteProxy(cdn, policy, source).effective_mode);
+  EXPECT_EQ(AccessMode::kProxy, EvaluateRequiredSiteProxy(
+      DocumentContext("https://outside.test/asset", "http://www.example.test/"),
+      policy, GURL("http://www.example.test/")).effective_mode);
+  EXPECT_EQ(AccessMode::kNone, EvaluateRequiredSiteProxy(cdn, policy, GURL()).effective_mode);
+  EXPECT_EQ(AccessMode::kInvalid, EvaluateRequiredSiteProxy(
+      cdn, policy, GURL("https://sibling.example.test/")).effective_mode);
+  EXPECT_EQ(AccessMode::kNone, EvaluateAccessPolicy(
+      DocumentContext("https://www.example.test/asset", "https://sibling.example.test/"),
+      policy).effective_mode);
+  EXPECT_EQ(AccessMode::kInvalid, EvaluateRequiredSiteProxy(ProfileOnlyContext(), policy,
+                                                             source).effective_mode);
+  EXPECT_EQ(AccessMode::kReject, EvaluateRequiredSiteProxy(cdn,
+      Snapshot({strict, Rule("deny", PolicyScope::kProfile, "outside.test", AccessMode::kReject)}),
+      source).effective_mode);
+}
+
 struct GoldenPolicyVector {
   std::string name;
   std::string target_url;
@@ -347,6 +373,70 @@ TEST(AccessPolicyEvaluatorTest, ProxyCarriesLimitedProtectionOverride) {
       EvaluateAccessPolicy(DocumentContext(), Snapshot({rule}));
   ExpectMatch(result, "allow", PolicyScope::kSite, AccessMode::kProxy);
   EXPECT_EQ(result.protection_override, ProtectionOverride::kTracker);
+}
+
+TEST(AccessPolicyEvaluatorTest, WebsiteResourcesRequireTrustedTopLevelContext) {
+  auto website = Rule("website", PolicyScope::kWebsite, "pinterest.com", AccessMode::kProxy);
+  website.top_level_site = "https://pinterest.com";
+  const auto snapshot = Snapshot({website});
+  ExpectMatch(EvaluateAccessPolicy(DocumentContext("https://s.pinimg.com/app.js",
+      "https://www.pinterest.com/"), snapshot), "website", PolicyScope::kWebsite, AccessMode::kProxy);
+  EXPECT_EQ(EvaluateAccessPolicy(DocumentContext("https://s.pinimg.com/app.js",
+      "https://unrelated.test/"), snapshot).policy_state, PolicyState::kAbsent);
+  EXPECT_EQ(EvaluateAccessPolicy(ProfileOnlyContext("https://s.pinimg.com/app.js"),
+      snapshot).policy_state, PolicyState::kAbsent);
+  auto foreign = snapshot;
+  foreign.owner.profile_token += "-other";
+  foreign.rules[0].owner = foreign.owner;
+  EXPECT_EQ(EvaluateAccessPolicy(DocumentContext("https://s.pinimg.com/app.js",
+      "https://www.pinterest.com/"), foreign).reason, PolicyMatchReason::kOwnershipMismatch);
+}
+
+TEST(AccessPolicyEvaluatorTest, WebsiteMainNavigationReevaluatesEachTrustedHop) {
+  auto website = Rule("website", PolicyScope::kWebsite, "pinterest.com", AccessMode::kProxy);
+  website.top_level_site = "https://pinterest.com";
+  const auto snapshot = Snapshot({website});
+  BrowserOwnedRequestMetadata pending{"main", TestOwner(),
+      RequestAttributionKind::kPendingNavigation, {}, "navigation", std::nullopt};
+  for (const char* target : {"https://pinterest.com/", "https://www.pinterest.com/",
+                             "https://help.pinterest.com/page"}) {
+    const auto context = CanonicalizeBrowserOwnedRequest(pending, GURL(target));
+    ASSERT_TRUE(context.context);
+    ExpectMatch(EvaluateAccessPolicy(*context.context, snapshot), "website",
+                PolicyScope::kWebsite, AccessMode::kProxy);
+  }
+  const auto cross_site = CanonicalizeBrowserOwnedRequest(pending, GURL("https://unrelated.test/"));
+  ASSERT_TRUE(cross_site.context);
+  EXPECT_EQ(EvaluateAccessPolicy(*cross_site.context, snapshot).policy_state, PolicyState::kAbsent);
+}
+
+TEST(AccessPolicyEvaluatorTest, WebsiteTenantBoundaryAndExplicitSiteRestriction) {
+  auto website = Rule("website", PolicyScope::kWebsite, "tenant.github.io", AccessMode::kProxy);
+  website.top_level_site = "https://tenant.github.io";
+  auto snapshot = Snapshot({website});
+  ExpectMatch(EvaluateAccessPolicy(DocumentContext("https://cdn.test/app.js",
+      "https://sub.tenant.github.io/"), snapshot), "website", PolicyScope::kWebsite, AccessMode::kProxy);
+  EXPECT_EQ(EvaluateAccessPolicy(DocumentContext("https://cdn.test/app.js",
+      "https://other.github.io/"), snapshot).policy_state, PolicyState::kAbsent);
+  auto reject = Rule("explicit-reject", PolicyScope::kSite, "cdn.test", AccessMode::kReject);
+  reject.top_level_site = website.top_level_site;
+  snapshot.rules.push_back(reject);
+  ExpectMatch(EvaluateAccessPolicy(DocumentContext("https://cdn.test/app.js",
+      "https://tenant.github.io/"), snapshot), "explicit-reject", PolicyScope::kSite, AccessMode::kReject);
+}
+
+TEST(AccessPolicyEvaluatorTest, WebsiteCannotEncodeDestinationWildcardOrNoncanonicalAnchor) {
+  auto website = Rule("website", PolicyScope::kWebsite, "example.test", AccessMode::kProxy);
+  website.top_level_site = "https://example.test";
+  EXPECT_EQ(ValidateAccessPolicySnapshot(Snapshot({website})), PolicyMatchReason::kNone);
+  website.include_subdomains = true;
+  EXPECT_EQ(ValidateAccessPolicySnapshot(Snapshot({website})), PolicyMatchReason::kInvalidRule);
+  website.include_subdomains = false;
+  website.destination_host = "www.example.test";
+  EXPECT_EQ(ValidateAccessPolicySnapshot(Snapshot({website})), PolicyMatchReason::kInvalidRule);
+  website.destination_host = "example.test";
+  website.scope = static_cast<PolicyScope>(3);  // Persisted invalid ordinal stays invalid.
+  EXPECT_EQ(ValidateAccessPolicySnapshot(Snapshot({website})), PolicyMatchReason::kInvalidRule);
 }
 
 }  // namespace

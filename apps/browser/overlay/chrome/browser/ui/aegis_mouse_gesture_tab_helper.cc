@@ -11,6 +11,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/chrome_command_ids.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -425,10 +426,18 @@ void MouseGestureTabHelper::UpdateTrail(const gfx::PointF& point) {
   }
   const auto* action =
       FindGestureAction(settings_.ActionFor(recognizer_.Match()));
+  const auto& locale = g_browser_process->GetApplicationLocale();
+  const bool zh = locale.starts_with("zh");
+  const bool traditional =
+      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
   const std::u16string label =
       PatternLabel(recognizer_.directions()) +
-      (action ? base::UTF8ToUTF16(action->label) : u"未匹配，不执行") +
-      u"  ·  Esc 取消";
+      (action        ? base::UTF8ToUTF16(action->DisplayLabel(locale))
+       : traditional ? u"未符合，不執行"
+       : zh          ? u"未匹配，不执行"
+                     : u"No matching action") +
+      (zh ? u"  ·  Esc 取消" : u"  ·  Esc to cancel");
   trail_view_->Update(std::move(local), label);
 }
 

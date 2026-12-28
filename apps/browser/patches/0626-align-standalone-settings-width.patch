@@ -1,0 +1,147 @@
+From 1796d9eaf402105216c65c50d86cda8641c756fa Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 22:04:24 +0800
+Subject: [PATCH] Use the native content width on standalone settings pages
+
+
+diff --git a/chrome/browser/resources/aegis/access_options.css b/chrome/browser/resources/aegis/access_options.css
+index f0e2c9cce88697c9d164dfa821f2222e094f997f..4db58b38f722b0179fe8a884ebac3dc43c1d8a97 100644
+--- a/chrome/browser/resources/aegis/access_options.css
++++ b/chrome/browser/resources/aegis/access_options.css
+@@ -76,7 +76,7 @@ input::placeholder { color: var(--muted);
+   align-items: center;
+   gap: 12px;
+   border-block-end: 1px solid var(--line);
+-  padding: 18px max(24px, calc((100vw - 1040px) / 2));
++  padding-block: 18px;
+   background: var(--surface);
+ }
+ 
+@@ -103,9 +103,8 @@ h1 { margin: 0;
+  font-size: 11px;
+  color: var(--muted); }
+ 
+-main { max-inline-size: 1040px;
+- margin: 0 auto;
+- padding: 32px 24px 48px; }
++/* 标题和表单的横向边界由共享设置栏控制。 */
++main { padding-block: 32px 48px; }
+ 
+ .intro { margin-block-end: 26px; }
+ 
+@@ -119,9 +118,8 @@ h2 { margin: 0 0 6px;
+  max-inline-size: 72ch; }
+ 
+ .workspace { display: grid;
+- grid-template-columns: minmax(0, 1fr) 260px;
+- gap: 28px;
+- align-items: start; }
++ grid-template-columns: minmax(0, 1fr);
++ gap: 26px; }
+ 
+ form { min-inline-size: 0;
+  background: var(--surface);
+@@ -242,7 +240,7 @@ input[aria-invalid='true'] { border-color: var(--error); }
+  border-color: var(--accent);
+  color: var(--surface); }
+ 
+-.connection { padding: 20px 0; }
++.connection { min-inline-size: 0; }
+ 
+ .connection h3 { margin-block-end: 12px; }
+ 
+@@ -292,14 +290,11 @@ input[aria-invalid='true'] { border-color: var(--error); }
+  color: var(--muted);
+  font-size: 12px; }
+ @media (max-width: 760px) {
+-  .workspace { grid-template-columns: 1fr;
+- gap: 0; }
+-  .connection { padding: 26px 0 0; }
+-  .page-header { padding: 14px 16px;
++  .page-header { padding-block: 14px;
+  flex-wrap: wrap;
+  gap: 8px; }
+   .channel { margin-inline-start: 0; }
+-  main { padding: 24px 16px; }
++  main { padding-block: 24px; }
+ }
+ @media (max-width: 420px) {
+   .field-grid { grid-template-columns: 1fr; }
+diff --git a/chrome/browser/resources/aegis/access_options.html b/chrome/browser/resources/aegis/access_options.html
+index 065b2cc542fb15147828d08b0c4f9535ccf366cd..977c9672cfe649461210135e299ba89a66399d87 100644
+--- a/chrome/browser/resources/aegis/access_options.html
++++ b/chrome/browser/resources/aegis/access_options.html
+@@ -5,17 +5,18 @@
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>Access Options</title>
+   <link rel="stylesheet" href="access_options.css">
++  <link rel="stylesheet" href="settings_shared.css">
+   <script type="module" src="access_options.js"></script>
+ </head>
+ <body>
+-  <header class="page-header">
++  <header class="page-header settings-column">
+     <a class="back" href="chrome://settings/aegis" aria-label="Back to Aegis settings">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+     </a>
+     <h1>Access Options</h1>
+     <span class="channel">DEV / Internal Alpha</span>
+   </header>
+-  <main>
++  <main class="settings-column">
+     <div class="intro">
+       <h2>Your test connection</h2>
+       <p>Import a single node into this window’s draft. Review it before applying changes.</p>
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index c96900fd5ea601a995bd048475faa1e813a8c059..862398af1b354771d4f7ecf1218b060575e42ee4 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1069,10 +1069,8 @@ body[data-workspace], body[data-settings] {
+ }
+ body[data-workspace] { background: var(--settings-bg); }
+ body[data-workspace] .page {
+-  box-sizing: content-box;
+-  max-width: var(--settings-width);
+   gap: 16px;
+-  padding: 32px var(--settings-pad);
++  padding-block: 32px;
+ }
+ body[data-settings] .page { gap: 16px; }
+ body[data-settings] .page > section,
+diff --git a/chrome/browser/resources/aegis/settings_shared.css b/chrome/browser/resources/aegis/settings_shared.css
+index 8c26c7d5052fe2166ce8771e3ed968416b4faf7d..bb2c7780eb918d67fcb83be7a0d47039fd62e032 100644
+--- a/chrome/browser/resources/aegis/settings_shared.css
++++ b/chrome/browser/resources/aegis/settings_shared.css
+@@ -11,15 +11,20 @@
+   --settings-accent: light-dark(#165bc3, #a6c8ff);
+   --settings-on-accent: light-dark(#fff, #102d52);
+   --settings-selected: light-dark(#e8f0ff, #2f4361);
+-  --settings-width: 840px;
++  /* 原生设置提供内容栏尺寸；独立 WebUI 在自己的文档中使用 Chromium 的默认值。 */
++  --settings-width: var(--cr-centered-card-max-width, 680px);
++  --settings-column-width: calc(100% * var(--cr-centered-card-width-percentage, .96));
+   --settings-radius: 14px;
+   --settings-pad: clamp(16px, 3vw, 24px);
+ }
+ body.settings-surface {
+-  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px var(--settings-pad);
++  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px 0;
+   color: var(--settings-text); background: var(--settings-bg); font: 14px/1.5 system-ui,sans-serif;
+ }
+-body.settings-surface > main, body.settings-surface > #enhancement-root { width: 100%; max-width: var(--settings-width); min-width: 0; margin-inline: auto; }
++.settings-column, body.settings-surface > main, body.settings-surface > #enhancement-root, body[data-workspace] > main.page {
++  box-sizing: border-box; width: var(--settings-column-width); max-width: var(--settings-width);
++  min-width: min(100%, 550px); margin-inline: auto; padding-inline: 0;
++}
+ /* 条件区域由原有状态模型控制，组件布局须尊重 hidden。 */
+ :is(.settings-back,.settings-page-heading,.settings-card,.settings-filters,.settings-action)[hidden] { display: none !important; }
+ .settings-row {
+@@ -135,7 +140,7 @@ select.aegis-select:enabled:hover, select.aegis-select:open { border-color: var(
+   .settings-back::before { background: ButtonText; forced-color-adjust: none; }
+ }
+ @media (max-width: 620px) {
+-  body.settings-surface { padding: 20px 12px; }
++  body.settings-surface { padding-block: 20px; }
+   .settings-page-heading { margin-bottom: 14px; }
+   .settings-page-heading h1 { font-size: 20px; }
+   .settings-filters > label:last-child:not(:first-child) { flex: 1 1 120px; }

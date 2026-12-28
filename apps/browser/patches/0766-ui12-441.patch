@@ -1,0 +1,396 @@
+From 5304fe0b3271282c1a3467f07c09fbe8ae914d98 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:17:41 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../agent/aegis_agent_service_unittest.cc     | 10 +++--
+ chrome/browser/resources/aegis/capture.js     | 15 +++++--
+ .../aegis/enhancements_shared/i18n.js         |  1 +
+ .../aegis/enhancements_shared/viewer.css      | 18 ++++++++
+ .../aegis/enhancements_shared/viewer.js       | 23 +++++++---
+ .../resources/aegis/file_viewer/viewer.js     |  1 +
+ chrome/browser/resources/aegis/files.js       |  6 ++-
+ .../resources/aegis/mobile_settings.ts        |  8 ++--
+ .../settings/aegis_page/aegis_page.ts         |  6 +--
+ .../settings/aegis_page/settings_catalog.ts   |  2 +-
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    | 16 +++----
+ .../aegis_downloads/aegis_download_panel.ts   | 43 +++++++++++++++++++
+ 12 files changed, 118 insertions(+), 31 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+index 4d45dfaa4e68d92cc968f577e8e2b7c6cd403ab1..7f24d2e8e9531c504c59fdc51f79158ff3f56f12 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+@@ -3438,17 +3438,21 @@ TEST_F(AegisAgentServiceTest,
+     ASSERT_EQ(original.ClaimDueMonitors(now).size(), 1u);
+     ASSERT_TRUE(original.MarkMonitorFinished(task_id, monitor.monitor_id,
+                                              /*success=*/true, now));
+-    FlushTaskStore(&original);
++    ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&original));
+     original.Shutdown();
+-    FlushTaskStore(&original);
++    ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&original));
+   }
+ 
++  // Flush 只排在已提交的写入之后。旧服务析构才会排队关闭 SQLite，
++  // 必须等它真正释放文件，才能检查磁盘内容并用同一资料模拟重启。
++  DrainTaskRunners();
+   std::string database_bytes;
+   ASSERT_TRUE(base::ReadFileToString(database, &database_bytes));
++  ASSERT_FALSE(database_bytes.empty());
+   EXPECT_EQ(database_bytes.find("/private-session-path"), std::string::npos);
+ 
+   AegisAgentService recovered(profile_);
+-  FlushTaskStore(&recovered);
++  ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&recovered));
+   EXPECT_TRUE(recovered.GetMonitors(task_id).empty());
+   recovered.Shutdown();
+ }
+diff --git a/chrome/browser/resources/aegis/capture.js b/chrome/browser/resources/aegis/capture.js
+index 45ef233ce8fd126e8e87068226a30b9261724f89..8c84b6c2f2c1f2901ee4700b4cfb7abff61bc085 100644
+--- a/chrome/browser/resources/aegis/capture.js
++++ b/chrome/browser/resources/aegis/capture.js
+@@ -64,7 +64,15 @@ function renderMasks() {
+     mark.style.inset = `${area.top * 100}% ${(1 - area.right) * 100}% ${(1 - area.bottom) * 100}% ${area.left * 100}%`;
+     layer.append(mark);
+   }
+-  $('undo-mask').hidden = masks.length === 0;
++  updateEditButtons();
++}
++
++// 工具栏可能换行。开始拖动前就给撤销和重置留出位置，避免首次拖动时画布跳动。
++function updateEditButtons() {
++  $('undo-mask').hidden = !masking && !masks.length;
++  $('undo-mask').disabled = !masks.length;
++  $('reset').hidden = !cropped && !selection;
++  $('reset').disabled = !selection;
+ }
+ 
+ let start;
+@@ -195,6 +203,7 @@ function addEvents() {
+     $('mask').textContent = t(masking ? 'maskDone' : 'mask');
+     $('crop').setAttribute('aria-pressed', String(cropped));
+     $('mask').setAttribute('aria-pressed', String(masking));
++    updateEditButtons();
+     status(masking ? 'maskHelp' : cropped ? 'select' : '');
+   }
+   $('crop').onclick = () => setMode(!cropped, false);
+@@ -208,7 +217,7 @@ function addEvents() {
+   $('reset').onclick = () => {
+     selection = undefined;
+     invalidateResults();
+-    $('reset').hidden = true;
++    updateEditButtons();
+     renderSelection();
+   };
+   $('zoom').oninput = resize;
+@@ -244,7 +253,7 @@ function addEvents() {
+       renderMasks();
+     }
+     start = undefined;
+-    $('reset').hidden = !selection;
++    updateEditButtons();
+   };
+   $('copy').onclick = async () => {
+     try {
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index a2c1a52309a607853e663811166246d3d8b625eb..6f59316ea31c867e66fb20d712279bf775fa8f52 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -424,6 +424,7 @@
+     "Handle some debugger interference while keeping normal breakpoints and navigation.",
+     "處理部分網頁的調試干擾，保留普通斷點和導航。"
+   ],
++  "复制": ["Copy", "複製"],
+   "复制原文": [
+     "Copy original text",
+     "複製原文"
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.css b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+index 37bc8eec0761f416c1694f13176ea69a0c357fb6..ee110447f8e011fe32c239bfa726985d5a61881d 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.css
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+@@ -298,6 +298,24 @@ mark {
+     max-width: 90vw;
+   }
+ }
++/* 窄屏只固定一行阅读操作。标题随内容滚动，正文和源码仍用同一滚动容器。 */
++@media screen and (max-width: 760px), screen and (max-height: 480px) {
++  html { scroll-padding-top: 60px; }
++  header { display: contents; }
++  header > div { padding: 14px 16px 6px; background: var(--paper); }
++  header > nav {
++    position: sticky;
++    top: 0;
++    z-index: 3;
++    justify-content: flex-start;
++    flex-wrap: nowrap;
++    overflow-x: auto;
++    padding: 6px 12px;
++    border-bottom: 1px solid var(--line);
++    background: var(--paper);
++  }
++  header > nav button { min-height: 48px; flex: none; white-space: nowrap; }
++}
+ @media print {
+   header nav,
+   .findbar,
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.js b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+index 41c03d932795338e5454236e84ce6a9b8a2d33a6..9337eae12e3294bcd5e373bd3ce4ab7d7c303767 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+@@ -7,6 +7,7 @@
+   const maximumBytes = globalThis.AegisEnhancementsCore.limits.markdown;
+   const $ = (id) => document.getElementById(id);
+   let current = { text: "", title: uiText("Markdown 阅读"), baseURL: "", resources: {} },
++    loaded = false,
+     remote = false,
+     font = 17,
+     found = -1,
+@@ -121,7 +122,7 @@
+     for (const code of $("document").querySelectorAll("pre > code")) {
+       const button = document.createElement("button");
+       button.className = "code-copy";
+-      button.textContent = "复制";
++      button.textContent = uiText("复制");
+       button.addEventListener("click", () => send("copy", code.textContent, iosToken));
+       code.parentElement.prepend(button);
+     }
+@@ -162,7 +163,7 @@
+     $("local-images").hidden = /^https?:/.test(current.baseURL);
+     $("image-notice").textContent = blockedImages
+       ? globalThis.AegisI18n.t("{count} 张图片尚未加载。外部图片可按需加载，本地相对图片需要授权资源目录。", {count: blockedImages})
+-      : remote ? "外部图片已获准加载，仅对此次打开的文档生效。" : "";
++      : remote ? uiText("外部图片已获准加载，仅对此次打开的文档生效。") : "";
+     marks = [];
+     found = -1;
+     lastQuery = "";
+@@ -183,13 +184,14 @@
+     if (typeof payload.iosToken === "string") iosRevision = payload.iosRevision;
+     current = {
+       text: payload.text,
+-      title: String(payload.title || "Markdown 阅读").slice(0, 300),
++      title: String(payload.title || uiText("Markdown 阅读")).slice(0, 300),
+       baseURL: String(payload.baseURL || ""),
+       resources: payload.resources || {},
+       iosToken: payload.iosToken,
+     };
++    loaded = true;
+     remote = false;
+-    $("remote-images").textContent = "加载外部图片";
++    $("remote-images").textContent = uiText("加载外部图片");
+     $("source").hidden = true;
+     $("source").textContent = "";
+     $("document").hidden = false;
+@@ -197,7 +199,7 @@
+     $("findbar").hidden = true;
+     $("query").value = "";
+     $("title").textContent = current.title;
+-    $("origin").textContent = current.baseURL || "本地导入 · 只读";
++    $("origin").textContent = current.baseURL || uiText("本地导入 · 只读");
+     document.title = current.title;
+     $("notice").textContent = "";
+     render();
+@@ -248,7 +250,7 @@
+     if (found >= 0) marks[found].scrollIntoView({ block: "center" });
+     $("notice").textContent = marks.length
+       ? globalThis.AegisI18n.t("第 {current} / {total} 处匹配", {current: found + 1, total: marks.length})
+-      : "没有找到匹配内容。";
++      : uiText("没有找到匹配内容。");
+   }
+   function viewState() { send("view-state", {outline: !$("outline").hidden, source: !$("source").hidden}); }
+   $("outline-toggle").onclick = () => {
+@@ -294,7 +296,7 @@
+   $("remote-images").onclick = () => {
+     remote = !remote;
+     render();
+-    $("remote-images").textContent = remote ? "停用外部图片" : "加载外部图片";
++    $("remote-images").textContent = uiText(remote ? "停用外部图片" : "加载外部图片");
+   };
+   $("local-images").onclick = () => send("resources", true);
+   function configure(value) {
+@@ -302,6 +304,13 @@
+     document.body.classList.toggle("embedded", value.embedded === true);
+     if (value.locale) globalThis.AegisI18n?.setLocale(value.locale);
+     globalThis.AegisI18n?.translate(document);
++    if (loaded) {
++      // 元数据和正文保持原文，切换语言时只刷新阅读器提示。
++      $("title").textContent = current.title;
++      $("origin").textContent = current.baseURL || uiText("本地导入 · 只读");
++      $("remote-images").textContent = uiText(remote ? "停用外部图片" : "加载外部图片");
++      for (const button of document.querySelectorAll(".code-copy")) button.textContent = uiText("复制");
++    }
+     const preferences = value.preferences || {};
+     const style = document.documentElement.style;
+     if (["light", "dark", "system"].includes(preferences.theme))
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.js b/chrome/browser/resources/aegis/file_viewer/viewer.js
+index e0003206dcdda150c957bf4886475631595f1cd2..04cad5181096e12bef191ccd9d7d3051609fb81d 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.js
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.js
+@@ -316,6 +316,7 @@
+     addEventListener('message', event => {
+       if (event.origin !== chromiumOrigin || event.source !== parent) return;
+       const data = event.data;
++      if (data?.type === 'aegis-file-locale' && !file) setLocale(data.locale);
+       if (data?.type === 'aegis-file-open' && data.bytes instanceof ArrayBuffer) {
+         setLocale(data.locale);
+         openBytes(data.name, data.bytes);
+diff --git a/chrome/browser/resources/aegis/files.js b/chrome/browser/resources/aegis/files.js
+index b13fe324b37c15ac40da0cfe16292cc3f6cb7c8b..df77c1ec876bd27a56567d88a3f455c935787bc0 100644
+--- a/chrome/browser/resources/aegis/files.js
++++ b/chrome/browser/resources/aegis/files.js
+@@ -38,7 +38,11 @@ function deliver() {
+ function setFile(name, bytes) { pending = {name, bytes}; say(''); deliver(); }
+ addEventListener('message', event => {
+   if (event.origin !== viewerOrigin || event.source !== frame.contentWindow) return;
+-  if (event.data?.type === 'aegis-file-ready') { ready = true; deliver(); }
++  if (event.data?.type === 'aegis-file-ready') {
++    ready = true;
++    frame.contentWindow.postMessage({type: 'aegis-file-locale', locale}, viewerOrigin);
++    deliver();
++  }
+ });
+ function requestReady() { frame.contentWindow.postMessage({type: 'aegis-file-ready-request'}, viewerOrigin); }
+ frame.addEventListener('load', requestReady);
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index 82cdfa951ada47e575eb101c936d98b3db438de2..d04cec73432aef79521127db283083cc8e19ff22 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -19,7 +19,7 @@ export function initializeMobileSettings(
+       hint: text('模型服务、网页摘要与助手', 'Model services, page summaries and assistant', '模型服務、網頁摘要與助手'),
+       selectors: '.privacy, #browser-agent-section'},
+     {id: 'downloads', title: text('下载增强', 'Download enhancements', '下載增強'),
+-      hint: text('Metalink 下载任务与下载记录', 'Metalink tasks and download history', 'Metalink 下載工作與下載記錄'), selectors: '.downloads'},
++      hint: text('BT、磁力链接与 Metalink', 'Torrents, magnets and Metalink', 'BT、磁力連結與 Metalink'), selectors: '.downloads'},
+     {id: 'ocr', title: text('图片文字识别', 'Image text recognition', '圖片文字辨識'),
+       hint: text('设置本机识别与服务器兜底', 'Choose a server for OCR fallback', '設定本機辨識與伺服器備援'), selectors: '#image-ocr-settings'},
+     {id: 'experiments', title: text('实验功能', 'Experiments', '實驗功能'),
+@@ -33,9 +33,9 @@ export function initializeMobileSettings(
+   main.querySelector<HTMLElement>('.ai-control')?.setAttribute('hidden', '');
+   const downloadDescription = main.querySelector('.downloads > .meta');
+   if (downloadDescription) downloadDescription.textContent = text(
+-      '管理普通下载、Metalink 镜像下载与下载记录。Android 版暂不支持种子或磁力链接。',
+-      'Manage downloads, Metalink mirrors and download history. Torrents and magnet links are not supported on Android.',
+-      '管理一般下載、Metalink 鏡像下載與下載記錄。Android 版暫不支援種子或磁力連結。');
++      '管理普通下载、Metalink 镜像和下载记录。种子和磁力链接仅在普通模式下使用，需单独确认。',
++      'Manage downloads and Metalink mirrors. Torrents and magnet links require confirmation in regular mode.',
++      '管理一般下載、Metalink 鏡像和下載記錄。種子和磁力連結僅在一般模式下使用，需另行確認。');
+   const back = document.createElement('a');
+   back.className = 'mobile-settings-back settings-back';
+   back.href = '#home';
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index b7bbe8eebf2fe5053c72b23157f6524c936de9bc..beb9be685a9a45dcba9708f2c0cffb1b59b33bcb 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -47,9 +47,9 @@ export class SettingsAegisPageElement extends PolymerElement {
+           (location.hash === '#api-key' ? '#api-key' : '')},
+       showFingerprintHint_: {type: Boolean, value: () => location.hash === '#fingerprint'},
+       fingerprintHint_: {type: String, value: () => text(
+-          '这里设置全局默认值。要选择严格模式，请打开目标网站，点地址栏旁的盾牌，在隐私保护中选择本站指纹防护等级。',
+-          '這裡設定全域預設值。若要使用嚴格模式，請開啟目標網站，點網址列旁的盾牌，在隱私保護中選擇本站指紋防護等級。',
+-          'This page sets the global default. For Strict mode, visit the site and open the shield beside its address. Choose a fingerprint protection level under Privacy.')},
++          '这里设置全局默认值。打开目标网站，点地址栏旁的盾牌，在隐私保护中选择“跟随全局”“本站固定”“每次启动随机”或“本站关闭”。',
++          '這裡設定全域預設值。開啟目標網站，點網址列旁的盾牌，在隱私保護中選擇「跟隨全域」「本站固定」「每次啟動隨機」或「本站關閉」。',
++          'Set the global default here. For a specific site, open the shield beside its address. Under Privacy, choose Use global setting, Fixed for this site, New sample each launch or Off for this site.')},
+       hasSystem_: {type: Boolean, value: () => hasRoute('/system')},
+       hasPrivacy_: {type: Boolean, value: () => hasRoute('/privacy')},
+       hasCookies_: {type: Boolean, value: () => hasRoute('/cookies')},
+diff --git a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+index d4660b29d03e3fd4e490be1264c516d987913b69..6c732a4ba1e9dc51c5b5d057cfae81558ced3923 100644
+--- a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
++++ b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+@@ -53,7 +53,7 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+ 
+   section('settings:security', '隐私与网站权限', '隱私與網站權限', 'Privacy and permissions');
+   add('protection', '/aegisPrivacy', '隐私与网站权限', '隱私與網站權限', 'Privacy and site permissions', '跟踪器拦截 追蹤器攔截 钓鱼网站防护 網路釣魚 挖矿脚本检测 清理跟踪参数 自动更新过滤列表 廣告 過濾規則 广告与跟踪过滤规则 隱私 清除追蹤參數 本地隐私处理 伪装跟踪防护 跳转跟踪防护 Cookie tracking phishing mining filter lists');
+-  add('fingerprint', '/aegisPrivacy#fingerprint', '指纹防护 · 本站严格模式在盾牌中设置', '指紋防護 · 本站嚴格模式在盾牌中設定', 'Fingerprint protection · Strict mode is in the site shield', '严格指纹 嚴格指紋 指纹严格 指紋嚴格 指纹保护 指紋保護 网页电池信息 網頁電池資訊 battery access strict fingerprinting', true);
++  add('fingerprint', '/aegisPrivacy#fingerprint', '指纹防护 · 本站四档在盾牌中设置', '指紋防護 · 在盾牌中選擇本站四種模式', 'Fingerprint protection · Four site options in the shield', '严格指纹 嚴格指紋 指纹严格 指紋嚴格 本站严格模式 本站嚴格模式 指纹保护 指紋保護 网页电池信息 網頁電池資訊 battery access strict fingerprinting strict mode', true);
+   add('privacy', '/privacy', '隐私和安全', '隱私權和安全性', 'Privacy and security', '清除浏览数据 清除瀏覽資料 cookie 安全检查');
+   add('permissions', '/content', '网站权限与例外', '網站權限與例外', 'Site permissions and exceptions', '位置 摄像头 麦克风 相機 麥克風');
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index f1337d45ea86ad99a383da0db244beb083a7ecaf..154bad774de07a754dc4958b532bf804c3edb2e4 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -1185,15 +1185,13 @@ void AddStrings(content::WebUIDataSource *source) {
+       "已重新讀取結帳資訊，並在最終購買前停止。請核對目前頁面後自行完成或取消"
+       "。");
+   add("androidPlatformNote",
+-      "Android uses a separate task page. Workspaces can be saved and "
+-      "restored; window actions depend on device support. BitTorrent is not "
+-      "available yet. Scheduled checks require the browser to be running.",
+-      "Android "
+-      "使用独立任务页，支持工作区保存与恢复；窗口操作取决于设备支持。BT "
+-      "下载暂不可用；定时检查需要浏览器保持运行。",
+-      "Android "
+-      "使用獨立任務頁，支援工作區儲存與還原；視窗操作取決於裝置支援。BT "
+-      "下載暫不可用；定時檢查需要瀏覽器保持執行。");
++      "On Android, open the task page to save or restore workspaces. Window "
++      "actions depend on your device. Confirm torrents in Downloads in regular "
++      "mode. Scheduled checks require the browser to be running.",
++      "Android 使用独立任务页，支持保存和恢复工作区。窗口操作取决于设备支持。"
++      "BT 下载需在普通模式的下载中心确认。定时检查需要浏览器保持运行。",
++      "Android 使用獨立任務頁，支援儲存和還原工作區。視窗操作取決於裝置支援。"
++      "BT 下載需在一般模式的下載中心確認。定時檢查需要瀏覽器保持執行。");
+   add("merchant", "Merchant", "商家", "商家");
+   add("product", "Product", "商品", "商品");
+   add("quantity", "Quantity", "数量", "數量");
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index d8d515ec8390a36dfd8594c2b49cc6aa68836518..c15da06f90c56bb39c1e309aae6143a5febcf3dc 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -264,6 +264,49 @@ export class AegisDownloadPanelElement extends CrLitElement {
+ 
+   private formatPreviewError_(error: unknown): string {
+     this.errorDetails_ = String(error).replace(/^Error:\s*/, '');
++    // 解析器返回固定诊断。普通提示按界面语言展示，技术详情保留原文。
++    const reasons = new Map<string, [string, string, string]>([
++      ['不是 RFC 5854 Metalink 文档', [
++        '请选择符合 RFC 5854 的 Metalink 文件。',
++        '請選擇符合 RFC 5854 的 Metalink 檔案。',
++        'Choose a Metalink file that follows RFC 5854.']],
++      ['第一版只接受恰好一个 file', [
++        '请选择只包含一个文件的 Metalink 描述文件。',
++        '請選擇只包含一個檔案的 Metalink 描述檔。',
++        'Choose a Metalink document that lists exactly one file.']],
++      ['文件名不安全', [
++        '文件名不安全，请更换描述文件。',
++        '檔案名稱不安全，請更換描述檔。',
++        'The file name is unsafe. Choose another Metalink document.']],
++      ['文件大小无效或超过 2 TiB', [
++        '文件大小无效或超过 2 TiB，请更换描述文件。',
++        '檔案大小無效或超過 2 TiB，請更換描述檔。',
++        'The file size is invalid or exceeds 2 TiB. Choose another Metalink document.']],
++      ['缺少有效的 SHA-256 或 SHA-512', [
++        '请选择带有有效 SHA-256 或 SHA-512 校验值的描述文件。',
++        '請選擇具有有效 SHA-256 或 SHA-512 校驗值的描述檔。',
++        'Choose a document with a valid SHA-256 or SHA-512 checksum.']],
++      ['没有可用的公开 HTTP(S) 镜像', [
++        '未找到可用的公开 HTTP(S) 镜像，请更换描述文件。',
++        '找不到可用的公開 HTTP(S) 鏡像，請更換描述檔。',
++        'No public HTTP(S) mirror is available. Choose another Metalink document.']],
++      ['Metalink XML 解析失败', [
++        '无法解析 Metalink 文件，请检查 XML 格式。',
++        '無法解析 Metalink 檔案，請檢查 XML 格式。',
++        'Could not read the Metalink file. Check the XML format.']],
++      ['Metalink 文档为空或超过 1 MiB', [
++        '描述文件为空或超过 1 MiB，请更换文件。',
++        '描述檔為空或超過 1 MiB，請更換檔案。',
++        'The Metalink document is empty or exceeds 1 MiB. Choose another file.']],
++    ]);
++    const locale = document.documentElement.lang;
++    const reason = reasons.get(this.errorDetails_);
++    if (reason) {
++      return reason[!locale.startsWith('zh') ? 2 : /^zh-(?:TW|HK|Hant)/i.test(locale) ? 1 : 0];
++    }
++    if (!locale.startsWith('zh') && /[\u3400-\u9fff]/.test(this.errorDetails_)) {
++      return 'Could not complete the download request. See technical details and try again.';
++    }
+     return this.errorText_(error);
+   }
+ 

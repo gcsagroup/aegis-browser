@@ -1197,6 +1197,50 @@
       "标准": {
         "value": "Standard",
         "reason": "Standard is a German noun."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "es": {
@@ -1255,6 +1299,18 @@
       "繁體中文": {
         "value": "繁體中文",
         "reason": "Language autonym retained in the language picker."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "fr": {
@@ -1349,6 +1405,66 @@
       "紧凑": {
         "value": "Compact",
         "reason": "Compact is a French adjective."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "欧洲": {
+        "value": "Europe",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纬度": {
+        "value": "Latitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "经度": {
+        "value": "Longitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "大洲": {
+        "value": "Continent",
+        "reason": "该术语在两种语言中的标准拼写相同。"
       }
     },
     "id": {
@@ -1407,6 +1523,62 @@
       "字体": {
         "value": "Font",
         "reason": "Font is the established Indonesian UI term."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "it": {
@@ -1473,6 +1645,58 @@
       "标准": {
         "value": "Standard",
         "reason": "Standard is an Italian adjective."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "新加坡": {
+        "value": "Singapore",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "非洲": {
+        "value": "Africa",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "ja": {
@@ -1643,6 +1867,66 @@
       "标准": {
         "value": "Standard",
         "reason": "Standard is the Malay adjective."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "pt": {
@@ -1701,6 +1985,46 @@
       "繁體中文": {
         "value": "繁體中文",
         "reason": "Language autonym retained in the language picker."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "开罗": {
+        "value": "Cairo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纬度": {
+        "value": "Latitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "经度": {
+        "value": "Longitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
       }
     },
     "th": {
@@ -1755,6 +2079,14 @@
       "繁體中文": {
         "value": "繁體中文",
         "reason": "Language autonym retained in the language picker."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
       }
     },
     "vi": {
@@ -1813,21 +2145,73 @@
       "繁體中文": {
         "value": "繁體中文",
         "reason": "Language autonym retained in the language picker."
+      },
+      "豆瓣": {
+        "value": "Douban",
+        "reason": "Official category brand spelling"
+      },
+      "美团": {
+        "value": "Meituan",
+        "reason": "Official category brand spelling"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "开罗": {
+        "value": "Cairo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "新加坡": {
+        "value": "Singapore",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     }
   },
   "preservedInfoPlistPrefixes": {
     "en": {
-      "sha256": "f8f73c562ecada52276c56f13294bbf19f0c7a4333e59681912aaa403b1a9048",
-      "byteCount": 194
+      "sha256": "4f5e38a54f8fa9a7e1f72fbfe21508aff2e393a8529b5319a1723c3a86f4267e",
+      "byteCount": 226
     },
     "zh-Hans": {
-      "sha256": "c6b2b7927bf5111d4767a319ca4f3697ad6c4cbb9aa0814d8335ba6c900e2d59",
-      "byteCount": 199
+      "sha256": "09ea6c26eac022c4b068f2952b8f1e1e74d62730039a4c7752eb4dbf1f114bef",
+      "byteCount": 238
     },
     "zh-Hant": {
-      "sha256": "1488e64dee14e47d07561c8b0ca0797cafa9f9d3c8c51fb4e9b2043a18165b29",
-      "byteCount": 199
+      "sha256": "4f330f0beb2f0b1a2fe16d8c73595756a3501a01d70e54ca4f856f1b13b40ad6",
+      "byteCount": 232
     }
   },
   "preservedAddedLocaleKeys": [
@@ -1976,8 +2360,8 @@
     "th": "cdfb006f322e28a9bf4a979a983bfa6d4520e8c829d0049d4c48c83889e3abc4",
     "vi": "be142f9f64d4645c27ee66c10f928792cbd8389a339050d2d0b5d9303fa81087"
   },
-  "catalogKeyCount": 1084,
-  "catalogInventorySHA256": "92d3fbd2d8e7d8f6d3ffb77c491a9eb93fdba340a4e04ade7a11fa905504b564",
+  "catalogKeyCount": 1117,
+  "catalogInventorySHA256": "d8efe8b50a693cb04c05da20ec305d5c03d9c91e231c7806b10199d152144e70",
   "numericAdditions": {
     "ja": {
       "SHA-256 应为 64 位十六进制字符。": {
@@ -2050,5 +2434,347 @@
   "languageSelectorAddedKeys": [
     "语言",
     "地区版本自动匹配系统语言偏好，地区格式保持系统设置。"
+  ],
+  "paidAccessAddedKeys": [
+    "预留流量",
+    "当前可用",
+    "剩余额度已预留，暂不可用",
+    "服务账户",
+    "服务账户会话令牌",
+    "授权本次私密会话",
+    "账户代理下载仅支持当前网站，不支持备用镜像。",
+    "账户代理下载不可用。",
+    "账户代理下载已中断。",
+    "账户代理会话已结束，请从当前网站重新开始下载。",
+    "通过账户代理下载本站文件"
+  ],
+  "addressProxyAddedKeys": [
+    "通过代理打开",
+    "正在连接此网址。你可以选择通过代理打开。",
+    "正在准备代理连接…",
+    "通过代理重试",
+    "本站使用代理"
+  ],
+  "subscriptionQuotaAddedKeys": [
+    "3X-UI 节点额度",
+    "节点已停用",
+    "上次查询",
+    "直接查询 3X-UI 测试节点；每日重置按服务器时区执行，查询失败不代表额度耗尽。"
+  ],
+  "locationPrivacyAddedKeys": [
+    "跟随系统时，由系统决定是否询问。更改权限后，用过定位的页面需要重新打开。",
+    "网页定位权限已更改，请重新打开此页面。",
+    "上传与下载",
+    "使用浏览器原有连接",
+    "先用当前连接打开网站；加载失败时尝试隐藏地理位置。",
+    "共享测试用量，不代表个人套餐；重置以服务端为准。",
+    "已为本站开启",
+    "已在本机停用",
+    "已开启，等待连接",
+    "已通过服务连接打开",
+    "开启并打开",
+    "开启并重试",
+    "当前页面仍使用原连接",
+    "总用量",
+    "探测候选（建议）",
+    "服务已停用",
+    "服务诊断",
+    "正在准备连接",
+    "正在准备连接…",
+    "正在探测…",
+    "正在连接此网址，可尝试隐藏地理位置。",
+    "此页面暂不支持",
+    "测试服务用量（共享）",
+    "用量以服务端记录为准，查询失败不代表额度耗尽。",
+    "登录页已通过服务连接打开",
+    "组成员（只读）",
+    "网站通过服务连接，减少基于 IP 的位置暴露。不影响设备定位权限。",
+    "自动重试已连接",
+    "自动重试连接不可用",
+    "账号与用量",
+    "连接失败，未切回原连接",
+    "连接选项",
+    "通过账户连接下载本站文件",
+    "错误详情",
+    "隐藏地理位置",
+    "隐藏地理位置可能帮助打开此网站。开启后对本站生效，访问结果取决于网站。",
+    "页面暂时无法打开",
+    "本机页面",
+    "局域网网站",
+    "通过服务访问时，网站会看到服务的 IP 地址。设备定位权限由你单独管理。",
+    "可以为这个网站开启“隐藏地理位置”，然后再试一次。",
+    "请检查本地服务是否可用。",
+    "尚未关联账号",
+    "关联账号后，可在这里查看已用和剩余流量。",
+    "服务连接已就绪",
+    "连接暂不可用",
+    "本站打不开时自动重试",
+    "恢复后的页面及其资源会使用该页的专用存储，可能包括第三方域名。",
+    "隐藏地理位置服务",
+    "隐藏位置并重试",
+    "隐藏位置并打开",
+    "共享测试账号",
+    "可用连接",
+    "暂不可用",
+    "连接由账号自动获取，无需手动配置。"
+  ],
+  "browserReloadAddedKeys": [
+    "请返回原页面重新提交。"
+  ],
+  "markdownInputAddedKeys": [
+    "无法打开内容"
+  ],
+  "websiteAccelerationAddedKeys": [
+    "日志诊断",
+    "已阻止不安全的连接",
+    "规则更新周期",
+    "每天",
+    "每 3 天",
+    "每 7 天",
+    "为保证规则有效，可能会提前更新。",
+    "已使用内置规则。",
+    "海外加速已暂停。",
+    "内置规则",
+    "未启用",
+    "按网站主机选择连接。页面内资源可能共用该连接。本站选择优先。",
+    "正在检查更新…",
+    "正在下载规则…",
+    "正在校验规则…",
+    "下载已中断",
+    "已是最新版本",
+    "规则已更新",
+    "已保存 %@ MB",
+    "检查规则更新",
+    "规则更新失败",
+    "海外加速（针对大陆地区）",
+    "加速范围",
+    "按分类",
+    "全部名单",
+    "使用本版本已通过校验的网站规则，含未归类网站。",
+    "检查并应用",
+    "来源规则",
+    "分类入口",
+    "通过主机校验",
+    "例外规则",
+    "新增范围",
+    "取消的例外",
+    "未采用的规则",
+    "主机校验未通过",
+    "关键词",
+    "视频与直播",
+    "AI 工具",
+    "网页与搜索",
+    "社交与通讯",
+    "新闻资讯",
+    "开发与代码",
+    "百科与学术",
+    "办公与网盘",
+    "网站加速",
+    "访问中国大陆网站",
+    "访问海外网站",
+    "手动",
+    "智能",
+    "自行选择要加速的网站。",
+    "选择智能后，其他网站首次打开时不再默认隐藏位置。",
+    "加速服务未配置。",
+    "下次打开时的连接",
+    "使用连接服务",
+    "使用原有连接",
+    "按现有规则选择连接",
+    "清除站点选择",
+    "本站连接",
+    "站点选择用于此域名的主页面。清除后恢复所选模式和已有隐私设置。",
+    "网站连接方式已更改，请重新打开此页面。",
+    "分类范围",
+    "加速分类",
+    "含大众点评",
+    "含所列域名的子域名。",
+    "域名数",
+    "按所选分类加速网站。",
+    "暂无规则",
+    "未选择",
+    "未选择加速分类。",
+    "美团",
+    "豆瓣",
+    "新增域名数",
+    "仅匹配所列域名。",
+    "页面资源随主页面使用同一连接。",
+    "新增范围过大，无法批准。",
+    "批准新增范围",
+    "海外加速",
+    "自动加速清单内网站",
+    "导入域名清单",
+    "域名数量",
+    "域名清单无法验证。",
+    "请导入现有的海外加速域名清单。",
+    "开启后，清单网站及页面内资源会使用 Access。逐站选择优先。",
+    "此网站使用海外加速",
+    "重新打开此网站时使用海外加速",
+    "海外加速连接不可用",
+    "网站打不开时将自动重试",
+    "网络加速",
+    "网络环境",
+    "请设置网络环境以应用地区规则。",
+    "设置网络环境",
+    "自动检测",
+    "手动选择",
+    "尚未检测",
+    "正在检测",
+    "无法检测",
+    "确认后自动检测",
+    "检测一次",
+    "重新检测",
+    "GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。",
+    "变更前",
+    "变更后",
+    "网络环境已切换至中国大陆，大陆以外网站规则现已适用。",
+    "网络环境已切换至中国大陆以外，中国大陆网站规则现已适用。",
+    "设置已更改，请重新查看。",
+    "待应用",
+    "此方向尚未启用",
+    "为保护此网站的位置隐私，请在普通新标签页检测，或手动选择网络环境。",
+    "请取消并重新打开网络环境设置。",
+    "流量管理",
+    "当前上网地区",
+    "尚未判断",
+    "无法判断地区",
+    "正在判断",
+    "自动模式通过 GCSA 查询当前网络的出口地区。",
+    "重新判断",
+    "中国大陆",
+    "中国大陆以外",
+    "港澳台请选择中国大陆以外。",
+    "中国大陆网站",
+    "大陆以外网站",
+    "自动",
+    "全量",
+    "默认使用原有连接。加载失败时可选择加速重试。",
+    "请选择当前上网地区以应用地区规则。",
+    "跨地区命中规则时加速，同地区优先使用原有连接。",
+    "关闭本站的位置保护？",
+    "请先打开网站。",
+    "位置保护不可用",
+    "已隐藏 IP 位置并阻止网页定位",
+    "位置保护已中断",
+    "位置保护尚未就绪",
+    "服务连接",
+    "网页定位",
+    "已阻止",
+    "启用后，网站看到服务出口 IP，网页无法读取设备位置。",
+    "位置保护已阻止跨网站跳转。",
+    "加速重试",
+    "加速打开",
+    "全球",
+    "立即更新",
+    "自动检测 Beta",
+    "自动检测无需设备定位权限。",
+    "检测一次仅预览结果，不保存设置。",
+    "此处确认只暂存选择，请在「检查并应用」中确认保存。",
+    "保存自动检测后，符合条件时会自动检测。",
+    "已启用的海外规则已暂停，暂时无法更新。"
+  ],
+  "deviceEnrollmentAddedKeys": [
+    "设备授权",
+    "本机授权码",
+    "分享本机授权请求",
+    "启用本机配置",
+    "请核对本机与当前版本的授权码。",
+    "授权已保存。请完全退出并重新打开 Aegis。"
+  ],
+  "ocrMarkdownAddedKeys": [
+    "HTTPS 接口地址",
+    "仅将预览中的图片发送给下列服务器。",
+    "仅本机识别",
+    "优先在本机识别。使用服务器时，每次发送前都需要确认。",
+    "使用 Aegis 服务",
+    "图片文字识别",
+    "已用服务器识别",
+    "文档超过 16 MiB，请查看原文件。",
+    "服务器兜底",
+    "服务器设置已变更，请重新打开上传预览。",
+    "此版本尚未配置 Aegis 服务器。",
+    "用服务器识别",
+    "自定义服务器",
+    "设置本机识别与服务器兜底",
+    "请输入以 /v1/ocr 结尾的 HTTPS 接口地址。"
+  ],
+  "pageWatchAddedKeys": ["检查项目", "正文变化", "降价提醒", "到货提醒", "链接状态", "立即检查", "价格下降", "已到货", "链接失效", "有货", "缺货", "无法确定唯一的价格或库存状态。", "保存后可关闭面板。仅在普通窗口处于前台时检查，重启后需手动恢复。", "保存为前台检查任务", "变化时通知我", "请在系统设置中允许通知。", "网页有变化，请打开浏览器核对。"],
+  "webApplicationAddedKeys": ["网页应用", "检查当前网页", "未找到可用的同源网页应用清单。", "保存到 Aegis", "网页应用在 Aegis 中打开。添加到主屏幕请使用系统分享菜单。", "无法更新网页应用，已有记录已保留。"],
+  "sitePrivacyAddedKeys": ["任务中心", "校验下载", "预期 SHA-256（必填）", "最近约 256 KB 的诊断日志保存在本机。普通和私密浏览的访问地址均已隐藏。", "日志包含时间和连接状态。确认压缩并分享？", "跟随全局", "本站固定", "每次启动随机", "本站关闭", "自动清理跟踪 Cookie"],
+  "filePreviewAddedKeys": [
+    "此格式暂不支持预览。",
+    "文件超过 20 MiB，可用其他应用打开。",
+    "用其他应用打开"
+  ],
+  "siteEnvironmentAddedKeys": [
+    "已关闭标签页",
+    "撤销",
+    "本站设置",
+    "严格指纹限制",
+    "允许复制",
+    "长按菜单",
+    "原文阅读",
+    "用户脚本",
+    "城市设置",
+    "高级选项",
+    "已处理 %lld 项",
+    "本站代理",
+    "本站全部设置",
+    "已开启",
+    "已关闭",
+    "重新加载本站",
+    "上海",
+    "东京",
+    "亚洲",
+    "伦敦",
+    "北美洲",
+    "南美洲",
+    "台北",
+    "大洋洲",
+    "巴黎",
+    "开罗",
+    "悉尼",
+    "新加坡",
+    "柏林",
+    "欧洲",
+    "洛杉矶",
+    "约翰内斯堡",
+    "纽约",
+    "非洲",
+    "首尔",
+    "墨西哥城",
+    "按城市快速设置",
+    "跟随设备",
+    "设备语言",
+    "设备时区",
+    "位置",
+    "我的预设",
+    "高级设置",
+    "其他本站设置",
+    "权限与保护",
+    "自定义环境",
+    "城市",
+    "时区",
+    "位置来源",
+    "指定坐标",
+    "纬度",
+    "经度",
+    "网页获取位置仍需本站定位权限。",
+    "应用到本站",
+    "存为我的预设",
+    "添加预设",
+    "编辑预设",
+    "删除预设",
+    "预设名称",
+    "大洲",
+    "保存预设",
+    "还没有自定义预设",
+    "删除此预设？",
+    "已应用到网站的设置会保留。",
+    "已应用到本站",
+    "请检查语言、时区和坐标。",
+    "请输入唯一的预设名称。",
+    "此预设已被删除。",
+    "编辑"
   ]
 }

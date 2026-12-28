@@ -1,0 +1,38 @@
+From 1fd6397fc60482b2af8b5d8b4da2677b13a60b24 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 22:09:47 +0800
+Subject: [PATCH] Define the default frame storage key policy out of line
+
+
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 6ab4c8c223cf0bd10e92b17873069621d520b1b0..55edcd08d5fcd73f0af812c31fdc7f0d1cd6d664 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1827,6 +1827,12 @@ bool ContentBrowserClient::ShouldUseFirstPartyStorageKey(
+   return false;
+ }
+ 
++bool ContentBrowserClient::ShouldUseFirstPartyStorageKeyForFrame(
++    RenderFrameHost* frame,
++    const url::Origin& origin) {
++  return ShouldUseFirstPartyStorageKey(origin);
++}
++
+ RenderFrameHost* ContentBrowserClient::GetEffectiveTopFrameForPartitioning(
+     RenderFrameHost* render_frame_host) {
+   return nullptr;
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 9dd678eb52c4c7216bd1aad61a2fae1c8f0032d1..8856e04c1faccb9550cde351d0dff65efe13f69a 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3070,9 +3070,7 @@ class CONTENT_EXPORT ContentBrowserClient {
+ 
+   // 允许嵌入方按正在提交的来源和宿主框架细化存储键；默认沿用既有来源策略。
+   virtual bool ShouldUseFirstPartyStorageKeyForFrame(
+-      RenderFrameHost* frame, const url::Origin& origin) {
+-    return ShouldUseFirstPartyStorageKey(origin);
+-  }
++      RenderFrameHost* frame, const url::Origin& origin);
+ 
+   // Returns the RenderFrameHost that should act as the effective top-level
+   // frame for `render_frame_host`, or nullptr to fall back to the document

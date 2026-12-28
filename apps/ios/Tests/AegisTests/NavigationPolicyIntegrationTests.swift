@@ -37,6 +37,19 @@ final class NavigationPolicyIntegrationTests: XCTestCase {
         XCTAssertEqual(decision.phishingScore, 0)
     }
 
+    func testExternalAppURLsStayOutOfTheDocument() throws {
+        for rawURL in ["tel:10086", "mailto:person@example.com", "sms:10086", "weixin://dl/business", "itms-apps://apps.apple.com/app/id1"] {
+            let url = try XCTUnwrap(URL(string: rawURL))
+            XCTAssertTrue(ExternalAppURL.isHandOff(url), rawURL)
+            let decision = BrowserNavigationPolicy.evaluate(url)
+            XCTAssertEqual(decision.kind, .blocked, rawURL)
+            XCTAssertTrue(decision.reasonCodes.contains("unsupported_top_level_scheme"), rawURL)
+        }
+        for rawURL in ["javascript:alert(1)", "file:///private/data.txt", "data:text/plain,secret", "https://example.com/path", "gcsa-aegis://open?url=https%3A%2F%2Fexample.com"] {
+            XCTAssertFalse(ExternalAppURL.isHandOff(try XCTUnwrap(URL(string: rawURL))), rawURL)
+        }
+    }
+
     func testUnsupportedTopLevelSchemesFailClosed() throws {
         for rawURL in ["javascript:alert(1)", "file:///private/data.txt", "data:text/plain,secret"] {
             let decision = BrowserNavigationPolicy.evaluate(try XCTUnwrap(URL(string: rawURL)))

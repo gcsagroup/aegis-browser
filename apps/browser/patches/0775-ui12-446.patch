@@ -1,0 +1,73 @@
+From d96b22c271dd1ba4190d5007022fb8b66627568b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:53:13 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/enhancements_shared/viewer.css    | 11 +++++++++--
+ .../resources/aegis/enhancements_shared/viewer.js     |  5 ++++-
+ 2 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.css b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+index ee110447f8e011fe32c239bfa726985d5a61881d..4a56b58036a67c83f207f128ac24c4409e09ab6c 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.css
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+@@ -283,14 +283,21 @@ mark {
+     display: block;
+   }
+   aside {
+-    position: static;
++    /* 正文中段打开目录时，目录跟随当前视口，始终位于工具栏下方。 */
++    position: sticky;
++    top: 62px;
++    z-index: 2;
++    background: var(--paper);
+     width: 100%;
+-    max-height: 180px;
++    max-height: min(180px, 45vh);
+     border: 0;
+     border-bottom: 1px solid var(--line);
+     margin-bottom: 16px;
+     padding: 0 8px 12px;
+   }
++  .embedded aside {
++    top: 0;
++  }
+   article {
+     padding: 22px 20px;
+   }
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.js b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+index 9337eae12e3294bcd5e373bd3ce4ab7d7c303767..448e3b00c4ac49aa7ad3333309448ded0521a538 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.js
+@@ -114,6 +114,8 @@
+       a.dataset.level = header.tagName.slice(1);
+       a.addEventListener("click", (event) => {
+         event.preventDefault();
++        if (!$("source").hidden) $("source-toggle").click();
++        if (narrow.matches && !$("outline").hidden) $("outline-toggle").click();
+         header.scrollIntoView({ block: "start" });
+       });
+       $("outline").append(a);
+@@ -253,6 +255,7 @@
+       : uiText("没有找到匹配内容。");
+   }
+   function viewState() { send("view-state", {outline: !$("outline").hidden, source: !$("source").hidden}); }
++  const narrow = matchMedia("(max-width: 760px)");
+   $("outline-toggle").onclick = () => {
+     $("outline").hidden = !$("outline").hidden;
+     $("outline-toggle").setAttribute("aria-expanded", String(!$("outline").hidden));
+@@ -329,7 +332,7 @@
+       if (!$("findbar").hidden) $("query").focus();
+     } else if (["outline-toggle", "source-toggle", "copy-source", "remote-images"].includes(value)) $(value).click();
+   }
+-  if (matchMedia("(max-width: 760px)").matches) $("outline-toggle").click();
++  if (narrow.matches) $("outline-toggle").click();
+   window.addEventListener("message", (event) => {
+     if (event.source !== parent || event.origin !== "chrome://aegis") return;
+     if (event.data?.type === "load") load(event.data.value);

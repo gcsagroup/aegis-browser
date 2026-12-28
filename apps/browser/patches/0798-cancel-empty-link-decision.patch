@@ -1,0 +1,32 @@
+From 4bfb2d793ea5a47aae62bf5634e0d229a7b3fa8d Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 17:16:50 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=A4=84=E7=90=86=20Esc=20=E5=85=B3=E9=97=AD?=
+ =?UTF-8?q?=E8=BF=94=E5=9B=9E=E7=9A=84=E7=A9=BA=E5=80=BC=EF=BC=8C=E9=81=BF?=
+ =?UTF-8?q?=E5=85=8D=E9=9A=90=E5=BC=8F=E9=80=89=E6=8B=A9=E4=BA=91=E7=AB=AF?=
+ =?UTF-8?q?=E5=89=AF=E6=9C=AC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/account.js | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index dc78707290f6405108219e5cd66ea3a946928c53..ca0407df2138a12d67c21128cfefb47694a943bd 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -342,7 +342,8 @@ async function decision(dialog) {
+   );
+   dialog.showModal();
+   const answer = await closed;
+-  if (answer === "cancel") throw new Error("cancelled");
++  // 浏览器以 Esc 关闭时可能返回空串，不能将它当成使用云端副本或确认迁移。
++  if (!answer || answer === "cancel") throw new Error("cancelled");
+   return answer;
+ }
+ async function choose(kind) {
+-- 
+2.52.0
+

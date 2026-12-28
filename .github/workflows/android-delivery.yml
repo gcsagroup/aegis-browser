@@ -2,7 +2,10 @@ name: Android Delivery · 精简版 / Simple
 run-name: Android Delivery ${{ inputs.operation }} ${{ inputs.version }}(${{ inputs.build }})
 on:
   push:
-    branches: [ 'codex/android-release-handoff', 'codex/android-delivery-modes' ]
+    branches:
+      - 'codex/android-release-handoff'
+      - 'codex/android-delivery-modes'
+      - 'codex/android-github-public-release-20261119'
   workflow_dispatch:
     inputs:
       operation:
@@ -13,13 +16,14 @@ on:
           - 打包并上传 / Package and upload
           - 查询状态 / Status
           - 等待状态 / Wait
+          - 发布核对 / Release Wait
         default: 查询状态 / Status
       version:
-        description: "版本 / Version（例如 / e.g. 6.1.0.266）"
+        description: "版本 / Version（例如 / e.g. 0.8.0）"
         type: string
         required: true
       build:
-        description: "版本代码 / Version code（例如 / e.g. 2006000266）"
+        description: "版本代码 / Version code（例如 / e.g. 1）"
         type: string
         required: true
       product:
@@ -30,12 +34,27 @@ on:
           - Beta · 内外测 / Internal and external
           - Release · 通用 / Universal
         default: Alpha · 仅内测 / Internal only
+      expected_source_sha:
+        description: "预期源码 SHA / Expected source SHA (optional, Package only)"
+        type: string
+        default: ""
+      signing_route:
+        description: "签名位置 / Signing route (operator-vm requires pinned Alpha Package)"
+        type: choice
+        options:
+          - actions
+          - operator-vm
+        default: actions
+      approved_source_sha:
+        description: "已批准源码 / Approved source SHA（Bot dispatch only）"
+        type: string
+        default: ""
 permissions:
   contents: read
   actions: read
 jobs:
   contracts:
-    if: ${{ github.event_name == 'push' }}
+    if: ${{ github.repository == 'gcsagroup/aegis-browser' && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -60,7 +79,7 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm run ci:test
   delivery:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/android-release-acceptance' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: write
       actions: read

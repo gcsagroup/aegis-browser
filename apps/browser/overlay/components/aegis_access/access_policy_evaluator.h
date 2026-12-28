@@ -71,6 +71,11 @@ struct PolicyMatchResult {
                          const PolicyMatchResult&) = default;
 };
 
+// Validates the entire candidate before atomic NetworkContext installation.
+// kNone means valid; no request attribution or network authorization is granted.
+PolicyMatchReason ValidateAccessPolicySnapshot(
+    const PublishedAccessPolicySnapshot& snapshot);
+
 // Evaluates an immutable, already-published rule snapshot without I/O. It
 // validates normalized rule shapes before matching and fails closed when the
 // winning rule is ambiguous. Site rules are ignored when the browser-owned
@@ -78,6 +83,13 @@ struct PolicyMatchResult {
 PolicyMatchResult EvaluateAccessPolicy(
     const RequestPolicyContext& request,
     const PublishedAccessPolicySnapshot& snapshot);
+
+// source 来自浏览器私有通道。严格规则以发起页的完整主机名定位，
+// 资源目标自身的拒绝和冲突仍然有效。
+PolicyMatchResult EvaluateRequiredSiteProxy(
+    const RequestPolicyContext& request,
+    const PublishedAccessPolicySnapshot& snapshot,
+    const GURL& source);
 
 }  // namespace aegis_access
 

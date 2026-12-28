@@ -3,6 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
+# Local tooling uses argument arrays with the shell disabled.
+import subprocess  # nosec B404
+import tempfile
 import unittest
 
 BROWSER = Path(__file__).resolve().parents[1]
@@ -30,6 +33,86 @@ def git_blob_hash(data):
 
 
 class MergedMainPatchTests(unittest.TestCase):
+    def test_active_access_patches_replay_to_overlay(self):
+        targets = [
+            'chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc',
+            'chrome/browser/aegis/access/access_site_proxy_bubble_controller.h',
+            'chrome/browser/aegis/access/access_account_mac.h',
+            'chrome/browser/aegis/access/access_account_mac.mm',
+            'chrome/browser/aegis/aegis_service_access_account_mac.mm',
+            # Windows 启动及网络环境修复必须随补丁交付，不能只在本机 overlay 生效。
+            'chrome/browser/aegis/access/BUILD.gn',
+            'chrome/browser/aegis/access/access_local_core_win.cc',
+            'chrome/browser/aegis/access/access_local_core_win.h',
+            'chrome/browser/aegis/access/access_local_core_win_test_child.cc',
+            'chrome/browser/aegis/access/access_local_core_win_unittest.cc',
+        ]
+        with tempfile.TemporaryDirectory(prefix='aegis-controller-patches-') as root:
+            # Fixed local test program and fixture arguments; shell execution is disabled.
+            subprocess.run(['git', 'init', '--quiet', root], check=True,  # nosec B607, B603
+                           capture_output=True, timeout=30)
+            for name in entries((PATCHES / 'series').read_text()):
+                patch = PATCHES / name
+                text = patch.read_text()
+                if not any(f'diff --git a/{target} b/{target}\n' in text
+                           for target in targets):
+                    continue
+                # Fixed local test program and fixture arguments; shell execution is disabled.
+                result = subprocess.run(  # nosec B607, B603
+                    ['git', '-C', root, 'apply',
+                     *[f'--include={target}' for target in targets], str(patch)],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
+            for target in targets:
+                self.assertEqual(
+                    git_blob_hash((Path(root) / target).read_bytes()),
+                    git_blob_hash((BROWSER / 'overlay' / target).read_bytes()),
+                    target,
+                )
+
+    def test_access_core_uses_same_sources_in_desktop_and_android(self):
+        prefix = 'components/aegis_access'
+        overlay = BROWSER / 'overlay' / prefix
+        manifest = json.loads((overlay / 'access_sources.json').read_text())
+        files = [file for module in manifest['core'].values() for file in module]
+        files += list(manifest['test_support'].values())
+        for key in ['route_planner_vectors', 'policy_matcher_vectors']:
+            files += [manifest[key]['input'], manifest[key]['script']]
+        self.assertEqual(len(files), len(set(files)))
+        files.append('access_sources.json')
+        targets = [f'{prefix}/{file}' for file in files]
+
+        for patchdir in [PATCHES, BROWSER / 'patches-android']:
+            with self.subTest(series=patchdir.name), tempfile.TemporaryDirectory(
+                    prefix='aegis-core-patches-') as repo:
+                subprocess.run(['git', 'init', '--quiet', repo], check=True,  # nosec B607, B603
+                               capture_output=True, timeout=30)
+                for name in entries((patchdir / 'series').read_text()):
+                    patch = patchdir / name
+                    text = patch.read_text()
+                    if f'diff --git a/{prefix}/' not in text:
+                        continue
+                    result = subprocess.run(  # nosec B607, B603
+                        ['git', '-C', repo, 'apply',
+                         f'--include={prefix}/*', str(patch)],
+                        capture_output=True, text=True, timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 0, f'{name}: {result.stderr}')
+                # Check the platform's native target after replay. Android builds
+                # use their own patch series and never copy the desktop overlay.
+                component = Path(repo) / prefix
+                build = (component / 'BUILD.gn').read_text()
+                target = re.search(r'^source_set\("aegis_access"\) \{(.*?)^\}', build, re.M | re.S)
+                self.assertIsNotNone(target)
+                sources = re.search(r'sources = \[(.*?)\]', target[1], re.S)
+                self.assertIsNotNone(sources)
+                for file in re.findall(r'"([^"]+)"', sources[1]):
+                    self.assertTrue((component / file).is_file(), f'{patchdir.name}: {file}')
+                for file, path in zip(files, targets):
+                    self.assertEqual(git_blob_hash((Path(repo) / path).read_bytes()),
+                                     git_blob_hash((overlay / file).read_bytes()), path)
+
     def test_active_patches_exclude_generated_bytecode(self):
         for name in entries((PATCHES / 'series').read_text()):
             patch = (PATCHES / name).read_text()

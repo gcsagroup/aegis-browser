@@ -1,0 +1,185 @@
+From 7c873da37dccd0648243fd8780cf7c8f037f785c Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:40:17 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E8=A1=A5=E5=85=85=E7=BF=BB?=
+ =?UTF-8?q?=E8=AF=91=E9=99=90=E5=88=B6=E4=B8=8E=E8=BF=98=E5=8E=9F=E6=8F=90?=
+ =?UTF-8?q?=E7=A4=BA=EF=BC=8C=E6=81=A2=E5=A4=8D=E8=B0=83=E8=AF=95=E5=89=8D?=
+ =?UTF-8?q?=E6=A3=80=E6=9F=A5=E5=85=A8=E9=83=A8=E6=97=A0=E7=97=95=E8=B5=84?=
+ =?UTF-8?q?=E6=96=99=EF=BC=8C=E6=9E=84=E5=BB=BA=20477?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../chrome/browser/settings/AegisSettings.java    | 15 +++++++++++++++
+ .../browser/settings/AegisSettingsCatalog.java    |  7 +++++--
+ chrome/browser/android/devtools_server.cc         |  3 ++-
+ .../local_ai/bergamot/worker/translator-worker.js |  9 +++++++--
+ .../resources/aegis_agent/mobile_settings.ts      |  3 ++-
+ .../resources/aegis_agent/reading_workspace.ts    |  3 ++-
+ .../browser/ui/webui/help/aegis_github_update.h   |  4 ++--
+ 7 files changed, 35 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+index 5f8c28e..a66b041 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
+@@ -9,6 +9,7 @@ import android.view.LayoutInflater;
+ import android.view.MenuItem;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.Toast;
+ 
+ import androidx.appcompat.app.AlertDialog;
+ import androidx.fragment.app.Fragment;
+@@ -17,6 +18,7 @@ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+ 
++import org.chromium.base.TerminationStatus;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+@@ -177,6 +179,19 @@ public final class AegisSettings extends Fragment
+                 .setView(view.getView())
+                 .setNegativeButton(android.R.string.cancel, null).create();
+         WebContentsObserver result = new WebContentsObserver(contents) {
++            @Override
++            public void primaryMainFrameRenderProcessGone(@TerminationStatus int status) {
++                content.post(() -> {
++                    if (!dialog.isShowing()) return;
++                    dialog.dismiss();
++                    String[] message = {"翻译已中断，请重新打开翻译。",
++                            "Translation interrupted. Open Translate to retry.",
++                            "翻譯已中斷，請重新開啟翻譯。"};
++                    Toast.makeText(browser, message[AegisSettingsCatalog.language(browser)],
++                            Toast.LENGTH_LONG).show();
++                });
++            }
++
+             @Override
+             public void titleWasSet(String title) {
+                 if ("AegisPageTranslated".equals(title)
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+index b6afaf5..f4f3ad1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettingsCatalog.java
+@@ -203,7 +203,10 @@ public final class AegisSettingsCatalog {
+                 return;
+             }
+             String[] names = methods(lang);
+-            new AlertDialog.Builder(browser).setTitle(title)
++            String heading = available ? title : new String[]{
++                    "此页暂时无法使用 Google 翻译", "Google Translate is unavailable for this page",
++                    "此頁暫時無法使用 Google 翻譯"}[lang];
++            new AlertDialog.Builder(browser).setTitle(heading)
+                     .setItems(java.util.Arrays.copyOfRange(names, 1, available ? 4 : 3),
+                             (dialog, choice) -> open.accept(choice + 1))
+                     .setNegativeButton(android.R.string.cancel, null).show();
+@@ -233,7 +236,7 @@ public final class AegisSettingsCatalog {
+                 .setNegativeButton(android.R.string.cancel, null).show();
+     }
+ 
+-    private static int language(Context context) {
++    static int language(Context context) {
+         Locale l = context.getResources().getConfiguration().getLocales().get(0);
+         if (!"zh".equals(l.getLanguage())) return 1;
+         return "Hant".equals(l.getScript()) || "TW".equals(l.getCountry())
+diff --git a/chrome/browser/android/devtools_server.cc b/chrome/browser/android/devtools_server.cc
+index dc29370..64dd45a 100644
+--- a/chrome/browser/android/devtools_server.cc
++++ b/chrome/browser/android/devtools_server.cc
+@@ -204,9 +204,10 @@ static bool JNI_DevToolsServer_ResumeAfterIncognito(
+     return false;
+   }
+   // 关闭最后一页后，撤销期限和渲染进程回收可能仍未结束。
++  // 同时覆盖不在普通标签列表内的无痕自定义标签页。
+   bool regular = false;
+   for (Profile* profile : g_browser_process->profile_manager()->GetLoadedProfiles()) {
+-    if (!profile || profile->IsOffTheRecord() || profile->HasPrimaryOTRProfile()) {
++    if (!profile || profile->IsOffTheRecord() || profile->HasAnyOffTheRecordProfile()) {
+       return false;
+     }
+     regular |= profile->IsRegularProfile();
+diff --git a/chrome/browser/resources/aegis_agent/local_ai/bergamot/worker/translator-worker.js b/chrome/browser/resources/aegis_agent/local_ai/bergamot/worker/translator-worker.js
+index 0455e5f..73880ce 100644
+--- a/chrome/browser/resources/aegis_agent/local_ai/bergamot/worker/translator-worker.js
++++ b/chrome/browser/resources/aegis_agent/local_ai/bergamot/worker/translator-worker.js
+@@ -167,15 +167,20 @@ export class BergamotTranslatorWorker {
+             try {
+                 const response = await self.fetch(new URL('./bergamot-translator-worker.wasm', import.meta.url));
+ 
++                // Android 的短生命周期翻译 Worker 在退出时可能与流式编译的后台释放任务竞争。
++                // 固定的随包模块只在专用 Worker 内编译，持有到本次任务完成，不占用网页线程。
++                if (!response.ok) throw Error('runtime_unavailable');
++                const wasm = new WebAssembly.Module(await response.arrayBuffer());
+                 Object.assign(Module, {
+                     instantiateWasm: (info, accept) => {
+                         try {
+-                            WebAssembly.instantiateStreaming(response, {
++                            const instance = new WebAssembly.Instance(wasm, {
+                                 ...info,
+                                 'wasm_gemm': this.options.useNativeIntGemm
+                                     ? this.linkNativeIntGemm(info)
+                                     : this.linkFallbackIntGemm(info)
+-                            }).then(({instance}) => accept(instance)).catch(reject);
++                            });
++                            accept(instance);
+                         } catch (err) {
+                             reject(err);
+                         }
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index 6b235fb..7c2babe 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -41,9 +41,10 @@ export function initializeMobileAgentSettings(
+           text('模型翻译', 'Model translation', '模型翻譯');
+       document.title = title.textContent;
+       subtitle.textContent = text(
+-          '在原网页翻译最多 128 段、32 KiB。再次点翻译可显示原文。',
++          '最多翻译 128 段、32 KiB。再次点翻译可显示原文。',
+           'Translate up to 128 passages (32 KiB) in place. Tap Translate again to restore.',
+           '在原網頁翻譯最多 128 段、32 KiB。再次點翻譯可顯示原文。');
++      document.getElementById('reading-status')!.dataset['instruction'] = subtitle.textContent || '';
+       document.getElementById('reading-capture')!.textContent =
+           text('重新读取网页', 'Read page again', '重新讀取網頁');
+     }
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 9401b71..bf55fb4 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -224,7 +224,7 @@ export class ReadingWorkspace {
+       }
+       if (this.pageTranslation && request['op'] !== 'translate_local') {
+         const status = element('status');
+-        status.textContent = request['op'] === 'list' ? status.dataset['instruction'] || '' : '';
++        status.textContent = status.dataset['instruction'] || '';
+       } else {
+         element('status').textContent = label('Done');
+       }
+@@ -425,6 +425,7 @@ export class ReadingWorkspace {
+       targetLabel.append(target); section.append(targetLabel);
+       const consent = node('label', label('Consent') + '\n' + this.destination + ' · ' + this.model);
+       const checked = node('input'); checked.type = 'checkbox'; consent.prepend(checked);
++      if (this.pageTranslation && !this.canTranslate) checked.disabled = true;
+       section.append(consent);
+       const translate = button('Translate', () => {
+         if (checked.checked && this.canTranslate) {
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 43259d1..4de67ec 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "12.0.0.476";
+-inline constexpr char kProductVersionLabel[] = "Ver 12.0 (476)";
++inline constexpr char kProductVersion[] = "12.0.0.477";
++inline constexpr char kProductVersionLabel[] = "Ver 12.0 (477)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

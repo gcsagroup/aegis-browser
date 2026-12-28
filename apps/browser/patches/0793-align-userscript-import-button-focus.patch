@@ -1,0 +1,44 @@
+From f14e01044e4c2dff92c9cd08f54525f03ce65609 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 12:39:03 +0800
+Subject: [PATCH] Align userscript import focus with the other script actions
+
+---
+ chrome/browser/resources/aegis/enhancements.js             | 2 ++
+ .../browser/resources/settings/aegis_page/aegis_page.html  | 7 ++++++-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index c78610a1ec7133450f311209c02ae574a9fc4f1c..3099aef6a1ad5e7f999f864587a5f959a77ca6f7 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -486,6 +486,8 @@ action("export", () => {
+   a.click();
+   setTimeout(() => URL.revokeObjectURL(url), 1000);
+ });
++// 三个入口共用原生按钮的焦点样式。文件选择须在点击事件内同步触发，保留用户激活。
++$("import-script").onclick = () => $("import").click();
+ $("import").onchange = async () => {
+   try {
+     const f = $("import").files[0];
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index fbe814c72c5beb8acebf7c0d99a155563136d198..32ceb3f997c35b5453a21e75007ac43483469152 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -218,7 +218,12 @@
+     <div id="manager">
+       <section class="settings-card">
+         <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
+-          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
++          <div class="settings-actions">
++            <button id="new" class="primary">手动编写</button>
++            <button id="new-ai">AI 编写</button>
++            <button id="import-script" type="button">导入 .user.js</button>
++            <input type="file" id="import" accept=".js,.user.js,text/javascript" hidden />
++          </div>
+         </div>
+         <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
+         <div id="scripts"></div>
+-- 
+2.56.0.windows.4
+

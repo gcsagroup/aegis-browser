@@ -7,10 +7,14 @@ import re
 import socket
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.client import HTTPConnection
+from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
+RANGE_PAYLOAD = bytes(range(251)) * 16712 + b"end"
 PAYLOAD = b"Aegis Browser simulator download verification\n" * 1024
 ARTICLE = """<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>模拟器验收文章</title><style>body{font:20px -apple-system;margin:24px;line-height:1.6}a{display:block;margin:20px 0}</style>
@@ -23,11 +27,19 @@ SECOND = """<!doctype html><html lang="zh-CN"><meta name="viewport" content="wid
 <main><h1>绿地改造补充说明</h1><p>青林公园将增加 40 棵乔木，两个饮水点。施工期间部分步道临时关闭。该说明没有列出日期和预算。</p></main></html>"""
 
 
+class FixtureHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # 仅使用本机数字地址；HTTPServer 默认的反向 DNS 查询会阻塞部分 CI 主机。
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 class Handler(BaseHTTPRequestHandler):
     dropped_paths = set()
     drop_lock = threading.Lock()
     request_counts = {}
     watch_count = 0
+    status_counts = {}
     request_lock = threading.Lock()
 
     @classmethod
@@ -56,9 +68,141 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    range_cases = {}
+
+    def do_HEAD(self):
+        target = urlsplit(self.path)
+        if target.path != "/parallel.bin":
+            return self.send_error(405)
+        query = parse_qs(target.query)
+        length = len(RANGE_PAYLOAD)
+        if "oversized" in query:
+            # 只报告超过任务上限的大小，不实际生成大文件。
+            marker = query.get("case", [""])[0]
+            if not re.fullmatch("[A-F0-9-]{36}", marker):
+                return self.send_error(400)
+            length = 100_000_001
+            with self.request_lock:
+                stats = self.range_cases.setdefault(marker, {"active": 0, "peak": 0, "full": 0, "parts": 0})
+                stats["oversizedHead"] = stats.get("oversizedHead", 0) + 1
+        self.send_response(200)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", '"v1"')
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+
+    def parallel_download(self, query):
+        marker = query.get("case", [""])[0]
+        if not re.fullmatch("[A-F0-9-]{36}", marker):
+            return self.send_error(400)
+        if "page" in query:
+            return self.respond(200, f'<meta name="viewport" content="width=device-width">'
+                                f'<a download href="/parallel.bin?case={marker}">下载分段测试文件</a>',
+                                "text/html; charset=utf-8")
+        with self.request_lock:
+            stats = self.range_cases.setdefault(marker, {"active": 0, "peak": 0, "full": 0, "parts": 0})
+            if "stats" in query:
+                return self.respond(200, dict(stats))
+            if "oversized" in query:
+                stats["oversizedGet"] = stats.get("oversizedGet", 0) + 1
+                return self.send_error(413)
+        if not self.headers.get("Range"):
+            with self.request_lock:
+                stats["full"] += 1
+            if "short" in query:
+                # 故意对整包请求返回最后 64 字节，不能将这段数据当作完整文件。
+                length = len(RANGE_PAYLOAD)
+                return self.respond(206, RANGE_PAYLOAD[-64:], "application/octet-stream",
+                                    {"Content-Range": f"bytes {length - 64}-{length - 1}/{length}"})
+            return self.respond(200, RANGE_PAYLOAD, "application/octet-stream")
+        match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers["Range"])
+        if not match or self.headers.get("If-Match") != '"v1"':
+            return self.send_error(412)
+        start, end = map(int, match.groups())
+        if not 0 <= start <= end < len(RANGE_PAYLOAD):
+            return self.send_error(416)
+        with self.request_lock:
+            stats["active"] += 1
+            stats["parts"] += 1
+            stats["peak"] = max(stats["peak"], stats["active"])
+        try:
+            # 刻意让首段最后返回，防止把按完成顺序拼接的错误当成通过。
+            time.sleep(0.35 if start == 0 else 0.16)
+            if "ignored" in query:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(RANGE_PAYLOAD)))
+                self.end_headers()
+                try:
+                    for pos in range(0, len(RANGE_PAYLOAD), 16384):
+                        block = RANGE_PAYLOAD[pos:pos + 16384]
+                        self.wfile.write(block)
+                        with self.request_lock:
+                            stats["ignoredBytes"] = stats.get("ignoredBytes", 0) + len(block)
+                        time.sleep(0.004)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            self.respond(206, RANGE_PAYLOAD[start:end+1], "application/octet-stream",
+                         {"ETag": '"v2"' if "changed" in query and start == 0 else '"v1"',
+                          "Content-Range": f"bytes {start}-{end}/{len(RANGE_PAYLOAD)}"})
+        finally:
+            with self.request_lock:
+                stats["active"] -= 1
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         query = parse_qs(urlsplit(self.path).query)
+        if path == "/blank-form":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<style>button {display:block;margin:20px;font-size:18px}</style>
+<form action="/blank-result" target="_blank">
+<input type="hidden" name="sample" value="only">
+<button id="ok">确认提交</button>
+<button type="button" onclick="document.forms[0].requestSubmit()">脚本提交</button>
+<button onclick="this.formAction='/other'">改写地址</button>
+<button formmethod="post">提交正文</button>
+<button onclick="window.open('/other');return false">脚本开窗</button>
+</form><script>document.querySelector('#ok').click()</script>""", "text/html; charset=utf-8")
+        if path == "/blank-result" and query == {"sample": ["only"]}:
+            return self.respond(200, "<h1>原表单已送达</h1>", "text/html; charset=utf-8")
+        if path == "/stop-form":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<form action="/stop-submit" method="post"><input name="draft" aria-label="草稿内容">
+<button type="submit">提交慢请求</button></form>""", "text/html; charset=utf-8")
+        if path == "/site-data-check":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<button onclick="draft.value='keep'; localStorage.setItem('qa-site','yes'); statusLine.textContent='已有草稿'">填写草稿</button>
+<input id="draft" autocomplete="off" aria-label="本机草稿">
+<p id="statusLine"></p>
+<button onclick="statusLine.textContent=draft.value==='keep'?'草稿已保留':'草稿丢失'">检查草稿</button>
+<p><a href="/site-data-check?verify=1">验证存储</a></p>
+<script>if (location.search) statusLine.textContent = localStorage.getItem('qa-site') ? '网站数据仍存在' : '网站数据已清除';</script>
+""", "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/magnet-click":
+            return self.respond(200, """<!doctype html><meta name="viewport" content="width=device-width">
+<a href="magnet:?xt=urn:btih:1234567890abcdef1234567890abcdef12345678&amp;dn=preview-only">点按预览</a>
+<p id="result"></p>
+<script>setTimeout(() => {
+  document.querySelector('a').click();
+  document.querySelector('#result').textContent = '已执行脚本点击';
+}, 300);</script>""", "text/html; charset=utf-8")
+        if path == "/web-application/setup":
+            return self.respond(200, '<!doctype html><link rel="manifest" href="/web-application/app.webmanifest">'
+                                '<meta name="viewport" content="width=device-width"><h1>网页应用示例</h1>',
+                                "text/html; charset=utf-8")
+        if path == "/web-application/app.webmanifest":
+            return self.respond(200, {"name": "资料速查", "id": "/web-application/",
+                                      "start_url": "start?token=do-not-save&mode=reader", "scope": "./",
+                                      "display": "standalone"}, "application/manifest+json")
+        if path == "/web-application/start":
+            if query != {"mode": ["reader"]}:
+                return self.respond(400, "非预期的启动参数")
+            return self.respond(200, '<!doctype html><meta name="viewport" content="width=device-width">'
+                                '<h1>资料速查已启动</h1>', "text/html; charset=utf-8")
+        if path == "/file-viewer/meeting.docx":
+            sample = Path(__file__).resolve().parents[1] / "Tests/Fixtures/file-viewer/meeting.docx"
+            return self.respond(200, sample.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                {"Content-Disposition": 'attachment; filename="meeting.docx"'})
         if path in ("/enhancements/page", "/enhancements/frame"):
             html = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>网站增强验收</title>
 <script>window.aegisOrder=!!document.documentElement.dataset.early;
@@ -116,11 +260,46 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             </script>''', "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/security/worker":
             return self.respond(200, "onmessage=()=>{let result={offscreen:typeof OffscreenCanvas!=='undefined'};try{const c=new OffscreenCanvas(4,4);c.getContext('2d').getImageData(0,0,1,1);result.readable=true;}catch{result.readable=false;}postMessage(result)};", "application/javascript")
+        if path == "/ocr-parity":
+            return self.respond(200, '<!doctype html><meta name="viewport" content="width=device-width">'
+                                '<p style="font: bold 44px Arial">ORDER 6519</p>', "text/html; charset=utf-8")
+        if path == "/site-agent-redirect":
+            return self.respond(302, "", "text/plain", {"Location": f"http://localhost:{self.server.server_port}/site-agent"})
+        if path == "/site-agent":
+            agent = escape(self.headers.get("User-Agent", ""))
+            return self.respond(200, f'<!doctype html><meta charset="utf-8"><p id="agent">{agent}</p>',
+                                "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/site-language-check":
+            received = escape(self.headers.get("Accept-Language", ""))
+            return self.respond(200, """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本站语言读数</title><style>body{font:18px system-ui;margin:24px}</style><h1>本站语言读数</h1>
+<p id="language"></p><p id="languages"></p><p>Accept-Language """ + received + """</p><p id="zone"></p>
+<script>
+document.querySelector("#language").textContent = "navigator.language " + navigator.language;
+document.querySelector("#languages").textContent = "navigator.languages " + navigator.languages.join(",");
+document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeFormat().resolvedOptions().timeZone;
+</script>""", "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/site-location-check":
+            return self.respond(200, """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本站定位读数</title><style>body{font:20px system-ui;margin:24px}button{font:inherit;padding:10px}</style>
+<h1>本站定位读数</h1><button id="read">读取网页位置</button><p id="result" role="status"></p>
+<script>document.querySelector("#read").onclick = () => {
+ const output = document.querySelector("#result");
+ output.textContent = "等候定位";
+ navigator.geolocation.getCurrentPosition(p => {
+   output.textContent = "网页坐标 " + p.coords.latitude.toFixed(3) + ", " + p.coords.longitude.toFixed(3);
+ }, e => { output.textContent = "定位错误 " + e.code; }, {maximumAge:0, timeout:20000});
+};</script>""", "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/article":
             marker = query.get("case", [""])[0]
             article = ARTICLE
             if re.fullmatch(r"AEGISPRIVATE_[A-F0-9-]+", marker):
                 article = ARTICLE.replace("</main>", "<p>" + marker + "</p></main>")
+            if query.get("variant") == ["inline"]:
+                article = article.replace("</h1>", '</h1><p class="notranslate"><span>请保留本段原文</span></p>'
+                                          '<p translate="NO">明确禁译段落</p>')
+            elif query.get("variant") == ["overflow"]:
+                article = article.replace("</main>", "<p>" + "文" * 24001 + "</p></main>")
             return self.respond(200, article, "text/html; charset=utf-8")
         if path == "/long-article":
             return self.respond(200, ARTICLE.replace("</main>", "<p>合成长页面滚动验收。</p>" * 150 + "</main>"), "text/html; charset=utf-8")
@@ -128,8 +307,12 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             return self.respond(200, "这是文件预览验收资料。", "text/plain; charset=utf-8")
         if path == "/article-two":
             return self.respond(200, SECOND, "text/html; charset=utf-8")
+        if path == "/watch-product":
+            return self.respond(200, "<main>USD 19.99 · In stock</main>", "text/html; charset=utf-8")
         if path == "/sensitive":
             return self.respond(200, "<main>测试登录页</main><input type=password value='private'>", "text/html; charset=utf-8")
+        if path == "/parallel.bin":
+            return self.parallel_download(query)
         if path == "/download.bin":
             self.count_request(query.get("case", [""])[0], "download")
             return self.respond(200, PAYLOAD, "application/octet-stream", {"Content-Disposition": f'attachment; filename="aegis-test-{time.time_ns()}.bin"', "Accept-Ranges": "bytes"})
@@ -177,6 +360,16 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             return
         if path == "/preferences":
             return self.respond(200, '<!doctype html><title>JavaScript disabled</title><main id="status">JavaScript disabled</main><script>document.title="JavaScript enabled";document.getElementById("status").textContent="JavaScript enabled";</script>', mime="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+        if re.fullmatch(r"/watch-status/[A-F0-9-]{36}", path):
+            with self.request_lock:
+                if len(Handler.status_counts) >= 1024 and path not in Handler.status_counts:
+                    Handler.status_counts.clear()
+                count = Handler.status_counts.get(path, 0)
+                Handler.status_counts[path] = count + 1
+            sequence = (200, 404, 404, 503, 200)
+            code = sequence[min(count, len(sequence) - 1)]
+            return self.respond(code, f'<!doctype html><title>HTTP {code}</title><main>HTTP {code}</main>',
+                                mime="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
         if path == "/watch":
             with self.request_lock:
                 Handler.watch_count += 1
@@ -190,6 +383,9 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/stop-submit":
+            time.sleep(12)
+            return self.respond(200, "提交完成", "text/html; charset=utf-8")
         if path not in ("/v1/chat/completions", "/v1/messages", "/v1/models/aegis-simulator-fixture:streamGenerateContent"):
             return self.respond(404, {"error": "未知接口"})
         if path == "/v1/models/aegis-simulator-fixture:streamGenerateContent":
@@ -210,6 +406,34 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
                 content = value["contents"][-1]["parts"][0]["text"]
             else:
                 content = value["messages"][-1]["content"]
+            if model == "aegis-simulator-fixture" and "AEGIS_SCRIPT_TRIAL" in content:
+                # 验证真实请求只附带网站来源，不能携带私密页面的查询参数。
+                if ("网站来源：http://127.0.0.1:8768" not in content
+                        or "DO_NOT_FORWARD" in content or "@match http://127.0.0.1:8768/*" not in content):
+                    return self.respond(400, {"error": "脚本请求的页面范围不符"})
+                source = ("// ==UserScript==\n// @name AI UI acceptance\n"
+                          "// @match http://127.0.0.1:8768/enhancements/*\n"
+                          "// @grant none\n// ==/UserScript==\n"
+                          "document.querySelector('h1').textContent='AI_SCRIPT_APPLIED';")
+                result = json.dumps({"source": source, "summary": "AI_SCRIPT_DRAFT"})
+                return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
+            if model == "aegis-simulator-fixture" and "AEGIS_PAGE_TRANSLATION" in content:
+                segments = json.loads(content.split("\n\n", 1)[1])
+                if (any(word in content for word in ("private form text", "请保留本段原文", "明确禁译段落"))
+                        or segments[0] != "城市绿地观察"):
+                    return self.respond(400, {"error": "网页翻译包含输入框内容或缺少标题"})
+                translations = {
+                    "城市绿地观察": "Urban green space survey",
+                    "合成长页面滚动验收。": "Long article test.",
+                    "打开第二篇来源": "Open second source",
+                    "下载验收文件": "Download test file",
+                    "登录表单测试": "Test sign-in form",
+                }
+                translated = [translations.get(text,
+                              "Qinglin Park covers 12 hectares." if "12 公顷" in text else
+                              "Plans include 40 trees." if "40 棵" in text else text) for text in segments]
+                result = json.dumps({"translations": translated})
+                return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
             if model == "aegis-simulator-fixture" and "AEGIS_READING_TRANSLATION" in content and "城市绿地观察" in content:
                 result = json.dumps({"translation": "Urban green space survey. Qinglin Park covers 12 hectares, opens daily from 06:00 to 21:00, and has 3 kilometres of trails. Plans include 40 trees and two drinking fountains. No budget is provided."})
                 return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
@@ -261,17 +485,20 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
 
 
 def self_test():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    from unittest.mock import patch
+    # DNS 不可用时也必须立即启动；不能依赖 CI 主机的反向解析配置。
+    with patch("socket.getfqdn", side_effect=AssertionError("本机验收服务不得查询 DNS")):
+        server = FixtureHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     # 仅连接刚启动的本机服务，不接受 URL，也不自动跟随重定向。
-    def request(method, path, body=None):
+    def request(method, path, body=None, headers=None, expected=200):
         connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
         try:
-            connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
+            connection.request(method, path, body=body, headers=headers or {"Content-Type": "application/json"})
             response = connection.getresponse()
             data = response.read()
-            if response.status != 200:
+            if response.status != expected:
                 raise RuntimeError(f"验收请求失败：{path} HTTP {response.status}")
             return data
         finally:
@@ -280,6 +507,8 @@ def self_test():
     try:
         if "城市绿地观察" not in request("GET", "/article").decode():
             raise RuntimeError("文章内容不匹配")
+        if "Accept-Language en-GB" not in request("GET", "/site-language-check", headers={"Accept-Language": "en-GB"}).decode():
+            raise RuntimeError("语言请求头不匹配")
         if request("GET", "/download.bin") != PAYLOAD:
             raise RuntimeError("下载内容不匹配")
         if json.loads(request("GET", "/v1/models"))["data"][0]["id"] != "aegis-simulator-fixture":
@@ -317,6 +546,8 @@ def self_test():
                 raise AssertionError("结构化模型响应无效")
         if "JavaScript enabled" not in request("GET", "/preferences").decode():
             raise AssertionError("脚本设置网页缺失")
+        for code in (200, 404, 404, 503, 200, 200):
+            request("GET", "/watch-status/" + "A" * 36, expected=code)
         if request("GET", "/watch") == request("GET", "/watch"):
             raise AssertionError("网页更新样例未变化")
         if "fixtureReady" not in request("GET", "/security/resources?case=SECURITY_SELF_TEST").decode():
@@ -327,7 +558,7 @@ def self_test():
         for route in ("login", "safe", "dynamic", "canvas"):
             if "<title>" not in request("GET", "/security/" + route).decode():
                 raise AssertionError("安全页面样例缺失")
-        print("SIMULATOR_FIXTURE_SELF_TEST=PASS cases=20")
+        print("SIMULATOR_FIXTURE_SELF_TEST=PASS cases=21")
     finally:
         server.shutdown()
         server.server_close()
@@ -341,6 +572,6 @@ if __name__ == "__main__":
     if args.self_test:
         self_test()
     else:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = FixtureHTTPServer(("127.0.0.1", args.port), Handler)
         print(json.dumps({"base_url": f"http://127.0.0.1:{server.server_port}", "download_sha256": hashlib.sha256(PAYLOAD).hexdigest(), "model": "aegis-simulator-fixture"}), flush=True)
         server.serve_forever()

@@ -1,0 +1,19 @@
+# 后台工作页与前台展示：改前独立审查
+
+结论：可按Host说明与既有Native能力查询的小范围方案推进，但需先修正“navigate/read默认留后台”的绝对表述。无须新增Native协议、改变授权或禁止show。本审查只读实际源码及用户正式journal，未实现、构建、调用模型或操作窗口。
+
+实际日志已亲核：用户seq46“给我看看？”后，49 open、50正式background，54显式show、55正式shown。这证明该次切页由模型后续show触发，不是open自行激活；该用户问法可合理包含展示意图，不能仅凭这个链路定性历史行为必错。free58/60明确后台请求不抢页另有已签证据。应把本阶段定位为改善模糊问法时的呈现默认，而非虚称已经找到Native无条件抢页缺陷。
+
+必须改正的工具合同：open新工作页确实后台创建；read/navigate对指定已存在工作页操作，不额外切换当前标签。若用户已自行选中目标页，navigate就在当前可见页面发生，不能承诺目标永远后台，也不能为兑现这句话另复制一个页面。描述可明确“阅读、跳转不自动show；展示结果本身不要求切页”。
+
+能力查询可直接仿workspaceActionsAvailable：确切requestId的binding必须是conversation-view、sessionId相等、workspaceAvailable真，并且该binding对应surface.workspacePreviewSupported真。已有握手仅在workspacePreviewVersion1、workspaceVersion1、conversationViewVersion1组合下置true；缺失/未知版本返回false，已end或surface关闭亦false，不扫描别的RID、不抛错、不发RPC、不存新状态。这个查询只是功能元信息，不能证明某卡片已经呈现、预览已成功、目标正文已读或授予show权限。
+
+Host仅在该查询真且current/claimed RID一致时把“界面支持工作页预览、用户可自行打开”的能力说明持久化到现官方runtime-context。工具description本身保持不依赖预览能力的通用语义；不要在所有版本的静态description里无条件承诺已有卡片。没有此Provider方法的fixture、旧Native和Source角色不出现该能力说明。
+
+show继续是现有可调用operation。按自然任务意图选择，不要求用户说固定词、不做关键词路由，不把含糊“看看”一律禁止；当用户确实希望切至该页面观看时仍可show。给查找结果、正文或预览可先保持用户页面，说明不应强制固定open→read→show步骤。
+
+Source合同独立已核：sourceBinding只返回source-bound，browserNavigationAvailable依此门；workspaceAvailable则只接受conversation-view。现readingScope在workspaceCurrentSource分支与Source导航分支分离，新增预览说明应依真实workspaceAvailable而非仅“当前原页候选存在”。不改Source工具的默认原页导航、明确新页foreground、foreground-required及重新观察规则。browser-use Skill只收紧“用户要查看指定标签”的歧义，保留实际需要可见页面的旧Source分支，不能把工作页后台偏好写成所有Source导航的新禁令。
+
+最小资格：真实framed capable/missing/future preview握手，精确SID/RID、end/close返回false且查询零Native调用；官方Host首轮上下文确有/无能力说明且持久事件可核，show仍在schema并可正常执行，Source角色不收到错误后台/预览承诺。自然Flash低思考用同网站少量明确后台、模糊打开/看看、用户自点预览、明确切前台和手动切页变体，比对真实工具/Native当前页/整窗；不靠夹具强行把模型意图判对。没有Native源码变化不重编，不扩favicon/队列/权限/共享规则。个别模糊问法差异保留为模型行为观察，不继续堆关键词或追求所有问法统一。
+
+本记录只准入上述修正文案后的窄方案，不签实现或真实自然行为验收。
