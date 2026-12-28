@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {parse} from 'yaml';
 
@@ -297,4 +298,27 @@ test('hosted signing loads only environment secrets after source admission and c
   assert.equal(Object.keys(job.steps[setup].env).length, 5);
   assert(Object.values(job.steps[setup].env).every(v => v.startsWith('${{ secrets.AEGIS_IOS_')));
   assert(!JSON.stringify(doc.jobs.admission).includes('secrets.'));
+});
+
+test('shared iOS preflight rejects toolchain drift before manual or cloud signing', () => {
+  const {steps} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8')).jobs['ios-package'];
+  const guard = steps.find(s => s.run?.includes('ios-release-preflight.mjs'));
+  assert.equal(guard.if, undefined);
+  assert.equal(guard['continue-on-error'], undefined);
+  const stubs = [
+    'node() { :; }',
+    'bundle() { :; }',
+    'xcodebuild() { printf "%s\\n" "$REPORT"; return "$EXIT_CODE"; }',
+  ].join('\n');
+  for (const [report, code, pass] of [
+    ['Xcode 27.2\nBuild version 27B52', 0, true],
+    ['Xcode 26.6', 0, false], ['Xcode 27.3', 0, false], ['Xcode 27.2.1', 0, false],
+    ['', 0, false], ['Xcode 27.2', 1, false],
+  ]) {
+    const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', stubs + '\n' + guard.run], {
+      env: {PATH: '/usr/bin:/bin', REPORT: report, EXIT_CODE: String(code)}, encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status === 0, pass, JSON.stringify({report, code, stderr: result.stderr}));
+  }
 });

@@ -164,7 +164,12 @@ jobs:
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
           bundle check
-          xcodebuild -version
+          xcode_version=$(xcodebuild -version)
+          printf '%s\n' "$xcode_version"
+          if [[ "${xcode_version%%$'\n'*}" != 'Xcode 27.2' ]]; then
+            echo '::error::iOS packaging requires Xcode 27.2'
+            exit 1
+          fi
       - name: Install signing material on the ephemeral runner
         if: ${{ needs.admission.outputs.signing_mode == 'manual' }}
         env:
