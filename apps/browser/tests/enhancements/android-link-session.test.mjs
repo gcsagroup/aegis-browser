@@ -60,11 +60,15 @@ async function fixture(t) {
         await gate.promise;
       }
       if (action === 'session') {
+        if (session.error) throw session.error;
         if (!session.id) throw 'signin';
         return {id: session.id, email: session.id, origin: 'https://example.invalid', proxyControls: false,
           sync: {epoch: session.id, enabled: ['bookmark_tree'], status: session.status}};
       }
-      if (action === 'subscription') return {plan: 'QA'};
+      if (action === 'subscription') {
+        if (session.planError) throw session.planError;
+        return {plan: 'QA'};
+      }
       if (action === 'logout') return true;
       throw Error('未知操作 ' + action);
     } finally {
@@ -117,6 +121,48 @@ test('登录过期后清空身份，自动同步控件不可见', async t => {
   assert.deepEqual(calls, ['session']);
 });
 
+// 会话核验失败不能被解释为退出。退避期间不能露出旧身份、手动操作或提交同步选择。
+test('账号断线后自动退避，联网事件合并为一次只读核验', async t => {
+  const {w, doc, session, fire, calls, timers, panel, identity} = await fixture(t);
+  session.error = 'network';
+  const card = doc.querySelector('main');
+  for (const delay of [60000, 2000, 4000, 8000, 16000, 30000]) {
+    await fire(delay);
+    assert.ok(card.hidden && panel.hidden);
+    assert.equal(identity.textContent, '');
+    assert.equal(doc.querySelector('#plan').textContent, '');
+    assert.deepEqual(calls.splice(0), ['session']);
+  }
+  assert.deepEqual([...timers.keys()], [30000]);
+  session.error = null;
+  session.id = 'B';
+  w.dispatchEvent(new w.Event('online'));
+  w.dispatchEvent(new w.Event('online'));
+  assert.deepEqual([...timers.keys()], [0]);
+  await fire(0);
+  assert.equal(card.hidden || panel.hidden, false);
+  assert.equal(identity.textContent, 'B');
+  assert.deepEqual(calls, ['session', 'subscription']);
+  assert.deepEqual([...timers.keys()], [60000]);
+});
+
+// 套餐信息失败不阻断已验证的同步面板，失去账号绑定时则要先撤下旧表单。
+test('套餐离线静默恢复，绑定失效后重新核验，离页停止恢复', async t => {
+  const {w, doc, session, controller, fire, timers, panel, calls} = await fixture(t);
+  session.planError = 'network';
+  await fire(60000);
+  assert.equal(panel.hidden, false);
+  assert.doesNotMatch(doc.querySelector('#plan').textContent, /retry|unavailable/i);
+  session.planError = 'signin';
+  await fire(2000);
+  assert.ok(panel.hidden && doc.querySelector('main').hidden);
+  assert.deepEqual([...timers.keys()], [4000]);
+  controller.abort();
+  w.dispatchEvent(new w.Event('online'));
+  assert.equal(timers.size, 0);
+  assert.deepEqual(calls, ['session', 'subscription', 'session', 'subscription']);
+});
+
 for (const action of ['退出登录', '隐藏页面', '离开分区']) {
   test('Android ' + action + '后不接受先前会话的迟到回包', async t => {
     const {w, doc, hold, fire, calls, panel, controller} = await fixture(t);
@@ -139,10 +185,41 @@ for (const action of ['退出登录', '隐藏页面', '离开分区']) {
   });
 }
 
+// 首次原生状态读取暂时失败时保留进度占位。只重发只读请求，恢复后不遗留延迟任务。
+test('账号首屏状态失败后自动读取，离开账号入口不重试其他设置', async t => {
+  const {window: w} = new JSDOM('', {
+    runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://example.invalid/?native=1#account',
+  });
+  t.after(() => w.close());
+  const code = sources.get(page);
+  const loading = code.slice(code.indexOf('async function waitForAccountRead'), code.indexOf('async function mountAccount'));
+  const waits = new Map();
+  const calls = [];
+  w.setTimeout = (fn, delay) => { waits.set(delay, fn); return delay; };
+  w.clearTimeout = id => waits.delete(id);
+  w.sendWithPromise = async action => {
+    calls.push(action);
+    if (calls.length === 2) return {isAndroid: true};
+    throw Error('unavailable');
+  };
+  w.eval(ts.transpileModule(loading + '\nglobalThis.read = readInitialStatus;', {
+    compilerOptions: {target: ts.ScriptTarget.ES2022},
+  }).outputText);
+  const first = w.read();
+  await setImmediate();
+  assert.deepEqual([...waits.keys()], [2000]);
+  waits.get(2000)();
+  assert.equal((await first).isAndroid, true);
+  assert.deepEqual(calls, ['getStatus', 'getStatus']);
+  w.history.replaceState(null, '', '/#privacy');
+  await assert.rejects(w.read(), /unavailable/);
+  assert.equal(waits.size, 0);
+});
+
 test('账号首帧不显示防护中心，离页后的加载回包不能替换新页面或泄露上次身份', async t => {
-  // 在原生状态返回前检查静态入口。模块失败后可原地重新进入，不能销毁原始表单。
+  // 在原生状态返回前检查静态入口。模块失败在原地自动恢复，不能销毁原始表单。
   const {window: w} = new JSDOM(sources.get(html), {
-    runScripts: 'outside-only', url: 'https://example.invalid/?native=1#account',
+    runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://example.invalid/?native=1#account',
   });
   t.after(() => w.close());
   // Chromium 在处理片段定位前可能先绘制一帧，预加载状态不能依赖 :target。
@@ -166,11 +243,11 @@ test('账号首帧不显示防护中心，离页后的加载回包不能替换�
   w.loadProxy = async () => ({initializeProxy: () => first.promise});
   // 只替换动态模块和平台依赖，实际执行 WebUI 中的账号入口与取消逻辑。
   const code = sources.get(page);
-  const status = code.slice(code.indexOf('function accountLoadFailed'), code.indexOf('async function init()'));
+  const status = code.slice(code.indexOf('async function waitForAccountRead'), code.indexOf('async function init()'));
   const lifecycle = code.slice(code.indexOf('let accountLifecycle:'), code.indexOf('void initializeImageOcrSettings()'));
   w.initializeMobileSettings = (_, options) => { w.mount = options.onAccountActiveChange; };
   w.statusFixture = {accountQuotaAvailable: true};
-  w.eval(ts.transpileModule(status + lifecycle
+  w.eval(ts.transpileModule((status + lifecycle)
       .replace('status.accountQuotaAvailable', 'statusFixture.accountQuotaAvailable')
       .replace("import('/' + 'proxy.js')", 'loadProxy()'), {
     compilerOptions: {target: ts.ScriptTarget.ES2022},
@@ -180,19 +257,33 @@ test('账号首帧不显示防护中心，离页后的加载回包不能替换�
   assert.ok(pending().querySelector('progress'));
   w.mount(false);
   assert.equal(pending(), null);
+  const waits = new Map();
+  w.setTimeout = (fn, delay) => { waits.set(delay, fn); return delay; };
+  w.clearTimeout = id => waits.delete(id);
   w.loadProxy = async () => { throw Error('offline'); };
   w.mount(true);
   first.resolve();
   await setImmediate();
   assert.equal(card.hidden, true);
-  assert.match(pending().textContent, /重新打开/);
-  w.mount(false);
-  w.loadProxy = async () => ({initializeProxy: async () => {}});
-  w.mount(true);
+  assert.equal(pending().textContent, '');
+  assert.equal(pending().querySelector('button'), null);
+  assert.deepEqual([...waits.keys()], [2000]);
+  w.loadProxy = async () => ({initializeProxy: async root => { root.hidden = false; }});
+  w.dispatchEvent(new w.Event('online'));
   await setImmediate();
-  assert.equal(pending(), null);
+  assert.equal(waits.size, 0);
+  assert.equal(w.getComputedStyle(pending()).display, 'none');
   assert.equal(card.hidden, false);
   assert.equal(card.querySelector('#login'), form);
+  w.mount(false);
+  assert.equal(pending(), null);
+  assert.equal(card.hidden, true);
+  w.loadProxy = async () => { throw Error('offline'); };
+  w.mount(true);
+  await setImmediate();
+  assert.equal(waits.size, 1);
+  w.mount(false);
+  assert.equal(waits.size, 0);
 });
 
 test('账号页只展示有效额度，五项开关读取原生选择，刷新套餐不显示旧账号', async t => {
@@ -244,8 +335,8 @@ test('账号页只展示有效额度，五项开关读取原生选择，刷新�
   assert.equal(el('.link-sync > div'), null);
 });
 
-// 从头像和设置共用的详情地址模拟门户不可用和登录请求被拒，不访问外部服务。
-test('Android 头像进入 Link 详情，未登录时由用户发起登录，失败后可以重试', async t => {
+// 门户不可用不表示未登录。联网后由会话核验决定登录卡，自动恢复不能重放登录动作。
+test('Android 头像进入 Link 详情，断网静默等待，确认未登录后才接受用户登录', async t => {
   const {window: w} = new JSDOM(sources.get(html), {
     url: 'https://aegis.test/?native=1#account', runScripts: 'outside-only', pretendToBeVisual: true,
   });
@@ -275,7 +366,7 @@ test('Android 头像进入 Link 详情，未登录时由用户发起登录，失
       if (calls.length === 1) throw 'unavailable';
       throw 'signin';
     }
-    if (action === 'login') return calls.length === 2 ? first.promise : true;
+    if (action === 'login') return calls.length === 3 ? first.promise : true;
     throw Error('意外的原生操作 ' + action);
   };
   const root = w.document.querySelector('#account-quota-settings');
@@ -288,15 +379,20 @@ test('Android 头像进入 Link 详情，未登录时由用户发起登录，失
   });
   await ready;
   const login = root.querySelector('#login');
+  assert.ok(root.hidden && root.querySelector('#signedOut').hidden);
+  assert.equal(root.querySelector('#plan').textContent, '');
+  assert.deepEqual(calls, [['aegisLinkAccount', 'session']]);
+  w.dispatchEvent(new w.Event('online'));
+  await recheck();
   assert.equal(login.closest('[hidden]'), null);
   assert.equal(login.textContent, '登录 Aegis Link');
   assert.match(root.querySelector('#directHint').textContent, /首次登录默认加密同步.*历史记录.*地址/);
   assert.doesNotMatch(root.textContent, /Google/);
-  assert.deepEqual(calls, [['aegisLinkAccount', 'session']]);
+  assert.deepEqual(calls.map(([, action]) => action), ['session', 'session']);
   login.click();
   login.click();
   assert.equal(login.disabled, true);
-  assert.deepEqual(calls.slice(1), [['aegisLinkAccount', 'login']]);
+  assert.deepEqual(calls.slice(2), [['aegisLinkAccount', 'login']]);
 
   first.reject('unavailable');
   await setImmediate();
@@ -305,5 +401,5 @@ test('Android 头像进入 Link 详情，未登录时由用户发起登录，失
   assert.equal(login.closest('[hidden]'), null);
   assert.equal(login.disabled, false);
   login.click();
-  assert.deepEqual(calls.slice(2), [['aegisLinkAccount', 'session'], ['aegisLinkAccount', 'login']]);
+  assert.deepEqual(calls.slice(3), [['aegisLinkAccount', 'session'], ['aegisLinkAccount', 'login']]);
 });

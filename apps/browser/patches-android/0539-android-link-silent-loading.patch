@@ -1,0 +1,346 @@
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 7ff72e5f0425b7d7e770da3073c28fe84d5fb83e..2e9965034623a5c90a70ac8685fae660a8097d77 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -1,4 +1,5 @@
+-// 独立代理页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
++// 账号、额度与网络分区共用会话读取，凭证与分流由普通 Profile 独占。
++// 独立代理页只交换模式、节点 ID 和公开状态。
+ export function proxyPanel(root, signal, call, zh, invalidated) {
+   const el = (id) => root.querySelector("#" + id);
+   const panel = el("proxies");
+@@ -804,11 +805,13 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   const hasProxyNodes = Boolean(el("proxyMode") && el("proxyNodes"));
+   const hasWebsiteAccelPanel = Boolean(el("websiteAcceleration"));
+   const isMacPlatform = Boolean(globalThis.navigator?.platform?.startsWith("Mac"));
+-  const signedOutWebsiteAccel = hasWebsiteAccelPanel && (isMacPlatform || !hasProxyNodes);
++  // 只有账号与同步分区提供同步面板。网络分区离线时必须仍能切回直连。
++  const syncPage = Boolean(createSyncPanel);
++  const signedOutWebsiteAccel = !syncPage && hasWebsiteAccelPanel && (isMacPlatform || !hasProxyNodes);
+   const show = hasProxyNodes
+     ? proxyPanel(root, signal, call, zh, () => recheckSession(2000))
+     : () => {};
+-  const showWebsiteAccel = websiteAccelerationPanel(root, signal, call, zh);
++  const showWebsiteAccel = syncPage ? () => {} : websiteAccelerationPanel(root, signal, call, zh);
+ 
+   const setSignedOutCopy = (proxyControls) => {
+     if (!signedOut) return;
+@@ -888,6 +891,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   let account;
+   let revision = 0;
+   let timer;
++  let backoff = 0;
+   // 原生账号只有一个请求槽。整次比较或提交完成后再核验套餐，避免刷新打断用户确认。
+   // 登录、诊断等依赖即时用户手势的操作不经过这里。
+   let idle = Promise.resolve();
+@@ -935,12 +939,19 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+     if (!signal.aborted && !document.hidden) timer = setTimeout(refresh, delay);
+   }
+ 
++  // 身份无法核实时只显示宿主占位。登录卡必须等待原生明确返回未登录。
++  function waitForAccount() {
++    clear();
++    showWebsiteAccel(signedOutWebsiteAccel);
++    if (syncPage) root.hidden = true;
++    else plan.textContent = checking;
++  }
++
+   // 标签失焦隐藏或节点服务报告换号时，先撤下旧资料，使晚到的回执失效。
+   function recheckSession(delay) {
+     revision++;
+-    clear();
+-    showWebsiteAccel(signedOutWebsiteAccel);
+-    plan.textContent = checking;
++    backoff = 0;
++    waitForAccount();
+     schedule(delay);
+   }
+ 
+@@ -949,6 +960,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       if (!account || signOut.disabled) return;
+       const targetAccount = account;
+       signOut.disabled = true;
++      backoff = 0;
+       // 立即撤销旧预览和排队中的提交，等当前原生请求结束后再退出。
+       revision++;
+       clearTimeout(timer);
+@@ -981,6 +993,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   }
+ 
+   function refresh() {
++    timer = undefined;
+     const request = revision;
+     return exclusive(() => {
+       if (request === revision && !signal.aborted && !document.hidden) return checkAccount(request);
+@@ -990,6 +1003,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   async function checkAccount(request) {
+     let delay = 60000;
+     let verified = false;
++    let retryRead = false;
+     try {
+       const user = await call("session");
+       if (request !== revision) return;
+@@ -1021,12 +1035,12 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       if (request !== revision) return;
+       if (error === "signin" && !verified) {
+         showSignedOut();
++      } else if (syncPage) {
++        // 套餐暂不可达时仍可使用已核验的同步选择。绑定失效时先撤下资料，重新核验身份。
++        if (!verified || error === "signin") waitForAccount();
++        retryRead = true;
+       } else if (error === "signin") {
+-        // A subscription response can lose its account binding after a valid session.
+-        // Confirm the new session before showing the sign-in action.
+-        clear();
+-        showWebsiteAccel(signedOutWebsiteAccel);
+-        plan.textContent = checking;
++        waitForAccount();
+         delay = 10000;
+       } else {
+         setSigninRequired?.(false);
+@@ -1036,8 +1050,6 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+         if (!verified) {
+           clear();
+           showWebsiteAccel(signedOutWebsiteAccel);
+-          // 没有建立会话的开发门户也可能返回 404，保留可点击的登录重试入口。
+-          if (createSyncPanel && signedOut) signedOut.hidden = false;
+         } else {
+           setQuota(undefined, true);
+         }
+@@ -1056,7 +1068,11 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+         delay = 10000;
+       }
+     } finally {
+-      if (request === revision) schedule(delay);
++      if (request === revision) {
++        // 只重新读取会话和套餐。不重放登录、退出、同步选择或密码授权。
++        backoff = retryRead ? Math.min(30000, backoff ? backoff * 2 : 2000) : 0;
++        schedule(backoff || delay);
++      }
+     }
+   }
+ 
+@@ -1066,7 +1082,15 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+     clearTimeout(timer);
+   }, {once: true});
+   document.addEventListener("visibilitychange", () => recheckSession(0), {signal});
+-  plan.textContent = checking;
+-  if (signedOutWebsiteAccel) showWebsiteAccel(true);
++  if (syncPage) {
++    // 原生网络变化事件可能连续到达。合并到同一个定时器，已有请求由独占队列串行处理。
++    window.addEventListener("online", () => {
++      if (backoff && timer !== undefined && !document.hidden) schedule(0);
++    }, {signal});
++    waitForAccount();
++  } else {
++    plan.textContent = checking;
++    if (signedOutWebsiteAccel) showWebsiteAccel(true);
++  }
+   return refresh();
+ }
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index ebef4c4e8723ed60d3779b9a3fb36366c352ee62..b5eb9ef238dd3154b25608befa0fbd070ce4019b 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1,3 +1,4 @@
++/* 安卓设置 WebUI 的自适应布局。账号页占位与其他设置分区隔离。 */
+ :root {
+   color-scheme: light dark;
+   --bg: #f4f6f8;
+@@ -857,6 +858,59 @@ body.mobile-settings-shell {
+ 
+ #settings-progress + .page { display: none; }
+ 
++/* 同步卡片显示与占位撤下由同一个 hidden 状态控制，避免慢套餐请求遮挡已核验的开关。 */
++.link-pending:has(+ #account-quota-settings:not([hidden])) { display: none; }
++
++[data-detail='account'] .link-pending {
++  --placeholder: color-mix(in srgb, var(--muted) 14%, transparent);
++  animation: link-reveal 0s 180ms backwards;
++}
++
++@keyframes link-reveal { from { visibility: hidden; } to { visibility: visible; } }
++
++/* 保留原生无障碍进度语义。占位不包含真实身份、文字或可点击的模拟开关。 */
++[data-detail='account'] .link-pending progress {
++  position: absolute;
++  clip-path: inset(50%);
++  width: 1px;
++  height: 1px;
++}
++
++[data-detail='account'] .link-pending::before,
++[data-detail='account'] .link-pending::after {
++  content: '';
++  display: block;
++  border-radius: 20px;
++}
++
++[data-detail='account'] .link-pending::before {
++  height: 98px;
++  background:
++    radial-gradient(circle at 44px 49px, var(--placeholder) 25px, transparent 26px),
++    linear-gradient(var(--placeholder) 0 0) 86px 33px / 42% 12px no-repeat,
++    linear-gradient(var(--placeholder) 0 0) 86px 56px / 26% 9px no-repeat,
++    color-mix(in srgb, var(--accent) 9%, var(--sheet));
++}
++
++[data-detail='account'] .link-pending::after {
++  margin-top: 14px;
++  /* 从零开始计算每个 56px 行周期，标签与右侧占位同心，末行不被裁切。 */
++  height: 420px;
++  background:
++    linear-gradient(var(--placeholder) 0 0) 18px 22px / 36% 14px no-repeat,
++    linear-gradient(var(--placeholder) 0 0) 18px 48px / 58% 9px no-repeat,
++    repeating-linear-gradient(transparent 0 22px, var(--placeholder) 22px 34px, transparent 34px 56px)
++      18px 70px / 44% 336px no-repeat,
++    repeating-linear-gradient(transparent 0 19px, var(--placeholder) 19px 37px, transparent 37px 56px)
++      right 18px top 70px / 40px 336px no-repeat,
++    var(--sheet);
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  [data-detail='account'] .link-pending::after { animation: link-pulse 1.6s ease-in-out infinite alternate; }
++}
++@keyframes link-pulse { to { opacity: .62; } }
++
+ /* 账号详情借用原生工具栏。配色只在该页生效，网络、额度和其他设置仍沿用宿主主题。 */
+ .link-sky,
+ #linkAvatar:empty { display: none; }
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 4c7e915daa8edca28232b1e6bb43629823b97e5e..fb0d2c6e719a1a22e7e632950173ce0b153958ef 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 设置 WebUI 的初始状态与分区挂载。账号授权和同步由原生桥负责。
+ 
+ import '/strings.m.js';
+ import './policy_worker.js';
+@@ -1750,18 +1751,79 @@ async function initializeImageOcrSettings() {
+   }
+ }
+ 
+-// 首个状态请求和账号模块加载都可能失败。只在当前入口展示本地文案，
+-// 不把异常、第三方页面内容或上一个账号身份交给下一次页面展示。
+-function accountLoadFailed(target: HTMLElement) {
+-  const locale = localeCode();
+-  target.textContent = locale === 'zh-TW' ? '無法載入帳號資訊，請重新開啟此頁。' :
+-      locale === 'zh-CN' ? '无法加载账号信息，请重新打开此页。' :
+-                           'Could not load your account. Reopen this page.';
++// 只用于加载只读状态与本地模块。页面隐藏时暂停，离开时撤销等待，不重复绑定或提交操作。
++async function waitForAccountRead(delay: number, signal: AbortSignal) {
++  if (signal.aborted) return;
++  await new Promise<void>(resolve => {
++    const wait = new AbortController();
++    const finish = () => {
++      if (document.hidden && !signal.aborted) return;
++      window.clearTimeout(timer);
++      wait.abort();
++      resolve();
++    };
++    const timer = window.setTimeout(finish, delay);
++    signal.addEventListener('abort', finish, {signal: wait.signal});
++    document.addEventListener('visibilitychange', finish, {signal: wait.signal});
++    window.addEventListener('online', finish, {signal: wait.signal});
++  });
++}
++
++// 首屏读取失败只重发 getStatus。避免重新执行整个设置页初始化，重复注册开关事件。
++async function readInitialStatus(): Promise<AegisStatus> {
++  const lifecycle = new AbortController();
++  window.addEventListener('pagehide', () => lifecycle.abort(), {once: true});
++  let delay = 2000;
++  for (;;) {
++    try {
++      return await sendWithPromise<AegisStatus>('getStatus');
++    } catch (error) {
++      if (location.hash !== '#account' || lifecycle.signal.aborted) throw error;
++      await waitForAccountRead(delay, lifecycle.signal);
++      if (lifecycle.signal.aborted) throw error;
++      delay = Math.min(delay * 2, 30000);
++    }
++  }
++}
++
++// 加载模块时保留原始表单。模块就绪后由会话控制卡片可见性，身份核验与断网恢复共用占位。
++async function mountAccount(card: HTMLElement, signal: AbortSignal) {
++  const pending = document.createElement('div');
++  pending.className = 'link-pending';
++  pending.setAttribute('role', 'status');
++  const progress = document.createElement('progress');
++  progress.setAttribute('aria-label', 'Aegis Link');
++  pending.append(progress);
++  card.before(pending);
++  card.hidden = true;
++  signal.addEventListener('abort', () => {
++    pending.remove();
++    card.hidden = true;
++  }, {once: true});
++  type AccountModule = {
++    initializeProxy: (root: HTMLElement, signal: AbortSignal) => Promise<void>;
++  };
++  let delay = 2000;
++  while (!signal.aborted) {
++    const attempt = new AbortController();
++    try {
++      const proxy: AccountModule = await import('/' + 'proxy.js');
++      if (signal.aborted) return;
++      await proxy.initializeProxy(card, AbortSignal.any([signal, attempt.signal]));
++      return;
++    } catch {
++      // 清除半挂载的监听和开关。旧分区的迟到异常不得遮住新分区。
++      attempt.abort();
++      if (signal.aborted) return;
++      card.hidden = true;
++      await waitForAccountRead(delay, signal);
++      delay = Math.min(delay * 2, 30000);
++    }
++  }
+ }
+ 
+ async function init() {
+-  const status: AegisStatus =
+-      withRendererPolicyWorkerStatus(await sendWithPromise('getStatus'));
++  const status = withRendererPolicyWorkerStatus(await readInitialStatus());
+   applyStatus(status);
+   if (status.isAndroid) {
+     let accountLifecycle: AbortController|null = null;
+@@ -1772,33 +1834,10 @@ async function init() {
+       accountQuotaAvailable: Boolean(status.accountQuotaAvailable),
+       onAccountActiveChange: active => {
+         accountLifecycle?.abort();
+-        accountLifecycle = null;
+-        if (!active) return;
+-        const lifecycle = new AbortController();
+-        accountLifecycle = lifecycle;
+-        const card = getRequiredElement('account-quota-settings');
+-        // 模块加载时复用首帧进度条。单独放置状态，失败后再次进入仍能挂载原控件。
+-        const pending = document.createElement('div');
+-        pending.className = 'link-pending';
+-        pending.setAttribute('role', 'status');
+-        const progress = document.createElement('progress');
+-        progress.setAttribute('aria-label', 'Aegis Link');
+-        pending.append(progress);
+-        card.before(pending);
+-        card.hidden = true;
+-        lifecycle.signal.addEventListener('abort', () => pending.remove(), {once: true});
+-        type AccountModule = {
+-          initializeProxy: (root: HTMLElement, signal: AbortSignal) => Promise<void>;
+-        };
+-        void import('/' + 'proxy.js').then(async (proxy: AccountModule) => {
+-          if (lifecycle.signal.aborted) return;
+-          await proxy.initializeProxy(card, lifecycle.signal);
+-          if (lifecycle.signal.aborted) return;
+-          card.hidden = false;
+-          pending.remove();
+-        }).catch(() => {
+-          if (!lifecycle.signal.aborted) accountLoadFailed(pending);
+-        });
++        accountLifecycle = active ? new AbortController() : null;
++        if (accountLifecycle) {
++          void mountAccount(getRequiredElement('account-quota-settings'), accountLifecycle.signal);
++        }
+       },
+     });
+     void initializeImageOcrSettings().catch((error) => { console.error(error); });

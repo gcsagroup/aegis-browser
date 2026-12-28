@@ -133,7 +133,8 @@ test('首启登录只能由临时普通窗口发起，拒绝回执、取消及�
   const login = files.get(browserLoginPath);
   const host = files.get(welcomePath);
   assert.match(login, /JNI_AegisWelcomeLogin_Start[\s\S]*IsOffTheRecord\(\)[\s\S]*IsInitialNavigation\(\)/);
-  assert.match(login, /\/login\/browser#aegis-native/);
+  // 0535 起首启与账号页共用支持同步的登录入口，片段本身不代表核验成功。
+  assert.match(login, /constexpr char kEntry\[\] = "\/login\/browser#aegis-sync";/);
   assert.match(login, /PortalRequest\("\/api\/v1\/auth\/session"\)/);
   assert.match(login, /GetLastCommittedURL\(\) != receipt[\s\S]*AcceptSession\(profile, \*data\)[\s\S]*RequestBackgroundSync\(profile\);\s*std::move\(welcome_\).Run\(true\)/);
   assert.equal(login.match(/std::move\(welcome_\).Run\(true\)/g).length, 1);
