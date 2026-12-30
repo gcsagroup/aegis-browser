@@ -67,7 +67,9 @@ func launch(ctx context.Context, role string, phone bool) (*device, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// 直接绑定已校验的绝对路径和参数，不再按程序名搜索。协议输入只经 stdin 传输。
+	// 两端工具由受信任的测试机指定，testExecutable 已核验绝对路径和文件类型。
+	// 设备命令固定，角色和序列号已分别校验。外部协议消息只能写入 stdin。
+	// nosemgrep: go.lang.security.audit.dangerous-exec-cmd.dangerous-exec-cmd
 	cmd := &exec.Cmd{Path: executable, Args: append([]string{executable}, args...)}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

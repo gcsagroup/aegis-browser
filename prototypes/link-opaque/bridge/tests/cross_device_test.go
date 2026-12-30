@@ -25,9 +25,17 @@ func TestRejectUntrustedLaunchInput(t *testing.T) {
 			t.Fatal("accepted invalid client path")
 		}
 	}
+	// 角色和设备参数必须在查找客户端以前拒绝，不得交给 adb 的设备端 shell。
+	t.Setenv("AEGIS_TEST_ADB", "")
+	for _, role := range []string{"", "admin", "reader;"} {
+		if _, err := launch(context.Background(), role, true); err == nil || err.Error() != "invalid test role" {
+			t.Fatal("invalid role reached client lookup")
+		}
+	}
 	for _, serial := range []string{"", "-s", "emulator-5554 extra", "emulator-5554;"} {
-		if emulatorSerial.MatchString(serial) {
-			t.Fatal("accepted invalid emulator serial")
+		t.Setenv("AEGIS_TEST_EMULATOR", serial)
+		if _, err := launch(context.Background(), "reader", true); err == nil || err.Error() != "invalid emulator serial" {
+			t.Fatal("invalid serial reached client lookup")
 		}
 	}
 	if !emulatorSerial.MatchString("emulator-5554") {
