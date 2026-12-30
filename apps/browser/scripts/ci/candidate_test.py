@@ -411,18 +411,33 @@ class CandidateTests(unittest.TestCase):
                 ci.run_gesture_tests(feature, 'mac', root, root, root, 0)
 
     def test_candidate_workflow_routes_to_supported_host_architectures(self):
-        workflow = (ci.ROOT / '.github/workflows/chromium-candidate.yml').read_text()
-        routes = dict(re.findall(r"- platform: (\w+)\s+labels: '([^']+)'", workflow))
+        env = {'GITHUB_REPOSITORY': 'gcsagroup/aegis-browser', 'AEGIS_BUILD_RUNNERS_READY': 'true',
+               'AEGIS_WINDOWS_CANDIDATE_RUNNER': 'windows-builder', 'AEGIS_ANDROID_CANDIDATE_RUNNER': 'linux-builder'}
+        routes = {row['platform']: row['labels'] for row in ci.candidate_matrix(env)}
         self.assertEqual(set(routes), set(ci.PLATFORMS))
-        label_architectures = {'X64': {'amd64', 'x86_64'},
-                               'ARM64': {'arm64', 'aarch64'}}
-        for platform, route in routes.items():
-            labels = json.loads(route)
-            with self.subTest(platform=platform):
-                self.assertIn('self-hosted', labels)
-                self.assertTrue(any(architectures & ci.PLATFORMS[platform][2]
-                                    for label, architectures in label_architectures.items()
-                                    if label in labels), labels)
+        self.assertEqual(routes['mac'], ['self-hosted', 'macOS', 'ARM64', 'aegis-upstream'])
+        self.assertEqual(routes['windows'], ['self-hosted', 'Windows', 'X64', 'aegis-upstream', 'windows-builder'])
+        self.assertEqual(routes['android'], ['self-hosted', 'Linux', 'X64', 'aegis-upstream', 'linux-builder'])
+        label_architectures = {'X64': {'amd64', 'x86_64'}, 'ARM64': {'arm64', 'aarch64'}}
+        for platform, labels in routes.items():
+            self.assertTrue(any(architectures & ci.PLATFORMS[platform][2]
+                                for label, architectures in label_architectures.items()
+                                if label in labels), labels)
+
+    def test_candidate_routes_skip_missing_lanes_and_reject_malformed_labels(self):
+        env = {'GITHUB_REPOSITORY': 'gcsagroup/aegis-browser'}
+        self.assertEqual(ci.candidate_matrix(env), [])
+        env['AEGIS_BUILD_RUNNERS_READY'] = 'true'
+        self.assertEqual(ci.candidate_matrix(dict(env, GITHUB_REPOSITORY='other/fork')), [])
+        self.assertEqual([row['platform'] for row in ci.candidate_matrix(env)], ['mac'])
+        for platform in ('windows', 'android'):
+            key = 'AEGIS_' + platform.upper() + '_CANDIDATE_RUNNER'
+            configured = {**env, key: 'builder-01'}
+            self.assertEqual([row['platform'] for row in ci.candidate_matrix(configured)], ['mac', platform])
+            self.assertEqual(ci.candidate_matrix(dict(configured, AEGIS_BUILD_RUNNERS_READY='false')), [])
+            for invalid in ('aegis-upstream', 'self-hosted', 'x64', 'builder\nenabled=true', 'mac,linux'):
+                with self.assertRaises(ValueError):
+                    ci.candidate_matrix({**env, key: invalid})
 
     def test_workflow_output_is_not_mistaken_for_dirty_source(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -23,6 +23,10 @@ jobs:
     if: ${{ !inputs.windows_hosted_trial && !inputs.windows_preflight_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      enabled: ${{ steps.routes.outputs.enabled }}
+      matrix: ${{ steps.routes.outputs.matrix }}
+      skipped: ${{ steps.routes.outputs.skipped }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,37 +36,30 @@ jobs:
           python-version: '3.12'
       - name: 验证编排脚本
         run: python -m unittest discover -s apps/browser/scripts/ci -p '*_test.py'
-      - name: 检查构建机接入状态
+      - name: 选择已配置的专用构建机
+        id: routes
         env:
-          RUNNERS_READY: ${{ vars.AEGIS_BUILD_RUNNERS_READY }}
-        run: |
-          if [ "$RUNNERS_READY" != true ]; then
-            echo '::error::三平台专用构建机尚未确认就绪，请按 docs/github-upstream-ci.zh-CN.md 接入。'
-            exit 1
-          fi
+          AEGIS_BUILD_RUNNERS_READY: ${{ vars.AEGIS_BUILD_RUNNERS_READY }}
+          AEGIS_WINDOWS_CANDIDATE_RUNNER: ${{ vars.AEGIS_WINDOWS_CANDIDATE_RUNNER }}
+          AEGIS_ANDROID_CANDIDATE_RUNNER: ${{ vars.AEGIS_ANDROID_CANDIDATE_RUNNER }}
+        run: python apps/browser/scripts/ci/candidate.py plan --evidence ci-evidence >> "$GITHUB_OUTPUT"
       - name: 获取本次官方版本证据
+        if: steps.routes.outputs.enabled == 'true'
         run: python apps/browser/scripts/check-chromium-upstream.py --output ci-evidence/upstream
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.routes.outputs.enabled == 'true'
         with:
           name: candidate-upstream
           path: ci-evidence/upstream
           if-no-files-found: error
   build:
-    if: ${{ !inputs.windows_hosted_trial && !inputs.windows_preflight_only }}
+    if: ${{ needs.preflight.outputs.enabled == 'true' }}
     needs: preflight
     timeout-minutes: 1440
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: mac
-            labels: '["self-hosted", "macOS", "ARM64", "aegis-upstream"]'
-          - platform: windows
-            labels: '["self-hosted", "Windows", "X64", "aegis-upstream"]'
-          - platform: android
-            labels: '["self-hosted", "Linux", "X64", "aegis-upstream"]'
-    runs-on: ${{ fromJSON(matrix.labels) }}
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    runs-on: ${{ matrix.labels }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,6 +78,7 @@ jobs:
           cache-dependency-path: apps/browser/access-android-core/go.sum
       - name: Verify Windows assistant component
         if: matrix.platform == 'windows'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -112,16 +110,32 @@ jobs:
         env:
           PREFLIGHT: ${{ needs.preflight.result }}
           BUILDS: ${{ needs.build.result }}
+          ENABLED: ${{ needs.preflight.outputs.enabled }}
+          SKIPPED: ${{ needs.preflight.outputs.skipped }}
         run: |
           echo "前置检查：$PREFLIGHT；三平台构建与配置的验收：$BUILDS" >> "$GITHUB_STEP_SUMMARY"
           echo '安装包、运行验收、漏洞回归和正式发布是独立状态；本流程不发布 Release 或替换用户 App。' >> "$GITHUB_STEP_SUMMARY"
-          test "$PREFLIGHT" = success && test "$BUILDS" = success
+          if [ -n "$SKIPPED" ]; then
+            echo "::notice::未配置专用构建机，跳过 $SKIPPED。三平台验收未完成。"
+            echo "跳过 $SKIPPED。三平台验收未完成。" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          test "$PREFLIGHT" = success
+          if [ "$ENABLED" = false ]; then
+            test "$BUILDS" = skipped
+          else
+            test "$ENABLED" = true
+            test "$BUILDS" = success
+          fi
 
   windows-trial-preflight:
     if: ${{ (inputs.windows_hosted_trial || inputs.windows_preflight_only) && github.repository == 'gcsagroup/aegis-browser' && github.run_attempt == 1 }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
+      - name: 提示未配置付费试跑机器
+        if: inputs.windows_hosted_trial && !inputs.windows_preflight_only && vars.AEGIS_WINDOWS_TRIAL_RUNNER != 'aegis-windows-32'
+        shell: bash
+        run: echo '未配置 AEGIS_WINDOWS_TRIAL_RUNNER，跳过付费试跑，仅执行托管预检。' >> "$GITHUB_STEP_SUMMARY"
       - name: 保持补丁与覆盖文件原始字节
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -155,7 +169,7 @@ jobs:
 
   windows-hosted-trial:
     needs: windows-trial-preflight
-    if: ${{ inputs.windows_hosted_trial && !inputs.windows_preflight_only && github.repository == 'gcsagroup/aegis-browser' && github.run_attempt == 1 }}
+    if: ${{ inputs.windows_hosted_trial && !inputs.windows_preflight_only && github.repository == 'gcsagroup/aegis-browser' && github.run_attempt == 1 && vars.AEGIS_WINDOWS_TRIAL_RUNNER == 'aegis-windows-32' }}
     runs-on: aegis-windows-32
     timeout-minutes: 240
     steps:

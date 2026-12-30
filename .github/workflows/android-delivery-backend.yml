@@ -67,23 +67,6 @@ jobs:
       - id: plan
         name: Normalize exact AAB or existing state / 校验产物或原交付凭据
         run: python3 scripts/release/android-delivery-plan.py
-      - name: Require authoritative unused versionCode before packaging / 打包前核验构建号
-        if: ${{ contains(fromJSON('["package","package-upload","draft"]'), fromJSON(steps.plan.outputs.plan).operation) }}
-        env:
-          ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
-        run: python3 scripts/release/android-delivery.py check-new-package
-      - id: source
-        name: Require exact-source admission / 核验来源与质量门禁
-        env:
-          ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
-          RELEASE_DESTINATION: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).destination }}
-          RELEASE_TAG: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).tag }}
-        run: |
-          test -n "$ANDROID_DELIVERY_PLAN"
-          result="$(node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission)"
-          printf '%s\n' "$result"
-          candidate="$(jq -c '.candidate // empty' <<< "$result")"
-          printf 'candidate=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
       - id: runner
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
         name: Require dedicated Android delivery runners / 核验 Android 专用 runner
@@ -98,10 +81,36 @@ jobs:
           AEGIS_ANDROID_SIGNER_RUNNER_GROUP: ${{ vars.AEGIS_ANDROID_SIGNER_RUNNER_GROUP }}
           AEGIS_ANDROID_HANDOFF_ROOT: ${{ vars.AEGIS_ANDROID_HANDOFF_ROOT }}
           AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
-        run: ruby scripts/release/runner.rb >> "$GITHUB_OUTPUT"
+        run: |
+          if [[ "$ANDROID_RUNNERS_READY" != true || -z "$AEGIS_ANDROID_RELEASE_RUNNER_NAME" || -z "$AEGIS_ANDROID_RUNNER_ARCH" ||
+                ( "$AEGIS_ANDROID_RUNNER_ARCH" == arm64 && "$AEGIS_ANDROID_EXPERIMENTAL_ARM64" != true ) ]]; then
+            echo '::notice::Android build runner not configured. Skipping package production.'
+            echo 'Android 专用构建机未配置或未启用，已跳过编译、签名及发布，未生成新包。' >> "$GITHUB_STEP_SUMMARY"
+            echo 'skipped=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ruby scripts/release/runner.rb >> "$GITHUB_OUTPUT"
+      - name: Require authoritative unused versionCode before packaging / 打包前核验构建号
+        if: ${{ steps.runner.outputs.runner != '' }}
+        env:
+          ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
+        run: python3 scripts/release/android-delivery.py check-new-package
+      - id: source
+        if: ${{ steps.runner.outputs.skipped != 'true' }}
+        name: Require exact-source admission / 核验来源与质量门禁
+        env:
+          ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
+          RELEASE_DESTINATION: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).destination }}
+          RELEASE_TAG: ${{ steps.plan.outputs.plan && fromJSON(steps.plan.outputs.plan).tag }}
+        run: |
+          test -n "$ANDROID_DELIVERY_PLAN"
+          result="$(node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission)"
+          printf '%s\n' "$result"
+          candidate="$(jq -c '.candidate // empty' <<< "$result")"
+          printf 'candidate=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
   compile:
     needs: admission
-    if: ${{ fromJSON(needs.admission.outputs.plan).operation == 'package' || fromJSON(needs.admission.outputs.plan).operation == 'package-upload' || fromJSON(needs.admission.outputs.plan).operation == 'draft' }}
+    if: ${{ needs.admission.outputs.runner != '' && (fromJSON(needs.admission.outputs.plan).operation == 'package' || fromJSON(needs.admission.outputs.plan).operation == 'package-upload' || fromJSON(needs.admission.outputs.plan).operation == 'draft') }}
     runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
     permissions:
       contents: read

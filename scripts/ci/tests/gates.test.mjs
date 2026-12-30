@@ -531,6 +531,7 @@ test('workflow validator enforces automatic platform reporting and its execution
     [0, (w) => { w.jobs.quality['runs-on'] = 'ubuntu-24.04'; }],
     ...[[0, 'quality'], [5, 'cpp-unit-tests']].flatMap(([index, job]) => [
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.run_attempt == '1' && ", ''); }],
+      [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.repository != 'gcsagroup/aegis-browser' && ", ''); }],
       [index, (w) => { w.jobs[job]['runs-on'] = ['self-hosted', 'macOS', 'ARM64', 'aegis-test']; }],
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.event.pull_request.head.repo.full_name == github.repository", 'true'); }],
       [index, (w) => { w.jobs[job]['runs-on'] = w.jobs[job]['runs-on'].replace("github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY", 'true'); }],

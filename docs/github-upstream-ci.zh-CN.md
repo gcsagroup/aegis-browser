@@ -5,7 +5,7 @@
 ## 两条工作流
 
 - `.github/workflows/chromium-upstream.yml`：`main` 变更、每天北京时间 09:17（UTC 01:17）及手动触发，运行监控回归，独立核对三平台正式 Stable、公告和源码提交，保存结果。定时 job 只允许规范上游仓库 `gcsagroup/aegis-browser` 执行；Fork 即使默认分支也包含该 workflow，schedule 只会跳过 job，避免重复消耗托管 runner，仍可用手动/PR 入口验证。使用 GitHub 托管 Linux，不读取本机安装状态；云端报告没有本机 App 证据时，不能解除本机漏洞状态。GitHub 定时调度可能延迟，不能承诺严格一小时 SLA。运行按组排队，后来的检查不会打断已在执行的 Mac 验收；跨 run cache 只保存 `latest.json`、`last-success.json` 和 `state.json`，完整来源与历史证据只进入当次 artifact，避免每小时重复缓存整个证据树。首次切换会兼容恢复旧 `chromium-upstream-*` cache，再立即丢弃其中的 `runs/`、`sources/` 等历史体积数据，仅迁移必要状态，避免丢失 45 天窗口外仍需持续保留的漏洞记录。
-- `.github/workflows/chromium-candidate.yml`：在三台专用 runner 尚未验收并显式启用前只允许手动触发，不因候选分支 push 自动消耗 GitHub 托管 runner。前置官方检查通过后，同时执行三个构建任务，一个失败不取消其他平台。每台机器沿用自己的固定源码与输出目录，不重新检出、清理或覆盖其他开发工作区。
+- `.github/workflows/chromium-candidate.yml`：只允许手动触发，不因候选分支 push 自动消耗 GitHub 托管 runner。前置官方检查通过后，并行执行已配置的平台构建，一个失败不取消其他平台。每台机器沿用自己的固定源码与输出目录，不重新检出、清理或覆盖其他开发工作区。
 
 候选执行顺序：核对该平台官方版本与候选双 pin → 对干净基线应用完整补丁 → 临时索引复现整个 Chromium/V8 源码树 → 核对已递增且提交的完整产品版本 → GN 检查 → 编译 → 原生测试 → 生成候选包 → 运行机器配置的实际验收程序 → 校验本次产物哈希与验收记录 → 上传日志与产物。
 
@@ -78,7 +78,12 @@ Mac 大规格机器公布存储仍为 14 GB，完整 Mac 构建暂沿用现有�
 
 Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB` 不得小于 30；监测低于阈值时中止进程树，保留文件。`.aegis-ci-lock` 位于源码父目录；已有锁时直接停止，只有确认原进程已退出才能由维护者处理遗留锁。源码目录必须由此 runner 独占，不能与本地构建或另一任务同时使用。
 
-三个 runner 在线且接受对应标签、依赖与验收程序均准备好后，才将仓库变量 `AEGIS_BUILD_RUNNERS_READY` 设为 `true`。变量不存在时工作流前置检查明确失败，不会无限等待不存在的机器。
+上游的本机自托管 Mac 仅承接 macOS 和 iOS 作业。上游通用质量检查和 C++ 单测固定使用 GitHub 托管机，忽略 `AEGIS_SELF_HOSTED_TEST_REPOSITORY` 的自托管选项。其他托管检查保持原路由。专用构建按以下配置调度。
+
+- 核验专用机器、依赖和验收程序后，才将仓库变量 `AEGIS_BUILD_RUNNERS_READY` 设为 `true`。开关关闭时仍在托管机上验证编排脚本，跳过整个候选构建矩阵。
+- 开关开启时保留上表的 Mac 路由。Windows 和 Android 各自还需配置 `AEGIS_WINDOWS_CANDIDATE_RUNNER` 和 `AEGIS_ANDROID_CANDIDATE_RUNNER`，值为对应专用机在表中标签之外的一个自定义标签，例如 `windows-build-01` 和 `linux-build-01`。仅允许小写字母、数字和连字符，须以字母或数字开头，最长 64 字符。未配置的平台从矩阵省略，摘要列出缺失平台。部分构建成功不能作为三平台验收凭据。
+- Windows 付费试跑额外要求 `AEGIS_WINDOWS_TRIAL_RUNNER=aegis-windows-32`，仍须显式授权、首次尝试并通过标准 Windows 预检。未配置时仅运行托管预检。PR 覆盖率使用独立的 `AEGIS_WINDOWS_PR_RUNNER`，不授权付费试跑。
+- Android Delivery 单独使用 [Android 专用构建机配置](development/android-github-public-releases.zh-CN.md)。查询和处理既有制品仍走托管机。配置代表允许调度，无法保证机器实时在线。退役前须先关闭对应开关或清空专用标签变量。
 
 ## 各平台版本与补丁
 
@@ -163,7 +168,7 @@ node --test --test-concurrency=1 dist/tests/workpage-clear.test.js dist/tests/wo
 4. runner 名称分别填写 `aegis-mac-arm64`、`aegis-windows-x64`、`aegis-android-linux-x64`；额外标签填写 `aegis-upstream`，保留自动生成的系统和架构标签。工作目录可使用默认 `_work`，不要填写现有 Chromium 源码目录。
 5. 首次验证在已登录的测试用户会话启动：Mac/Linux 执行 `./run.sh`，Windows 执行 `./run.cmd`。Windows 桌面 UI 验收先不要选择作为系统服务运行。
 6. 终端显示 `Listening for Jobs`，GitHub 页面显示 `Idle`，表示注册连接成功。记录机器名称及状态，随后由项目维护者配置独立源码、工具链、`AEGIS_CI_CONFIG` 和真实验收程序。注册成功不等于编译环境已经就绪。
-7. 三平台环境验收完成后再设置 `AEGIS_BUILD_RUNNERS_READY=true`；首次注册时不要提前启用。
+7. 核验所有已选平台的环境及专用标签后再设置 `AEGIS_BUILD_RUNNERS_READY=true`；首次注册时不要提前启用。
 
 如果看不到新增按钮，由组织管理员检查仓库管理员角色及组织的 runner 限制。自托管构建机仅接受本仓库受信任候选分支，本工作流没有外部 PR 触发入口。
 
