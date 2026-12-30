@@ -27,6 +27,8 @@ Android remains **No-Go** until a current-source build and device acceptance are
 
 ## Supported build environment
 
+The Android package check uses a hardened XML parser for launcher icons and themes. In the build's Python virtual environment, run `python3 -m pip install -r apps/browser/scripts/grit-test-requirements.txt` from the repository root. CI uses the same dependency pin.
+
 Chromium Android clients cannot be built directly on macOS or Windows. This project requires a separate, supported **x86-64 Linux** checkout with:
 
 - at least 200 GB of available disk space;

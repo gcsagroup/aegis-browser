@@ -3,12 +3,14 @@
 
 #include "chrome/browser/aegis/aegis_phish_navigation_throttle.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include "base/logging.h"
+#include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_phish_blocking_page.h"
 #include "chrome/browser/aegis/aegis_phish_controller_client.h"
 #include "chrome/browser/aegis/aegis_phish_tab_helper.h"
@@ -22,6 +24,10 @@
 #include "content/public/browser/web_contents.h"
 #include "net/base/net_errors.h"
 #include "url/gurl.h"
+
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/ui/webui/aegis/link_browser_login.h"
+#endif
 
 namespace aegis {
 
@@ -95,6 +101,19 @@ AegisPhishNavigationThrottle::MaybeIntercept() {
   if (!assessment) {
     return content::NavigationThrottle::PROCEED;
   }
+
+#if BUILDFLAG(IS_WIN)
+  // 与 Android 同步，只处理本机开发入口的三项已知 URL 特征。
+  // 页面检测、黑名单及其他风险仍按正常路径展示拦截页。
+  if (link::IsDevelopmentPortalEntry(*handle) &&
+      !assessment->reasons.empty() &&
+      std::ranges::all_of(assessment->reasons, [](const PhishReason& reason) {
+        return reason.code == "insecure_http" || reason.code == "ip_hostname" ||
+               reason.code == "credential_path";
+      })) {
+    return content::NavigationThrottle::PROCEED;
+  }
+#endif
 
   LOG(INFO) << "AegisPhishNavigationThrottle: blocking score="
             << assessment->score;

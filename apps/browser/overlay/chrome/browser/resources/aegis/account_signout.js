@@ -104,7 +104,7 @@ export function openSignoutDialog({ call, zh, traditional = false }) {
       if (current.expectedEpoch && current.expectedEpoch !== current.epoch) throw new Error("account");
       account = current;
       // 读取和同步使用相同的加密基线键。密钥和本机安装清单均不进入页面持久化。
-      const binding = JSON.stringify(["aegis-link-v1", current.origin, current.id, "extensions"]);
+      const binding = JSON.stringify(["aegis-link-v1", current.profileOrigin ?? current.origin, current.id, "extensions"]);
       const master = await importAccountKey((await call("key", { account: current.id })).key);
       if (ticket !== attempt) return;
       const ids = signoutExtensionIDs(await readBase(binding, master), current.epoch);

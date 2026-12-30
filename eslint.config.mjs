@@ -89,6 +89,8 @@ export default tseslint.config(
       'apps/browser/scripts/access-account-usage_test.mjs',
       'apps/browser/scripts/access-options-ui_test.mjs',
       'apps/browser/scripts/aegis-link-sync_test.mjs',
+      // 开发门户读取本机证书，路径检查与账号测试使用同一条安全规则。
+      'apps/browser/scripts/android-link-dev-portal.mjs',
       'scripts/dev/link_vault_profiles.mjs',
     ],
     plugins: {security},

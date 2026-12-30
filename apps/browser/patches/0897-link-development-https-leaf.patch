@@ -1,0 +1,62 @@
+From 25e0552f299861a7e014400911cf1ad5737623ad Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sun, 27 Dec 2026 20:41:17 +0800
+Subject: [PATCH] link development https leaf
+
+---
+ chrome/browser/net/BUILD.gn                   |  1 +
+ .../net/profile_network_context_service.cc    | 22 +++++++++++++++++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/chrome/browser/net/BUILD.gn b/chrome/browser/net/BUILD.gn
+index 1a0832c826842fd28d22bdfecab4910d745659e4..db195097d0643289ef12a67f216dfa625381826d 100644
+--- a/chrome/browser/net/BUILD.gn
++++ b/chrome/browser/net/BUILD.gn
+@@ -174,6 +174,7 @@ source_set("impl") {
+ 
+   deps = [
+     ":key_pinning_proto",
++    "//chrome/browser/ui/webui/aegis:link_configuration",
+     "//base:build_time",
+     "//build/config/linux/dbus:buildflags",
+     "//chrome/browser:browser_features",
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index 300dd29d0048fb3aa24f9e0854c4f941e6789886..16c9b7f603b85374119a232b5dc4fcea432e45cf 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -10,6 +10,9 @@
+ #include <string_view>
+ 
+ #include "base/base64.h"
++#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
++#include "net/base/ip_address.h"
++#include "net/cert/x509_certificate.h"
+ #include "base/byte_size.h"
+ #include "base/check_op.h"
+ #include "base/command_line.h"
+@@ -765,6 +768,25 @@ ProfileNetworkContextService::GetCertificatePolicy(
+   auto additional_certificates =
+       cert_verifier::mojom::AdditionalCertificates::New();
+ 
++  // 单独信任本次开发构建附带的站点叶证书，要求唯一 IP SAN 与门户完全一致。
++  // 不授予 CA 权限，不写入系统信任，不改变其他主机或证书错误的处理方式。
++  if constexpr (sizeof(AEGIS_LINK_DEV_LEAF) > 1) {
++    auto der = base::Base64Decode(AEGIS_LINK_DEV_LEAF);
++    auto cert = der ? net::X509Certificate::CreateFromBytes(*der) : nullptr;
++    std::vector<std::string> dns, ips;
++    net::IPAddress ip;
++    if (cert && cert->GetSubjectAltName(&dns, &ips) && dns.empty() &&
++        ips.size() == 1 && ips[0].size() == 4 &&
++        ip.AssignFromIPLiteral(GURL(AEGIS_LINK_PORTAL_ORIGIN).host()) &&
++        ip.IsIPv4() && ip == net::IPAddress(base::as_byte_span(ips[0]))) {
++      auto leaf = cert_verifier::mojom::CertWithConstraints::New();
++      leaf->certificate = std::move(*der);
++      leaf->permitted_cidrs.push_back(cert_verifier::mojom::CIDR::New(
++          ip, net::IPAddress(255, 255, 255, 255)));
++      additional_certificates->trust_leafs.push_back(std::move(leaf));
++    }
++  }
++
+ #if BUILDFLAG(IS_CHROMEOS)
+   const policy::PolicyCertService* policy_cert_service =
+       policy::PolicyCertServiceFactory::GetForProfile(profile_);

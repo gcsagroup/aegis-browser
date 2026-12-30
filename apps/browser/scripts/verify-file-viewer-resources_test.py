@@ -1,7 +1,8 @@
-"""覆盖旧资源包、压缩资源、编号漂移和内核不匹配。"""
+"""覆盖 Android 图标回退、旧资源包、压缩资源、编号漂移和内核不匹配。"""
 
 import gzip
 import importlib.util
+import json
 import plistlib
 import re
 import tempfile
@@ -33,13 +34,29 @@ class ProductResourceTests(unittest.TestCase):
     def test_read_by_generated_id(self):
         resources.verify(self.header, self.payload, product=True)
 
+    def test_checkout_line_endings_do_not_mask_package_changes(self):
+        # 允许还原检出时的换行。包内多出的 CR、过期脚本和二进制差异仍然失败。
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "account_settings.js"
+            path.write_bytes(b"new\r\n")
+            self.assertTrue(resources._matches_source(path, b"new\n"))
+            self.assertFalse(resources._matches_source(path, b"old\n"))
+            self.assertFalse(resources._matches_source(path, b""))
+            binary = path.with_suffix(".wasm")
+            binary.write_bytes(path.read_bytes())
+            self.assertFalse(resources._matches_source(binary, b"new\n"))
+            path.write_bytes(b"new\n")
+            self.assertFalse(resources._matches_source(path, b"new\r\n"))
+
     def test_old_package_reports_all_differences(self):
+        # 设置合并由独立脚本执行，缺失时不能让只有新版开关的包通过检查。
         del self.payload[self.ids["account_bookmarks.js"]]
+        del self.payload[self.ids["account_settings.js"]]
         for name in ("account_sync.js", "markdown.js", "enhancements.js"):
             self.payload[self.ids[name]] = b"old"
         with self.assertRaises(SystemExit) as error:
             resources.verify(self.header, self.payload, product=True)
-        for name in ("account_bookmarks.js", "account_sync.js", "markdown.js", "enhancements.js"):
+        for name in ("account_bookmarks.js", "account_sync.js", "account_settings.js", "markdown.js", "enhancements.js"):
             self.assertIn(name, str(error.exception))
 
     def test_downloads_requires_handler_and_route(self):
@@ -57,9 +74,65 @@ class ProductResourceTests(unittest.TestCase):
             self.header += f"#define IDR_AEGIS_ACCOUNT_QUOTA_{key} {offset}\n"
             self.payload[offset] = gzip.compress(path.read_bytes())
         resources.verify(self.header, self.payload, android=True, product=True)
-        self.payload[self.ids["account_proxy.js"]] = gzip.compress(b"old")
-        with self.assertRaisesRegex(SystemExit, "account_proxy.js"):
+        for name in ("account_proxy.js", "account_settings.js"):
+            self.payload[self.ids[name]] = gzip.compress(b"old")
+        with self.assertRaises(SystemExit) as error:
             resources.verify(self.header, self.payload, android=True, product=True)
+        self.assertIn("account_proxy.js", str(error.exception))
+        self.assertIn("account_settings.js", str(error.exception))
+
+    def test_android_xml_rejects_doctype_and_invalid_input(self):
+        # Android 构建资源无需 DTD，不能通过不同编码、实体或过大输入绕过校验。
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "icon.xml"
+            doc = '<!DOCTYPE icon [<!ENTITY image "old">]><icon>&image;</icon>'
+            for data in (doc.encode(), doc.encode("utf-16"), b"<icon>", b"x" * (1024 * 1024 + 1)):
+                with self.subTest(size=len(data)):
+                    path.write_bytes(data)
+                    with self.assertRaises(SystemExit):
+                        resources.android_xml(path)
+
+    def test_android_launcher_variants_and_first_frame(self):
+        # 仅看应用列表会漏掉圆形桌面、恢复标签和欢迎页动效。各入口须能独立阻止回退。
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory)
+            java = src / "chrome/android/java"
+            ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+            icon = (f'<adaptive-icon {ns}>'
+                    '<background android:drawable="@mipmap/layered_app_icon_background"/>'
+                    '<foreground android:drawable="@mipmap/layered_app_icon_foreground"/>'
+                    '<monochrome android:drawable="@drawable/themed_app_icon"/></adaptive-icon>')
+            normal = java / "res_base/drawable/ic_launcher.xml"
+            circle = normal.with_name("ic_launcher_round.xml")
+            foreground = java / "res_chromium_base/mipmap-nodpi/layered_app_icon_foreground.xml"
+            themes = java / "res/values/styles.xml"
+            motion = src / "components/browser_ui/styles/android/java/res_chromium/raw/signin_spin.json"
+            styles = "".join(
+                f'<style name="{name}"><item name="android:windowSplashScreenAnimatedIcon">'
+                '@drawable/ic_launcher</item></style>'
+                for name in ("LauncherTheme", "Base.Theme.Chromium.TabbedMode"))
+            files = {
+                normal: icon, circle: icon,
+                foreground: f'<inset {ns} android:drawable="@mipmap/layered_app_icon" android:inset="14%"/>',
+                themes: f'<resources>{styles}</resources>',
+                motion: json.dumps({"layers": [{"ks": {"o": {"k": [{"s": [0]}]}}}]}),
+            }
+            for file, content in files.items():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(content)
+            resources.verify_android_icons(src)
+            for file, wrong in (
+                (normal, icon.replace("themed_app_icon", "old_mask")),
+                (circle, icon.replace("layered_app_icon_foreground", "legacy")),
+                (foreground, files[foreground].replace("14%", "0%")),
+                (themes, files[themes].replace("Base.Theme.Chromium.TabbedMode", "OldTheme")),
+                (motion, files[motion].replace("[0]", "[100]")),
+            ):
+                with self.subTest(file=file):
+                    file.write_text(wrong)
+                    with self.assertRaises(SystemExit):
+                        resources.verify_android_icons(src)
+                    file.write_text(files[file])
 
     def test_android_torrent_library_and_notices(self):
         with tempfile.TemporaryDirectory() as directory:

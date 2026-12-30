@@ -1,4 +1,4 @@
-"""按同一构建输出的资源编号，核对成品的文档、同步、脚本及下载设置资源。"""
+"""核对成品的文档、同步、脚本及下载设置资源，并检查 Android 构建树中的应用图标。"""
 
 import argparse
 import gzip
@@ -6,6 +6,7 @@ import json
 import plistlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources
 BROWSER = Path(__file__).resolve().parents[1]
 DESKTOP_SCRIPTS = (
     "account.js", "account_sync.js", "account_crypto.js", "account_signout.js",
-    "account_bookmarks.js", "account_catalog.js", "account_merge.js",
+    "account_bookmarks.js", "account_catalog.js", "account_merge.js", "account_settings.js",
     "account_local.js", "account_base.js", "account_proxy.js", "proxy.js",
     "enhancements.js", "enhancements_shared/core.js", "enhancements_shared/script_runtime.js",
     "enhancements_shared/site_rules.js", "enhancements_shared/i18n.js", "files.js", "markdown.js",
@@ -68,17 +69,31 @@ def mac_resources(package, pin):
     return paths[0]
 
 
+def apply_resources(directory, patches, filters):
+    """重放本仓库资源。过滤器仅由脚本指定，补丁内容通过标准输入传递。"""
+    git = shutil.which("git.exe" if sys.platform == "win32" else "git")
+    if not git or not Path(git).is_absolute():
+        raise SystemExit("找不到构建机 Git。")
+    # 只执行固定的 Git apply，不允许补丁路径、内容或文件名进入 shell。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    subprocess.run([git, "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", *filters, "-"],  # nosec B603
+                   input=b"\n".join(patches), cwd=directory, check=True, shell=False)
+
+
 def android_resources(product=False):
     # 从仓库顺序还原，不使用可能滞后的 Chromium 增量构建目录作参照。
     patches = Path(__file__).resolve().parents[1] / "patches-android"
     series = (patches / "series").read_text(encoding="utf-8").splitlines()
     start = next(i for i, name in enumerate(series) if name.endswith("-offline-file-viewer-assets.patch"))
-    files = [str(patches / name) for name in series[start:] if name.endswith(".patch")]
+    # Windows 检出时二进制补丁头也可能变成 CRLF。按字节还原构建用的 LF，
+    # 禁止 Git 在临时目录再次转换，保证核对的是实际打包的脚本内容。
+    files = [(patches / name).read_bytes().replace(b"\r\n", b"\n")
+             for name in series[start:] if name.endswith(".patch")]
     prefix = "chrome/browser/resources/aegis/"
     with tempfile.TemporaryDirectory() as temp:
-        subprocess.run(["git", "apply", "--whitespace=nowarn", "--include=" + prefix + "files.*",
-                        "--exclude=" + prefix + "enhancements_shared/tests/*",
-                        "--include=" + prefix + "enhancements*", *files], cwd=temp, check=True)
+        apply_resources(temp, files, ["--include=" + prefix + "files.*",
+                                      "--exclude=" + prefix + "enhancements_shared/tests/*",
+                                      "--include=" + prefix + "enhancements*"])
         base = Path(temp) / prefix
         for name in ("files.js", "files.css", "files.html", "enhancements_shared/viewer.js"):
             if not (base / name).is_file():
@@ -88,29 +103,44 @@ def android_resources(product=False):
                 yield path.relative_to(base).as_posix(), path
 
         if product:
-            names = ("account_bookmark_sync.js", "account_version.js", "account_proxy.js", "proxy.js")
+            # 资料读写由后台文档独立加载，除可见账号页外还须核对自动同步及其依赖。
+            names = (
+                "account.html", "account_background.js", "account_auto.js",
+                "account_mobile_base.js", "account_merge.js", "account_local.js", "account_settings.js",
+                "account_bookmarks.js", "account_switches.js", "account_bookmark_sync.js",
+                "account_version.js", "account_proxy.js", "proxy.js",
+            )
             patterns = [f"diff --git a/{prefix}{name} ".encode() for name in names]
             changes = []
             for entry in series:
                 if entry.endswith(".patch"):
                     content = (patches / entry).read_bytes()
                     if any(pattern in content for pattern in patterns):
-                        changes.append(content)
-            subprocess.run(["git", "apply", "--whitespace=nowarn",
-                            *["--include=" + prefix + name for name in names], "-"],
-                           input=b"\n".join(changes), cwd=temp, check=True)
+                        changes.append(content.replace(b"\r\n", b"\n"))
+            apply_resources(temp, changes, ["--include=" + prefix + name for name in names])
             for name in names:
                 yield name, base / name
 
 
+def _matches_source(path, data):
+    # Windows 的 Git 检出可能把仓库文本改为 CRLF，构建树和 Linux 仍使用 LF。
+    # 只还原源码侧的文本换行，不能放宽对包内字节、二进制资源或空文件的检查。
+    if not data:
+        return False
+    expected = path.read_bytes()
+    return data == expected or (
+        path.suffix in {".js", ".html", ".css"} and data == expected.replace(b"\r\n", b"\n"))
+
+
 def verify(header, resources, android=False, product=False):
+    """以生成的编号核对成品，产品模式还检查同步页面及后台模块。"""
     ids = dict(re.findall(r"^#define IDR_AEGIS_(?:CAPTURE|ENHANCEMENT|ACCOUNT_QUOTA)_(\w+) (\d+)$",
                           header, re.MULTILINE))
     checked, stale = [], []
     def check(name, path):
         key = re.sub(r"[^A-Z0-9]", "_", name.upper())
         data = unpack(resources.get(int(ids.get(key, "-1")), b""))
-        if not data or data != path.read_bytes():
+        if not _matches_source(path, data):
             stale.append(name)
         checked.append(name)
     for path in sorted(VIEWER.rglob("*")):
@@ -136,6 +166,65 @@ def android_pak(package):
         if len(entries) != 1:
             raise SystemExit("Android 成品缺少唯一的 resources.pak。")
         return archive.read(entries[0])
+
+
+def android_xml(path):
+    """只对 Android 构建引入 GRIT 已锁定的 XML 依赖，拒绝 DTD、实体和外部引用。"""
+    try:
+        from defusedxml import ElementTree
+        from defusedxml.common import DefusedXmlException
+    except ModuleNotFoundError as exc:
+        raise SystemExit("请先安装 apps/browser/scripts/grit-test-requirements.txt 中的依赖。") from exc
+
+    limit = 1024 * 1024
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise SystemExit(f"Android 资源过大：{path.name}")
+    try:
+        return ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except (DefusedXmlException, ElementTree.ParseError) as exc:
+        raise SystemExit(f"Android 资源格式错误：{path.name}") from exc
+
+
+def verify_android_icons(src):
+    """检查已重放的 Android 构建树，避免圆形入口或冷启动主题单独回退到上游图标。"""
+    java = src / "chrome/android/java"
+    android = "{http://schemas.android.com/apk/res/android}"
+    # 只比较图层引用。资源编号和 APK 内的文件名会在打包优化时改变。
+    for name in ("ic_launcher", "ic_launcher_round"):
+        icon = android_xml(java / f"res_base/drawable/{name}.xml")
+        layers = {item.tag: item.get(android + "drawable") for item in icon}
+        if icon.tag != "adaptive-icon" or layers != {
+            "background": "@mipmap/layered_app_icon_background",
+            "foreground": "@mipmap/layered_app_icon_foreground",
+            "monochrome": "@drawable/themed_app_icon",
+        }:
+            raise SystemExit(f"Android 自适应图标图层不一致：{name}")
+
+    brand = java / "res_chromium_base"
+    foreground = android_xml(brand / "mipmap-nodpi/layered_app_icon_foreground.xml")
+    if (foreground.tag != "inset" or foreground.get(android + "drawable") != "@mipmap/layered_app_icon"
+            or foreground.get(android + "inset") != "14%"):
+        raise SystemExit("Android 启动图标未使用正式图稿或安全区不一致。")
+
+    # 普通入口与已打开标签页使用不同主题，两者都应交给系统应用遮罩。
+    styles = android_xml(java / "res/values/styles.xml")
+    for theme in ("LauncherTheme", "Base.Theme.Chromium.TabbedMode"):
+        item = styles.find(f"./style[@name='{theme}']/item[@name='android:windowSplashScreenAnimatedIcon']")
+        if item is None or item.text != "@drawable/ic_launcher":
+            raise SystemExit(f"Android 启动画面未使用应用图标：{theme}")
+
+    # 登录动效与默认图标叠放。首帧不能遮住图标，登录时下层还会切换为账号头像。
+    animation = src / "components/browser_ui/styles/android/java/res_chromium/raw/signin_spin.json"
+    layers = json.loads(animation.read_text(encoding="utf-8"))["layers"]
+    def transparent_at_start(layer):
+        opacity = layer.get("ks", {}).get("o", {}).get("k")
+        return opacity == 0 or (isinstance(opacity, list) and opacity
+                                and isinstance(opacity[0], dict) and opacity[0].get("s") == [0])
+
+    if not layers or not all(transparent_at_start(layer) for layer in layers):
+        raise SystemExit("Android 登录动画首帧遮挡了应用图标。")
 
 
 def verify_android_torrent(package, out):
@@ -189,6 +278,7 @@ def main():
     from grit.format.data_pack import ReadDataPackFromString
     if android:
         if args.product:
+            verify_android_icons(args.src)
             verify_android_torrent(args.package, args.out)
         if args.product and args.package.suffix == ".apk":
             check_apk(args.package, args.src)

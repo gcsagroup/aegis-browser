@@ -1,0 +1,820 @@
+From 2714957a8fb5481bba061ef031a10ed4baee82cd Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 22:27:31 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=87=8D=E6=8E=92=E5=AE=89=E5=8D=93=E8=B4=A6?=
+ =?UTF-8?q?=E5=8F=B7=E4=B8=8E=E5=90=8C=E6=AD=A5=E9=A1=B5=EF=BC=8C=E5=90=88?=
+ =?UTF-8?q?=E5=B9=B6=E5=AF=BC=E8=88=AA=E5=B9=B6=E4=BC=98=E5=8C=96=E5=A5=97?=
+ =?UTF-8?q?=E9=A4=90=E3=80=81=E6=89=8B=E5=8A=A8=E6=AF=94=E8=BE=83=E5=92=8C?=
+ =?UTF-8?q?=E5=BC=80=E5=85=B3=E5=8F=8D=E9=A6=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../resources/aegis/account_bookmark_sync.js  |  14 +-
+ .../browser/resources/aegis/account_proxy.js  |  20 +-
+ .../resources/aegis/account_switches.js       |  36 +-
+ chrome/browser/resources/aegis/aegis.css      | 387 ++++++++++++++++--
+ chrome/browser/resources/aegis/aegis.html     |  32 +-
+ chrome/browser/resources/aegis/aegis.ts       |  51 ++-
+ .../resources/aegis/mobile_settings.ts        |   9 +-
+ 7 files changed, 492 insertions(+), 57 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 92890f5626bd80c1e7dfeb3c02cd9860d3eac2e0..d8742f8864e71ae8710b8808781d5bcc2366de25 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -250,7 +250,8 @@ export async function commitBookmarks(call, user, preview, selected) {
+ 
+ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSession) {
+   const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+-  const panel = document.createElement("section");
++  // 手动比较按需展开。折叠不提交预览，切换身份时收起并撤销旧选择。
++  const panel = document.createElement("details");
+   const add = (parent, tag, text = "") => {
+     const item = document.createElement(tag);
+     item.textContent = text;
+@@ -258,13 +259,15 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+     return item;
+   };
+   panel.hidden = true;
+-  panel.className = "accel-panel";
++  panel.className = "link-manual";
+   root.querySelector("#summary").after(panel);
+-  add(panel, "h2", t("手动选择资料", "Select items manually", "手動選擇資料"));
++  const entry = add(panel, "summary");
++  add(entry, "strong", t("手动同步", "Manual sync", "手動同步"));
++  add(entry, "small", t("比较并选择要同步的资料", "Compare and select items to sync", "比較並選擇要同步的資料"));
+   const picker = add(panel, "select");
+   picker.setAttribute("aria-label", t("同步内容", "Data to sync", "同步內容"));
+   for (const [kind, name] of [
+-    ["bookmark_tree", t("收藏", "Bookmarks", "收藏")],
++    ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+     ["history_tabs", t("历史记录", "History", "歷史記錄")],
+     ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
+     ["addresses", t("自动填充地址", "Autofill addresses", "自動填入地址")],
+@@ -273,7 +276,7 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+   const hint = add(panel, "p");
+   function describeCollection() {
+     const hints = {
+-      bookmark_tree: t("只添加勾选的收藏，不覆盖或删除已有项目。", "Only selected bookmarks are added. Existing items are kept.", "只加入勾選的收藏，不覆寫或刪除現有項目。"),
++      bookmark_tree: t("只添加勾选的书签，不覆盖或删除已有项目。", "Only selected bookmarks are added. Existing items are kept.", "只加入勾選的書籤，不覆寫或刪除現有項目。"),
+       history_tabs: t("仅添加所选历史，不含网址查询参数和片段。", "Only selected visits are added, without queries or fragments.", "僅加入所選歷史，不含網址查詢參數和片段。"),
+       reading_list: t("仅添加不含查询参数或片段的新链接，带标题和首次同步时的已读状态，不传正文和批注。",
+         "Adds new links without queries or fragments, including the title and initial read status. Text and annotations stay local.",
+@@ -399,6 +402,7 @@ export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSessio
+   return next => {
+     if (user?.id !== next?.id || user?.origin !== next?.origin || user?.sync?.epoch !== next?.sync?.epoch) {
+       clear();
++      panel.open = false;
+       picker.value = "bookmark_tree";
+       describeCollection();
+     }
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 3187c5a80b4dae2122c33217689f027f01da734e..ad73b15beb606940c427eefc286ccd49d7aeb2fd 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -746,7 +746,7 @@ export function formatQuotaBytes(raw) {
+   return `${bytes / divisor}.${fraction} ${unit}`;
+ }
+ 
+-// 门户尚未补齐流量字段或一致性校验不通过时，已用与剩余流量常驻显示「—」。
++// 用同一组占位值表示流量未知。调用者决定是否展示，不能把未知流量当成零。
+ export function quotaDetails(summary) {
+   const empty = { used: "—", remaining: "—", quota: "—" };
+   if (!summary || typeof summary !== "object") return empty;
+@@ -774,7 +774,7 @@ export function quotaDetails(summary) {
+ }
+ 
+ // 统一驱动桌面代理/额度分区与 Android 原生设置「账号与额度」卡片：
+-// 常驻展示已用流量与剩余流量（缺失或不一致回退「—」），非 Windows x64 绝不暴露任何节点控件。
++// 安卓账号页仅展示可核验的流量数据，额度与代理专页保留空值提示。
+ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN", setSigninRequired, createSyncPanel) {
+   const lang = typeof language === "string" && language ? language : "zh-CN";
+   const zh = lang.startsWith("zh");
+@@ -782,6 +782,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   const text = (cn, en, tw = cn) => (!zh ? en : isTraditional ? tw : cn);
+   const el = (id) => root.querySelector("#" + id);
+   const identity = el("identity");
++  const avatar = el("linkAvatar");
+   const plan = el("plan");
+   const planStatus = el("planStatus");
+   const signedOut = el("signedOut");
+@@ -819,9 +820,9 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       );
+       el("directHint").textContent = createSyncPanel
+         ? text(
+-            "登录后可选择自动加密同步书签、历史记录、阅读清单、地址和隐私设置。",
+-            "Sign in to choose encrypted auto-sync for bookmarks, history, reading list, addresses and privacy settings.",
+-            "登入後可選擇自動加密同步書籤、瀏覽記錄、閱讀清單、地址和隱私設定。",
++            "首次登录默认加密同步书签、历史记录、阅读清单、地址和“请勿跟踪”设置，可随时调整。",
++            "On first sign-in, bookmarks, history, reading list, addresses and Do Not Track sync by default with encryption. Change this anytime.",
++            "首次登入預設加密同步書籤、瀏覽記錄、閱讀清單、地址和「不要追蹤」設定，可隨時調整。",
+           )
+         : hasWebsiteAccelPanel
+         ? text(
+@@ -900,7 +901,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+ 
+   function setQuota(details = { used: "—", remaining: "—" }, visible = false) {
+     if (!quotaRows) return;
+-    quotaRows.hidden = !visible;
++    quotaRows.hidden = !visible || (Boolean(createSyncPanel) && details.used === "—");
+     if (usedValue) usedValue.textContent = details.used;
+     if (remainingValue) remainingValue.textContent = details.remaining;
+   }
+@@ -908,6 +909,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+   function clear() {
+     account = undefined;
+     identity.textContent = "";
++    if (avatar) avatar.textContent = "";
+     planStatus.textContent = "";
+     delete planStatus.dataset.active;
+     plan.textContent = "";
+@@ -999,7 +1001,11 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+       const proxyControls = user.proxyControls !== false;
+       setSignedOutCopy(proxyControls);
+       identity.textContent = user.email;
+-      setQuota(undefined, true);
++      // 仅显示文本，换号或失效时同邮箱一起清空。套餐刷新期间不闪回空白占位符。
++      if (avatar) {
++        avatar.textContent = Array.from(user.email || "")[0]?.toLocaleUpperCase() || "";
++      }
++      if (!createSyncPanel) setQuota(undefined, true);
+       if (accountActions) accountActions.hidden = proxyControls;
+       show(proxyControls ? user : null);
+       showSync?.(user);
+diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
+index 35cc5ca6527f67bf1eda9befde91d7fb21c38ecd..09ea011275516f6f1794c5024615f7c1eac48938 100644
+--- a/chrome/browser/resources/aegis/account_switches.js
++++ b/chrome/browser/resources/aegis/account_switches.js
+@@ -11,10 +11,20 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     parent.append(node);
+     return node;
+   }
+-  add(panel, "h2", t("在此设备自动同步", "Auto-sync on this device", "在此裝置自動同步"));
++  const header = add(panel, "header");
++  add(header, "h2", t("自动同步", "Automatic sync", "自動同步"));
++  const count = add(header, "span");
+   const hint = add(panel, "p");
+   hint.className = "meta";
+   const options = new Map();
++  // 图形只作装饰，读屏名称来自对应的文字标签。路径为内置常量，不解析门户传入的 HTML。
++  const paths = {
++    bookmark_tree: "M6 20.5V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15.5L12 17z",
++    history_tabs: "M3 10a9 9 0 1 1 1 7M3 5v5h5m4-3v5l3 2",
++    reading_list: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
++    addresses: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 16q3-5 6 0m3-6h3m-3 4h2M11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
++    settings: "M12 2l8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5zM8.5 12l2.5 2.5 5-5",
++  };
+   const labels = [
+     ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+     ["history_tabs", t("历史记录", "Browsing history", "瀏覽記錄")],
+@@ -23,7 +33,15 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     ["settings", t("请勿跟踪", "Do Not Track", "不要追蹤")],
+   ];
+   for (const [kind, title] of labels) {
+-    const label = add(panel, "label", title);
++    const label = add(panel, "label");
++    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
++    icon.setAttribute("viewBox", "0 0 24 24");
++    icon.setAttribute("aria-hidden", "true");
++    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
++    path.setAttribute("d", paths[kind]);
++    icon.append(path);
++    label.append(icon);
++    add(label, "span", title);
+     const input = add(label, "input");
+     input.type = "checkbox";
+     input.setAttribute("role", "switch");
+@@ -47,13 +65,17 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+       input.checked = state.enabled.includes(kind);
+       input.disabled = pending;
+     }
++    const selected = labels.filter(([kind]) => state.enabled.includes(kind)).length;
++    count.textContent = selected
++      ? t("已开启 " + selected + " 项", selected + " of " + labels.length + " on", "已開啟 " + selected + " 項")
++      : t("未开启", "Off", "未開啟");
+     const running = state.status === "running";
+-    now.disabled = pending || running || !state.enabled.length;
+-    status.textContent = !state.enabled.length ? t("未开启", "Off", "未開啟")
++    now.disabled = pending || running || !selected;
++    status.textContent = !selected ? t("选择项目后自动同步", "Choose items to start syncing", "選擇項目後自動同步")
+       : running ? t("正在同步…", "Syncing…", "正在同步…")
+       : state.status === "deferred" ? t("部分资料未同步，将自动重试", "Some data is pending. Will retry.", "部分資料未同步，將自動重試")
+       : state.status === "done" ? t("已同步", "Synced", "已同步")
+-      : t("已开启", "On", "已開啟");
++      : t("自动同步已开启", "Auto-sync is on", "自動同步已開啟");
+     if (running && usable()) timer = setTimeout(() => request("syncState"), 2000);
+   }
+ 
+@@ -133,8 +155,8 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     panel.hidden = !user?.sync?.epoch;
+     if (panel.hidden) return;
+     hint.textContent = user.sync.firstLink
+-      ? t("开启后会合并本机与账号资料，后续更改将自动加密同步。", "Merge device and account data, then sync changes with encryption.", "開啟後會合併本機與帳號資料，後續變更將自動加密同步。")
+-      : t("仅自动同步已关联的资料和新增内容。其他本机资料可手动选择。", "Only linked and new items sync automatically. Select other items manually.", "僅自動同步已關聯的資料和新增內容。其他本機資料可手動選擇。");
++      ? t("合并本机与账号资料，加密同步后续更改。", "Merge device and account data, then sync changes with encryption.", "合併本機與帳號資料，加密同步後續變更。")
++      : t("仅同步已关联和新增的资料，其他资料可手动选择。", "Linked and new items sync. Choose other items manually.", "僅同步已關聯和新增的資料，其他資料可手動選擇。");
+     show(user.sync);
+   };
+ }
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index cb62abc708f54d19b072846917b075e72362c6e1..7949e4c960a195a6fdd7fc9f3e44375a1ac7ed5d 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -839,54 +839,393 @@ body.mobile-settings-shell {
+   border-top: 1px solid var(--line);
+ }
+ 
+-/* 分类开关与手动比较分组，窄屏允许状态换行，整行可点击。 */
+-.account-quota .link-sync {
+-  margin-top: 16px;
+-  padding-top: 16px;
+-  border-top: 1px solid var(--line);
++/* 首屏等待宿主确定当前分区。避免解析中间帧短暂显示未分组的防护面板。 */
++#settings-progress {
++  color: light-dark(#172941, #edf4ff);
++  background: light-dark(#f3f6fb, #101722);
++  min-height: 100dvh;
++  text-align: center;
+ }
+ 
+-.link-sync > label,
+-.link-sync > div {
++#settings-progress progress,
++.link-pending progress {
++  display: block;
++  width: 100%;
++  height: 4px;
++  accent-color: #206de1;
++}
++
++#settings-progress + .page { display: none; }
++
++/* 账号详情借用原生工具栏。配色只在该页生效，网络、额度和其他设置仍沿用宿主主题。 */
++.link-sky,
++#linkAvatar:empty { display: none; }
++
++.mobile-settings[data-detail='account'] {
++  --bg: light-dark(#f3f6fb, #101722);
++  --fg: light-dark(#172941, #edf4ff);
++  --line: light-dark(#e2e9f3, #324254);
++  --muted: light-dark(#52647c, #acbed3);
++  --accent: light-dark(#155ec7, #99c3ff);
++  --sheet: light-dark(#fff, #1b2636);
++  --tint: light-dark(#e9f2ff, #263f61);
++  max-width: 640px;
++  padding: 16px;
++  min-height: 100dvh;
++  background: var(--bg);
++  color: var(--fg);
++  align-content: start;
++}
++
++.mobile-settings[data-detail='account'] #account-quota-settings {
++  border: 0;
++  padding: 0;
++}
++
++.mobile-settings[data-detail='account'] :is(#summary, #signedOut, .link-sync, .link-manual) {
++  border-radius: 20px;
++  background: var(--sheet);
++  box-shadow: 0 2px 6px #16356107;
++  padding: 18px;
++}
++
++.mobile-settings[data-detail='account'] #summary:has(#identity:not(:empty)) {
++  position: relative;
++  isolation: isolate;
++  overflow: hidden;
++  padding-block: 23px;
++  background: linear-gradient(110deg, light-dark(#e2eeff, #1d3657), light-dark(#d5eaff, #21496c));
++}
++
++[data-detail='account'] .link-sky {
++  position: absolute;
++  display: block;
++  z-index: -1;
++  bottom: 0;
++  right: -2px;
++  width: min(43%, 182px);
++  mask-image: linear-gradient(to right, transparent, black 45%);
++  height: auto;
++  color: light-dark(#4989e8, #80baff);
++}
++
++/* 有套餐明细时给下方的用量读数让出空间。 */
++[data-detail='account'] #summary:is(:has(#plan:not(:empty)), :has(#quotaRows:not([hidden]))) .link-sky {
++  top: 0;
++  bottom: auto;
++  mask-image:
++    linear-gradient(to right, transparent, black 45%),
++    linear-gradient(black 68%, transparent);
++  mask-composite: intersect;
++}
++
++[data-detail='account'] #summary:has(#identity:empty) .link-sky,
++[data-detail='account'] #summary:has(#identity:empty):has(#plan:empty) { display: none; }
++
++[data-detail='account'] .account-row {
++  flex-wrap: nowrap;
++  padding-inline-end: 22%;
++}
++
++#linkAvatar {
++  flex: none;
++  display: grid;
++  place-items: center;
++  width: 52px;
++  height: 52px;
++  border-radius: 50%;
++  background: linear-gradient(145deg, #438fff, #1758c9);
++  box-shadow: 0 4px 9px #1456b330;
++  color: white;
++  font-size: 1.45rem;
++  font-weight: 600;
++}
++
++.link-identity { min-width: 0; }
++
++[data-detail='account'] #identity {
++  font-size: 1.125rem;
++  line-height: 1.3;
++}
++
++[data-detail='account'] #planStatus:not(:empty) {
++  display: inline-block;
++  margin-top: 7px;
++  border: 0;
++  padding: 3px 10px;
++  font-size: .78rem;
++  font-weight: 550;
++}
++
++[data-detail='account'] #planStatus[data-active='false'] {
++  background: light-dark(#fff2db, #573b1d);
++  color: light-dark(#90460a, #ffda9b);
++}
++
++[data-detail='account'] #plan {
++  max-width: 76%;
++  font-size: .86rem;
++}
++
++[data-detail='account'] #summary:has(#identity:empty) #plan {
++  max-width: none;
++  margin: 0;
++}
++
++[data-detail='account'] .quota-grid {
++  background: light-dark(#ffffffc9, #142a43df);
++  border: 0;
++  border-radius: 14px;
++  row-gap: 6px;
++}
++
++[data-detail='account'] .quota-item + .quota-item {
++  padding-inline-start: 16px;
++  border-inline-start: 1px solid var(--line);
++}
++
++/* 关联范围、开关和状态是同一个区块。整行触发开关，状态始终以原生返回值为准。 */
++.account-quota .link-sync,
++ .account-quota .link-manual { margin-top: 14px; }
++
++.link-sync > :is(header, label, div) {
+   display: flex;
+   align-items: center;
+-  justify-content: space-between;
+   gap: 12px;
+-  min-height: 48px;
+ }
+ 
+-.link-sync > div {
++.link-sync > :is(header, div) {
+   flex-wrap: wrap;
+-  margin-top: 8px;
+-  font-size: .875rem;
++  justify-content: space-between;
++  gap: 6px;
++}
++
++.link-sync > header h2 { font-size: 1.13rem; }
++
++.link-sync > header span {
++  color: var(--accent);
++  font-size: .84rem;
++  font-weight: 550;
++}
++
++.link-sync > .meta {
++  margin: 6px 0 10px;
++  font-size: .86rem;
++}
++
++.link-sync > label {
++  min-height: 56px;
++  position: relative;
++  cursor: pointer;
++}
++
++.link-sync > label + label::before {
++  content: '';
++  position: absolute;
++  inset: 0 0 auto 46px;
++  height: 1px;
++  background: var(--line);
++}
++
++.link-sync > label svg {
++  flex: none;
++  width: 34px;
++  height: 34px;
++  padding: 7px;
++  border-radius: 11px;
++  background: color-mix(in srgb, currentColor 11%, var(--sheet));
++  fill: none;
++  stroke: currentColor;
++  stroke-width: 1.85;
++  stroke-linecap: round;
++  stroke-linejoin: round;
++  color: var(--accent);
++}
++
++.link-sync label:has([data-kind='history_tabs']) svg { color: light-dark(#7652d3, #c4acff); }
++
++.link-sync label:has([data-kind='reading_list']) svg { color: light-dark(#078474, #6bdfc9); }
++
++.link-sync label:has([data-kind='addresses']) svg { color: light-dark(#b86a0e, #ffc26a); }
++
++.link-sync label:has([data-kind='settings']) svg { color: light-dark(#316eb8, #9cc4ff); }
++
++.link-sync label span {
++  flex: 1;
++  padding-block: 9px;
+ }
+ 
+ .link-sync input[role='switch'] {
+   appearance: none;
+   flex: none;
+-  width: 42px;
+-  height: 24px;
+-  border-radius: 12px;
+-  background: #858b98;
+-  padding: 3px;
+-  box-sizing: border-box;
++  width: 46px;
++  height: 28px;
++  border-radius: 18px;
++  margin: 0;
++  padding: 4px;
++  background: light-dark(#8594aa, #61728a);
+ }
+ 
+ .link-sync input[role='switch']::before {
+   display: block;
+   content: '';
+-  width: 18px;
+-  height: 18px;
++  width: 20px;
++  height: 20px;
+   background: white;
+   border-radius: 50%;
++  box-shadow: 0 1px 3px #132e5338;
+ }
+ 
+-.link-sync input[role='switch']:checked {
++.link-sync input[role='switch']:checked { background: #206de1; }
++
++.link-sync input[role='switch']:checked::before { margin-inline-start: auto; }
++
++.link-sync input[role='switch']:disabled { opacity: .64; }
++
++.link-sync > div {
++  border-top: 1px solid var(--line);
++  margin-top: 6px;
++  padding-top: 12px;
++}
++
++.link-sync > div span {
++  flex: 1 1 8rem;
++  color: var(--muted);
++  font-size: .88rem;
++}
++
++.mobile-settings .link-sync > div button {
++  width: auto;
++  margin: 0;
++  padding-inline: 18px;
++  border-radius: 24px;
++  border: 0;
++  font-weight: 600;
++  font-size: .94rem;
++  color: var(--accent);
++  background: var(--tint);
++}
++
++.mobile-settings .link-sync > div button:disabled {
++  background: var(--bg);
++  color: var(--muted);
++}
++
++.link-sync dialog {
++  background: var(--sheet);
++  border-radius: 22px;
++  border: none;
++  padding: 24px;
++}
++
++.link-sync dialog .preview-site {
++  color: var(--accent);
++  margin-top: 8px;
++}
++
++.link-sync dialog .dialog-actions button {
++  width: auto;
++  min-width: 88px;
++}
++
++/* 手动同步只在展开后占空间，保留系统 details 的键盘与读屏语义。 */
++.link-manual > summary {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) 22px;
++  align-items: center;
++  cursor: pointer;
++  list-style: none;
++}
++
++.link-manual summary small {
++  grid-column: 1;
++  margin-top: 3px;
++  color: var(--muted);
++  font-size: .86rem;
++}
++
++.link-manual summary::after {
++  content: '';
++  grid-area: 1 / 2 / 3;
++  justify-self: center;
++  width: 8px;
++  height: 8px;
++  border: solid var(--muted);
++  border-width: 0 2px 2px 0;
++  transform: rotate(45deg);
++}
++
++.link-manual[open] summary::after { transform: rotate(225deg); }
++
++.link-manual :is(select, button) {
++  width: 100%;
++  margin: 0;
++}
++
++.link-manual select {
++  padding-inline: 12px;
++  margin-top: 16px;
++  background: var(--bg);
++  color: var(--fg);
++  border: 1px solid var(--line);
++}
++
++.link-manual .meta {
++  margin: 10px 0 14px;
++  font-size: .88rem;
++}
++
++.link-manual p:empty { display: none; }
++
++.link-manual label {
++  display: block;
++  min-height: 48px;
++  padding-block: 8px;
++}
++
++.link-manual input {
++  margin-inline: 0 10px;
++  accent-color: var(--accent);
++}
++
++.link-manual button,
++ [data-detail='account'] #login {
+   background: var(--accent);
++  color: var(--sheet);
++  border: 0;
++  font-weight: 600;
++}
++
++[data-detail='account'] #signedOut { text-align: center; }
++
++[data-detail='account'] #directTitle { font-size: 1.25rem; }
++
++[data-detail='account'] #directTitle::before {
++  content: '';
++  display: block;
++  margin: 6px auto 14px;
++  width: 54px;
++  height: 54px;
++  background: url('product_logo.svg') center / contain no-repeat;
++}
++
++[data-detail='account'] #directHint {
++  line-height: 1.65;
++  margin: 10px auto 20px;
+ }
+ 
+-.link-sync input[role='switch']:checked::before {
+-  margin-inline-start: auto;
++[data-detail='account'] #signOut {
++  margin: 0;
++  width: 100%;
++  color: light-dark(#b42a35, #ffafb8);
++  background: var(--sheet);
++  border: 0;
++  font-weight: 550;
++}
++@media (max-width: 379px) {
++  [data-detail='account'] .account-row { padding-inline-end: 0; }
++  [data-detail='account'] .link-sky { opacity: .22; }
++  .mobile-settings[data-detail='account'] { padding: 12px; }
+ }
+ 
+ .account-quota .accel-field {
+@@ -1041,7 +1380,7 @@ body.mobile-settings-shell {
+ 
+ .mobile-settings.native-detail[data-detail='network'] #websiteAcceleration { order: -1; }
+ 
+-.mobile-settings.native-detail[data-detail='account'] #websiteAcceleration { display: none; }
++.mobile-settings[data-detail='account'] #websiteAcceleration { display: none; }
+ 
+ .mobile-settings #browser-agent-status:empty { display: none; }
+ 
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index d3b108e234746522e989670840592929c30bab1d..f36bc2f579c7898b667654b7d9e8a660de2bbbb0 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -7,6 +7,10 @@
+     <link rel="stylesheet" href="aegis.css">
+   </head>
+   <body>
++    <!-- WebView 解析 HTML 时片段目标可能尚未生效。先展示进度，原生分区就绪后再显露内容。 -->
++    <div id="settings-progress" role="status">
++      <progress aria-label="Aegis"></progress>
++    </div>
+     <main class="page">
+       <header class="page-header">
+         <img class="brand-mark" src="product_logo.svg" alt="">
+@@ -21,19 +25,33 @@
+             <button class="primary" id="login" type="button"></button>
+           </div>
+         </section>
++        <!-- 装饰图与身份分离，首字仅取自当前已核验的账号，不使用设备账号。 -->
+         <div id="summary">
++          <svg class="link-sky" aria-hidden="true" width="196" height="124" viewBox="0 0 196 124" fill="none">
++            <circle cx="132" cy="58" r="50" stroke="currentColor" stroke-opacity=".17"/>
++            <circle cx="132" cy="58" r="38" fill="currentColor" fill-opacity=".08"/>
++            <path d="M0 124Q40 116 66 97T119 85T196 66V124" fill="currentColor" fill-opacity=".12"/>
++            <path d="M46 124Q107 90 141 96T196 89V124" fill="currentColor" fill-opacity=".17"/>
++            <path d="M30 86C90 107 98 45 71 56C50 66 77 101 121 59" stroke="currentColor"
++                stroke-width="1.7" stroke-linecap="round" stroke-dasharray="3 5" opacity=".66"/>
++            <path d="M109 44L162 25L143 76L132 57Z" fill="currentColor"/>
++            <path d="M109 44L162 25L132 57Z" fill="white" fill-opacity=".43"/>
++            <path d="M162 25L132 57L126 69L125 53Z" fill="white"/>
++            <path d="M126 69L132 57L136 64Z" fill="currentColor"/>
++            <path d="M90 23v10m-5-5h10m77 38v8m-4-4h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".64"/>
++          </svg>
+           <div class="account-row">
+-            <h2 id="identity"></h2>
+-            <span id="planStatus" role="status"></span>
++            <span id="linkAvatar" aria-hidden="true"></span>
++            <div class="link-identity">
++              <h2 id="identity" dir="auto"></h2>
++              <span id="planStatus" role="status"></span>
++            </div>
+           </div>
+           <p class="meta" id="plan" role="status"></p>
+           <div class="quota-grid" id="quotaRows" hidden>
+             <div class="quota-item"><label id="usedLabel" for="usedValue"></label><output id="usedValue">—</output></div>
+             <div class="quota-item"><label id="remainingLabel" for="remainingValue"></label><output id="remainingValue">—</output></div>
+           </div>
+-          <div class="actions account-actions" id="accountActions" hidden>
+-            <button id="signOut" type="button"></button>
+-          </div>
+         </div>
+         <div id="websiteAcceleration" class="accel-panel" hidden>
+           <div class="accel-field">
+@@ -66,6 +84,10 @@
+             <p class="meta" id="ruleGcsaMeta"></p>
+           </div>
+         </div>
++        <!-- 退出放在内容末尾，避免与常用的同步操作相邻。 -->
++        <div class="actions account-actions" id="accountActions" hidden>
++          <button id="signOut" type="button"></button>
++        </div>
+       </section>
+       <section class="overview" aria-labelledby="overview-title">
+         <div class="health">
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index d7f417f3633bf95413c8f2984aed8651a6653ca7..4c7e915daa8edca28232b1e6bb43629823b97e5e 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1750,6 +1750,15 @@ async function initializeImageOcrSettings() {
+   }
+ }
+ 
++// 首个状态请求和账号模块加载都可能失败。只在当前入口展示本地文案，
++// 不把异常、第三方页面内容或上一个账号身份交给下一次页面展示。
++function accountLoadFailed(target: HTMLElement) {
++  const locale = localeCode();
++  target.textContent = locale === 'zh-TW' ? '無法載入帳號資訊，請重新開啟此頁。' :
++      locale === 'zh-CN' ? '无法加载账号信息，请重新打开此页。' :
++                           'Could not load your account. Reopen this page.';
++}
++
+ async function init() {
+   const status: AegisStatus =
+       withRendererPolicyWorkerStatus(await sendWithPromise('getStatus'));
+@@ -1767,15 +1776,35 @@ async function init() {
+         if (!active) return;
+         const lifecycle = new AbortController();
+         accountLifecycle = lifecycle;
+-        void import('/' + 'proxy.js').then((proxy: {initializeProxy: (root: HTMLElement, signal: AbortSignal) => void}) => {
+-          if (!lifecycle.signal.aborted) {
+-            proxy.initializeProxy(getRequiredElement('account-quota-settings'), lifecycle.signal);
+-          }
+-        }).catch((error) => { console.error(error); });
++        const card = getRequiredElement('account-quota-settings');
++        // 模块加载时复用首帧进度条。单独放置状态，失败后再次进入仍能挂载原控件。
++        const pending = document.createElement('div');
++        pending.className = 'link-pending';
++        pending.setAttribute('role', 'status');
++        const progress = document.createElement('progress');
++        progress.setAttribute('aria-label', 'Aegis Link');
++        pending.append(progress);
++        card.before(pending);
++        card.hidden = true;
++        lifecycle.signal.addEventListener('abort', () => pending.remove(), {once: true});
++        type AccountModule = {
++          initializeProxy: (root: HTMLElement, signal: AbortSignal) => Promise<void>;
++        };
++        void import('/' + 'proxy.js').then(async (proxy: AccountModule) => {
++          if (lifecycle.signal.aborted) return;
++          await proxy.initializeProxy(card, lifecycle.signal);
++          if (lifecycle.signal.aborted) return;
++          card.hidden = false;
++          pending.remove();
++        }).catch(() => {
++          if (!lifecycle.signal.aborted) accountLoadFailed(pending);
++        });
+       },
+     });
+     void initializeImageOcrSettings().catch((error) => { console.error(error); });
+   }
++  // 初始布局在同一个任务内完成。进入账号分区后由独立的加载状态接管。
++  getRequiredElement('settings-progress').remove();
+   bindToggle('tracker', 'trackerBlocking');
+   bindToggle('phish', 'phishInterstitial');
+   bindToggle('fingerprint', 'fingerprintGuard');
+@@ -1829,5 +1858,15 @@ async function init() {
+ document.addEventListener('DOMContentLoaded', () => {
+   document.querySelector<AegisDownloadPanelElement>('aegis-download-panel')
+       ?.setRequestHandler(sendWithPromise);
+-  void init();
++  void init().catch((error) => {
++    const entry = document.getElementById('settings-progress');
++    if (entry) {
++      const locale = localeCode();
++      entry.textContent = locale === 'zh-TW' ? '無法載入設定，請重新開啟此頁。' :
++          locale === 'zh-CN' ? '无法加载设置，请重新打开此页。' :
++                               'Could not load settings. Reopen this page.';
++    } else {
++      console.error(error);
++    }
++  });
+ });
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index 958b72f38e6390d91b4532561052fe8716938148..83ba34a3b8405777983c5791ba5899789d15932f 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -54,7 +54,7 @@ export function initializeMobileSettings(
+     ...(accountAvailable ? [{
+       id: 'account',
+       title: text('Aegis Link 账号与同步', 'Aegis Link account and sync', 'Aegis Link 帳號與同步'),
+-      hint: text('资料同步、套餐额度与网站加速模式', 'Data sync, plan quota and website acceleration', '資料同步、方案額度與網站加速模式'),
++      hint: text('管理同步内容和套餐额度', 'Manage sync and plan quota', '管理同步內容和方案額度'),
+       selectors: '#account-quota-settings',
+     }] : []),
+     {id: 'privacy', title: text('隐私与防护', 'Privacy and protection', '隱私與防護'),
+@@ -180,8 +180,11 @@ export function initializeMobileSettings(
+     const target = Object.prototype.hasOwnProperty.call(anchors, fragment) ? anchors[fragment] : undefined;
+     const id = fragment === 'torrent' ? 'downloads' : target?.[0] || legacy[fragment] || fragment;
+     const group = groups.find(candidate => candidate.id === id && pages.has(id));
+-    back.hidden = native || !group;
+-    if (header instanceof HTMLElement) header.hidden = native && !!group;
++    // 登录回流和从设置首页进入时 URL 可能已没有 native 参数。账号详情始终由
++    // 安卓工具栏提供标题与系统返回，其他独立子页仍保留自己的目录链接。
++    const accountDetail = group?.id === 'account' && fragment === 'account';
++    back.hidden = native || !group || accountDetail;
++    if (header instanceof HTMLElement) header.hidden = (native && !!group) || accountDetail;
+     main.classList.toggle('native-detail', native && !!group);
+     main.dataset['detail'] = fragment;
+     const directModel = native && (fragment === 'model-provider' || fragment === 'model-api-key');

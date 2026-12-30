@@ -1,2 +1,4 @@
 # SPDX-License-Identifier: Apache-2.0
 coverage==7.16.1
+# 成品资源回归与 Android 图标验证复用 GRIT 的安全 XML 解析器版本。
+-r ../../apps/browser/scripts/grit-test-requirements.txt

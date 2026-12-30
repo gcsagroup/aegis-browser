@@ -1,3 +1,4 @@
+<!-- 设置分区共用外壳。子页确认首帧前，仅展示对应的加载或恢复操作。 -->
 <link rel="stylesheet" href="aegis/enhancements.css">
 <style>
  /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
@@ -45,6 +46,35 @@
  .frame-box iframe:not([data-first-layout]) { position:absolute; inset:0; height:1px; min-height:1px; }
  .frame-state { min-height:48px; }
  @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
+ /* 账号页等待身份核验后才有真实表单。占位行不代表任何已授权的同步类别。 */
+ #load-notice:has(+ #feature-content[inert] #account-frame) { display: none; }
+ #feature-content[inert] .account-state { visibility: visible; }
+ .account-state > span {
+   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+ }
+ .account-state::before {
+   content: ''; box-sizing: border-box; flex: none; width: 18px; height: 18px;
+   border: 2px solid var(--settings-selected); border-top-color: var(--settings-accent);
+   border-inline-end-color: var(--settings-accent); border-radius: 50%;
+ }
+ .account-state::after {
+   content: ''; width: min(48%, 168px); height: 12px; border-radius: 8px;
+   background: color-mix(in srgb, var(--settings-muted) 18%, transparent);
+ }
+ .account-skeleton { order: 1; flex-basis: 100%; }
+ .account-skeleton i {
+   display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: var(--settings-divider);
+ }
+ .account-skeleton i::before, .account-skeleton i::after {
+   content: ''; height: 10px; width: min(40%, 138px); border-radius: 8px;
+   background: color-mix(in srgb, var(--settings-muted) 14%, transparent);
+ }
+ .account-skeleton i:nth-child(even)::before { width: min(30%, 96px); }
+ .account-skeleton i::after { margin-inline-start: auto; width: 26px; height: 16px; }
+ @media (prefers-reduced-motion: no-preference) {
+   .account-state::before { animation: account-spin 900ms linear infinite; }
+ }
+ @keyframes account-spin { to { transform: rotate(1turn); } }
  /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
  #feature-section .settings-back:not([hidden]) { display: block; text-align: center; align-content: center; }
  #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
@@ -192,7 +222,10 @@
 </template>
 <template is="dom-if" if="[[isMode_(mode, 'link')]]">
   <div class="frame-box"><iframe id="account-frame" name="aegisLinkAccount" hidden$="[[needsSignin_]]" src="chrome://aegis/account.html#settings" title="Aegis Link"></iframe>
-    <p class="frame-state" role="status"><span></span><button type="button" hidden>重试</button></p>
+    <div class="frame-state settings-card account-state">
+      <span role="status" aria-atomic="true"></span>
+      <div class="account-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
   </div>
 </template>
 <if expr="is_macosx or is_win">

@@ -1,0 +1,40 @@
+From cca072c868ea49c29fe225f13d1da4818d6c98f9 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sun, 27 Dec 2026 20:41:17 +0800
+Subject: [PATCH] android link sync order
+
+---
+ chrome/browser/resources/aegis/account_switches.js | 3 ++-
+ chrome/browser/resources/aegis/aegis.css           | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
+index 0e9aa65d607418584df3ffd65b7fa54e79ad2cdf..7163fc154b9dddbc66da603813eff74507d77f5d 100644
+--- a/chrome/browser/resources/aegis/account_switches.js
++++ b/chrome/browser/resources/aegis/account_switches.js
+@@ -28,10 +28,11 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     addresses: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 16q3-5 6 0m3-6h3m-3 4h2M11 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+     settings: "M12 2l8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5zM8.5 12l2.5 2.5 5-5",
+   };
++  // 与桌面账号页保持相同的展示顺序，密码开关仍由原生密码库单独授权。
+   const labels = [
+-    ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+     ["passwords", t("同步密码", "Sync passwords", "同步密碼")],
+     ["history_tabs", t("历史记录", "Browsing history", "瀏覽記錄")],
++    ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+     ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
+     ["addresses", t("地址和联系信息", "Addresses and contact info", "地址和聯絡資訊")],
+     ["settings", t("请勿跟踪", "Do Not Track", "不要追蹤")],
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index eea05e010ffa3b6cfb9deb416f05e5969bae163a..ebef4c4e8723ed60d3779b9a3fb36366c352ee62 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1021,7 +1021,7 @@ body.mobile-settings-shell {
+   cursor: pointer;
+ }
+ 
+-.link-sync > label + label::before {
++.link-sync > label:not([hidden]) + label::before {
+   content: '';
+   position: absolute;
+   inset: 0 0 auto 46px;

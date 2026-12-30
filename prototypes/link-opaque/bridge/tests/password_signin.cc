@@ -174,6 +174,22 @@ bool Run(int slot, std::string& owner, VaultMode mode, bool paused = false) {
 }  // namespace
 int main(int argc, char** argv) {
   std::string owner;
+  // 跨平台验收时，两份进程各持有一个设备身份。父进程只交接协议帧和阶段信号，
+  // 每端独立验证读回内容。网站密码、种子和已解锁句柄不经过父进程。
+  if (argc == 2 && (std::string_view(argv[1]) == "writer" ||
+                    std::string_view(argv[1]) == "reader")) {
+    const int slot = std::string_view(argv[1]) == "reader" ? 1 : 0;
+    for (auto mode : {VaultMode::kLogin, VaultMode::kEnable, VaultMode::kResume}) {
+      if (!slot && mode == VaultMode::kResume)
+        break;
+      std::string start;
+      if (!std::getline(std::cin, start) || start != "next" ||
+          !Run(slot, owner, mode))
+        return 6;
+      std::cout << "done" << std::endl;
+    }
+    return 0;
+  }
   if (argc == 2 && std::string_view(argv[1]) == "paused")
     return Run(0, owner, VaultMode::kLogin, true) ? 0 : 4;
   if (argc != 1)

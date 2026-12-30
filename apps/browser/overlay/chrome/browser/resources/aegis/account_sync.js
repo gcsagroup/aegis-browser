@@ -1,5 +1,6 @@
 // 按 Profile、站点和账号隔离加密副本。每次写云端使用 CAS，写本机前检查读取时的原像。
 import { fingerprint, importAccountKey, seal, unseal } from "./account_crypto.js";
+import { syncSettings } from "./account_settings.js";
 import { syncKinds } from "./account_catalog.js";
 import { collectionCall } from "./account_version.js";
 import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
@@ -12,9 +13,30 @@ import {
 } from "./account_merge.js";
 import { readBase, saveBase } from "./account_base.js";
 import { existingIDs, partitionLocal } from "./account_local.js";
-const lists = new Set(["addresses", "reading_list", "apps", "extensions", "settings", "preferences"]);
-function bindingFor(user, kind) {
-  return JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
+const lists = new Set(["addresses", "reading_list", "apps", "extensions", "preferences"]);
+function bindingFor(user, kind, origin = user.origin) {
+  return JSON.stringify(["aegis-link-v1", origin, user.id, kind]);
+}
+
+// 只在原生指定的本机开发中继升级时迁移旧来源。必须使用同一账号、集合与
+// 当前会话的账号密钥验证原文。失败时保留远端，绝不把不可读记录当成空集合。
+async function openCollection(user, kind, envelope, master, requestLegacy) {
+  try {
+    return await unseal(envelope, master, bindingFor(user, kind), requestLegacy);
+  } catch (error) {
+    if (error.message !== "invalid") throw error;
+    // 本机基线和云端数据可能来自不同版本。每个集合只认原生列出的历史站点，
+    // 已认证但内容损坏、需要旧口令等错误不能触发迁移。
+    for (const origin of user.previousSyncOrigins ?? []) {
+      try {
+        const saved = await unseal(envelope, master, bindingFor(user, kind, origin));
+        return { ...saved, legacy: true, previousOrigin: true };
+      } catch (previousError) {
+        if (previousError.message !== "invalid") throw previousError;
+      }
+    }
+    throw error;
+  }
 }
 // 兼容旧版信封，仅提取 visits。缺失或损坏时不能当作空历史执行删除。
 function visits(snapshot) {
@@ -69,14 +91,15 @@ export async function synchronize(
 ) {
   if (!user.epoch) throw new Error("account");
   const binding = bindingFor(user, kind);
+  const localBinding = bindingFor(user, kind, user.profileOrigin);
   return navigator.locks.request(binding, async () => {
     const input = { account: user.id, collection: kind };
     const original = record(await call("profile", input));
     const historic = kind === "history_tabs";
     const entries = historic ? visits(original) : original;
     const matches = historic ? sameVisits : same;
-    let base = await store.read(binding, master);
-    if (base?.epoch !== user.epoch) {
+    let base = await store.read(localBinding, master);
+    if (kind !== "settings" && base?.epoch !== user.epoch) {
       const migrating = user.migrating && base?.value !== undefined && !base.epoch;
       // 重新登录同一账号时，只有与该账号加密基线完全一致的已同步部分可直接接续。
       // 登出期间发生的本机变更不能自动当作上传或删除意图。
@@ -104,27 +127,47 @@ export async function synchronize(
         );
         base = { epoch: user.epoch, ids };
       }
-      await store.save(binding, master, base);
+      await store.save(localBinding, master, base);
+    }
+    const raw = await call("read", input);
+    const remote =
+      raw.version === 0
+        ? undefined
+        : await openCollection(user, kind, raw.envelope, master, requestLegacy);
+    const cloud = remote && record(remote.value);
+    // 写回只能基于本次读取的版本。发生竞争时由上层重读，不复用旧的合并结果。
+    async function writeCloud(value) {
+      const envelope = await seal(value, master, binding);
+      // 设置可能在加密期间被用户修改或受策略接管。旧快照不能再写入账号。
+      if (kind === "settings" && !same(original, await call("profile", input)))
+        throw new Error("conflict");
+      const saved = await call("write", {
+        ...input, change: { expected_version: raw.version, envelope },
+      });
+      return saved.version;
+    }
+    if (kind === "settings") {
+      return syncSettings({
+        session: user, local: original, saved: base, cloud, version: raw.version,
+        migrate: remote?.legacy, write: writeCloud,
+        profile: patch => call("profile", { ...input, ...patch }),
+        save: value => store.save(localBinding, master, value),
+      });
     }
     const ids = base.ids;
     if (!Array.isArray(ids)) throw new Error("invalid");
     const part = partitionLocal(kind, entries, ids);
-    const raw = await call("read", input);
-    // 换号前保留的偏好不能静默上传。两端不同就保持各自原值。
-    if (part.value === undefined && raw.version === 0) return;
-    const remote =
-      raw.version === 0
-        ? undefined
-        : await unseal(raw.envelope, master, binding, requestLegacy);
-    const cloud = remote && record(remote.value);
     if (part.value === undefined) {
+      if (!remote) return;
+      // 换号保留的本机偏好不能上传。只转换已认证的原云端副本，避免手机一直无法读取。
+      const version = remote.previousOrigin ? await writeCloud(cloud) : raw.version;
       if (!same(entries, cloud)) return;
-      // 两端已经相同即可接续同一账号的基线，无需写入任一端或弹出确认。
-      await store.save(binding, master, { version: raw.version, value: cloud, epoch: user.epoch, ids: [] });
+      // 相同值可以接续此账号的基线，仍不修改本机偏好。
+      await store.save(localBinding, master, { version, value: cloud, epoch: user.epoch, ids: [] });
       return;
     }
     const left = part.value;
-    const revisionKey = "revision:" + binding;
+    const revisionKey = "revision:" + localBinding;
     const revision = user.migrating
       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
       : null;
@@ -136,12 +179,7 @@ export async function synchronize(
     if (!remote && kind === "bookmark_tree") {
       const legacy = await call("read", { ...input, collection: "bookmarks" });
       if (legacy.version !== 0) {
-        const old = await unseal(
-          legacy.envelope,
-          master,
-          bindingFor(user, "bookmarks"),
-          requestLegacy,
-        );
+        const old = await openCollection(user, "bookmarks", legacy.envelope, master, requestLegacy);
         merged = importLegacyBookmarks(left, old.value);
       }
     } else if (historic && remote) {
@@ -150,7 +188,7 @@ export async function synchronize(
       // 新设备的出厂设置不应覆盖账号已有偏好，也无需用户解决默认值冲突。
       if (
         prior === undefined &&
-        ["settings", "preferences", "themes"].includes(kind) &&
+        ["preferences", "themes"].includes(kind) &&
         !(
           await existingIDs(kind, left, () =>
             call("profile", { ...input, defaults: true }),
@@ -178,22 +216,14 @@ export async function synchronize(
     const nextBase = rows?.base ?? value;
     // 先验证可无损还原本机条目，再提交云端。私有标识冲突时两侧均不写入。
     const restored = part.restore(nextLocal);
-    let version = raw.version;
-    if (!remote || remote.legacy || !same(value, cloud)) {
-      const saved = await call("write", {
-        ...input,
-        change: {
-          expected_version: version,
-          envelope: await seal(value, master, binding),
-        },
-      });
-      version = saved.version;
-    }
+    const version = !remote || remote.legacy || !same(value, cloud)
+      ? await writeCloud(value)
+      : raw.version;
     // Chromium 同一网址的多次访问共用标题。只在访问集合改变时回写原生库。
     if (!matches(left, nextLocal))
       await call("profile", { ...input, before: original, value: restored });
     if (base.version !== version || !same(prior, nextBase))
-      await store.save(binding, master, { version, value: nextBase, epoch: user.epoch, ids });
+      await store.save(localBinding, master, { version, value: nextBase, epoch: user.epoch, ids });
     if (revision) localStorage.removeItem(revisionKey);
   });
 }

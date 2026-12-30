@@ -1,6 +1,6 @@
 // Copyright 2026 GCSA
 // Intended path: chrome/common/aegis/phish_score.cc
-// Keep in lockstep with packages/core/src/phish/detector.ts scorePhishingUrl().
+// 本地钓鱼启发式评分，与 packages/core/src/phish/detector.ts 保持一致。
 
 #include "chrome/common/aegis/phish_score.h"
 
@@ -16,6 +16,7 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "chrome/common/aegis/security_text.h"
+#include "net/base/ip_address.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "url/gurl.h"
 
@@ -198,8 +199,22 @@ bool IsShortenerHost(std::string_view host) {
   return std::ranges::find(kShortenerHosts, host) != std::end(kShortenerHosts);
 }
 
+// 只对 RFC 1918、IPv6 ULA 和链路本地地址免除 IP 加分。按规范化的
+// 字面量匹配（含映射 IPv4），不查询 DNS，也不把其他保留网段当作局域网。
+bool IsLanAddress(const GURL& url) {
+  const auto ip = net::IPAddress::FromIPLiteral(url.HostNoBrackets());
+  if (!ip) {
+    return false;
+  }
+  return ip->IsUniqueLocalIPv6() || ip->IsLinkLocal() ||
+         net::IPAddressMatchesPrefix(*ip, net::IPAddress(10, 0, 0, 0), 8) ||
+         net::IPAddressMatchesPrefix(*ip, net::IPAddress(172, 16, 0, 0), 12) ||
+         net::IPAddressMatchesPrefix(*ip, net::IPAddress(192, 168, 0, 0), 16);
+}
+
 }  // namespace
 
+// 仅评估网址。局域网地址同样参与 HTTP、路径及其余规则的检查。
 PhishAssessment AssessPhishingUrl(const GURL& url) {
   PhishAssessment out;
   if (!url.is_valid()) {
@@ -217,7 +232,8 @@ PhishAssessment AssessPhishingUrl(const GURL& url) {
     out.reasons.push_back({"insecure_http", 12, std::string()});
   }
 
-  if (url.HostIsIPAddress()) {
+  out.is_ip_literal = url.HostIsIPAddress();
+  if (out.is_ip_literal && !IsLanAddress(url)) {
     score += 35;
     out.reasons.push_back({"ip_hostname", 35, host});
   }
@@ -326,6 +342,7 @@ int LightweightNudge(std::string_view haystack) {
 
 }  // namespace
 
+// 在原始网址评估上叠加页面线索，IP 主机的密码检测独立于 IP 加分。
 PhishAssessment ApplyPageSignals(PhishAssessment assessment,
                                  const PageSignals& page) {
   if (HasReason(assessment, "allowlisted") ||
@@ -353,7 +370,7 @@ PhishAssessment ApplyPageSignals(PhishAssessment assessment,
 
   const bool risky = HasReason(assessment, "brand_spoof_host") ||
                      HasReason(assessment, "brand_lookalike_host") ||
-                     HasReason(assessment, "ip_hostname") ||
+                     assessment.is_ip_literal ||
                      HasReason(assessment, "insecure_http") ||
                      HasReason(assessment, "punycode_host") ||
                      HasReason(assessment, "threat_feed_domain_match");

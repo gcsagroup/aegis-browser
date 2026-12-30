@@ -20,8 +20,8 @@ PROJECT = Path(__file__).resolve().parents[2]
 GN_ARGS = "apps/browser/args/aegis-windows.gn"
 
 
-def vault_args(project, content, production=False):
-    """正式包沿用发行预设读取仓库变量，本机包只使用固定的回环来源。"""
+def vault_args(project, content, production=False, lan=False):
+    """正式包使用发行预设，开发版使用同一个局域网 HTTPS 站点，独立验收包仍保留回环站点。"""
     root = (project / "prototypes/link-opaque").resolve(strict=True)
     # GN 字符串允许变量展开和转义，拒绝引号、换行和插值，避免路径变成构建代码。
     if not re.fullmatch(r"[A-Za-z]:/[A-Za-z0-9_./ -]+", root.as_posix()):
@@ -42,16 +42,40 @@ def vault_args(project, content, production=False):
             portal_origin("production", os.environ.get("AEGIS_LINK_PRODUCTION_PORTAL", ""))
         except ValueError as error:
             raise ValueError("仓库变量 AEGIS_LINK_PRODUCTION_PORTAL 必须是有效的 HTTPS 域名来源") from error
+    elif lan:
+        content = development_portal(content)
     else:
         content = content.replace(expected, b'aegis_link_portal = "https://localhost:15276"')
     content += f'\naegis_link_vault_root = "{root.as_posix()}"\n'.encode()
     # 使用既有预览包缓存时，仍由 Chromium 的 prepare_link_installer.py 检查两个固定摘要。
     # 只选择本仓库的固定路径，残缺的离线缓存直接报错，不自动下载替代文件。
     offline = project / ".artifacts/browser-preview/AegisLink"
-    if offline.is_dir():
+    if not lan and offline.is_dir():
         if offline.resolve() != offline or not all((offline / name).is_file() for name in ("LICENSE", "xray.exe")):
             raise ValueError("本机安装资源路径异常或缓存不完整")
         content += f'aegis_link_windows_core_dir = "{offline.as_posix()}"\n'.encode()
+    return content
+
+
+def development_portal(content):
+    """两端开发包共用显式局域网配置。先校验再写入 GN，拒绝路径、插值和多行输入。"""
+    address = os.environ.get("AEGIS_LINK_DEV_PORTAL") or os.environ.get("AEGIS_LINK_ANDROID_DEV_PORTAL")
+    if not address:
+        raise ValueError("请设置 AEGIS_LINK_DEV_PORTAL 为本机局域网中继地址")
+    validator = PROJECT / "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_environment.py"
+    if not runpy.run_path(str(validator))["is_local_relay"](address):
+        raise ValueError("AEGIS_LINK_DEV_PORTAL 需要本机私有 IPv4，端口 5276")
+    field = b'aegis_link_portal = ""'
+    if content.splitlines().count(field) != 1:
+        raise ValueError("无法确认开发门户配置")
+    content = content.replace(field, f'aegis_link_portal = "{address}"'.encode())
+    # 编译机只读公开证书。具备系统信任的 HTTPS 站点无需额外配置。
+    certificate = os.environ.get("AEGIS_LINK_DEV_CERTIFICATE")
+    if certificate:
+        public = Path(certificate).resolve(strict=True)
+        if not re.fullmatch(r"[A-Za-z]:/[A-Za-z0-9_./ -]+/site\.der", public.as_posix()):
+            raise ValueError("开发站点应使用公开的 site.der")
+        content += f'\naegis_link_dev_certificate = "{public.as_posix()}"\n'.encode()
     return content
 
 
@@ -92,6 +116,8 @@ def synchronize(project, src, cache, state_file, check_only, vault_package=False
                                   b'aegis_link_portal = ""')
     if vault_package:
         content = vault_args(project, content, production)
+    elif b'aegis_link_environment = "development"' in content:
+        content = vault_args(project, content, lan=True)
     wanted_args = overlay_id(content)
     current = identities(args)
     args_changed = wanted_args not in current

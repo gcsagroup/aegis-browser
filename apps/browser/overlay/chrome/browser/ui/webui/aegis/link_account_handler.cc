@@ -559,6 +559,16 @@ void LinkAccountHandler::Received(std::string action,
                                       web_ui()->GetWebContents()));
     result.Set("email", Field(*principal, "email"));
     result.Set("origin", url::Origin::Create(Portal()).Serialize());
+#if BUILDFLAG(IS_WIN) && AEGIS_LINK_DEV_RELAY
+    // 本机开发门户曾从 5176 切换到 5276。按新到旧列出历史标识，只用于
+    // 同账号的数据迁移，不参与网络请求。页面和门户均不能补充来源。
+    base::ListValue previous_origins;
+    // 同一网卡升级到 HTTPS 后，原 HTTP 标识只用于同账号本机基线和已认证云端数据。
+    previous_origins.Append("http://" + std::string(GURL(AEGIS_LINK_PORTAL_ORIGIN).host()) + ":5276");
+    previous_origins.Append("http://localhost:5276");
+    previous_origins.Append("http://localhost:5176");
+    result.Set("previousSyncOrigins", std::move(previous_origins));
+#endif
     ResolveJavascriptCallback(id, result);
     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
     auto* contents = web_ui()->GetWebContents();

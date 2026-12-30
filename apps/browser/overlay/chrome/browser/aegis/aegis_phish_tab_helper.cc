@@ -1,5 +1,6 @@
 // Copyright 2026 GCSA
 // Intended path: chrome/browser/aegis/aegis_phish_tab_helper.cc
+// 仅对当前主文档收集钓鱼线索，导航切换后丢弃旧页面的异步结果。
 
 #include "chrome/browser/aegis/aegis_phish_tab_helper.h"
 
@@ -177,8 +178,9 @@ void PhishTabHelper::DOMContentLoaded(
   chrome::mojom::ChromeRenderFrame* raw = client->get();
   content::WeakDocumentPtr source_document =
       render_frame_host->GetWeakDocumentPtr();
+  // HTTPS 局域网首页可能为零分，仍按原有 IP 页面范围采集风险文本。
   raw->CollectAegisPageSignals(
-      url_score.score > 0,
+      url_score.score > 0 || url_score.is_ip_literal,
       base::BindOnce(
           [](std::unique_ptr<mojo::AssociatedRemote<
                  chrome::mojom::ChromeRenderFrame>> keep_alive,

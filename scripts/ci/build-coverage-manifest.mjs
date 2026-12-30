@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
+// 仅汇总本轮 CI 生成的仓库内报告，逐项核对生产文件范围和各格式统计值。
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -157,6 +158,7 @@ try {
     'apps/browser/scripts/android_version.py',
     'apps/browser/scripts/audit-reading-research.py',
     'apps/browser/scripts/bootstrap-torrent-deps.py',
+    'apps/browser/scripts/build-android-vault.py',
     'apps/browser/scripts/build_capacity.py',
     'apps/browser/scripts/build_processes.py',
     'apps/browser/scripts/bump-mac-product.py',
@@ -184,7 +186,7 @@ try {
     'apps/browser/scripts/verify-worker-site-headers.py',
     'apps/browser/scripts/windows-installer-fixture.py',
   ];
-  if (JSON.stringify(Object.keys(pythonJson.files ?? {}).sort()) !== JSON.stringify(pythonFiles)) fail('Python coverage scope does not match the declared production tools');
+  requireExactFiles(Object.keys(pythonJson.files ?? {}).sort(), pythonFiles, 'Python JSON');
   const pythonLcovPath = join(coverageRoot, 'python/lcov.info');
   const pythonLcov = parseLcov(freshFile(pythonLcovPath, notBefore), repoRoot, {
     allowEmptyFunctionSummary: true,

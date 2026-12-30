@@ -1,0 +1,168 @@
+From 0b4dd3bf17cbb7511958fc908fbc5eed82fc1904 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:45:53 +0800
+Subject: [PATCH] Keep writable preferences and account settings scoped to own
+ fields
+
+---
+ .../resources/aegis/account_settings.js       | 47 +++++++++++--------
+ .../ui/webui/aegis/link_sync_settings.cc      | 16 +++----
+ 2 files changed, 35 insertions(+), 28 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_settings.js b/chrome/browser/resources/aegis/account_settings.js
+index 4edb84b20a1cc7fd3d3e4ffa95339c3a27acbc63..483526dbeb08aa56f182f9a57bc466f47bfa96e5 100644
+--- a/chrome/browser/resources/aegis/account_settings.js
++++ b/chrome/browser/resources/aegis/account_settings.js
+@@ -13,13 +13,13 @@ function bind(local, saved, session) {
+   if (saved && !Array.isArray(saved.ids)) throw Error("invalid");
+   if (saved?.epoch === epoch || legacy) return { ...saved, epoch };
+   if (!saved && firstLink) return { epoch, ids: [] };
+-  const value = {};
+-  for (const [key, current] of Object.entries(local)) {
+-    if (saved?.value?.[key] === current) value[key] = current;
+-  }
++  // 只比较快照自身的字段，不继承原型属性或调用对象上的同名 setter。
++  const savedValues = new Map(Object.entries(saved?.value ?? {}));
++  const value = Object.fromEntries(Object.entries(local).filter(
++      ([key, current]) => savedValues.get(key) === current));
+   // 保留此前已隔离的键，即使登录时该项因策略暂时不可见。
+   const ids = new Set(saved?.ids ?? []);
+-  for (const key of Object.keys(saved?.value ?? {})) {
++  for (const key of savedValues.keys()) {
+     if (!Object.hasOwn(value, key)) ids.add(key);
+   }
+   return { epoch, ids: [...ids], value, restricted: true };
+@@ -30,12 +30,12 @@ function bind(local, saved, session) {
+ async function privateKeys(local, base, profile) {
+   const hidden = new Set(base.ids.includes("settings") ? Object.keys(local) : base.ids);
+   if (!base.restricted) return hidden;
+-  const unbound = Object.keys(local).filter(key =>
++  const unbound = Object.entries(local).filter(([key]) =>
+     !hidden.has(key) && !Object.hasOwn(base.value, key));
+   if (!unbound.length) return hidden;
+-  const defaults = await profile({ defaults: true });
+-  for (const key of unbound) {
+-    if (local[key] !== defaults[key]) hidden.add(key);
++  const defaults = new Map(Object.entries(await profile({ defaults: true })));
++  for (const [key, current] of unbound) {
++    if (current !== defaults.get(key)) hidden.add(key);
+   }
+   return hidden;
+ }
+@@ -43,25 +43,26 @@ async function privateKeys(local, base, profile) {
+ // 仅接收本机可写的同类型值。未知、受管和另一端特有的字段仍由原信封保留。
+ // 首次关联到已有账号时逐项采用云端值。旧快照缺少字段不表示用户删除了该偏好。
+ async function merge(local, cloud, base, profile) {
+-  const next = { ...local };
+-  const remote = { ...cloud };
+-  const prior = base.value ?? {};
+-  const value = {};
++  // 用 Map 保存动态键，只在原生接口和加密信封边界还原为普通记录。
++  const next = new Map(Object.entries(local));
++  const remote = new Map(Object.entries(cloud ?? {}));
++  const prior = new Map(Object.entries(base.value ?? {}));
++  const value = new Map();
+   const hidden = await privateKeys(local, base, profile);
+   let deferred = false;
+   for (const [key, current] of Object.entries(local)) {
+-    const other = Object.hasOwn(remote, key) ? remote[key] : undefined;
++    const other = remote.get(key);
+     if (hidden.has(key)) {
+       if (other !== current) continue;
+       hidden.delete(key);
+     }
+     if (other !== undefined && typeof other !== typeof current) throw Error("invalid");
+-    const old = prior[key];
++    const old = prior.get(key);
+     let chosen = current;
+     if (other !== undefined && current !== other && other !== old) {
+       if (old !== undefined && current !== old) {
+         // 两端同时改了同一项，只有保留旧基线才能避免下轮误判为单边更新。
+-        value[key] = old;
++        value.set(key, old);
+         deferred = true;
+         continue;
+       }
+@@ -69,11 +70,17 @@ async function merge(local, cloud, base, profile) {
+       if (key === searchEngine && !(await profile({ searchCandidate: other })).available) continue;
+       chosen = other;
+     }
+-    next[key] = chosen;
+-    remote[key] = chosen;
+-    value[key] = chosen;
++    next.set(key, chosen);
++    remote.set(key, chosen);
++    value.set(key, chosen);
+   }
+-  return { next, remote, value, ids: [...hidden], deferred };
++  return {
++    next: Object.fromEntries(next),
++    remote: Object.fromEntries(remote),
++    value: Object.fromEntries(value),
++    ids: [...hidden],
++    deferred,
++  };
+ }
+ 
+ /** 原生预检通过后由 write 加密、复核本机原像并按版本提交。回读确认后才保存共同基线。 */
+diff --git a/chrome/browser/ui/webui/aegis/link_sync_settings.cc b/chrome/browser/ui/webui/aegis/link_sync_settings.cc
+index d34beb4d4f24d4117c788893a71acae19f27ef18..d8939df2ab23174e23135624f0f399f1138af720 100644
+--- a/chrome/browser/ui/webui/aegis/link_sync_settings.cc
++++ b/chrome/browser/ui/webui/aegis/link_sync_settings.cc
+@@ -117,14 +117,14 @@ base::DictValue Snapshot(Profile* profile,
+                          bool defaults) {
+   auto* service = profile->GetPrefs();
+   base::DictValue result;
+-  auto read = [&](const char* key) -> const base::Value* {
++  auto read_writable_pref = [&](const char* key) -> const base::Value* {
+     const auto* pref = service->FindPreference(key);
+     if (!pref || !pref->IsUserModifiable())
+       return nullptr;
+     return defaults ? service->GetDefaultPrefValue(key) : pref->GetValue();
+   };
+   auto add = [&](const char* key) {
+-    if (const auto* value = read(key); value && value->is_bool())
++    if (const auto* value = read_writable_pref(key); value && value->is_bool())
+       result.Set(key, value->GetBool());
+   };
+   for (const char* key : kSwitches)
+@@ -137,7 +137,7 @@ base::DictValue Snapshot(Profile* profile,
+     add(universal_optout::prefs::kUniversalOptOutEnabled);
+ 
+   // 预加载的历史值 1 与标准模式 0 同义。只在实际模式改变时写入。
+-  if (const auto* mode = read(::prefs::kNetworkPredictionOptions);
++  if (const auto* mode = read_writable_pref(::prefs::kNetworkPredictionOptions);
+       mode && mode->is_int() && mode->GetInt() >= 0 && mode->GetInt() <= 3) {
+     result.Set(::prefs::kNetworkPredictionOptions,
+                mode->GetInt() == 1 ? 0 : mode->GetInt());
+@@ -151,7 +151,7 @@ base::DictValue Snapshot(Profile* profile,
+ 
+ #if BUILDFLAG(IS_ANDROID)
+   // 主页在 Java 侧还有独立开关。不能用桌面的默认值推断手机的用户选择。
+-  if (!defaults && read(::prefs::kShowHomeButton)) {
++  if (!defaults && read_writable_pref(::prefs::kShowHomeButton)) {
+     if (auto state = AndroidHomeButtonForSync())
+       result.Set(::prefs::kShowHomeButton, *state);
+   }
+@@ -161,17 +161,17 @@ base::DictValue Snapshot(Profile* profile,
+ #else
+   add(::prefs::kShowHomeButton);
+   add(bookmarks::prefs::kShowBookmarkBar);
+-  if (const auto* size = read(::prefs::kWebKitDefaultFixedFontSize);
++  if (const auto* size = read_writable_pref(::prefs::kWebKitDefaultFixedFontSize);
+       size && size->is_int() && size->GetInt() > 0 && size->GetInt() <= 100)
+     result.Set(::prefs::kWebKitDefaultFixedFontSize, size->GetInt());
+ #endif
+ 
+   // 受管下载目录可能强制静默保存，不能仅检查询问偏好自身。
+-  if (read(::prefs::kDownloadDefaultDirectory) &&
+-      read(::prefs::kPromptForDownload)) {
++  if (read_writable_pref(::prefs::kDownloadDefaultDirectory) &&
++      read_writable_pref(::prefs::kPromptForDownload)) {
+ #if BUILDFLAG(IS_ANDROID)
+     if (UsesDownloadDialog()) {
+-      const auto* status = read(::prefs::kPromptForDownloadAndroid);
++      const auto* status = read_writable_pref(::prefs::kPromptForDownloadAndroid);
+       if (status && status->is_int() && status->GetInt() >= 0 &&
+           status->GetInt() <
+               static_cast<int>(DownloadPromptStatus::MAX_VALUE)) {

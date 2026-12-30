@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0 -or !$env:AEGIS_LINK_PRODUCTION_PORTAL) { throw '读取�
 
 ## Windows 开发库双资料联调
 
-本机开发门户和 HTTPS 入口共享现有的 `aegis_development` 数据库、Redis 及身份服务。保持普通门户 `http://127.0.0.1:5276` 与后台 `http://127.0.0.1:5277`。仅 `https://localhost:15276` 使用浏览器解锁通道。开发库里的账号和网站条目会持久保存。
+本机开发门户和 HTTPS 入口共享现有的 `aegis_development` 数据库、Redis 及身份服务。保持普通门户 `http://127.0.0.1:5276` 与后台 `http://127.0.0.1:5277`。独立验收包通过 `https://localhost:15276` 使用浏览器解锁通道。Windows 和 Android 开发包则使用[同一局域网 HTTPS 入口](../../docs/acceptance/android-link-sync.zh-CN.md)。开发库里的账号和网站条目会持久保存。
 
 1. 在 Aegis Link 默认开发目录完成数据库迁移并停止门户。只在从未开通过的空密码库上运行一次 `./scripts/enable-dev-vault.ps1`。已有 OPAQUE 配置的环境必须保留原来的密钥，不得按新库处理。开通工具只创建新文件，不修改数据库。门户首次启动时登记密钥摘要。
 2. 在 Aegis Link 仓库运行 `./start-dev.ps1 -Site portal`。启动器构建独立的 HTTPS 门户并同时启动普通开发前端。更改门户资源后重启门户以更新 HTTPS 页。普通配置文件只引用独立的账号和密码库密钥路径，密钥文件及站点证书不得提交。
@@ -154,3 +154,9 @@ go test -count=1 -v -run '^TestClientInterop$' ./internal/opaqueauth
 ```
 
 Go 候选库自带的 6 组向量已通过，项目互通使用实际 scrypt。尚需单独对照 RFC 附录 C 完成双方全套向量复核，继续验证改密与恢复、设备二次验证、原生凭据输入和 Cookie 衔接、Profile 隔离和密钥轮换。禁止在这些工作和安全审查完成前接入真实账号或自动上传本机密码。
+
+### Windows 和模拟器互通验收
+
+用 Windows 和 Android 各自的 C++ 工具链将 `bridge/tests/password_signin.cc` 与该端实际构建的原生密码库链接，安卓程序在指定模拟器的 `/data/local/tmp/aegis-vault-check` 运行。用 `go build bridge/tests/cross_device.go` 生成协调程序。仅使用隔离的 PostgreSQL 测试库和 Redis，不连接已有账号或个人密码库。
+
+将 `AEGIS_VAULT_SIGNIN_CLIENT`、`AEGIS_TEST_WINDOWS_CLIENT`、`AEGIS_TEST_ADB` 分别设为协调程序、Windows 测试程序和 adb 的绝对路径，`AEGIS_TEST_EMULATOR` 指向目标模拟器。分别以 `AEGIS_TEST_WRITER=windows` 和 `AEGIS_TEST_WRITER=android` 在 Aegis Link 仓库执行 `go test ./internal/identity -count=1 -run '^TestVaultPasswordSignIn$/^sync$' -v`，确认两轮均实际执行。服务端测试夹具使用独立回环 TLS 和 Cookie 容器，协调程序通过管道转发协议事件，测试新增、更新、旧版本拒绝、同源匹配及会话恢复。此测试不经过浏览器界面。安装包验收还要通过局域网 HTTPS 入口分别操作保存、更新及填充。

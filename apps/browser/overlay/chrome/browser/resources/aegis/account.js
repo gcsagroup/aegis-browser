@@ -83,7 +83,9 @@ function call(action, input = {}) {
   if (!embedded) return sendWithPromise("aegisLinkAccount", action, input);
   return new Promise((resolve, reject) => {
     const {port1, port2} = new MessageChannel();
-    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); }, 180000);
+    // 原生会话读取限时 15 秒。桥接无应答也要释放会话锁，交互式授权仍保留原时限。
+    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); },
+        action === "session" ? 20000 : 180000);
     port1.onmessage = ({data}) => {
       clearTimeout(timer);
       port1.close();
@@ -188,11 +190,32 @@ function show(account) {
   renderSelection();
   if (changed) feedback();
 }
+// 仅嵌入的账号页自动恢复只读会话。等待期间不持有会话锁，不重放开关、密码授权和退出。
+let reconnectTimer;
+let reconnectDelay = 2000;
+function waitForSession() {
+  show(null);
+  parent.postMessage({ type: "aegis-link-pending" }, "chrome://settings");
+  if (document.hidden) return;
+  reconnectTimer = setTimeout(() => {
+    if (!document.hidden) void refresh();
+  }, reconnectDelay);
+  reconnectDelay = Math.min(30000, reconnectDelay * 2);
+}
+if (embedded) {
+  window.addEventListener("online", () => {
+    if (reconnectTimer !== undefined && !document.hidden) void refresh();
+  });
+  window.addEventListener("pagehide", () => clearTimeout(reconnectTimer));
+}
+
 // 设置页只核实账号和开关。资料处理由独立的后台文档负责，旧版待处理标记不再参与渲染。
 async function refresh() {
   if (loginUnavailable || directSignin) return;
   if (busy) return;
   busy = true;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
   if (welcomeWindow) {
     el("retry").disabled = true;
     el("login").disabled = true;
@@ -212,6 +235,7 @@ async function refresh() {
       }
     });
     sessionVerified = true;
+    reconnectDelay = 2000;
     // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
     if (welcomeWindow) return;
     show(current);
@@ -223,6 +247,11 @@ async function refresh() {
     if (background) await syncEnabledCollections(call, current);
   } catch (error) {
     const key = error?.message || error;
+    // 只有原生明确答复未登录时才切换登录卡。临时断网不解绑、不暴露上一账号的表单。
+    if (embedded && key !== "signin") {
+      waitForSession();
+      return;
+    }
     if (key === "signin" || !user) {
       show(null);
       // 同步期间会话可能过期；重新读取身份，让设置页显示对应状态。
@@ -321,9 +350,13 @@ if (redirectToSettings) {
     if (!embedded) return;
     // 身份核验决定显示登录页还是同步表单，首次测量必须在该决定之后。
     const main = document.querySelector("main");
-    const reportHeight = () => parent.postMessage({
-      type: "aegis-settings-height", height: main.getBoundingClientRect().height,
-    }, "chrome://settings");
+    const reportHeight = () => {
+      // 空表单仍有内边距。恢复前不能让它的尺寸提前撤下父页占位。
+      if (!user) return;
+      parent.postMessage({
+        type: "aegis-settings-height", height: main.getBoundingClientRect().height,
+      }, "chrome://settings");
+    };
     new ResizeObserver(reportHeight).observe(main);
     reportHeight();
   });

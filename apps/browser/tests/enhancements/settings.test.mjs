@@ -672,13 +672,70 @@ test('嵌入设置请求校验来源、接口和参数，读写返回后台结�
   assert.equal(replies.length, before);
 });
 
+// 账号页不能把空查询带给严格匹配地址的原生桥，也不能通过清除有效查询扩大权限。
+// 只在脚本未开始核验前自动恢复子文档，已发出的慢请求和用户操作不能被定时器打断。
+test('账号等待首帧时规范空问号，静默恢复并保留路由历史', () => {
+  const tree = ts.createSourceFile('settings.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
+  const watch = tree.statements.find(ts.isClassDeclaration).members.find(node => node.name?.getText(tree) === 'watchAccountFrame_');
+  const markup = read('settings/aegis_page/aegis_page.html').replace(/<template\b[^>]*>|<\/template>/g, '');
+  const dom = new JSDOM(markup, {url: 'https://settings.test/aegisLink?#sync', pretendToBeVisual: true});
+  const {window} = dom;
+  try {
+    const {document, location, history} = window;
+    const frame = document.querySelector('#account-frame');
+    const status = document.querySelector('.account-state [role="status"]');
+    const retry = document.querySelector('.account-state button');
+    const skeleton = document.querySelector('.account-skeleton');
+    const pending = new Map();
+    const timers = {
+      setTimeout(fn, ms) { pending.set(fn, ms); return fn; },
+      clearTimeout(fn) { pending.delete(fn); },
+    };
+    const start = new Function('window', 'document', 'location', 'history', 'text',
+        compile(`return function(frame, signal) ${watch.body.getText(tree)};`))(
+        timers, document, location, history, cn => cn).bind({mode: 'link'});
+    history.replaceState('/appearance', '');
+    const load = new window.AbortController();
+    start(frame, load.signal);
+    assert.equal(location.href, 'https://settings.test/aegisLink#sync');
+    assert.equal(history.state, '/appearance');
+    assert.equal(history.length, 1);
+    assert.equal(skeleton.getAttribute('aria-hidden'), 'true');
+    assert.equal(status.textContent, '正在加载账号与同步设置…');
+    assert.equal(retry, null);
+    const [timeout] = pending.keys();
+    assert.ok(pending.get(timeout) > 15000);
+    const original = frame.contentWindow;
+    pending.delete(timeout);
+    timeout();
+    assert.notEqual(frame.contentWindow, original);
+    assert.equal(pending.size, 1);
+    const started = frame.contentWindow;
+    frame.setAttribute('data-account-started', '');
+    const [check] = pending.keys();
+    check();
+    assert.equal(frame.contentWindow, started);
+    load.abort();
+    assert.equal(pending.size, 0);
+    history.replaceState(null, '', '/aegisLink?from=other');
+    const other = new window.AbortController();
+    start(frame, other.signal);
+    assert.equal(location.search, '?from=other');
+    other.abort();
+  } finally {
+    window.close();
+  }
+});
+
 // 账号读写只能由当前 Link 表单发起。每次请求使用自己的应答端口，离页后的结果作废。
 test('Link 原生桥接校验来源、路由、操作及应答端口', async () => {
   const tree = ts.createSourceFile('settings.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
   const cls = tree.statements.find(ts.isClassDeclaration);
   const member = name => cls.members.find(node => node.name?.getText(tree) === name);
   const location = {pathname: '/aegisLink'};
-  const frame = {id: 'account-frame', isConnected: true, contentWindow: {}, classList: {contains: () => false}};
+  const attrs = new Set();
+  const frame = {id: 'account-frame', isConnected: true, contentWindow: {}, classList: {contains: () => false},
+    setAttribute: key => attrs.add(key), removeAttribute: key => attrs.delete(key)};
   const owner = {mode: 'link', isConnected: true, shadowRoot: {querySelectorAll: () => [frame]}};
   const calls = [], replies = [];
   let finish, fail, closed = 0;
@@ -699,20 +756,33 @@ test('Link 原生桥接校验来源、路由、操作及应答端口', async () 
     send({data: {...request, ...change}});
   }
   assert.equal(calls.length, 0);
+  assert.equal(attrs.has('data-account-started'), false);
   assert.deepEqual(replies.splice(0), Array(4).fill({error: 'unavailable'}));
+  location.search = '?from=other'; send(); location.search = '';
+  assert.equal(calls.length, 0);
+  assert.deepEqual(replies.splice(0), [{error: 'unavailable'}]);
   send(); finish({id: 'example'}); await new Promise(setImmediate);
+  assert.ok(attrs.has('data-account-started'));
+  attrs.add('data-first-layout');
+  send({origin: 'https://aegis', data: {type: 'aegis-link-pending'}});
+  assert.ok(attrs.has('data-first-layout'));
+  send({data: {type: 'aegis-link-pending'}});
+  assert.equal(attrs.has('data-first-layout'), false);
   assert.deepEqual(calls, [['aegisLinkAccount', 'session', {}]]);
   assert.deepEqual(replies.splice(0), [{result: {id: 'example'}}]);
   assert.equal(owner.needsSignin_, false);
   send(); fail('signin'); await new Promise(setImmediate);
   assert.deepEqual(replies.splice(0), [{error: 'signin'}]);
   assert.equal(owner.needsSignin_, true);
+  // 子文档被替换后，即使 iframe 元素仍在，原窗口的迟到回复也不得覆盖当前状态。
+  send(); frame.contentWindow = {}; finish({id: 'previous'}); await new Promise(setImmediate);
+  assert.equal(owner.needsSignin_, true);
   send(); frame.isConnected = false; finish({id: 'stale'}); await new Promise(setImmediate);
   send();
-  assert.deepEqual(calls.map(call => call[1]), ['session', 'session', 'session']);
+  assert.deepEqual(calls.map(call => call[1]), ['session', 'session', 'session', 'session']);
   assert.equal(owner.needsSignin_, true);
   assert.equal(replies.length, 0);
-  assert.equal(closed, 7);
+  assert.equal(closed, 9);
 });
 
 // 两个详情共用一个明确的登录操作，重复点击只启动一次，打开失败后可在原页重试。
@@ -763,19 +833,29 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
   const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
   async function open({hash = '', search = '', welcome = false, embedded = false,
       error = 'signin', retry = false} = {}) {
-    const dom = new JSDOM(read('aegis/account.html'));
+    const dom = new JSDOM(read('aegis/account.html'), {pretendToBeVisual: true});
     const calls = [], redirects = [];
+    const timers = new Map();
+    const layouts = [];
     let unbound = 0;
     const dispatch = async (action) => {
       calls.push(action);
       if (action === 'isWelcomeWindow') return welcome;
-      if (action === 'session') throw error;
+      if (action === 'session') {
+        if (error) throw error;
+        return {id: 'example', epoch: 'local'};
+      }
       return true;
     };
     const parent = {
       postMessage(message, origin, ports) {
         assert.equal(origin, 'chrome://settings');
+        if (message.type === 'aegis-link-pending') {
+          layouts.push('pending');
+          return;
+        }
         if (message.type === 'aegis-settings-height') {
+          layouts.push('ready');
           assert.ok(calls.includes('session'), '账号页确认身份后再报告首次布局');
           return;
         }
@@ -783,16 +863,20 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
         dispatch(message.action).then(result => reply.postMessage({result}), error => reply.postMessage({error}));
       },
     };
-    const win = {addEventListener() {}};
+    const win = new dom.window.EventTarget();
     win.parent = embedded ? parent : win;
     // 端口对只连接发起请求的文档和它的父页，测试在同一轮微任务中投递应答。
     class Channel {
       port1 = {close() {}};
       port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage({data}))};
     }
+    let resize;
     const globals = {
       window: win, parent, document: dom.window.document, catalog: {}, MessageChannel: Channel,
-      ResizeObserver: class { observe() {} },
+      setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; },
+      clearTimeout: id => timers.delete(id),
+      ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} },
+      syncKinds: () => [],
       location: {hash, search, pathname: '/account.html', replace: url => redirects.push(url)},
       navigator: {language: 'zh-CN', locks: {request: (_name, operation) => operation()}},
       sendWithPromise: (_method, action) => dispatch(action), bindAccount: value => value,
@@ -800,6 +884,28 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     };
     await new AsyncFunction(...Object.keys(globals), program)(...Object.values(globals));
     await new Promise(setImmediate);
+    if (embedded && error === 'network') {
+      // 暂时离线只重读会话。首次失败不显示空表单，退避有上限，联网后立即恢复且撤销旧定时器。
+      const element = id => dom.window.document.getElementById(id);
+      assert.ok(element('retry').hidden && element('sync').hidden && element('welcome').hidden);
+      assert.equal(element('status').textContent, '');
+      assert.deepEqual(layouts, ['pending']);
+      for (const delay of [2000, 4000, 8000, 16000, 30000, 30000]) {
+        assert.deepEqual([...timers.values()], [delay]);
+        const [next] = timers.keys();
+        timers.delete(next);
+        next();
+        await new Promise(setImmediate);
+      }
+      error = null;
+      win.dispatchEvent(new dom.window.Event('online'));
+      await new Promise(setImmediate);
+      resize();
+      assert.equal(layouts.at(-1), 'ready');
+      assert.equal(element('sync').hidden, false);
+      assert.equal(timers.size, 0);
+      assert.equal(unbound, 0);
+    }
     if (retry) {
       // 入口不可用时切回标签不请求会话，只有用户点击重试才重新进入登录。
       dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
@@ -846,9 +952,9 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     assert.deepEqual(unavailable.redirects, []);
   }
   const offline = await open({embedded: true, hash: '#settings', error: 'network'});
-  assert.deepEqual(offline.calls, ['session']);
+  assert.deepEqual(offline.calls, Array(8).fill('session'));
   assert.equal(offline.welcomeHidden, true);
-  assert.equal(offline.retryHidden, false);
+  assert.equal(offline.retryHidden, true);
 });
 
 test('首次载入和站内跳转共用定位函数，独立页、跨分类目标和隐藏控件不抢焦点', () => {

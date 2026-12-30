@@ -1,0 +1,794 @@
+From 969003f28af4e7528b4542eac227cabc2e9ba20a Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 20:45:15 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E7=BB=9F=E4=B8=80=E6=AC=A2=E8=BF=8E?=
+ =?UTF-8?q?=E5=92=8C=E9=97=A8=E6=88=B7=E5=B8=83=E5=B1=80=EF=BC=8C=E5=BC=80?=
+ =?UTF-8?q?=E5=8F=91=E5=8C=85=E7=9B=B4=E8=BF=9E=E5=B1=80=E5=9F=9F=E7=BD=91?=
+ =?UTF-8?q?=20IP?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/chrome_java_sources.gni        |   1 +
+ .../browser/signin/AegisWelcomeLogin.java     |  99 ++++++++--
+ .../browser/signin/AegisWelcomePage.java      | 169 ++++++++++++++++++
+ .../signin/SigninFirstRunFragment.java        |  86 +++++----
+ chrome/browser/ui/android/signin/BUILD.gn     |   4 +
+ .../java/res/drawable/aegis_welcome_orbit.xml |  33 ++++
+ .../signin/java/res/layout/aegis_welcome.xml  | 135 ++++++++++++++
+ .../java/res/values/aegis_welcome_strings.xml |   5 +
+ .../FullscreenSigninCoordinator.java          |   3 +
+ .../FullscreenSigninMediator.java             |   2 +-
+ .../ui/webui/aegis/link_environment.py        |  15 +-
+ 11 files changed, 489 insertions(+), 63 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+ create mode 100644 chrome/browser/ui/android/signin/java/res/drawable/aegis_welcome_orbit.xml
+ create mode 100644 chrome/browser/ui/android/signin/java/res/layout/aegis_welcome.xml
+ create mode 100644 chrome/browser/ui/android/signin/java/res/values/aegis_welcome_strings.xml
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 1bf4b195aa9531084f30cb2280a0f02664707a2f..1f3c96376fdce4d160f8067be401e1051bda3cf7 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1156,6 +1156,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/signin/SigninBridge.java",
+   # 仅首次启动的原生登录窗口，与常规设置页共用门户会话。
+   "java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java",
++  "java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java",
+   "java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java",
+   "java/src/org/chromium/chrome/browser/signin/WebSigninRedirectCoordinator.java",
+   "java/src/org/chromium/chrome/browser/signin/WebSigninRedirectCoordinatorSupplier.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
+index 03e16d8a1c25b5a6258120823a12cf30acb975bc..bed54bcbab83001c83fa8cacf32dc86ee3ad842a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
+@@ -3,10 +3,15 @@
+ 
+ package org.chromium.chrome.browser.signin;
+ 
++import android.content.res.ColorStateList;
++import android.graphics.Typeface;
++import android.text.TextUtils;
++import android.util.TypedValue;
+ import android.view.Gravity;
+ import android.view.View;
+-import android.widget.Button;
++import android.widget.ImageButton;
+ import android.widget.LinearLayout;
++import android.widget.ProgressBar;
+ import android.widget.TextView;
+ 
+ import androidx.activity.OnBackPressedCallback;
+@@ -21,10 +26,10 @@ import org.chromium.base.task.PostTask;
+ import org.chromium.base.task.TaskTraits;
+ import org.chromium.base.version_info.VersionInfo;
+ import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.content.WebContentsFactory;
+ import org.chromium.chrome.browser.firstrun.FirstRunActivity;
+ import org.chromium.chrome.browser.profiles.Profile;
+-import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+ import org.chromium.components.embedder_support.view.ContentView;
+ import org.chromium.components.thinwebview.ThinWebView;
+ import org.chromium.components.thinwebview.ThinWebViewAttachParams;
+@@ -34,6 +39,7 @@ import org.chromium.content_public.browser.NavigationHandle;
+ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.content_public.browser.WebContentsObserver;
+ import org.chromium.ui.base.ViewAndroidDelegate;
++import org.chromium.url.GURL;
+ 
+ /** 持有一次首启登录。只有原生会话核验可以推进首启，系统返回和取消均回到欢迎页。 */
+ @JNINamespace("aegis::link")
+@@ -43,6 +49,8 @@ final class AegisWelcomeLogin {
+     private final ThinWebView mWebView;
+     private final WebContentsObserver mObserver;
+     private final LinearLayout mRoot;
++    private final TextView mOrigin;
++    private final ProgressBar mProgress;
+     private final OnBackPressedCallback mBack;
+     private final Callback<Boolean> mResult;
+     private boolean mDestroyed;
+@@ -61,7 +69,8 @@ final class AegisWelcomeLogin {
+         // 独立合成窗口，网页不能借用首启 Activity 请求设备权限。
+         ThinWebViewConstraints constraints = new ThinWebViewConstraints();
+         constraints.supportsOpacity = true;
+-        constraints.backgroundColor = SemanticColorUtils.getSettingsBackgroundColor(activity);
++        AegisWelcomePage style = new AegisWelcomePage(activity);
++        constraints.backgroundColor = style.paper;
+         mWebView =
+                 ThinWebViewFactory.create(
+                         activity, constraints, activity.getIntentRequestTracker(), false);
+@@ -72,27 +81,40 @@ final class AegisWelcomeLogin {
+ 
+         mRoot = new LinearLayout(activity);
+         mRoot.setOrientation(LinearLayout.VERTICAL);
+-        LinearLayout bar = new LinearLayout(activity);
+-        bar.setGravity(Gravity.CENTER_VERTICAL);
+-        Button close = new Button(activity);
+-        close.setText(android.R.string.cancel);
+-        close.setOnClickListener(v -> cancel.run());
+-        bar.addView(close);
+-        TextView origin = new TextView(activity);
+-        // 导航提交前不预填站点名称，避免在跳转期间向用户错误标识当前来源。
+-        origin.setGravity(Gravity.CENTER);
+-        bar.addView(origin, new LinearLayout.LayoutParams(0, -2, 1));
+-        mRoot.addView(bar);
++        mRoot.setBackgroundColor(style.paper);
++        mOrigin = new TextView(activity);
++        mRoot.addView(createToolbar(activity, style, cancel));
++        mProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
++        mProgress.setProgressTintList(ColorStateList.valueOf(style.action));
++        mProgress.setProgressBackgroundTintList(ColorStateList.valueOf(style.soft));
++        mProgress.setProgress(8);
++        mRoot.addView(mProgress, new LinearLayout.LayoutParams(-1, style.dp(3)));
+         mRoot.addView(mWebView.getView(), new LinearLayout.LayoutParams(-1, 0, 1));
+ 
+         // 只显示已提交的站点来源，尤其是第三方授权页。不读取网页标题或回执来判断登录。
+         mObserver =
+                 new WebContentsObserver(mContents) {
++                    @Override
++                    public void didStartLoading(GURL url) {
++                        mProgress.setProgress(8);
++                        mProgress.setVisibility(View.VISIBLE);
++                    }
++
++                    @Override
++                    public void loadProgressChanged(float progress) {
++                        mProgress.setProgress(Math.max(8, Math.round(progress * 100)));
++                    }
++
++                    @Override
++                    public void didStopLoading(GURL url, boolean isKnownValid) {
++                        mProgress.setVisibility(View.INVISIBLE);
++                    }
++
+                     @Override
+                     public void didFinishNavigationInPrimaryMainFrame(NavigationHandle handle) {
+-                        if (handle.hasCommitted()) {
+-                            origin.setText(handle.getUrl().getOrigin().getSpec());
+-                        }
++                        if (!handle.hasCommitted()) return;
++                        mOrigin.setText(handle.getUrl().getOrigin().getSpec());
++                        mOrigin.setVisibility(View.VISIBLE);
+                     }
+ 
+                     @Override
+@@ -110,6 +132,49 @@ final class AegisWelcomeLogin {
+         activity.getOnBackPressedDispatcher().addCallback(activity, mBack);
+     }
+ 
++    // 返回按钮与系统返回共用同一取消操作。两侧等宽，避免品牌名和来源随按钮语言偏移。
++    private View createToolbar(
++            FirstRunActivity activity, AegisWelcomePage style, Runnable cancel) {
++        LinearLayout bar = new LinearLayout(activity);
++        bar.setGravity(Gravity.CENTER_VERTICAL);
++        int touch = style.dp(48);
++        int inset = style.dp(8);
++        bar.setPaddingRelative(inset, inset, touch + inset, inset);
++        ImageButton back = new ImageButton(activity);
++        TypedValue ripple = new TypedValue();
++        activity.getTheme()
++                .resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
++        back.setBackgroundResource(ripple.resourceId);
++        back.setImageResource(R.drawable.btn_back);
++        back.setImageTintList(ColorStateList.valueOf(style.ink));
++        back.setContentDescription(activity.getString(R.string.accessibility_toolbar_btn_back));
++        back.setOnClickListener(v -> cancel.run());
++        bar.addView(back, new LinearLayout.LayoutParams(touch, touch));
++
++        LinearLayout labels = new LinearLayout(activity);
++        labels.setOrientation(LinearLayout.VERTICAL);
++        labels.setGravity(Gravity.CENTER);
++        TextView title = new TextView(activity);
++        title.setText(R.string.aegis_link_brand);
++        title.setTextColor(style.ink);
++        title.setTypeface(Typeface.DEFAULT_BOLD);
++        title.setGravity(Gravity.CENTER);
++        title.setTextSize(17);
++        title.setAccessibilityHeading(true);
++        labels.addView(title);
++        // 只显示浏览器已提交的来源，不输出登录回执或查询参数。保留地址末端的域名。
++        mOrigin.setTextColor(style.muted);
++        mOrigin.setGravity(Gravity.CENTER);
++        mOrigin.setTextSize(12);
++        mOrigin.setSingleLine(true);
++        mOrigin.setTextDirection(View.TEXT_DIRECTION_LTR);
++        mOrigin.setEllipsize(TextUtils.TruncateAt.START);
++        mOrigin.setVisibility(View.GONE);
++        labels.addView(mOrigin);
++        bar.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
++        return bar;
++    }
++
+     /** 由欢迎页点击触发，地址由原生层固定。 */
+     View start() {
+         AegisWelcomeLoginJni.get().start(mContents, this::reportResult);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d7feb91827dfed9e0c22c521441af20dd1484e2
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomePage.java
+@@ -0,0 +1,169 @@
++// Copyright 2026 GCSA
++// 首启页面只负责排版和主题，登录、条款及策略判断仍由原生首启协调器处理。
++
++package org.chromium.chrome.browser.signin;
++
++import android.content.Context;
++import android.content.res.ColorStateList;
++import android.content.res.Configuration;
++import android.graphics.Color;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.ProgressBar;
++import android.widget.TextView;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.settings.AegisSettingsCatalog;
++import org.chromium.ui.widget.ButtonCompat;
++
++/** 欢迎与门户窗口共用桌面版的配色。每次重建布局都从当前窗口读取语言和夜间模式。 */
++@NullMarked
++final class AegisWelcomePage {
++    private final Context mContext;
++    final int paper;
++    final int ink;
++    final int muted;
++    final int action;
++    final int soft;
++
++    AegisWelcomePage(Context context) {
++        mContext = context;
++        boolean night =
++                (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                        == Configuration.UI_MODE_NIGHT_YES;
++        paper = night ? 0xFF101B2A : Color.WHITE;
++        ink = night ? 0xFFF0F6FF : 0xFF10253E;
++        muted = night ? 0xFFB7CADA : 0xFF506479;
++        action = night ? 0xFF91BFFF : 0xFF145CCC;
++        soft = night ? 0xFF213650 : 0xFFECF4FF;
++    }
++
++    /** 首启窗口及其独立门户窗口以同一屏幕密度计算触控间距。 */
++    int dp(int value) {
++        return Math.round(mContext.getResources().getDisplayMetrics().density * value);
++    }
++
++    /** 等待原生策略时只有标题、原图标与装饰可见，首启按钮不进入无障碍焦点。 */
++    void bindWaiting(View view, String welcome) {
++        styleBody(view);
++        TextView title = view.findViewById(R.id.title);
++        title.setText(welcome);
++        LinearLayout details = view.findViewById(R.id.aegis_welcome_details);
++        for (int i = 0; i < details.getChildCount(); i++) {
++            View child = details.getChildAt(i);
++            if (child != title) child.setVisibility(View.GONE);
++        }
++        ProgressBar bar = new ProgressBar(mContext, null, android.R.attr.progressBarStyleHorizontal);
++        bar.setIndeterminate(true);
++        bar.setIndeterminateTintList(ColorStateList.valueOf(action));
++        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(88), dp(3));
++        size.topMargin = dp(22);
++        details.addView(bar, size);
++    }
++
++    private void styleBody(View view) {
++        int width = mContext.getResources().getConfiguration().screenWidthDp;
++        boolean wide = width >= 640;
++        LinearLayout body = view.findViewById(R.id.aegis_welcome_body);
++        View art = view.findViewById(R.id.aegis_welcome_art);
++        View details = view.findViewById(R.id.aegis_welcome_details);
++        body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
++        body.setBackground(
++                new GradientDrawable(
++                        wide ? GradientDrawable.Orientation.LEFT_RIGHT
++                                : GradientDrawable.Orientation.TOP_BOTTOM,
++                        new int[] {soft, paper, paper}));
++        // 宽屏左右分栏；窄屏保留触控空间，超出高度时由外层统一滚动。
++        if (wide) {
++            art.setLayoutParams(new LinearLayout.LayoutParams(dp(Math.min(430, width * 2 / 5)), -1));
++            details.setLayoutParams(new LinearLayout.LayoutParams(dp(Math.min(448, width / 2)), -2));
++        } else {
++            details.setLayoutParams(new LinearLayout.LayoutParams(dp(Math.min(448, width)), -2));
++        }
++        TextView title = view.findViewById(R.id.title);
++        title.setTextColor(ink);
++    }
++
++    /** 只在可选的 Link 首启布局上应用，禁止登录时不提供同步引导。 */
++    void bind(View view, boolean canLogin) {
++        styleBody(view);
++        TextView subtitle = view.findViewById(R.id.subtitle);
++        subtitle.setTextColor(muted);
++        LinearLayout options = view.findViewById(R.id.aegis_welcome_options);
++        if (canLogin) {
++            addBenefits(options);
++        } else {
++            options.setVisibility(View.GONE);
++        }
++        ButtonCompat login = view.findViewById(R.id.signin_fre_continue_button);
++        login.setButtonColor(ColorStateList.valueOf(action));
++        login.setTextColor(paper);
++        login.setTextSize(16);
++        login.setMinHeight(dp(58));
++        TextView skip = view.findViewById(R.id.signin_fre_dismiss_button);
++        skip.setTextColor(action);
++        skip.setTextSize(15);
++        skip.setMinHeight(dp(50));
++        TextView footer = view.findViewById(R.id.signin_fre_footer);
++        footer.setTextColor(muted);
++        footer.setLinkTextColor(action);
++    }
++
++    private void addBenefits(LinearLayout options) {
++        // 安卓默认不替用户开启类别，不沿用桌面端已经打开同步的提示。
++        switch (AegisSettingsCatalog.language(mContext)) {
++            case 0 -> {
++                benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步内容在本机加密后上传。");
++                benefit(options, R.drawable.ic_tune_24dp, "按需开启", "登录后，选择在此设备上同步的内容。");
++            }
++            case 2 -> {
++                benefit(options, R.drawable.ic_lock_24dp, "加密同步", "同步內容在本機加密後上傳。");
++                benefit(options, R.drawable.ic_tune_24dp, "自訂同步", "登入後，選擇要在此裝置同步的內容。");
++            }
++            default -> {
++                benefit(options, R.drawable.ic_lock_24dp, "Encrypted sync",
++                        "Your data is encrypted before it leaves this device.");
++                benefit(options, R.drawable.ic_tune_24dp, "You’re in control",
++                        "Choose what to sync after you sign in.");
++            }
++        }
++    }
++
++    private void benefit(LinearLayout parent, int icon, String title, String description) {
++        LinearLayout row = new LinearLayout(mContext);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setPadding(0, dp(7), 0, dp(7));
++        ImageView symbol = new ImageView(mContext);
++        GradientDrawable tile = new GradientDrawable();
++        tile.setColor(soft);
++        tile.setCornerRadius(dp(13));
++        symbol.setBackground(tile);
++        symbol.setPadding(dp(10), dp(10), dp(10), dp(10));
++        symbol.setImageResource(icon);
++        symbol.setImageTintList(ColorStateList.valueOf(action));
++        symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++        row.addView(symbol, new LinearLayout.LayoutParams(dp(42), dp(42)));
++        LinearLayout copy = new LinearLayout(mContext);
++        copy.setOrientation(LinearLayout.VERTICAL);
++        copy.setPaddingRelative(dp(14), 0, 0, 0);
++        TextView heading = new TextView(mContext);
++        heading.setText(title);
++        heading.setTextColor(ink);
++        heading.setTextSize(16);
++        heading.setTypeface(Typeface.DEFAULT_BOLD);
++        copy.addView(heading);
++        TextView hint = new TextView(mContext);
++        hint.setText(description);
++        hint.setTextColor(muted);
++        hint.setTextSize(14);
++        hint.setPadding(0, dp(2), 0, 0);
++        copy.addView(hint);
++        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
++        parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
+index aa019883ff6e62b62d2c305a2af848811fa9d406..0e876cee8514078cf9004d18f8594da686a81e00 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
+@@ -14,8 +14,6 @@ import android.content.Intent;
+ import android.content.res.Configuration;
+ import android.graphics.drawable.Drawable;
+ import android.os.Bundle;
+-import android.transition.Scene;
+-import android.transition.Transition;
+ import android.transition.TransitionInflater;
+ import android.transition.TransitionManager;
+ import android.view.LayoutInflater;
+@@ -94,7 +92,15 @@ public class SigninFirstRunFragment extends Fragment
+     private @Nullable OnBackPressedCallback mManagementNoticeBackPressCallback;
+     private boolean mExitFirstRunCalled;
+     private boolean mDelayedExitFirstRunCalledForTesting;
+-    private boolean mCenteredLayoutInflated;
++    // 策略返回之前只展示本机欢迎插画。普通、禁止登录、受管三种结果互斥。
++    private enum WelcomeState {
++        WAITING,
++        LINK,
++        CONTINUE_ONLY,
++        MANAGED
++    }
++
++    private WelcomeState mWelcomeState = WelcomeState.WAITING;
+     private @Nullable AegisWelcomeLogin mLinkLogin;
+ 
+     public SigninFirstRunFragment() {}
+@@ -196,10 +202,32 @@ public class SigninFirstRunFragment extends Fragment
+         };
+     }
+ 
++    /** 初次初始化可能同步完成，届时延后到 onCreateView 再绑定，避免重入构造过程。 */
++    @Override
++    public void onLinkWelcomeReady(boolean canLogin) {
++        showWelcome(canLogin ? WelcomeState.LINK : WelcomeState.CONTINUE_ONLY);
++    }
++
++    private void showWelcome(WelcomeState state) {
++        mWelcomeState = state;
++        if (mFragmentView == null || !isAdded()) return;
++        mMainView = inflateFragmentView(getLayoutInflater(), requireActivity());
++        // 受管的居中布局沿用平台图标与内容过渡。普通欢迎页的插画是整体，
++        // 不能套用仅移动图标的动画，否则图标会短暂偏离背景。
++        if (state == WelcomeState.MANAGED && mFragmentView.isLaidOut() && useCenteredLayout()) {
++            TransitionManager.beginDelayedTransition(
++                    mFragmentView,
++                    TransitionInflater.from(requireContext())
++                            .inflateTransition(R.transition.fullscreen_signin_transition));
++        }
++        restoreMainView();
++    }
++
+     /** 只有当前前台首启页的点击才能建立临时登录窗口，不从 Intent 或网页恢复登录。 */
+     @Override
+     public void openAegisLink() {
+-        if (!isResumed() || mLinkLogin != null || mFragmentView == null
++        if (mWelcomeState != WelcomeState.LINK || !isResumed()
++                || mLinkLogin != null || mFragmentView == null
+                 || !(getActivity() instanceof FirstRunActivity activity)) return;
+         Profile profile = assertNonNull(getProfileSupplier().get()).getOriginalProfile();
+         if (profile.isOffTheRecord()) return;
+@@ -476,6 +504,19 @@ public class SigninFirstRunFragment extends Fragment
+     }
+ 
+     private View inflateFragmentView(LayoutInflater inflater, Activity activity) {
++        // 第一帧就绘制与欢迎页相同的插画。策略完成之前不绑定按钮、不展示同步承诺。
++        if (mWelcomeState != WelcomeState.MANAGED) {
++            FullscreenSigninView welcome =
++                    (FullscreenSigninView) inflater.inflate(R.layout.aegis_welcome, null, false);
++            AegisWelcomePage page = new AegisWelcomePage(activity);
++            if (mWelcomeState == WelcomeState.WAITING) {
++                page.bindWaiting(welcome, getWelcomeText().title());
++            } else {
++                mFullscreenSigninCoordinator.setView(welcome);
++                page.bind(welcome, mWelcomeState == WelcomeState.LINK);
++            }
++            return welcome;
++        }
+         boolean useLandscapeLayout = SigninUtils.shouldShowDualPanesHorizontalLayout(activity);
+         boolean useCentered = useCenteredLayout();
+ 
+@@ -494,7 +535,6 @@ public class SigninFirstRunFragment extends Fragment
+ 
+         final FullscreenSigninView view =
+                 (FullscreenSigninView) inflater.inflate(layoutId, null, false);
+-        mCenteredLayoutInflated = useCentered;
+         mFullscreenSigninCoordinator.setView(view);
+         return view;
+     }
+@@ -658,46 +698,14 @@ public class SigninFirstRunFragment extends Fragment
+         return mFullscreenSigninCoordinator.getContinueButtonBadgeConfigForTesting(); // IN-TEST
+     }
+ 
++    /** 强制登录或监管流程完成检查后才绑定平台布局，保留原有实验配置。 */
+     @Override
+     public void onInitialLoadCompleted() {
+         if (!isAdded()) return;
+-        // Null when called synchronously from FullscreenSigninCoordinator's constructor in
+-        // onAttach() before mFullscreenSigninCoordinator is assigned.
+         if (mFullscreenSigninCoordinator != null) {
+             mFullscreenSigninCoordinator.setConfig(createConfig(requireContext()));
+         }
+-        if (mCenteredLayoutInflated) return;
+-        if (mFragmentView == null) return;
+-
+-        if (useCenteredLayout()) {
+-            // TODO(crbug.com/537826242): This scene transition is only needed to support
+-            // flag-guarding by transitioning between two different layout files
+-            // (standard vs centered). Once the flag is permanently enabled, we should merge them
+-            // into a single ConstraintLayout file and move this transition back to the view binder
+-            // (reusing beginDelayedTransition) to remove this scene transition code.
+-            mCenteredLayoutInflated = true;
+-            final FrameLayout fragmentView = mFragmentView;
+-            boolean useLandscapeLayout =
+-                    SigninUtils.shouldShowDualPanesHorizontalLayout(getActivity());
+-            int layoutId =
+-                    useLandscapeLayout
+-                            ? R.layout.fullscreen_signin_landscape_centered_view
+-                            : R.layout.fullscreen_signin_portrait_centered_view;
+-
+-            Scene scene = Scene.getSceneForLayout(fragmentView, layoutId, getActivity());
+-            scene.setEnterAction(
+-                    () -> {
+-                        FullscreenSigninView newView =
+-                                assertNonNull(fragmentView.findViewById(R.id.fullscreen_signin));
+-                        mMainView = newView;
+-                        mFullscreenSigninCoordinator.setView(newView);
+-                    });
+-            Transition transition =
+-                    TransitionInflater.from(getActivity())
+-                            .inflateTransition(R.transition.fullscreen_signin_transition);
+-
+-            TransitionManager.go(scene, transition);
+-        }
++        showWelcome(WelcomeState.MANAGED);
+     }
+ 
+     private boolean useCenteredLayout() {
+diff --git a/chrome/browser/ui/android/signin/BUILD.gn b/chrome/browser/ui/android/signin/BUILD.gn
+index 992e99a3c372cf38d65d1ef52a33fe632ef063e9..72054cff3838d1561828a637fbba5867366407a2 100644
+--- a/chrome/browser/ui/android/signin/BUILD.gn
++++ b/chrome/browser/ui/android/signin/BUILD.gn
+@@ -155,6 +155,10 @@ android_resources("java_resources") {
+     "java/res/drawable/account_row_background_rounded_all.xml",
+     "java/res/drawable/account_row_background_rounded_down.xml",
+     "java/res/drawable/account_row_background_rounded_up.xml",
++    # 独立欢迎布局和轨道装饰，沿用已有产品图标及原生首启控件。
++    "java/res/drawable/aegis_welcome_orbit.xml",
++    "java/res/layout/aegis_welcome.xml",
++    "java/res/values/aegis_welcome_strings.xml",
+     "java/res/drawable/chrome_sync_logo.xml",
+     "java/res/drawable/history_sync_illustration.xml",
+     "java/res/drawable/history_sync_illustration_alternative.xml",
+diff --git a/chrome/browser/ui/android/signin/java/res/drawable/aegis_welcome_orbit.xml b/chrome/browser/ui/android/signin/java/res/drawable/aegis_welcome_orbit.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..8256ee35e9cac493f9f9ea9329a3612196f1ab52
+--- /dev/null
++++ b/chrome/browser/ui/android/signin/java/res/drawable/aegis_welcome_orbit.xml
+@@ -0,0 +1,33 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- 延续桌面首启的书签、设置和云端轨道。装饰图层不含产品标志或用户资料。 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="180dp" android:height="123dp"
++    android:viewportWidth="360" android:viewportHeight="246">
++    <path android:fillColor="#151788EF"
++        android:pathData="M180,50a73,73 0,1 1,0 146a73,73 0,1 1,0 -146" />
++    <path android:strokeColor="#473C9DE8" android:strokeWidth="1"
++        android:pathData="M180,22a101,101 0,1 1,0 202a101,101 0,1 1,0 -202 M180,54a69,69 0,1 1,0 138a69,69 0,1 1,0 -138" />
++    <group android:pivotX="180" android:pivotY="123" android:rotation="-23">
++        <path android:strokeColor="#603AAAE9" android:strokeWidth="1.2"
++            android:pathData="M28,123a152,58 0,1 0,304 0a152,58 0,1 0,-304 0" />
++    </group>
++    <path android:fillColor="#38C6D4"
++        android:pathData="M139,30a4,4 0,1 0,8 0a4,4 0,1 0,-8 0 M70,147l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z M268,131a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
++    <path android:fillColor="#518BEE"
++        android:pathData="M111,200a3,3 0,1 0,6 0a3,3 0,1 0,-6 0 M243,28l2,6 6,2 -6,2 -2,6 -2,-6 -6,-2 6,-2z M306,111a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
++    <group android:translateX="82" android:translateY="77" android:rotation="-12">
++        <path android:fillColor="#2566DA" android:pathData="M-10,-22h20q12,0 12,12v20q0,12 -12,12h-20q-12,0 -12,-12v-20q0,-12 12,-12" />
++        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineJoin="round"
++            android:pathData="M-7,10v-18q0,-2 2,-2h10q2,0 2,2v18l-7,-5z" />
++    </group>
++    <group android:translateX="282" android:translateY="76" android:rotation="12">
++        <path android:fillColor="#088EAA" android:pathData="M-9,-20h18q11,0 11,11v18q0,11 -11,11h-18q-11,0 -11,-11v-18q0,-11 11,-11" />
++        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round"
++            android:pathData="M-10,-5h3m6,0h11 M-10,5h11m6,0h3 M-7,-5a3,3 0,1 0,6 0a3,3 0,1 0,-6 0 M1,5a3,3 0,1 0,6 0a3,3 0,1 0,-6 0" />
++    </group>
++    <group android:translateX="248" android:translateY="195" android:rotation="9">
++        <path android:fillColor="#147DDF" android:pathData="M-10,-22h20q12,0 12,12v20q0,12 -12,12h-20q-12,0 -12,-12v-20q0,-12 12,-12" />
++        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
++            android:pathData="M-9,8H8a6,6 0,0 0,0 -12a9,9 0,0 0,-17 2a5,5 0,0 0,0 10 M-4,0l3,3 6,-6" />
++    </group>
++</vector>
+diff --git a/chrome/browser/ui/android/signin/java/res/layout/aegis_welcome.xml b/chrome/browser/ui/android/signin/java/res/layout/aegis_welcome.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..623e2c4bdd6d49a94f3e33d796f3117004e4e6bb
+--- /dev/null
++++ b/chrome/browser/ui/android/signin/java/res/layout/aegis_welcome.xml
+@@ -0,0 +1,135 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Aegis 首启专属布局。保留原生控件 ID 以共用策略、条款、按钮事件和读屏语义。
++     小屏和大字号时整页自然滚动，横屏与平板由 AegisWelcomePage 将插画置于左侧。 -->
++<org.chromium.chrome.browser.ui.signin.fullscreen_signin.FullscreenSigninView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/fullscreen_signin"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:fillViewport="true"
++        android:clipToPadding="false">
++
++        <LinearLayout
++            android:id="@+id/aegis_welcome_body"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="center"
++            android:orientation="vertical">
++
++            <!-- 背景和卫星图案在单独一层。产品图标直接引用既有资源，完整等比显示。 -->
++            <FrameLayout
++                android:id="@+id/aegis_welcome_art"
++                android:layout_width="match_parent"
++                android:layout_height="246dp"
++                android:importantForAccessibility="noHideDescendants">
++
++                <ImageView
++                    android:layout_width="match_parent"
++                    android:layout_height="match_parent"
++                    android:scaleType="fitCenter"
++                    android:src="@drawable/aegis_welcome_orbit"
++                    android:contentDescription="@null" />
++
++                <ImageView
++                    android:id="@+id/fre_icon"
++                    android:layout_width="110dp"
++                    android:layout_height="@dimen/fullscreen_signin_logo_default_height"
++                    android:layout_gravity="center"
++                    android:padding="16dp"
++                    android:scaleType="fitCenter"
++                    android:src="@drawable/fre_product_logo"
++                    android:contentDescription="@null" />
++
++                <com.airbnb.lottie.LottieAnimationView
++                    android:id="@+id/signin_animation"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:visibility="gone" />
++            </FrameLayout>
++
++            <LinearLayout
++                android:id="@+id/aegis_welcome_details"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_horizontal"
++                android:paddingBottom="16dp"
++                android:orientation="vertical">
++
++                <TextView
++                    android:id="@+id/title"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:paddingHorizontal="24dp"
++                    android:gravity="center"
++                    android:accessibilityHeading="true"
++                    android:textSize="29sp"
++                    android:letterSpacing="-0.025"
++                    android:textStyle="bold" />
++
++                <TextView
++                    android:id="@+id/subtitle"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:paddingHorizontal="28dp"
++                    android:paddingTop="12dp"
++                    android:gravity="center"
++                    android:lineSpacingMultiplier="1.2"
++                    android:textSize="16sp" />
++
++                <FrameLayout
++                    android:id="@+id/fre_browser_managed_by"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:layout_marginTop="12dp"
++                    android:visibility="gone">
++                    <include layout="@layout/fre_tos_privacy_disclaimer"
++                        android:id="@+id/privacy_disclaimer"
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:layout_gravity="center_horizontal" />
++                </FrameLayout>
++
++                <LinearLayout
++                    android:id="@+id/aegis_welcome_options"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:layout_marginHorizontal="26dp"
++                    android:layout_marginTop="26dp"
++                    android:layout_marginBottom="16dp"
++                    android:orientation="vertical" />
++
++                <include layout="@layout/fullscreen_signin_bottom_group_view" />
++
++                <org.chromium.ui.widget.TextViewWithClickableSpans
++                    android:id="@+id/signin_fre_footer"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:gravity="center"
++                    android:layout_marginHorizontal="26dp"
++                    android:layout_marginTop="12dp"
++                    android:textAppearance="@style/TextAppearance.TextSmall.Secondary" />
++            </LinearLayout>
++        </LinearLayout>
++    </ScrollView>
++
++    <!-- 共用绑定器需要这些占位控件；登录进度实际在独立门户窗口内显示。 -->
++    <ProgressBar
++        android:id="@+id/fre_native_and_policy_load_progress_spinner"
++        android:layout_width="32dp"
++        android:layout_height="32dp"
++        android:visibility="gone" />
++    <ProgressBar
++        android:id="@+id/fre_signin_progress_spinner"
++        android:layout_width="32dp"
++        android:layout_height="32dp"
++        android:visibility="gone" />
++    <TextView
++        android:id="@+id/fre_signin_progress_text"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:visibility="gone" />
++</org.chromium.chrome.browser.ui.signin.fullscreen_signin.FullscreenSigninView>
+diff --git a/chrome/browser/ui/android/signin/java/res/values/aegis_welcome_strings.xml b/chrome/browser/ui/android/signin/java/res/values/aegis_welcome_strings.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..57c76854da314b6b366b8e366705e90288fedb85
+--- /dev/null
++++ b/chrome/browser/ui/android/signin/java/res/values/aegis_welcome_strings.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- 品牌名称保留官方拼写，返回操作使用平台已本地化的读屏文案。 -->
++<resources>
++    <string name="aegis_link_brand" translatable="false">Aegis Link</string>
++</resources>
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
+index d5dc29d9ebccf60b1d41808fc43f84389d643f48..c8926c27b8a16d008776b9f0c262ec57ded52293 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
+@@ -151,6 +151,9 @@ public class FullscreenSigninCoordinator implements IdentityManager.Observer {
+         /** 返回与桌面版一致的首次登录选择。 */
+         WelcomeText getWelcomeText();
+ 
++        /** 策略完成后启用专属布局。禁用登录时只显示继续按钮和条款。 */
++        void onLinkWelcomeReady(boolean canLogin);
++
+         /** 用户主动确认后打开门户，核验成功前不能推进首启。 */
+         void openAegisLink();
+     }
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+index 071f5d33ea0233159ec571d24e78be7801aa0d19..6b5fd45270a90f177f78b462d4bb6e1e3f2e1077 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+@@ -424,7 +424,7 @@ class FullscreenSigninMediator
+                 FullscreenSigninProperties.FOOTER_STRING,
+                 getFooterString(!mAllowMetricsAndCrashUploading));
+         mModel.set(FullscreenSigninProperties.SHOW_INITIAL_LOAD_PROGRESS_SPINNER, false);
+-        welcome.onInitialLoadCompleted();
++        welcome.onLinkWelcomeReady(canLogin);
+     }
+ 
+     /**
+diff --git a/chrome/browser/ui/webui/aegis/link_environment.py b/chrome/browser/ui/webui/aegis/link_environment.py
+index 07fe4804d787ab1395602491e833d46940fd13c8..16c80a1aeb95e34f7b9b24519fbf0f2c3d317699 100644
+--- a/chrome/browser/ui/webui/aegis/link_environment.py
++++ b/chrome/browser/ui/webui/aegis/link_environment.py
+@@ -1,25 +1,28 @@
+ """在 GN 构建时生成原生账号服务配置，网页和用户偏好都不能更改来源。"""
+ import argparse
++import ipaddress
+ import re
+ from pathlib import Path
+ from urllib.parse import urlsplit
+ 
+ 
+ def portal_origin(environment, address):
+-    """开发包使用回环地址，测试和生产包只接受显式配置的 HTTPS 服务域名。"""
++    """安卓开发包固定连接指定局域网主机，测试和生产包只允许 HTTPS 服务域名。"""
+     if environment not in ("development", "testing", "production"):
+         raise ValueError("unsupported Aegis Link environment")
+-    if not address and environment == "development":
+-        # 与 Aegis Link 门户的本地开发端口保持一致，显式配置仍优先。
+-        address = "http://localhost:5276"
++    if environment == "development" and not address:
++        raise ValueError("set AEGIS_LINK_ANDROID_DEV_PORTAL to the LAN portal origin before gn gen")
+     site = urlsplit(address)
+     if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]+)?", address):
+         raise ValueError("set aegis_link_portal to an HTTP(S) origin without a path or credentials")
+     if not site.hostname or site.port == 0:
+         raise ValueError("invalid portal host or port")
+     if environment == "development":
+-        if site.hostname not in ("127.0.0.1", "localhost"):
+-            raise ValueError("development requires a loopback portal")
++        # 仅接受 RFC 1918 的规范十进制写法。is_private 还覆盖回环、链路本地等保留网段。
++        host = ipaddress.IPv4Address(site.hostname)
++        ranges = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
++        if str(host) != site.hostname or not any(host in ipaddress.IPv4Network(net) for net in ranges):
++            raise ValueError("Android development requires a private LAN IPv4 address")
+     else:
+         # 只接受完整 DNS 名称，排除 Chromium 可解析为本地 IP 的缩写、十六进制或整数表示。
+         labels = site.hostname.split(".")

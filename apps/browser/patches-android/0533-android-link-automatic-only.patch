@@ -1,0 +1,1148 @@
+From 01969a57ef90634ce1bcbb388c88d495dd056a1a Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 23:54:17 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=89=E5=8D=93=E7=BB=9F=E4=B8=80=E4=B8=BA?=
+ =?UTF-8?q?=E8=87=AA=E5=8A=A8=E5=90=8C=E6=AD=A5=EF=BC=8C=E6=94=B6=E7=B4=A7?=
+ =?UTF-8?q?=E5=90=8E=E5=8F=B0=E6=96=87=E6=A1=A3=E6=9D=83=E9=99=90=E5=B9=B6?=
+ =?UTF-8?q?=E4=BF=9D=E7=95=99=E5=B7=A5=E5=85=B7=E6=A0=8F=E5=8E=9F=E5=9B=BE?=
+ =?UTF-8?q?=E6=A0=87?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/resources/aegis/account_auto.js   |  21 +-
+ .../resources/aegis/account_bookmark_sync.js  | 364 +-----------------
+ .../browser/resources/aegis/account_proxy.js  |   2 +-
+ .../resources/aegis/account_switches.js       |   4 +-
+ chrome/browser/resources/aegis/aegis.css      |  68 +---
+ chrome/browser/resources/aegis/proxy.js       |  14 +-
+ .../signin_button/AegisLinkAvatar.java        |  21 +-
+ .../ui/webui/aegis/link_account_handler.cc    | 283 +++-----------
+ 8 files changed, 90 insertions(+), 687 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_auto.js b/chrome/browser/resources/aegis/account_auto.js
+index 79e74a483b7b0961f3bcdf11c73ae962796eebb1..383d8cbe6cd6caea933a0dae9972298f998adca8 100644
+--- a/chrome/browser/resources/aegis/account_auto.js
++++ b/chrome/browser/resources/aegis/account_auto.js
+@@ -1,5 +1,5 @@
+ // 自动同步只在原生调度的独立 WebUI 运行。复用桌面三方合并，原生端限制资料和密钥范围。
+-import { crypt, mobilePlan } from "./account_bookmark_sync.js";
++import { crypt, validateBookmarkTree } from "./account_bookmark_sync.js";
+ import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
+ import { equalValue, mergeTree, mergeVisits, reconcileRows, sameVisits } from "./account_merge.js";
+ import { existingIDs, partitionLocal } from "./account_local.js";
+@@ -24,19 +24,6 @@ function normalURL(text) {
+       !url.username && !url.password;
+ }
+ 
+-function validTree(tree) {
+-  // 与手动预览共用 UUID、层级、数量和字段检查。自动模式不能丢掉不支持的节点。
+-  mobilePlan([], record(tree));
+-  function visit(nodes) {
+-    for (const row of nodes) {
+-      if (row.children) visit(row.children);
+-      else check(normalURL(row.url));
+-    }
+-  }
+-  for (const root of Object.values(tree)) visit(root);
+-  return tree;
+-}
+-
+ // 移动端只操作能够精确往返的字段。桌面专有偏好、含参数的访问和阅读链接原样保留在云端。
+ function projection(kind, cloud) {
+   const history = kind === "history_tabs";
+@@ -100,9 +87,9 @@ async function bindBase(store, user, kind, local, same) {
+ function combine(kind, left, cloud, base) {
+   const prior = base.value;
+   if (kind === "bookmark_tree") {
+-    const remote = cloud && validTree(cloud);
++    const remote = cloud && validateBookmarkTree(cloud);
+     const merged = !remote ? left : prior ? mergeTree(left, remote, prior) : combineBookmarks(left, remote);
+-    validTree(merged);
++    validateBookmarkTree(merged);
+     return {local: merged, cloud: merged, base: merged};
+   }
+   const history = kind === "history_tabs";
+@@ -136,7 +123,7 @@ async function synchronize(call, user, kind, store) {
+   const cloud = raw.version === 0 ? undefined :
+       record(await crypt(call, user, kind, raw.envelope));
+   if (part.value === undefined) {
+-    // 换号后不自动覆盖隐私选择。通过手动选择使两侧一致后再恢复自动同步。
++    // 换号后不自动覆盖隐私选择。两侧一致后再恢复自动同步。
+     if (cloud?.[privacy] !== original[privacy]) return false;
+     await store.save({epoch: base.epoch, ids: [], value: original});
+     return true;
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index d8742f8864e71ae8710b8808781d5bcc2366de25..ef9e7ec7d28ff2d3b4cc6ce4e82116a9cc8d7f9f 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -1,6 +1,4 @@
+-// 手动选择只追加勾选的普通资料。与后台同步共用信封，原生端独立验证每次请求。
+-import { collectionCall } from "./account_version.js";
+-
++// Android 自动同步的书签树校验和集合信封。仅原生后台文档可取得当前集合密钥。
+ const limit = 2 * 1024 * 1024;
+ const utf8 = new TextEncoder();
+ const reserved = new Set([
+@@ -20,60 +18,29 @@ function encode(bytes) {
+   return btoa(data);
+ }
+ 
+-function webURL(row) {
+-  const url = URL.parse(row.url);
+-  return url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+-    ? url.href : null;
+-}
+-
+-export function mobilePlan(local, tree) {
+-  requireValid(tree && Object.keys(tree).length === 3 && Array.isArray(local));
+-  const cloud = new Map();
+-  const cloudURLs = new Set();
+-  const localURLs = new Set(local.map(webURL));
+-  const upload = [], download = [];
+-  function validate(row) {
+-    requireValid(row && typeof row.id === "string" && !reserved.has(row.id) &&
+-      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.id) &&
+-      typeof row.title === "string" && utf8.encode(row.title).length <= 65536 &&
+-      Object.keys(row).length === 3);
+-  }
++/** 完整校验三棵树。非法节点、重复或保留标识不能在合并时静默丢弃。 */
++export function validateBookmarkTree(tree) {
++  requireValid(tree && Object.keys(tree).length === 3);
++  const ids = new Set();
+   function visit(rows, depth) {
+     requireValid(depth <= 128 && Array.isArray(rows));
+     for (const row of rows) {
+-      validate(row);
+-      requireValid(!cloud.has(row.id) && cloud.size < 50000);
+-      cloud.set(row.id, row);
++      requireValid(row && typeof row.id === "string" && !reserved.has(row.id) &&
++        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.id) &&
++        !ids.has(row.id) && ids.size < 50000 && typeof row.title === "string" &&
++        utf8.encode(row.title).length <= 65536 && Object.keys(row).length === 3);
++      ids.add(row.id);
+       if (Array.isArray(row.children)) {
+         visit(row.children, depth + 1);
+       } else {
+-        requireValid(typeof row.url === "string");
+-        const url = webURL(row);
+-        if (!url) continue;
+-        cloudURLs.add(url);
+-        if (!localURLs.has(url)) {
+-          localURLs.add(url);
+-          download.push(row);
+-        }
++        const url = typeof row.url === "string" && URL.parse(row.url);
++        requireValid(url && url.href === row.url && ["https:", "http:"].includes(url.protocol) &&
++          !url.username && !url.password);
+       }
+     }
+   }
+   for (const rows of [tree.bar, tree.other, tree.mobile]) visit(rows, 0);
+-  const localIDs = new Set();
+-  for (const row of local) {
+-    validate(row);
+-    requireValid(!localIDs.has(row.id) && typeof row.url === "string");
+-    localIDs.add(row.id);
+-    const url = webURL(row);
+-    if (cloud.has(row.id)) {
+-      requireValid(url && webURL(cloud.get(row.id)) === url, "conflict");
+-    } else if (url && !cloudURLs.has(url)) {
+-      cloudURLs.add(url);
+-      upload.push(row);
+-    }
+-  }
+-  requireValid(cloud.size + upload.length <= 50000);
+-  return { upload, download };
++  return tree;
+ }
+ 
+ // 与桌面 account_crypto.js 的 v2 加密信封一致，主密钥不进入设置页。
+@@ -107,306 +74,3 @@ export async function crypt(call, user, collection, envelope, tree, baseline = f
+   const plain = await crypto.subtle.decrypt(algorithm, key, bytes.subarray(29));
+   return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(plain));
+ }
+-
+-// 与桌面共用从 1601 年开始的微秒键。完整的时间戳不能经过 JavaScript Number。
+-function collectionPlan(kind, local, tree) {
+-  const history = kind === "history_tabs";
+-  const object = item => item !== null && typeof item === "object" && !Array.isArray(item);
+-  requireValid(object(local) && object(tree));
+-  if (history) requireValid(Object.keys(tree).length === 1 && object(tree.visits), "legacy");
+-  const source = history ? tree.visits : tree;
+-  function parse(rows) {
+-    const items = new Map();
+-    for (const [key, value] of Object.entries(rows)) {
+-      let id = key, url = key, title, detail;
+-      if (history) {
+-        const match = /^([0-9]{1,19}) (.+)$/.exec(key);
+-        requireValid(match && typeof value === "string");
+-        const micros = BigInt(match[1]) - 11644473600000000n;
+-        if (micros < 0n || micros > BigInt(Date.now() + 300000) * 1000n) continue;
+-        const address = URL.parse(match[2]);
+-        if (!address || !webURL({url: match[2]})) continue;
+-        address.search = "";
+-        address.hash = "";
+-        url = address.href;
+-        id = match[1] + " " + url;
+-        title = value;
+-        detail = new Date(Number(micros / 1000n)).toLocaleString();
+-      } else {
+-        requireValid(object(value) && typeof value.title === "string" && typeof value.read === "boolean" &&
+-          Object.keys(value).length === 2);
+-        if (webURL({url}) !== url || url.includes("?") || url.includes("#")) continue;
+-        title = value.title;
+-        detail = value.read;
+-      }
+-      requireValid(utf8.encode(title).length <= 65536);
+-      if (!items.has(id)) items.set(id, {id, title, url, detail, value});
+-    }
+-    return items;
+-  }
+-  const left = parse(local), right = parse(source);
+-  const additions = (a, b) => [...a.values()].filter(item => !b.has(item.id));
+-  return {upload: additions(left, right), download: additions(right, left)};
+-}
+-
+-// 同一地址标识冲突时保持两份原值。设置单独按方向选取，不能同时写到两端。
+-async function personalPlan(call, input, local, tree) {
+-  for (const rows of [local, tree])
+-    requireValid(rows && typeof rows === "object" && !Array.isArray(rows));
+-  if (input.collection === "settings") {
+-    const key = "enable_do_not_track";
+-    requireValid(typeof local[key] === "boolean" &&
+-      (!Object.hasOwn(tree, key) || typeof tree[key] === "boolean"));
+-    const value = local[key], other = tree[key];
+-    return {
+-      upload: value === other ? [] : [{id: "send", key, value}],
+-      download: value === other || other === undefined ? [] : [{id: "receive", key, value: other}],
+-    };
+-  }
+-  const additions = (left, right) => Object.entries(left).filter(([key]) => !Object.hasOwn(right, key));
+-  const send = additions(local, tree), receive = additions(tree, local);
+-  const all = [...send, ...receive];
+-  requireValid(all.length <= 512 && all.every(([key, value]) =>
+-    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(key) &&
+-    typeof value === "string" && value.length <= 65536));
+-  const labels = await call("collectionProfile", {...input, preview: Object.fromEntries(all)});
+-  const describe = ([id, value]) => {
+-    requireValid(typeof labels[id] === "string");
+-    return {id, value, title: labels[id], url: "···" + id.slice(-8)};
+-  };
+-  // 原生地址簿按内容排除重复或空地址。缺少摘要仍按数据异常处理。
+-  const visible = ([id]) => labels[id] !== null;
+-  return {upload: send.filter(visible).map(describe), download: receive.filter(visible).map(describe)};
+-}
+-
+-async function verifyAccount(call, user) {
+-  const identity = await call("session");
+-  requireValid(identity.id === user.id && identity.origin === user.origin &&
+-    identity.sync?.epoch === user.sync?.epoch, "signin");
+-}
+-
+-export async function compareBookmarks(call, user, collection = "bookmark_tree") {
+-  requireValid(["bookmark_tree", "reading_list", "history_tabs", "addresses", "settings"].includes(collection));
+-  const bookmarks = collection === "bookmark_tree";
+-  const input = { account: user.id, collection };
+-  await verifyAccount(call, user);
+-  const local = await call(bookmarks ? "bookmarkProfile" : "collectionProfile", input);
+-  const remote = await collectionCall(call, "read", input);
+-  let tree;
+-  if (remote.version === 0) {
+-    requireValid(!remote.envelope);
+-    if (bookmarks) {
+-      const legacy = await collectionCall(call, "read", {...input, collection: "bookmarks"});
+-      requireValid(legacy.version === 0 && !legacy.envelope, "legacy");
+-      tree = { bar: [], other: [], mobile: [] };
+-    } else tree = collection === "history_tabs" ? {visits: {}} : {};
+-  } else {
+-    tree = await crypt(call, user, collection, remote.envelope);
+-  }
+-  const diff = bookmarks ? mobilePlan(local, tree) :
+-    ["settings", "addresses"].includes(collection) ? await personalPlan(call, input, local, tree) :
+-    collectionPlan(collection, local, tree);
+-  return { local, remote, tree, account: user.id, origin: user.origin, collection, ...diff };
+-}
+-
+-export async function commitBookmarks(call, user, preview, selected) {
+-  requireValid(preview.account === user.id && preview.origin === user.origin, "signin");
+-  const { collection } = preview;
+-  const bookmarks = collection === "bookmark_tree";
+-  const input = { account: user.id, collection };
+-  const current = await compareBookmarks(call, user, collection);
+-  requireValid(current.remote.version === preview.remote.version &&
+-    current.remote.envelope === preview.remote.envelope &&
+-    JSON.stringify(current.local) === JSON.stringify(preview.local), "conflict");
+-  const upload = current.upload.filter(row => selected.has(row.id));
+-  const download = current.download.filter(row => selected.has(row.id));
+-  requireValid(upload.length + download.length === selected.size && selected.size > 0);
+-  requireValid(collection !== "settings" || selected.size === 1);
+-  const entries = rows => Object.fromEntries(rows.map(row => [collection === "settings" ? row.key : row.id, row.value]));
+-  if (upload.length) {
+-    if (bookmarks) current.tree.mobile.push(...upload);
+-    else Object.assign(collection === "history_tabs" ? current.tree.visits : current.tree, entries(upload));
+-    const envelope = await crypt(call, user, collection, undefined, current.tree);
+-    const change = { expected_version: current.remote.version, envelope };
+-    await collectionCall(call, "write", { ...input, change });
+-  }
+-  if (download.length) {
+-    await verifyAccount(call, user);
+-    const append = bookmarks ? download : entries(download);
+-    await call(bookmarks ? "bookmarkProfile" : "collectionProfile", { ...input, expected: current.local, append });
+-    if (collection === "addresses") {
+-      // 只回读，不重复提交。原生存储仍忙、切换账号或超时均不能显示同步成功。
+-      for (let attempt = 0; attempt < 25; ++attempt) {
+-        await verifyAccount(call, user);
+-        const result = await call("collectionProfile", { ...input, verifyAdded: append });
+-        if (result?.pending === false) return;
+-        requireValid(result?.pending === true, "conflict");
+-        await new Promise(resolve => setTimeout(resolve, 200));
+-      }
+-      throw Error("conflict");
+-    }
+-  }
+-}
+-
+-export function bookmarkPanel(root, signal, call, lang, exclusive, recheckSession) {
+-  const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+-  // 手动比较按需展开。折叠不提交预览，切换身份时收起并撤销旧选择。
+-  const panel = document.createElement("details");
+-  const add = (parent, tag, text = "") => {
+-    const item = document.createElement(tag);
+-    item.textContent = text;
+-    parent.append(item);
+-    return item;
+-  };
+-  panel.hidden = true;
+-  panel.className = "link-manual";
+-  root.querySelector("#summary").after(panel);
+-  const entry = add(panel, "summary");
+-  add(entry, "strong", t("手动同步", "Manual sync", "手動同步"));
+-  add(entry, "small", t("比较并选择要同步的资料", "Compare and select items to sync", "比較並選擇要同步的資料"));
+-  const picker = add(panel, "select");
+-  picker.setAttribute("aria-label", t("同步内容", "Data to sync", "同步內容"));
+-  for (const [kind, name] of [
+-    ["bookmark_tree", t("书签和文件夹", "Bookmarks and folders", "書籤和資料夾")],
+-    ["history_tabs", t("历史记录", "History", "歷史記錄")],
+-    ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
+-    ["addresses", t("自动填充地址", "Autofill addresses", "自動填入地址")],
+-    ["settings", t("隐私设置", "Privacy settings", "隱私設定")],
+-  ]) add(picker, "option", name).value = kind;
+-  const hint = add(panel, "p");
+-  function describeCollection() {
+-    const hints = {
+-      bookmark_tree: t("只添加勾选的书签，不覆盖或删除已有项目。", "Only selected bookmarks are added. Existing items are kept.", "只加入勾選的書籤，不覆寫或刪除現有項目。"),
+-      history_tabs: t("仅添加所选历史，不含网址查询参数和片段。", "Only selected visits are added, without queries or fragments.", "僅加入所選歷史，不含網址查詢參數和片段。"),
+-      reading_list: t("仅添加不含查询参数或片段的新链接，带标题和首次同步时的已读状态，不传正文和批注。",
+-        "Adds new links without queries or fragments, including the title and initial read status. Text and annotations stay local.",
+-        "僅加入不含查詢參數或片段的新連結，帶標題和首次同步時的已讀狀態，不傳內文和註解。"),
+-      addresses: t("仅添加勾选的完整地址卡片，可能包括姓名、电话和邮箱。预览已脱敏。已有地址保留。",
+-        "Selected address cards include contact details such as name, phone and email. Previews are masked. Existing addresses are kept.",
+-        "僅加入勾選的完整地址卡片，可能包括姓名、電話和信箱。預覽已隱藏個人資訊。現有地址保留。"),
+-      settings: t("仅同步“请勿跟踪”。选择一个方向，将替换接收端的该项设置。",
+-        "Sync only Do Not Track. Choose one direction to replace that setting at the destination.",
+-        "僅同步「不要追蹤」。選擇一個方向，將取代接收端的該項設定。"),
+-    };
+-    hint.textContent = hints[picker.value];
+-  }
+-  describeCollection();
+-  hint.className = "meta";
+-  const compare = add(panel, "button", t("比较所选资料", "Compare", "比較所選資料"));
+-  const status = add(panel, "p");
+-  status.setAttribute("role", "status");
+-  const options = add(panel, "div");
+-  const save = add(panel, "button", t("同步所选内容", "Sync selected items", "同步所選內容"));
+-  compare.type = save.type = "button";
+-  save.hidden = true;
+-  let user, plan, epoch = 0;
+-  const selected = new Set();
+-  function clear() {
+-    ++epoch;
+-    selected.clear();
+-    options.replaceChildren();
+-    save.hidden = true;
+-    compare.disabled = picker.disabled = false;
+-    plan = null;
+-    status.textContent = "";
+-  }
+-  function rows(title, items) {
+-    if (!items.length) return;
+-    add(options, "h3", title);
+-    for (const item of items) {
+-      const label = add(add(options, "p"), "label");
+-      const input = add(label, "input");
+-      const settings = plan.collection === "settings";
+-      input.type = settings ? "radio" : "checkbox";
+-      if (settings) input.name = "privacy-sync-direction";
+-      input.onchange = () => {
+-        if (settings) selected.clear();
+-        if (input.checked) selected.add(item.id);
+-        else selected.delete(item.id);
+-        save.disabled = !selected.size;
+-      };
+-      if (settings) {
+-        add(label, "bdi", item.value ? t("请勿跟踪 · 开启", "Do Not Track · On", "不要追蹤 · 開啟")
+-          : t("请勿跟踪 · 关闭", "Do Not Track · Off", "不要追蹤 · 關閉"));
+-        continue;
+-      }
+-      add(label, "bdi", item.title);
+-      if (item.detail !== undefined) {
+-        const detail = typeof item.detail === "string" ? item.detail
+-          : item.detail ? t("已读", "Read", "已讀") : t("未读", "Unread", "未讀");
+-        add(label, "small", " · " + detail);
+-      }
+-      add(label, "br");
+-      add(label, "bdi", item.url);
+-    }
+-  }
+-  async function run(commit) {
+-    const current = user;
+-    const before = plan;
+-    const wanted = new Set(selected);
+-    clear();
+-    compare.disabled = picker.disabled = true;
+-    const token = epoch;
+-    const valid = () => token === epoch && !signal.aborted && !document.hidden && current?.id === user?.id;
+-    const request = async (...args) => {
+-      requireValid(valid(), "signin");
+-      const value = await call(...args);
+-      requireValid(valid(), "signin");
+-      return value;
+-    };
+-    status.textContent = t("请稍候…", "Please wait…", "請稍候…");
+-    try {
+-      if (commit) {
+-        await exclusive(() => commitBookmarks(request, current, before, wanted));
+-        if (valid()) status.textContent = t("已同步所选内容。", "Selected items synced.", "已同步所選內容。");
+-        return;
+-      }
+-      const next = await exclusive(() => compareBookmarks(request, current, picker.value));
+-      if (!valid()) return;
+-      plan = next;
+-      const empty = !plan.upload.length && !plan.download.length;
+-      status.textContent = empty ? t("没有可以添加的项目。", "No items to add.", "沒有可加入的項目。")
+-        : current.email + " · " + current.origin;
+-      rows(t("加密上传", "Encrypt and upload", "加密上傳"), plan.upload);
+-      rows(plan.collection === "settings" ? t("应用到本机", "Apply to this device", "套用到本機")
+-        : t("添加到本机", "Add to this device", "加入本機"), plan.download);
+-      save.disabled = true;
+-      save.hidden = empty;
+-    } catch (error) {
+-      if (!valid()) return;
+-      if ((error?.message ?? error) === "signin") {
+-        recheckSession();
+-        return;
+-      }
+-      status.textContent = error?.message === "legacy"
+-        ? t("请先在桌面版迁移旧资料。", "Migrate older data on desktop first.", "請先在桌面版移轉舊資料。")
+-        : t("操作未完成，请重新比较。", "Incomplete. Compare again.", "操作未完成，請重新比較。");
+-    } finally {
+-      if (valid()) compare.disabled = picker.disabled = false;
+-    }
+-  }
+-  picker.onchange = () => { clear(); describeCollection(); };
+-  compare.onclick = () => run(false);
+-  save.onclick = () => {
+-    const question = picker.value === "addresses" ?
+-      t("同步完整地址和联系信息？", "Sync full addresses and contact details?", "同步完整地址及聯絡資料？") :
+-      picker.value === "settings" ? (selected.has("send") ?
+-        t("用本机设置替换账号的“请勿跟踪”设置？", "Replace the account’s Do Not Track setting?", "以本機設定取代帳號的「不要追蹤」設定？") :
+-        t("替换本机的“请勿跟踪”设置？", "Replace Do Not Track on this device?", "取代本機的「不要追蹤」設定？")) :
+-      t("确认同步到此账号？", "Sync with this account?", "確認同步到此帳號？");
+-    if (plan && selected.size && window.confirm(question +
+-        "\n" + user.email + "\n" + user.origin)) void run(true);
+-  };
+-  signal.addEventListener("abort", () => { clear(); panel.remove(); }, {once: true});
+-  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
+-  return next => {
+-    if (user?.id !== next?.id || user?.origin !== next?.origin || user?.sync?.epoch !== next?.sync?.epoch) {
+-      clear();
+-      panel.open = false;
+-      picker.value = "bookmark_tree";
+-      describeCollection();
+-    }
+-    user = next;
+-    panel.hidden = !user?.id;
+-  };
+-}
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index ad73b15beb606940c427eefc286ccd49d7aeb2fd..0b5402cb350d145d74816007bd4d2657d18bfdc0 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -897,7 +897,7 @@ export function initializeAccountQuotaCard(root, signal, call, language = "zh-CN
+     idle = result.then(() => {}, () => {});
+     return result;
+   }
+-  const showSync = createSyncPanel?.(root, signal, call, lang, exclusive, () => recheckSession(0));
++  const showSync = createSyncPanel?.(root, signal, call, lang, () => recheckSession(0));
+ 
+   function setQuota(details = { used: "—", remaining: "—" }, visible = false) {
+     if (!quotaRows) return;
+diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
+index 09ea011275516f6f1794c5024615f7c1eac48938..576ae6d8521a26bde4a84ddfbe24d9422518c877 100644
+--- a/chrome/browser/resources/aegis/account_switches.js
++++ b/chrome/browser/resources/aegis/account_switches.js
+@@ -1,4 +1,4 @@
+-// 自动同步选择由原生 Profile 保存。页面不从邮箱、本机存储或手动勾选推断授权。
++// 自动同步选择由原生 Profile 保存。页面不从邮箱或本机存储推断授权。
+ export function syncSwitches(root, signal, call, lang, recheck) {
+   const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|MO|Hant)/i.test(lang) ? tw : zh;
+   const panel = document.createElement("section");
+@@ -156,7 +156,7 @@ export function syncSwitches(root, signal, call, lang, recheck) {
+     if (panel.hidden) return;
+     hint.textContent = user.sync.firstLink
+       ? t("合并本机与账号资料，加密同步后续更改。", "Merge device and account data, then sync changes with encryption.", "合併本機與帳號資料，加密同步後續變更。")
+-      : t("仅同步已关联和新增的资料，其他资料可手动选择。", "Linked and new items sync. Choose other items manually.", "僅同步已關聯和新增的資料，其他資料可手動選擇。");
++      : t("仅同步已关联和新增的资料。", "Only linked and new items sync.", "僅同步已關聯和新增的資料。");
+     show(user.sync);
+   };
+ }
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 7949e4c960a195a6fdd7fc9f3e44375a1ac7ed5d..04b515b1a160dd7de5047c742ae652004a72f45f 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -882,7 +882,7 @@ body.mobile-settings-shell {
+   padding: 0;
+ }
+ 
+-.mobile-settings[data-detail='account'] :is(#summary, #signedOut, .link-sync, .link-manual) {
++.mobile-settings[data-detail='account'] :is(#summary, #signedOut, .link-sync) {
+   border-radius: 20px;
+   background: var(--sheet);
+   box-shadow: 0 2px 6px #16356107;
+@@ -985,8 +985,7 @@ body.mobile-settings-shell {
+ }
+ 
+ /* 关联范围、开关和状态是同一个区块。整行触发开关，状态始终以原生返回值为准。 */
+-.account-quota .link-sync,
+- .account-quota .link-manual { margin-top: 14px; }
++.account-quota .link-sync { margin-top: 14px; }
+ 
+ .link-sync > :is(header, label, div) {
+   display: flex;
+@@ -1128,68 +1127,7 @@ body.mobile-settings-shell {
+   min-width: 88px;
+ }
+ 
+-/* 手动同步只在展开后占空间，保留系统 details 的键盘与读屏语义。 */
+-.link-manual > summary {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr) 22px;
+-  align-items: center;
+-  cursor: pointer;
+-  list-style: none;
+-}
+-
+-.link-manual summary small {
+-  grid-column: 1;
+-  margin-top: 3px;
+-  color: var(--muted);
+-  font-size: .86rem;
+-}
+-
+-.link-manual summary::after {
+-  content: '';
+-  grid-area: 1 / 2 / 3;
+-  justify-self: center;
+-  width: 8px;
+-  height: 8px;
+-  border: solid var(--muted);
+-  border-width: 0 2px 2px 0;
+-  transform: rotate(45deg);
+-}
+-
+-.link-manual[open] summary::after { transform: rotate(225deg); }
+-
+-.link-manual :is(select, button) {
+-  width: 100%;
+-  margin: 0;
+-}
+-
+-.link-manual select {
+-  padding-inline: 12px;
+-  margin-top: 16px;
+-  background: var(--bg);
+-  color: var(--fg);
+-  border: 1px solid var(--line);
+-}
+-
+-.link-manual .meta {
+-  margin: 10px 0 14px;
+-  font-size: .88rem;
+-}
+-
+-.link-manual p:empty { display: none; }
+-
+-.link-manual label {
+-  display: block;
+-  min-height: 48px;
+-  padding-block: 8px;
+-}
+-
+-.link-manual input {
+-  margin-inline: 0 10px;
+-  accent-color: var(--accent);
+-}
+-
+-.link-manual button,
+- [data-detail='account'] #login {
++[data-detail='account'] #login {
+   background: var(--accent);
+   color: var(--sheet);
+   border: 0;
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index cc675c3201faa2beb63f6ba71ab2a785e04f77be..63435f86a67b7deb44ab1eec7f4159f5cd78efc6 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -1,24 +1,14 @@
+-// 登录、自动同步开关和手动比较共享原生会话，额度和网络详情不创建资料入口。
++// 账号页只挂载自动同步开关，额度和网络分区不接触同步选择。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { initializeAccountQuotaCard } from "./account_proxy.js";
+-import { bookmarkPanel } from "./account_bookmark_sync.js";
+ import { syncSwitches } from "./account_switches.js";
+ 
+-function syncPanel(root, signal, call, lang, exclusive, recheck) {
+-  const manual = bookmarkPanel(root, signal, call, lang, exclusive, recheck);
+-  const automatic = syncSwitches(root, signal, call, lang, recheck);
+-  return user => {
+-    automatic(user);
+-    manual(user);
+-  };
+-}
+-
+ // 仅在账号或网络分区可见期间挂载，离开时由设置页撤销同一个信号。
+ export function initializeProxy(root, signal) {
+   const lang = document.documentElement.lang || navigator.language || "zh-CN";
+   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+   const route = root.closest?.("main")?.dataset.detail;
+-  const sync = route === "network" || route === "quota" ? undefined : syncPanel;
++  const sync = route === "network" || route === "quota" ? undefined : syncSwitches;
+   return initializeAccountQuotaCard(root, signal, call, lang, undefined, sync);
+ }
+ 
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
+index 2b4f3910b89736b009bba7af0f7e304e3a7555db..d17b4937357f16596f5872dd2a0f8bca50457ac2 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/signin_button/AegisLinkAvatar.java
+@@ -3,7 +3,6 @@
+ package org.chromium.chrome.browser.toolbar.signin_button;
+ 
+ import android.content.Context;
+-import android.graphics.drawable.BitmapDrawable;
+ import android.graphics.drawable.Drawable;
+ 
+ import androidx.core.content.ContextCompat;
+@@ -20,13 +19,12 @@ import org.chromium.chrome.browser.toolbar.optional_button.ButtonData;
+ import org.chromium.chrome.browser.toolbar.optional_button.ButtonData.ButtonSpec;
+ import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataImpl;
+ import org.chromium.chrome.browser.toolbar.optional_button.ButtonDataProvider;
+-import org.chromium.components.browser_ui.widget.RoundedIconGenerator;
+ import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.components.prefs.PrefChangeRegistrar;
+ import org.chromium.components.prefs.PrefService;
+ import org.chromium.components.user_prefs.UserPrefs;
+ 
+-/** 两种工具栏共用的浏览器账号头像。展示缓存只用于绘制，授权和登录状态由 Link 页面复核。 */
++/** 两种工具栏共用的浏览器账号头像。展示缓存只用于无障碍说明，授权和登录状态由 Link 页面复核。 */
+ @NullMarked
+ public final class AegisLinkAvatar implements ButtonDataProvider {
+     // 与 chrome/common/aegis/link_account.h 一致，绝不读取系统 Google 账号或同步错误。
+@@ -52,17 +50,10 @@ public final class AegisLinkAvatar implements ButtonDataProvider {
+     }
+ 
+     private ButtonSpec makeSpec(String name) {
+-        boolean anonymous = name.isEmpty();
+-        Drawable icon;
+-        if (anonymous) {
+-            icon = ContextCompat.getDrawable(mContext, R.drawable.ic_account_circle_24dp);
+-        } else {
+-            int size = mContext.getResources().getDimensionPixelSize(R.dimen.toolbar_identity_disc_size);
+-            RoundedIconGenerator generator =
+-                    new RoundedIconGenerator(size, size, size / 2, 0xff185abc, size * 0.56f);
+-            icon = new BitmapDrawable(mContext.getResources(), generator.generateIconForText(name));
+-        }
+-        return new ButtonSpec.Builder(icon, anonymous ? "Aegis Link" : "Aegis Link · " + name, anonymous)
++        // 两种工具栏共用原账号图标和主题色。姓名仅供读屏，登录和换号都不重绘字母头像。
++        Drawable icon = ContextCompat.getDrawable(mContext, R.drawable.ic_account_circle_24dp);
++        String description = name.isEmpty() ? "Aegis Link" : "Aegis Link · " + name;
++        return new ButtonSpec.Builder(icon, description, /* supportsTinting= */ true)
+                 .setOnClickListener(ignored -> {
+                     if (mRegistrar != null) mOpenAccount.run();
+                 })
+@@ -98,7 +89,7 @@ public final class AegisLinkAvatar implements ButtonDataProvider {
+     private void publish(String name) {
+         mData.setButtonSpec(makeSpec(name));
+         for (ButtonDataObserver observer : mObservers) {
+-            // 可选按钮缓存上次显示的图标，先撤回再请求重绘，换号时不能沿用上一张头像。
++            // 可选按钮缓存上次显示的图标，先撤回再请求重绘，换号时不能沿用上个账号的说明。
+             observer.buttonDataChanged(false);
+             if (mRegistrar != null) observer.buttonDataChanged(true);
+         }
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 3896b11cc53fdb82f3527b9d692c4ea9ef8d479f..f317c15fce8faada469003fe2be7c1e17b42ebb5 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -57,7 +57,6 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <algorithm>
+-#include <set>
+ #include "base/strings/string_util.h"
+ #include "chrome/browser/autofill/personal_data_manager_factory.h"
+ #include "chrome/common/pref_names.h"
+@@ -77,9 +76,6 @@
+ #include "base/base64.h"
+ #include "base/containers/span.h"
+ #include "base/uuid.h"
+-#include "chrome/browser/bookmarks/bookmark_model_factory.h"
+-#include "components/bookmarks/browser/bookmark_model.h"
+-#include "components/bookmarks/browser/bookmark_uuids.h"
+ #include "crypto/hash.h"
+ #include "crypto/kdf.h"
+ #endif
+@@ -95,81 +91,7 @@ std::string Field(const base::DictValue& dict, std::string_view key) {
+ }
+ 
+ #if BUILDFLAG(IS_ANDROID)
+-bool BookmarkRows(const bookmarks::BookmarkNode* folder,
+-                  base::ListValue& rows,
+-                  unsigned depth) {
+-  if (!folder || depth > 128)
+-    return false;
+-  for (const auto& item : folder->children()) {
+-    if (item->is_folder()) {
+-      if (!BookmarkRows(item.get(), rows, depth + 1))
+-        return false;
+-      continue;
+-    }
+-    if (!item->url().SchemeIsHTTPOrHTTPS() || item->url().has_username() ||
+-        item->url().has_password()) {
+-      continue;
+-    }
+-    if (rows.size() >= 50000)
+-      return false;
+-    base::DictValue row;
+-    row.Set("id", item->uuid().AsLowercaseString());
+-    row.Set("url", item->url().spec());
+-    row.Set("title", base::UTF16ToUTF8(item->GetTitle()));
+-    rows.Append(std::move(row));
+-  }
+-  return true;
+-}
+-
+-// 只允许追加选中的普通网页，所有条目先校验，原有目录和账号专属根均不可改写。
+-std::optional<base::ListValue> MobileBookmarks(Profile* profile,
+-                                               const base::DictValue& input) {
+-  auto* model = BookmarkModelFactory::GetForBrowserContext(profile);
+-  base::ListValue local;
+-  if (!model || !model->loaded() ||
+-      !BookmarkRows(model->bookmark_bar_node(), local, 0) ||
+-      !BookmarkRows(model->other_node(), local, 0) ||
+-      !BookmarkRows(model->mobile_node(), local, 0)) {
+-    return std::nullopt;
+-  }
+-  if (!input.contains("append"))
+-    return local;
+-  const auto* rows = input.FindList("append");
+-  const auto* before = input.FindList("expected");
+-  if (!rows || !before || *before != local || rows->size() + local.size() > 50000)
+-    return std::nullopt;
+-  std::set<std::string> ids;
+-  std::set<std::string> urls;
+-  for (const auto& row : local)
+-    urls.insert(Field(row.GetDict(), "url"));
+-  for (const auto& row : *rows) {
+-    const auto* item = row.GetIfDict();
+-    if (!item)
+-      return std::nullopt;
+-    const auto id = Field(*item, "id");
+-    const auto uuid = base::Uuid::ParseLowercase(id);
+-    const auto* title = item->FindString("title");
+-    const GURL url(Field(*item, "url"));
+-    if (!uuid.is_valid() || !ids.insert(id).second || !title ||
+-        title->size() > 65536 || id == bookmarks::kManagedNodeUuid ||
+-        id == bookmarks::kBannedUuidDueToPastSyncBug ||
+-        model->GetNodeByUuid(uuid, bookmarks::BookmarkModel::NodeTypeForUuidLookup::kLocalOrSyncableNodes) ||
+-        !url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
+-        url.has_password() || !urls.insert(url.spec()).second) {
+-      return std::nullopt;
+-    }
+-  }
+-  const auto* mobile = model->mobile_node();
+-  for (const auto& row : *rows) {
+-    const auto& item = row.GetDict();
+-    model->AddURL(mobile, mobile->children().size(),
+-                  base::UTF8ToUTF16(Field(item, "title")), GURL(Field(item, "url")),
+-                  nullptr, std::nullopt, base::Uuid::ParseLowercase(Field(item, "id")));
+-  }
+-  return base::ListValue();
+-}
+-
+-// 手动同步的普通地址只追加，自动同步先检查原像、记录归属和内容，再按 GUID 合并。
++// 普通地址按 GUID 合并，写回前校验记录归属与本机原像。
+ using LocalAddress = autofill::AutofillProfile;
+ std::optional<LocalAddress> ParseLinkAddress(const std::string& key,
+                                              const base::Value& value) {
+@@ -189,34 +111,13 @@ std::optional<LocalAddress> ParseLinkAddress(const std::string& key,
+ }
+ 
+ std::optional<base::DictValue> LinkAddresses(
+-    Profile* profile, const base::DictValue& input, bool automatic) {
++    Profile* profile, const base::DictValue& input) {
+   auto* personal = autofill::PersonalDataManagerFactory::GetForBrowserContext(profile);
+   if (!personal)
+     return std::nullopt;
+   auto& manager = personal->address_data_manager();
+   if (!manager.has_initial_load_finished() || !manager.IsAutofillProfileEnabled())
+     return std::nullopt;
+-  // AddProfile 异步落库，只有本地地址簿完成更新且所选内容都匹配才算成功。
+-  if (input.contains("verifyAdded")) {
+-    const auto* expected = input.FindDict("verifyAdded");
+-    if (!expected || expected->empty() || expected->size() > 512 ||
+-        input.contains("append") || input.contains("preview"))
+-      return std::nullopt;
+-    base::DictValue result;
+-    if (manager.IsAwaitingPendingAddressChanges()) {
+-      result.Set("pending", true);
+-      return result;
+-    }
+-    for (const auto [key, value] : *expected) {
+-      auto wanted = ParseLinkAddress(key, value);
+-      const auto* saved = manager.GetProfileByGUID(key);
+-      if (!wanted || !saved || saved->record_type() != wanted->record_type() ||
+-          saved->Compare(*wanted) != 0)
+-        return std::nullopt;
+-    }
+-    result.Set("pending", false);
+-    return result;
+-  }
+   if (manager.IsAwaitingPendingAddressChanges())
+     return std::nullopt;
+   const auto profiles = manager.GetProfilesByRecordType(
+@@ -240,7 +141,7 @@ std::optional<base::DictValue> LinkAddresses(
+     current.Set(item->guid(), base::Base64Encode(
+         data->specifics.autofill_profile().SerializeAsString()));
+   }
+-  if (automatic && input.contains("value")) {
++  if (input.contains("value")) {
+     const auto* before = input.FindDict("before");
+     const auto* next = input.FindDict("value");
+     if (!before || current != *before || !next || next->size() > 512)
+@@ -269,60 +170,7 @@ std::optional<base::DictValue> LinkAddresses(
+       if (!next->contains(key)) manager.RemoveProfile(key);
+     return base::DictValue();
+   }
+-  if (input.contains("preview")) {
+-    const auto* preview = input.FindDict("preview");
+-    if (!preview || preview->size() > 512 || input.contains("append"))
+-      return std::nullopt;
+-    base::DictValue labels;
+-    std::vector<LocalAddress> incoming;
+-    for (const auto [key, value] : *preview) {
+-      auto row = ParseLinkAddress(key, value);
+-      if (!row)
+-        return std::nullopt;
+-      if (row->IsEmpty(manager.app_locale())) {
+-        labels.Set(key, base::Value());
+-        continue;
+-      }
+-      if (!current.contains(key))
+-        incoming.push_back(*row);
+-      // 预览不显示电话、邮箱、姓名或详细门牌号。
+-      auto city = row->GetRawInfo(autofill::ADDRESS_HOME_CITY);
+-      auto postal = row->GetRawInfo(autofill::ADDRESS_HOME_ZIP);
+-      if (postal.size() > 3)
+-        city += u" · ***" + postal.substr(postal.size() - 3);
+-      labels.Set(key, base::UTF16ToUTF8(city.substr(0, 100)));
+-    }
+-    // 两端可能为同一地址分配不同标识。和地址簿用同一个判重条件。
+-    std::vector<LocalAddress> distinct;
+-    for (const auto& row : incoming) {
+-      const auto it = existing(row);
+-      if (it != profiles.end() || duplicate(distinct, row)) {
+-        labels.Set(row.guid(), base::Value());
+-        if (it != profiles.end() && labels.contains((*it)->guid()))
+-          labels.Set((*it)->guid(), base::Value());
+-      } else {
+-        distinct.push_back(row);
+-      }
+-    }
+-    return labels;
+-  }
+-  if (!input.contains("append"))
+-    return current;
+-  const auto* expected = input.FindDict("expected");
+-  const auto* append = input.FindDict("append");
+-  if (!expected || current != *expected || !append || append->size() > 512)
+-    return std::nullopt;
+-  std::vector<LocalAddress> additions;
+-  for (const auto [key, value] : *append) {
+-    auto row = ParseLinkAddress(key, value);
+-    if (!row || row->IsEmpty(manager.app_locale()) || manager.GetProfileByGUID(key) ||
+-        existing(*row) != profiles.end() || duplicate(additions, *row))
+-      return std::nullopt;
+-    additions.push_back(std::move(*row));
+-  }
+-  for (const auto& row : additions)
+-    manager.AddProfile(row);
+-  return base::DictValue();
++  return current;
+ }
+ 
+ // 只同步两端共用且允许用户修改的布尔偏好。桌面专用字段保留在原信封中。
+@@ -347,14 +195,14 @@ std::optional<base::DictValue> LinkSettings(Profile* profile,
+   return base::DictValue();
+ }
+ 
+-// 历史和阅读清单始终排除携带凭据的网址。手动选择仍只允许追加。
++// 历史和阅读清单始终排除携带凭据的网址。删除时需要可精确定位的原网址。
+ bool SyncPage(const GURL& url) {
+   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
+          !url.has_password();
+ }
+ 
+ std::optional<base::DictValue> ReadingLinks(
+-    Profile* profile, const base::DictValue& input, bool automatic) {
++    Profile* profile, const base::DictValue& input) {
+   auto* model = ReadingListModelFactory::GetForBrowserContext(profile);
+   if (!model || !model->loaded())
+     return std::nullopt;
+@@ -370,22 +218,22 @@ std::optional<base::DictValue> ReadingLinks(
+     row.Set("read", entry->IsRead());
+     current.Set(url.spec(), std::move(row));
+   }
+-  if (!input.contains(automatic ? "value" : "append"))
++  if (!input.contains("value"))
+     return current;
+-  const auto* expected = input.FindDict(automatic ? "before" : "expected");
+-  const auto* append = input.FindDict(automatic ? "value" : "append");
++  const auto* expected = input.FindDict("before");
++  const auto* append = input.FindDict("value");
+   if (!append || !expected || current != *expected)
+     return std::nullopt;
+   for (const auto [key, value] : *append) {
+     const GURL url(key);
+     const auto* item = value.GetIfDict();
+     if (!SyncPage(url) || url.has_query() || url.has_ref() || url.spec() != key ||
+-        !model->IsUrlSupported(url) || (!automatic && model->GetEntryByURL(url)) ||
++        !model->IsUrlSupported(url) ||
+         !item || item->size() != 2 || !item->FindString("title") ||
+         item->FindString("title")->size() > 65536 || !item->FindBool("read").has_value())
+       return std::nullopt;
+   }
+-  if (automatic && input.FindBool("validate").value_or(false)) return base::DictValue();
++  if (input.FindBool("validate").value_or(false)) return base::DictValue();
+   auto batch = model->BeginBatchUpdates();
+   for (const auto [key, value] : *append) {
+     const GURL url(key);
+@@ -397,37 +245,31 @@ std::optional<base::DictValue> ReadingLinks(
+                                std::nullopt, std::nullopt);
+     model->SetReadStatusIfExists(url, *item.FindBool("read"));
+   }
+-  if (automatic) {
+-    for (const auto [key, value] : current)
+-      if (!append->contains(key)) model->RemoveEntryByURL(GURL(key), FROM_HERE);
+-  }
++  for (const auto [key, value] : current)
++    if (!append->contains(key)) model->RemoveEntryByURL(GURL(key), FROM_HERE);
+   return base::DictValue();
+ }
+ 
+ std::optional<base::DictValue> HistoryVisits(
+     Profile* profile, const base::DictValue& input, history::QueryResults& rows,
+-    bool automatic, base::CancelableTaskTracker* tracker) {
++    base::CancelableTaskTracker* tracker) {
+   auto* service = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
+   if (!service || !rows.is_range_complete() ||
+       profile->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled))
+     return std::nullopt;
+   base::DictValue current;
+   for (const auto& row : rows) {
+-    // 自动删除只能按原始网址和时间精确定位。带查询或片段的访问只参与手动脱敏追加。
+-    if (!SyncPage(row.url()) ||
+-        (automatic && (row.url().has_query() || row.url().has_ref())))
++    // 删除依赖原始网址和时间，跳过带查询或片段的访问，避免误删同一路径的其他记录。
++    if (!SyncPage(row.url()) || row.url().has_query() || row.url().has_ref())
+       continue;
+-    GURL::Replacements clean;
+-    clean.ClearQuery();
+-    clean.ClearRef();
+     const auto ticks = row.visit_time().ToDeltaSinceWindowsEpoch().InMicroseconds();
+-    current.Set(base::NumberToString(ticks) + " " + row.url().ReplaceComponents(clean).spec(),
++    current.Set(base::NumberToString(ticks) + " " + row.url().spec(),
+                 base::UTF16ToUTF8(row.title()));
+   }
+-  if (!input.contains(automatic ? "value" : "append"))
++  if (!input.contains("value"))
+     return current;
+-  const auto* expected = input.FindDict(automatic ? "before" : "expected");
+-  const auto* append = input.FindDict(automatic ? "value" : "append");
++  const auto* expected = input.FindDict("before");
++  const auto* append = input.FindDict("value");
+   if (!append || !expected || current != *expected)
+     return std::nullopt;
+   struct Visit {
+@@ -437,11 +279,11 @@ std::optional<base::DictValue> HistoryVisits(
+   };
+   std::vector<Visit> selected;
+   for (const auto [key, value] : *append) {
+-    if (automatic && current.contains(key)) continue;
++    if (current.contains(key)) continue;
+     std::string_view text(key);
+     const auto split = text.find(' ');
+     int64_t ticks;
+-    if (split == std::string_view::npos || current.contains(key) ||
++    if (split == std::string_view::npos ||
+         !value.is_string() || value.GetString().size() > 65536 ||
+         !base::StringToInt64(text.substr(0, split), &ticks) || ticks <= 0 ||
+         base::NumberToString(ticks) != text.substr(0, split))
+@@ -455,31 +297,29 @@ std::optional<base::DictValue> HistoryVisits(
+     selected.push_back({std::move(url), when, base::UTF8ToUTF16(value.GetString())});
+   }
+   std::vector<history::ExpireHistoryArgs> removals;
+-  if (automatic) {
+-    for (const auto [key, value] : current) {
+-      if (append->contains(key)) continue;
+-      if (!profile->GetPrefs()->GetBoolean(prefs::kAllowDeletingBrowserHistory))
+-        return std::nullopt;
+-      const auto split = key.find(' ');
+-      int64_t ticks;
+-      if (split == std::string_view::npos ||
+-          !base::StringToInt64(key.substr(0, split), &ticks))
+-        return std::nullopt;
+-      history::ExpireHistoryArgs removal;
+-      removal.urls.insert(GURL(key.substr(split + 1)));
+-      removal.begin_time = base::Time::FromDeltaSinceWindowsEpoch(base::Microseconds(ticks));
+-      removal.end_time = removal.begin_time + base::Microseconds(1);
+-      removals.push_back(std::move(removal));
+-    }
+-    if (input.FindBool("validate").value_or(false)) return base::DictValue();
++  for (const auto [key, value] : current) {
++    if (append->contains(key)) continue;
++    if (!profile->GetPrefs()->GetBoolean(prefs::kAllowDeletingBrowserHistory))
++      return std::nullopt;
++    const auto split = key.find(' ');
++    int64_t ticks;
++    if (split == std::string_view::npos ||
++        !base::StringToInt64(key.substr(0, split), &ticks))
++      return std::nullopt;
++    history::ExpireHistoryArgs removal;
++    removal.urls.insert(GURL(key.substr(split + 1)));
++    removal.begin_time = base::Time::FromDeltaSinceWindowsEpoch(base::Microseconds(ticks));
++    removal.end_time = removal.begin_time + base::Microseconds(1);
++    removals.push_back(std::move(removal));
+   }
++  if (input.FindBool("validate").value_or(false)) return base::DictValue();
+   if (!removals.empty())
+     service->ExpireHistory(removals, base::DoNothing(), tracker);
+   if (selected.empty()) return base::DictValue();
+   // 同一网址共用一个标题。新网址取本批最后一次访问的标题，保留所有访问时间。
+   std::sort(selected.begin(), selected.end(),
+             [](const Visit& a, const Visit& b) { return a.when > b.when; });
+-  // 预览不包括隐藏网址，且之后可能新增访问。在历史线程连续查重和写入，
++  // 当前快照不包括隐藏网址，且之后可能新增访问。在历史线程连续查重和写入，
+   // 只在首次建行时附带标题，避免单独改标题时连带修改近期重定向链。
+   service->ScheduleDBTaskForUI(base::BindOnce(
+       [](std::vector<Visit> visits, history::HistoryBackend* backend,
+@@ -578,9 +418,10 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     return;
+   }
+   // URL 本身不授予后台权限。隐藏文档只能核验会话和处理已开启的资料。
+-  if ((background && action != "session" && action != "autoProfile" &&
+-       action != "bookmarkKey" && action != "read" && action != "write") ||
+-      (!background && action == "autoProfile") ||
++  // 设置页只管理会话和开关。资料、集合密钥和网络读写只能由原生持有的后台文档请求。
++  const bool sync_action = action == "autoProfile" || action == "bookmarkKey" ||
++                           action == "read" || action == "write";
++  if ((action != "session" && background != sync_action) ||
+       ((action == "coreDiagnostics" || action == "websiteAcceleration") &&
+        !aegis::link::IsAccountAccelerationAdmitted(profile))) {
+     RejectJavascriptCallback(callback, base::Value("unavailable"));
+@@ -675,15 +516,13 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     ResolveJavascriptCallback(callback, aegis::link::SyncState(profile));
+     return;
+   }
+-  if (action == "bookmarkProfile" || action == "collectionProfile" ||
+-      action == "autoProfile" || action == "bookmarkKey" ||
+-      action == "read" || action == "write") {
++  if (sync_action) {
+     if (!CanAccessSync(input)) {
+       RejectJavascriptCallback(callback, base::Value("signin"));
+       return;
+     }
+     const auto kind = Field(input, "collection");
+-    if (action == "collectionProfile" || action == "autoProfile") {
++    if (action == "autoProfile") {
+       if (kind == "history_tabs") {
+         auto* service = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
+         if (!service || profile->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled)) {
+@@ -698,12 +537,12 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+         return;
+       }
+       std::optional<base::DictValue> rows;
+-      if (background && kind == "bookmark_tree")
++      if (kind == "bookmark_tree")
+         rows = aegis::link::SyncBookmarks(profile, input);
+       else if (kind == "reading_list")
+-        rows = ReadingLinks(profile, input, background);
++        rows = ReadingLinks(profile, input);
+       else if (kind == "addresses")
+-        rows = LinkAddresses(profile, input, background);
++        rows = LinkAddresses(profile, input);
+       else if (kind == "settings")
+         rows = LinkSettings(profile, input);
+       if (!rows) {
+@@ -713,31 +552,21 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+       ResolveJavascriptCallback(callback, base::Value(std::move(*rows)));
+       return;
+     }
+-    if (action == "bookmarkProfile" && kind == "bookmark_tree") {
+-      auto rows = MobileBookmarks(profile, input);
+-      if (!rows) {
+-        RejectJavascriptCallback(callback, base::Value("conflict"));
+-        return;
+-      }
+-      ResolveJavascriptCallback(callback, base::Value(std::move(*rows)));
+-      return;
+-    }
+     // 旧书签集合只读。仅已授权的后台迁移可解开旧集合的 v2 信封，
+     // 合并结果始终提交到 bookmark_tree，不回写无 UUID 的旧数据。
+     const bool legacy_read =
+         kind == "bookmarks" &&
+-        (action == "read" || (background && action == "bookmarkKey" &&
++        (action == "read" || (action == "bookmarkKey" &&
+                               !input.FindBool("baseline").value_or(false)));
+-    if (action == "bookmarkProfile" ||
+-        (kind != "bookmark_tree" && kind != "history_tabs" &&
+-         kind != "reading_list" && kind != "addresses" && kind != "settings" &&
+-         !legacy_read)) {
++    if (kind != "bookmark_tree" && kind != "history_tabs" &&
++        kind != "reading_list" && kind != "addresses" && kind != "settings" &&
++        !legacy_read) {
+       RejectJavascriptCallback(callback, base::Value("invalid"));
+       return;
+     }
+     if (action == "bookmarkKey") {
+       // 本地加密基线与云端快照使用不同派生域，设置页面不能索取基线密钥。
+-      collection_ = background && input.FindBool("baseline").value_or(false)
++      collection_ = input.FindBool("baseline").value_or(false)
+                         ? "mobile-base:" + kind : kind;
+       bookmark_salt_ = Field(input, "salt");
+       if (bookmark_salt_.size() != 24) {
+@@ -1011,8 +840,12 @@ void LinkAccountHandler::HistoryReady(std::string callback, std::string account,
+     RejectJavascriptCallback(id, base::Value("signin"));
+     return;
+   }
+-  const bool background = aegis::link::IsSyncDocument(profile, web_ui()->GetWebContents());
+-  auto visits = HistoryVisits(profile, input, rows, background, &history_tasks_);
++  // 查询返回时再次确认仍是原生后台文档，页面导航不能继承异步回写权限。
++  if (!aegis::link::IsSyncDocument(profile, web_ui()->GetWebContents())) {
++    RejectJavascriptCallback(id, base::Value("unavailable"));
++    return;
++  }
++  auto visits = HistoryVisits(profile, input, rows, &history_tasks_);
+   if (visits)
+     ResolveJavascriptCallback(id, base::Value(std::move(*visits)));
+   else

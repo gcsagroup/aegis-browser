@@ -1,0 +1,707 @@
+From 25424a8f6a7ff4594fec1b2f1360f6b39ab85958 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sat, 26 Dec 2026 19:35:08 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E9=A6=96=E6=AC=A1=E5=90=AF=E5=8A=A8?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=20Aegis=20Link=20=E7=99=BB=E5=BD=95=E6=88=96?=
+ =?UTF-8?q?=E6=9A=82=E4=B8=8D=E7=99=BB=E5=BD=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/BUILD.gn                       |   2 +
+ chrome/android/chrome_java_sources.gni        |   2 +
+ .../browser/signin/AegisWelcomeLogin.java     | 145 ++++++++++++++++++
+ .../signin/SigninFirstRunFragment.java        |  88 ++++++++++-
+ .../FullscreenSigninCoordinator.java          |  17 +-
+ .../FullscreenSigninMediator.java             |  55 ++++++-
+ .../FullscreenSigninProperties.java           |   5 +
+ .../FullscreenSigninViewBinder.java           |   9 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   4 +
+ .../ui/webui/aegis/link_browser_login.cc      |  51 +++++-
+ 10 files changed, 369 insertions(+), 9 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 17163848431e1eb0e1271f52146afdeab9157b06..cbd62e590dfc8201783875a3cafc8529db3936cd 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2826,6 +2826,8 @@ if (_is_default_toolchain) {
+       "java/src/org/chromium/chrome/browser/aegis/AegisAgentNotificationBridge.java",
+       "java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java",
+       "java/src/org/chromium/chrome/browser/settings/AegisSettings.java",
++      # 首次启动登录的回调只在本窗口存活期间有效。
++      "java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java",
+       "java/src/org/chromium/chrome/browser/announcement/AnnouncementNotificationManager.java",
+       "java/src/org/chromium/chrome/browser/app/feed/NavigationRecorder.java",
+       "java/src/org/chromium/chrome/browser/app/flags/ChromeCachedFlags.java",
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 45ab465a33e775a16f9801015a167ad24c8f6b1a..1bf4b195aa9531084f30cb2280a0f02664707a2f 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1154,6 +1154,8 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/signin/SigninAndHistorySyncActivity.java",
+   "java/src/org/chromium/chrome/browser/signin/SigninAndHistorySyncActivityLauncherImpl.java",
+   "java/src/org/chromium/chrome/browser/signin/SigninBridge.java",
++  # 仅首次启动的原生登录窗口，与常规设置页共用门户会话。
++  "java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java",
+   "java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java",
+   "java/src/org/chromium/chrome/browser/signin/WebSigninRedirectCoordinator.java",
+   "java/src/org/chromium/chrome/browser/signin/WebSigninRedirectCoordinatorSupplier.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..03e16d8a1c25b5a6258120823a12cf30acb975bc
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/AegisWelcomeLogin.java
+@@ -0,0 +1,145 @@
++// Copyright 2026 GCSA
++// 首次安装的门户容器。仅共享普通用户资料，不创建可恢复的标签页或持久化表单。
++
++package org.chromium.chrome.browser.signin;
++
++import android.view.Gravity;
++import android.view.View;
++import android.widget.Button;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.activity.OnBackPressedCallback;
++
++import org.jni_zero.JNINamespace;
++import org.jni_zero.JniType;
++import org.jni_zero.NativeMethods;
++
++import org.chromium.base.Callback;
++import org.chromium.base.TerminationStatus;
++import org.chromium.base.task.PostTask;
++import org.chromium.base.task.TaskTraits;
++import org.chromium.base.version_info.VersionInfo;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.firstrun.FirstRunActivity;
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.components.browser_ui.styles.SemanticColorUtils;
++import org.chromium.components.embedder_support.view.ContentView;
++import org.chromium.components.thinwebview.ThinWebView;
++import org.chromium.components.thinwebview.ThinWebViewAttachParams;
++import org.chromium.components.thinwebview.ThinWebViewConstraints;
++import org.chromium.components.thinwebview.ThinWebViewFactory;
++import org.chromium.content_public.browser.NavigationHandle;
++import org.chromium.content_public.browser.WebContents;
++import org.chromium.content_public.browser.WebContentsObserver;
++import org.chromium.ui.base.ViewAndroidDelegate;
++
++/** 持有一次首启登录。只有原生会话核验可以推进首启，系统返回和取消均回到欢迎页。 */
++@JNINamespace("aegis::link")
++@NullMarked
++final class AegisWelcomeLogin {
++    private final WebContents mContents;
++    private final ThinWebView mWebView;
++    private final WebContentsObserver mObserver;
++    private final LinearLayout mRoot;
++    private final OnBackPressedCallback mBack;
++    private final Callback<Boolean> mResult;
++    private boolean mDestroyed;
++
++    AegisWelcomeLogin(
++            FirstRunActivity activity, Profile profile, Runnable cancel, Callback<Boolean> result) {
++        mResult = result;
++        mContents = WebContentsFactory.createWebContents(profile, false, false);
++        ContentView content = ContentView.createContentView(activity, mContents);
++        mContents.setDelegates(
++                VersionInfo.getProductVersion(),
++                ViewAndroidDelegate.createBasicDelegate(content),
++                content,
++                null,
++                WebContents.createDefaultInternalsHolder());
++        // 独立合成窗口，网页不能借用首启 Activity 请求设备权限。
++        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
++        constraints.supportsOpacity = true;
++        constraints.backgroundColor = SemanticColorUtils.getSettingsBackgroundColor(activity);
++        mWebView =
++                ThinWebViewFactory.create(
++                        activity, constraints, activity.getIntentRequestTracker(), false);
++        mWebView.attachWebContents(
++                mContents,
++                content,
++                new ThinWebViewAttachParams.Builder().setSupportTheming(true).build());
++
++        mRoot = new LinearLayout(activity);
++        mRoot.setOrientation(LinearLayout.VERTICAL);
++        LinearLayout bar = new LinearLayout(activity);
++        bar.setGravity(Gravity.CENTER_VERTICAL);
++        Button close = new Button(activity);
++        close.setText(android.R.string.cancel);
++        close.setOnClickListener(v -> cancel.run());
++        bar.addView(close);
++        TextView origin = new TextView(activity);
++        // 导航提交前不预填站点名称，避免在跳转期间向用户错误标识当前来源。
++        origin.setGravity(Gravity.CENTER);
++        bar.addView(origin, new LinearLayout.LayoutParams(0, -2, 1));
++        mRoot.addView(bar);
++        mRoot.addView(mWebView.getView(), new LinearLayout.LayoutParams(-1, 0, 1));
++
++        // 只显示已提交的站点来源，尤其是第三方授权页。不读取网页标题或回执来判断登录。
++        mObserver =
++                new WebContentsObserver(mContents) {
++                    @Override
++                    public void didFinishNavigationInPrimaryMainFrame(NavigationHandle handle) {
++                        if (handle.hasCommitted()) {
++                            origin.setText(handle.getUrl().getOrigin().getSpec());
++                        }
++                    }
++
++                    @Override
++                    public void primaryMainFrameRenderProcessGone(@TerminationStatus int status) {
++                        reportResult(false);
++                    }
++                };
++        mBack =
++                new OnBackPressedCallback(true) {
++                    @Override
++                    public void handleOnBackPressed() {
++                        cancel.run();
++                    }
++                };
++        activity.getOnBackPressedDispatcher().addCallback(activity, mBack);
++    }
++
++    /** 由欢迎页点击触发，地址由原生层固定。 */
++    View start() {
++        AegisWelcomeLoginJni.get().start(mContents, this::reportResult);
++        return mRoot;
++    }
++
++    private void reportResult(boolean verified) {
++        // 先退出导航回调栈再销毁 WebContents。期间若已返回、重建或重试则丢弃旧结果。
++        PostTask.postTask(
++                TaskTraits.UI_DEFAULT,
++                () -> {
++                    if (!mDestroyed) mResult.onResult(verified);
++                });
++    }
++
++    /** 离开临时页面时一并撤销返回拦截和正在进行的原生核验。 */
++    void destroy() {
++        if (mDestroyed) return;
++        mDestroyed = true;
++        mBack.remove();
++        mObserver.observe(null);
++        mWebView.destroy();
++        mContents.destroy();
++    }
++
++    @NativeMethods
++    interface Natives {
++        /** 只接受新建的普通 WebContents，成功表示门户身份已由浏览器核实。 */
++        void start(
++                @JniType("content::WebContents*") WebContents contents,
++                @JniType("base::OnceCallback<void(bool)>") Callback<Boolean> done);
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java b/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
+index 54fcea994ea92dfdc67f29afaca99557ecd99af7..aa019883ff6e62b62d2c305a2af848811fa9d406 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/signin/SigninFirstRunFragment.java
+@@ -23,6 +23,7 @@ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.accessibility.AccessibilityEvent;
+ import android.widget.FrameLayout;
++import android.widget.Toast;
+ 
+ import androidx.activity.OnBackPressedCallback;
+ import androidx.annotation.MainThread;
+@@ -39,6 +40,7 @@ import org.chromium.base.task.TaskTraits;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.firstrun.FirstRunActivity;
+ import org.chromium.chrome.browser.firstrun.FirstRunFragment;
+ import org.chromium.chrome.browser.firstrun.FirstRunUtils;
+ import org.chromium.chrome.browser.firstrun.MobileFreProgress;
+@@ -47,6 +49,7 @@ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.privacy.settings.PrivacyPreferencesManagerImpl;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.profiles.ProfileProvider;
++import org.chromium.chrome.browser.settings.AegisSettingsCatalog;
+ import org.chromium.chrome.browser.signin.services.BadgeConfig;
+ import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+ import org.chromium.chrome.browser.signin.services.SigninMetricsUtils;
+@@ -71,11 +74,11 @@ import org.chromium.google_apis.gaia.CoreAccountId;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+ import org.chromium.ui.modaldialog.ModalDialogManagerHolder;
+ 
+-/** This fragment handles the sign-in without sync consent during the FRE. */
++/** 首次安装共用平台的条款和策略检查，可选登录只进入 Aegis Link，不自动开启同步。 */
+ @NullMarked
+ public class SigninFirstRunFragment extends Fragment
+         implements FirstRunFragment,
+-                FullscreenSigninCoordinator.Delegate,
++                FullscreenSigninCoordinator.AegisWelcome,
+                 DeviceLockCoordinator.Delegate,
+                 EnterpriseSignalsDisclaimerCoordinator.Delegate {
+     private static final int ADD_ACCOUNT_REQUEST_CODE = 1;
+@@ -92,6 +95,7 @@ public class SigninFirstRunFragment extends Fragment
+     private boolean mExitFirstRunCalled;
+     private boolean mDelayedExitFirstRunCalledForTesting;
+     private boolean mCenteredLayoutInflated;
++    private @Nullable AegisWelcomeLogin mLinkLogin;
+ 
+     public SigninFirstRunFragment() {}
+ 
+@@ -166,6 +170,81 @@ public class SigninFirstRunFragment extends Fragment
+         return R.string.signin_fre_subtitle;
+     }
+ 
++    /** 与 Windows 欢迎页共用三种语言的登录与跳过含义。 */
++    @Override
++    public FullscreenSigninCoordinator.WelcomeText getWelcomeText() {
++        return switch (AegisSettingsCatalog.language(requireContext())) {
++            case 0 ->
++                    new FullscreenSigninCoordinator.WelcomeText(
++                            "欢迎使用 Aegis",
++                            "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
++                            "登录 Aegis Link",
++                            "暂不登录");
++            case 2 ->
++                    new FullscreenSigninCoordinator.WelcomeText(
++                            "歡迎使用 Aegis",
++                            "登入 Aegis Link，在不同裝置上同步書籤、瀏覽記錄和設定。",
++                            "登入 Aegis Link",
++                            "暫不登入");
++            default ->
++                    new FullscreenSigninCoordinator.WelcomeText(
++                            "Welcome to Aegis",
++                            "Sign in to Aegis Link to sync bookmarks, browsing history and settings"
++                                    + " across devices.",
++                            "Sign in to Aegis Link",
++                            "Not now");
++        };
++    }
++
++    /** 只有当前前台首启页的点击才能建立临时登录窗口，不从 Intent 或网页恢复登录。 */
++    @Override
++    public void openAegisLink() {
++        if (!isResumed() || mLinkLogin != null || mFragmentView == null
++                || !(getActivity() instanceof FirstRunActivity activity)) return;
++        Profile profile = assertNonNull(getProfileSupplier().get()).getOriginalProfile();
++        if (profile.isOffTheRecord()) return;
++        mLinkLogin =
++                new AegisWelcomeLogin(
++                        activity, profile, this::cancelLinkLogin, this::finishLinkLogin);
++        setView(mLinkLogin.start());
++    }
++
++    private void cancelLinkLogin() {
++        destroyLinkLogin();
++        if (mFragmentView != null) restoreMainView();
++    }
++
++    private void finishLinkLogin(boolean verified) {
++        cancelLinkLogin();
++        if (!isAdded() || mFragmentView == null) return;
++        if (verified) {
++            // 继续平台剩余步骤，最终按原始启动请求打开新标签页或外部链接。
++            advanceToNextPage();
++            return;
++        }
++        String message =
++                switch (AegisSettingsCatalog.language(requireContext())) {
++                    case 0 -> "暂时无法连接 Aegis Link。你可以重试或暂不登录。";
++                    case 2 -> "暫時無法連線至 Aegis Link。你可以重試或暫不登入。";
++                    default -> "Aegis Link is unavailable. Try again or continue without signing in.";
++                };
++        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
++    }
++
++    private void destroyLinkLogin() {
++        if (mLinkLogin == null) return;
++        mLinkLogin.destroy();
++        mLinkLogin = null;
++    }
++
++    @Override
++    public void onDestroyView() {
++        // 不能让旧窗口中的异步核验推进重建后的首启页。
++        destroyLinkLogin();
++        mFragmentView = null;
++        super.onDestroyView();
++    }
++
+     @Override
+     public void onDetach() {
+         super.onDetach();
+@@ -202,7 +281,8 @@ public class SigninFirstRunFragment extends Fragment
+                                 getActivity().getSystemService(Context.LAYOUT_INFLATER_SERVICE),
+                         getActivity());
+         // Keep the device lock page or management notice if it's currently displayed.
+-        if (mDeviceLockCoordinator == null && mManagementNoticeCoordinator == null) {
++        // 转屏只重建欢迎布局，不中断表单或再发起一次登录。
++        if (mLinkLogin == null && mDeviceLockCoordinator == null && mManagementNoticeCoordinator == null) {
+             mFragmentView.removeAllViews();
+             mFragmentView.addView(mMainView);
+         }
+@@ -238,7 +318,7 @@ public class SigninFirstRunFragment extends Fragment
+     @Override
+     public void setInitialA11yFocus() {
+         // Ignore calls before view is created.
+-        if (getView() == null) return;
++        if (getView() == null || mLinkLogin != null) return;
+ 
+         final View title = getView().findViewById(R.id.title);
+         title.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED);
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
+index b61bdc34aae8c2126f4966c616d41a3ec3fabedc..d5dc29d9ebccf60b1d41808fc43f84389d643f48 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninCoordinator.java
+@@ -143,6 +143,18 @@ public class FullscreenSigninCoordinator implements IdentityManager.Observer {
+                 ConfirmManagedSyncDataDialogCoordinator.Listener listener) {}
+     }
+ 
++    /** 首启文案由产品层按应用语言提供，不使用设备账号、姓名或登录实验文案。 */
++    public record WelcomeText(String title, String subtitle, String login, String skip) {}
++
++    /** 只有首次启动的宿主可接管可选登录，其他全屏登录界面沿用原契约。 */
++    public interface AegisWelcome extends Delegate {
++        /** 返回与桌面版一致的首次登录选择。 */
++        WelcomeText getWelcomeText();
++
++        /** 用户主动确认后打开门户，核验成功前不能推进首启。 */
++        void openAegisLink();
++    }
++
+     /** Mediator for the fullscreen sign-in MVC. */
+     interface Mediator {
+         PropertyModel getModel();
+@@ -201,7 +213,10 @@ public class FullscreenSigninCoordinator implements IdentityManager.Observer {
+             FullscreenSigninConfig config,
+             @SigninAccessPoint int accessPoint) {
+         mDelegate = delegate;
+-        mDelegate.getProfileSupplier().onAvailable(this::onProfileAvailable);
++        // 系统账号变化不代表 Aegis Link 已登录，不能代替用户选择或跳过条款。
++        if (!(delegate instanceof AegisWelcome)) {
++            mDelegate.getProfileSupplier().onAvailable(this::onProfileAvailable);
++        }
+         mMediator =
+                 new FullscreenSigninMediator(
+                         context,
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+index 91d6315a726fee01702bf62883eee46b62e5adf7..071f5d33ea0233159ec571d24e78be7801aa0d19 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninMediator.java
+@@ -46,6 +46,7 @@ import org.chromium.chrome.browser.ui.signin.SigninAndHistorySyncCoordinator.Sig
+ import org.chromium.chrome.browser.ui.signin.SigninSurveyController;
+ import org.chromium.chrome.browser.ui.signin.account_picker.AccountPickerCoordinator;
+ import org.chromium.chrome.browser.ui.signin.account_picker.AccountPickerDialogCoordinator;
++import org.chromium.chrome.browser.ui.signin.fullscreen_signin.FullscreenSigninCoordinator.AegisWelcome;
+ import org.chromium.chrome.browser.ui.signin.fullscreen_signin.FullscreenSigninCoordinator.Delegate;
+ import org.chromium.components.externalauth.ExternalAuthUtils;
+ import org.chromium.components.signin.AccountManagerFacade;
+@@ -121,6 +122,7 @@ class FullscreenSigninMediator
+     // on device for sign-in.
+     private @Nullable String mPendingSelectedAccountEmail;
+     private boolean mAllowMetricsAndCrashUploading;
++    private @Nullable AegisWelcome mWelcome;
+     private boolean mIsSigninSupported;
+     private boolean mIsSigninForcedByPolicy;
+     private boolean mIsChild;
+@@ -179,7 +181,9 @@ class FullscreenSigninMediator
+                     .onAvailable(ignored -> onChildAccountStatusAvailable());
+         }
+ 
+-        SigninMetricsUtils.logSigninStarted(accessPoint);
++        if (!(mDelegate instanceof AegisWelcome)) {
++            SigninMetricsUtils.logSigninStarted(accessPoint);
++        }
+     }
+ 
+     @Override
+@@ -190,6 +194,8 @@ class FullscreenSigninMediator
+     // TODO(crbug.com/486190792): Remove once FREStringChanges feature is launched.
+     @Override
+     public void setConfig(FullscreenSigninConfig config) {
++        // 首启布局在原生初始化后可能再次配置，不用 Google 文案覆盖门户按钮。
++        if (mWelcome != null) return;
+         String oldSubtitle = mConfig.subtitle;
+         mConfig = config;
+         if (mInitialLoadCompleted) {
+@@ -320,6 +326,14 @@ class FullscreenSigninMediator
+ 
+         Log.i(TAG, "#onInitialLoadCompleted() hasPolicies:%s", hasPolicies);
+         Profile profile = getProfile();
++        // 原生、设备策略和家长监管检查完成后才允许选择。受监管或强制登录的
++        // 设备继续执行原有受管流程，不能用可选的 Link 登录规避设备限制。
++        if (mDelegate instanceof AegisWelcome welcome
++                && !Boolean.TRUE.equals(mDelegate.getChildAccountStatusSupplier().get())
++                && !(hasPolicies && ForcedSigninController.isForcedSigninPolicyEnabled())) {
++            showAegisWelcome(welcome, profile, hasPolicies);
++            return;
++        }
+         List<AccountInfo> accounts = getAccounts();
+         updateAccounts(accounts);
+         mSigninManager = assertNonNull(IdentityServicesProvider.get().getSigninManager(profile));
+@@ -392,6 +406,27 @@ class FullscreenSigninMediator
+         mDelegate.onInitialLoadCompleted();
+     }
+ 
++    private void showAegisWelcome(AegisWelcome welcome, Profile profile, boolean hasPolicies) {
++        mWelcome = welcome;
++        var text = welcome.getWelcomeText();
++        // 登录与 Google Play 服务和设备账号无关，但仍尊重禁止登录和车机限制。
++        boolean canLogin =
++                !mConfig.shouldDisableSignin && UserPrefs.get(profile).getBoolean(Pref.SIGNIN_ALLOWED);
++        mAllowMetricsAndCrashUploading =
++                !hasPolicies || mPrivacyPreferencesManager.isUsageAndCrashReportingPermittedByPolicy();
++        mModel.set(FullscreenSigninProperties.IS_SIGNIN_SUPPORTED, canLogin);
++        mModel.set(FullscreenSigninProperties.LINK_BUTTON_STRING, text.login());
++        mModel.set(FullscreenSigninProperties.DISMISS_BUTTON_STRING, text.skip());
++        mModel.set(FullscreenSigninProperties.TITLE_STRING, text.title());
++        mModel.set(FullscreenSigninProperties.SUBTITLE_STRING, canLogin ? text.subtitle() : null);
++        mModel.set(FullscreenSigninProperties.SHOW_ENTERPRISE_MANAGEMENT_NOTICE, hasPolicies);
++        mModel.set(
++                FullscreenSigninProperties.FOOTER_STRING,
++                getFooterString(!mAllowMetricsAndCrashUploading));
++        mModel.set(FullscreenSigninProperties.SHOW_INITIAL_LOAD_PROGRESS_SPINNER, false);
++        welcome.onInitialLoadCompleted();
++    }
++
+     /**
+      * Logs the Signin.SigninFunnel.{AccessPoint} promo shown event, with or without an account
+      * depending on whether an account is currently selected and if sign-in is allowed.
+@@ -559,6 +594,11 @@ class FullscreenSigninMediator
+     private class ContinueButtonProfileDataCacheObserver implements ProfileDataCache.Observer {
+         @Override
+         public void onAccountsUpdated(List<DisplayableProfileData> accounts) {
++            // 首启仍须等候平台的初始化信号，但不预选或展示设备账号。
++            if (mDelegate instanceof AegisWelcome && (!mInitialLoadCompleted || mWelcome != null)) {
++                checkWhetherInitialLoadCompleted(FullscreenSigninLoadPoint.ACCOUNT_FETCHING);
++                return;
++            }
+             updateAccountsAndCheck(getAccountsIfLoadedOrEmpty());
+         }
+ 
+@@ -677,6 +717,11 @@ class FullscreenSigninMediator
+             mDelegate.advanceToNextPage();
+             return;
+         }
++        if (mWelcome != null) {
++            mDelegate.acceptTermsOfService(mAllowMetricsAndCrashUploading);
++            mWelcome.openAegisLink();
++            return;
++        }
+         if (mSelectedAccount == null) {
+             // Without an account, the button starts the add account flow instead of signing in.
+             SigninMetricsUtils.logSigninFunnelEvent(
+@@ -926,6 +971,11 @@ class FullscreenSigninMediator
+     public void dismiss() {
+         mDelegate.recordSigninDismissedHistograms();
+         mDelegate.acceptTermsOfService(mAllowMetricsAndCrashUploading);
++        // 暂不登录只继续当前首启，不触碰设备身份或已有账号会话。
++        if (mWelcome != null) {
++            mDelegate.advanceToNextPage();
++            return;
++        }
+         SigninPreferencesManager.getInstance().temporarilySuppressNewTabPagePromos();
+         // If switching account, dismissing the page should not sign the user out of the already
+         // signed in account.
+@@ -1119,6 +1169,9 @@ class FullscreenSigninMediator
+                     new SpanApplier.SpanInfo("<UMA_LINK>", "</UMA_LINK>", clickableUMADialogSpan));
+         }
+ 
++        // 只统一产品名，保留原有条款、数据接收方说明和可操作的隐私设置。
++        if (mWelcome != null) footerString = footerString.replace("Chrome", "Aegis");
++
+         // Apply spans to footer string.
+         return SpanApplier.applySpans(footerString, spans.toArray(new SpanApplier.SpanInfo[0]));
+     }
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninProperties.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninProperties.java
+index d8fe97dd2bf5d180b53c8df8f357281c842ff32c..0f6973f6db3735cc4a2aa27009d5904c5a9f1a27 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninProperties.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninProperties.java
+@@ -89,6 +89,10 @@ class FullscreenSigninProperties {
+     static final WritableObjectPropertyKey<String> SUBTITLE_STRING =
+             new WritableObjectPropertyKey<>("subtitle_string");
+ 
++    // 显式指定门户按钮文案时，视图重新绑定也不能回退到添加设备账号。
++    static final WritableObjectPropertyKey<String> LINK_BUTTON_STRING =
++            new WritableObjectPropertyKey<>("link_button_string");
++
+     static final WritableObjectPropertyKey<String> DISMISS_BUTTON_STRING =
+             new WritableObjectPropertyKey<>("dismiss_button_string");
+ 
+@@ -116,6 +120,7 @@ class FullscreenSigninProperties {
+                 ANIMATOR_LISTENER,
+                 TITLE_STRING,
+                 SUBTITLE_STRING,
++                LINK_BUTTON_STRING,
+                 DISMISS_BUTTON_STRING,
+                 FOOTER_STRING,
+             };
+diff --git a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
+index ea516dc5305ec051ff96aecf58d82ca780d76809..b46db8f91e89cee30f8dee883f8f5abc2c6be01a 100644
+--- a/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
++++ b/chrome/browser/ui/android/signin/java/src/org/chromium/chrome/browser/ui/signin/fullscreen_signin/FullscreenSigninViewBinder.java
+@@ -83,7 +83,8 @@ class FullscreenSigninViewBinder {
+             view.getExpandIconView()
+                     .setVisibility(enableAccountSelection ? View.VISIBLE : View.GONE);
+             view.getSelectedAccountView().setEnabled(enableAccountSelection);
+-        } else if (propertyKey == FullscreenSigninProperties.IS_SIGNIN_SUPPORTED) {
++        } else if (propertyKey == FullscreenSigninProperties.IS_SIGNIN_SUPPORTED
++                || propertyKey == FullscreenSigninProperties.LINK_BUTTON_STRING) {
+             updateSelectedAccount(view, model);
+             updateBottomGroupVisibility(view, model);
+         } else if ((propertyKey == FullscreenSigninProperties.LOGO_DRAWABLE_ID)
+@@ -190,6 +191,12 @@ class FullscreenSigninViewBinder {
+             view.getContinueButtonView().setText(R.string.continue_button);
+             return;
+         }
++        // 门户没有本地账号行。横竖屏切换和异步重绑均使用同一份首启模型。
++        String login = model.get(FullscreenSigninProperties.LINK_BUTTON_STRING);
++        if (login != null) {
++            view.getContinueButtonView().setText(login);
++            return;
++        }
+         final @Nullable DisplayableProfileData profileData =
+                 model.get(FullscreenSigninProperties.BOTTOM_GROUP_ACCOUNT_DATA);
+         if (profileData == null) {
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 7fb108a4bc96edc7bb2f469c939605f1a4f97ae2..fb87b46d16e770c23cfc829d3dcbdb237f8e4b2c 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -70,6 +70,10 @@ source_set("link_browser_login") {
+     "//ui/base",
+     "//url",
+   ]
++  if (is_android) {
++    # 登录入口由首次启动页原生按钮触发，不暴露给站点脚本。
++    deps += [ "//chrome/android:chrome_jni_headers" ]
++  }
+ }
+ 
+ source_set("aegis") {
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 3c45d94908c70cab5d52b236e761f4462748bc54..cbdb53ace533d1057e3bbf2e207a1ebc17807b9f 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -7,9 +7,12 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/functional/callback.h"
+ #include "base/json/json_reader.h"
+ #include "base/strings/string_split.h"
++#include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis/link_background_sync.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_session.h"
+ #include "chrome/common/aegis/link_account.h"
+@@ -26,6 +29,11 @@
+ #include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include "base/android/callback_android.h"
++#include "chrome/android/chrome_jni_headers/AegisWelcomeLogin_jni.h"
++#endif
++
+ namespace {
+ enum class BrowserLoginState { kInactive, kInProgress, kRecovery };
+ 
+@@ -84,7 +92,9 @@ std::string SocialCallbackPath(const GURL& authorization) {
+ class LoginReturn : public content::WebContentsObserver,
+                     public content::WebContentsUserData<LoginReturn> {
+  public:
+-  void Begin() {
++  // 首启只向发起操作的临时窗口回报结果。返回或销毁窗口会同时撤销核验和回调。
++  void Begin(base::OnceCallback<void(bool)> welcome = {}) {
++    welcome_ = std::move(welcome);
+     request_.reset();
+     social_callback_path_.clear();
+     at_social_landing_ = false;
+@@ -100,6 +110,9 @@ class LoginReturn : public content::WebContentsObserver,
+       entry_navigation_id_ = navigation->GetNavigationId();
+     } else {
+       state_ = BrowserLoginState::kInactive;
++      if (welcome_) {
++        std::move(welcome_).Run(false);
++      }
+     }
+   }
+   // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
+@@ -117,6 +130,9 @@ class LoginReturn : public content::WebContentsObserver,
+       entry_navigation_id_ = 0;
+       if (!nav->HasCommitted()) {
+         state_ = BrowserLoginState::kInactive;
++        if (welcome_) {
++          std::move(welcome_).Run(false);
++        }
+       }
+     }
+     if (!nav->HasCommitted()) {
+@@ -138,7 +154,8 @@ class LoginReturn : public content::WebContentsObserver,
+           !ContinueLogin(*nav, login_page || url == Portal().Resolve("/account"))) {
+         state_ = BrowserLoginState::kInactive;
+         social_callback_path_.clear();
+-        if ((nav->IsErrorPage() && login_page) || RedirectedToPortalHome(*nav)) {
++        if (welcome_ || (nav->IsErrorPage() && login_page) ||
++            RedirectedToPortalHome(*nav)) {
+           // 入口失败与成功回执核验失败不同，不能据此提交凭据或完成登录。
+           submitted_here_ = false;
+           ShowRecovery();
+@@ -177,6 +194,11 @@ class LoginReturn : public content::WebContentsObserver,
+  private:
+   // 只替换本次失败的导航，保留登录标签的归属供用户重试。
+   void ShowRecovery() {
++    // 首启中断只返回欢迎页，不能把设置页或重定向误当成登录完成。
++    if (welcome_) {
++      std::move(welcome_).Run(false);
++      return;
++    }
+     state_ = BrowserLoginState::kRecovery;
+     content::NavigationController::LoadURLParams recovery{GURL(aegis::link::kAndroidAccountPage)};
+     recovery.should_replace_current_entry = true;
+@@ -267,6 +289,12 @@ class LoginReturn : public content::WebContentsObserver,
+                     : std::nullopt;
+     const auto* data = json ? json->FindDict("data") : nullptr;
+     if (data && aegis::link::AcceptSession(profile, *data)) {
++      if (welcome_) {
++        // 只有同一次导航的会话核验成功才继续首启；同步仍遵循当前账号的选择。
++        aegis::link::RequestBackgroundSync(profile);
++        std::move(welcome_).Run(true);
++        return;
++      }
+       aegis::link::FinishBrowserLogin(tab);
+       return;
+     }
+@@ -287,6 +315,7 @@ class LoginReturn : public content::WebContentsObserver,
+   bool completed_ = false;
+   bool at_social_landing_ = false;
+   std::string social_callback_path_;
++  base::OnceCallback<void(bool)> welcome_;
+   std::unique_ptr<network::SimpleURLLoader> request_;
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };
+@@ -307,4 +336,22 @@ bool TakeCompletedBrowserLogin(content::WebContents* tab) {
+   auto* login = LoginReturn::FromWebContents(tab);
+   return login && login->TakeCompletion();
+ }
++#if BUILDFLAG(IS_ANDROID)
++// 仅接受由原生首启按钮新建、尚未导航的普通窗口，入口固定且没有外部 URL 参数。
++static void JNI_AegisWelcomeLogin_Start(JNIEnv*,
++                                        content::WebContents* tab,
++                                        base::OnceCallback<void(bool)> done) {
++  if (!tab || tab->IsBeingDestroyed() || tab->GetBrowserContext()->IsOffTheRecord() ||
++      !tab->GetController().IsInitialNavigation() || LoginReturn::FromWebContents(tab)) {
++    std::move(done).Run(false);
++    return;
++  }
++  LoginReturn::CreateForWebContents(tab);
++  LoginReturn::FromWebContents(tab)->Begin(std::move(done));
++}
++#endif
+ }  // namespace aegis::link
++
++#if BUILDFLAG(IS_ANDROID)
++DEFINE_JNI(AegisWelcomeLogin)
++#endif

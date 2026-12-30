@@ -19,6 +19,8 @@
 
 ## 受支援的建置環境
 
+Android 成品驗證需要安全解析圖示與主題 XML。請在建置所用的 Python 虛擬環境中，從儲存庫根目錄執行 `python3 -m pip install -r apps/browser/scripts/grit-test-requirements.txt`。品質檢查環境使用相同的版本清單。
+
 Chromium Android client 不能直接在 macOS 或 Windows 上建置。本專案需要獨立、受支援的 **x86-64 Linux** checkout，並符合：
 
 - 至少 200 GB 可用磁碟空間；

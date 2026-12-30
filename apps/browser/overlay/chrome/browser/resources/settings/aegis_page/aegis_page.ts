@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 原生设置分区外壳。嵌入页只可通过当前窗口和路由对应的消息桥访问本机功能。
 import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
 import '../icons.html.js';
 import '../downloads_page/downloads_page.js';
@@ -236,7 +237,41 @@ export class SettingsAegisPageElement extends PolymerElement {
     this.statusListener_ = undefined;
     super.disconnectedCallback();
   }
+  // 账号页只为尚未建立通信的子文档兜底。会话请求发出后由账号页自行恢复，不重载表单。
+  private watchAccountFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
+    // 原生账号桥严格匹配提交地址。空查询在 location.search 中不可见，但 GURL 保留问号。
+    // 只规范当前账号页的空查询，保留历史状态和锚点，不扩大带参数页面的权限。
+    if (this.mode !== 'link' || location.pathname !== '/aegisLink') return;
+    if (!location.search && location.href.split('#', 1)[0]?.endsWith('?')) {
+      history.replaceState(history.state, '', location.pathname + location.hash);
+    }
+    const container = frame.parentElement;
+    if (!container) return;
+    const status = container.querySelector('[role="status"]');
+    if (status) status.textContent = text('正在加载账号与同步设置…', '正在載入帳號與同步設定…',
+                                         'Loading account and sync settings…');
+    const check = () => {
+      if (signal.aborted || !frame.isConnected || frame.hasAttribute('data-account-started') ||
+          location.pathname !== '/aegisLink' || location.search) return;
+      if (!document.hidden) {
+        // 只更换未启动的内部文档，不能重载整个设置标签或重复提交用户操作。
+        frame.remove();
+        container.prepend(frame);
+      }
+      timer = window.setTimeout(check, 30000);
+    };
+    let timer = window.setTimeout(check, 20000);
+    signal.addEventListener('abort', () => {
+      window.clearTimeout(timer);
+    }, {once: true});
+  }
+
   private watchFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
+    // 账号页单独管理静默重连，不能同时启动普通设置页的超时提示。
+    if (frame.id === 'account-frame') {
+      this.watchAccountFrame_(frame, signal);
+      return;
+    }
     const notice = frame.parentElement?.querySelector<HTMLElement>('.frame-state');
     const message = notice?.querySelector('span');
     const retry = notice?.querySelector('button');
@@ -284,7 +319,12 @@ export class SettingsAegisPageElement extends PolymerElement {
         }
         return;
       }
-      // 账号框架只可请求自己的接口和更新高度，不能借用其他设置分区的桥接。
+      // 会话暂不可用时遮住旧账号表单，待重新核验后的有效布局再展示。
+      if (frame.id === 'account-frame' && event.data?.type === 'aegis-link-pending') {
+        frame.removeAttribute('data-first-layout');
+        return;
+      }
+      // 账号框架只可请求自己的接口和更新布局，不能借用其他设置分区的桥接。
       if (frame.id === 'account-frame' && event.data?.type !== 'aegis-settings-height') return;
       if (event.data?.type === 'aegis-settings-dirty') {
         if (event.data.dirty === true) this.frameDirty_.add(source);
@@ -310,18 +350,23 @@ export class SettingsAegisPageElement extends PolymerElement {
   // 应答端口属于发起请求的文档。页面离开后丢弃结果，后续导航不能接收原账号的数据。
   private async forwardAccountRequest_(frame: HTMLIFrameElement, reply: MessagePort,
       data: {action?: unknown, input?: unknown}) {
+    // 重试会复用 iframe 元素，但浏览上下文已经更换。旧会话的结果也不能切换父页登录卡。
+    const source = frame.contentWindow;
     const respond = (message: {result?: unknown, error?: string}) => {
-      if (this.isConnected && frame.isConnected && location.pathname === '/aegisLink') {
+      if (this.isConnected && frame.isConnected && source === frame.contentWindow &&
+          this.mode === 'link' && location.pathname === '/aegisLink') {
         if (data.action === 'session') this.needsSignin_ = message.error === 'signin';
         reply.postMessage(message);
       }
     };
     try {
-      if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
+      if (location.search || typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
           Array.isArray(data.input) ||
           !['session', 'openSignout', 'requestSync', 'passwordSync'].includes(data.action)) {
         throw Error('unavailable');
       }
+      // 无效消息不能停掉启动检查。仅在允许转交原生的会话请求到达后交接恢复职责。
+      if (data.action === 'session') frame.setAttribute('data-account-started', '');
       const result = await sendWithPromise('aegisLinkAccount', data.action, data.input);
       respond({result});
     } catch (error) {
@@ -443,6 +488,12 @@ export class SettingsAegisPageElement extends PolymerElement {
       if (this.isConnected) this.revealAnchor_();
     } catch {
       if (signal.aborted) return;
+      // 账号表单的样式和会话独立于外壳。外壳资源异常时也交由内嵌表单恢复，
+      // 不让通用的整页重载按钮覆盖已核验的账号或代替登录操作。
+      if (this.mode === 'link') {
+        content.inert = false;
+        return;
+      }
       this.element_('load-message').textContent = this.translate_('配置读取失败。请重试后再修改。');
       this.element_('load-retry').hidden = false;
     } finally {
