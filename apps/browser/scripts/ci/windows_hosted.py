@@ -23,8 +23,10 @@ BROWSER = candidate.BROWSER
 DEPOT_COMMIT = '2fd34a8813b6f34336aad40976cc4223768177f8'
 SDK_VERSION = json.loads(Path(__file__).with_name('windows_sdk.json').read_text())['version']
 CHROMIUM_URL = 'https://chromium.googlesource.com/chromium/src.git'
-PREFLIGHT_PATHS = ('DEPS', 'build/toolchain/win/setup_toolchain.py', 'build/action_helpers.py',
-                   'build/gn_helpers.py', 'chrome/installer/mini_installer/chrome.release')
+# 稀疏检出也会读取根目录的属性文件，提前校验可避免检出时再向远端取对象。
+PREFLIGHT_PATHS = ('.gitattributes', 'DEPS', 'build/toolchain/win/setup_toolchain.py',
+                   'build/action_helpers.py', 'build/gn_helpers.py',
+                   'chrome/installer/mini_installer/chrome.release')
 TORRENT_TESTS = 'aegis_torrent_unittests'
 TORRENT_BROWSER_CASES = frozenset(['AegisTorrentWinBrowserTest.SandboxedDownloads'])
 ACCESS_CORE_TESTS = 'access_local_core_manager_unittests'

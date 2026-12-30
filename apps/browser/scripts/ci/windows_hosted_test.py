@@ -122,7 +122,7 @@ class HostedTrialTest(unittest.TestCase):
     def test_preload_restores_verified_blobs_for_git_checkout(self):
         source, base, data = self.preflight_repository()
         blob = hosted.candidate.git(source, 'rev-parse', base + ':DEPS')
-        # 五个文件共享一个对象，从临时仓库删除它，以检验真实的对象恢复。
+        # 测试文件共享一个对象，从临时仓库删除它，以检验真实的对象恢复。
         loose = source / '.git/objects' / blob[:2] / blob[2:]
         loose.chmod(0o600)
         loose.unlink()
@@ -132,6 +132,7 @@ class HostedTrialTest(unittest.TestCase):
             response.read.return_value = base64.b64encode(data)
             hosted.preload_preflight_blobs(source, base, None, self.logs)
         receipt = json.loads((self.logs / 'source-prefetch.json').read_bytes())
+        self.assertIn('.gitattributes', receipt['inputs'])
         self.assertEqual(receipt, {'commit': base, 'inputs': {
             path: {'blob': blob, 'sha256': hashlib.sha256(data).hexdigest()}
             for path in hosted.PREFLIGHT_PATHS}})
