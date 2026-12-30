@@ -10,8 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-# 构建机仅需标准库。只允许下方禁用 DTD 的解析器读取限长的 Android 本地 XML。
-from xml.etree.ElementTree import ParseError, TreeBuilder, XMLParser  # nosec B405
 from zipfile import ZipFile
 
 VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources/aegis/file_viewer"
@@ -170,25 +168,22 @@ def android_pak(package):
         return archive.read(entries[0])
 
 
-class AndroidResourceTree(TreeBuilder):
-    """图标和主题只需要元素树，在任何实体声明展开前拒绝整个文档类型。"""
-
-    def doctype(self, name, pubid, system):
-        raise SystemExit("Android 资源不允许声明 DTD。")
-
-
 def android_xml(path):
-    """只解析固定路径的小型构建资源，不解析外部实体或加载引用文件。"""
+    """只对 Android 构建引入 GRIT 已锁定的 XML 依赖，拒绝 DTD、实体和外部引用。"""
+    try:
+        from defusedxml import ElementTree
+        from defusedxml.common import DefusedXmlException
+    except ModuleNotFoundError as exc:
+        raise SystemExit("请先安装 apps/browser/scripts/grit-test-requirements.txt 中的依赖。") from exc
+
     limit = 1024 * 1024
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise SystemExit(f"Android 资源过大：{path.name}")
-    parser = XMLParser(target=AndroidResourceTree())
     try:
-        parser.feed(data)
-        return parser.close()
-    except ParseError as exc:
+        return ElementTree.fromstring(data, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except (DefusedXmlException, ElementTree.ParseError) as exc:
         raise SystemExit(f"Android 资源格式错误：{path.name}") from exc
 
 

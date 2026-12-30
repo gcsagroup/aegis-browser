@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -22,7 +23,7 @@ type device struct {
 	out  *bufio.Scanner
 }
 
-// 只允许测试机上预置的绝对路径，拒绝脚本、目录和相对路径查找。
+// 只允许测试机上预置的绝对路径。Windows 必须给出完整 EXE 名，避免隐式查找脚本。
 func testExecutable(path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("absolute client path required")
@@ -35,12 +36,10 @@ func testExecutable(path string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", fmt.Errorf("invalid test executable")
 	}
-	switch strings.ToLower(filepath.Ext(resolved)) {
-	case ".exe", "":
-		return exec.LookPath(resolved)
-	default:
+	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(resolved), ".exe") {
 		return "", fmt.Errorf("unsupported test executable")
 	}
+	return exec.LookPath(resolved)
 }
 
 var emulatorSerial = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
@@ -65,22 +64,37 @@ func launch(ctx context.Context, role string, phone bool) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 仅使用测试机启动环境中的已验证路径和受限参数，协议消息只能经 stdin 传输。
-	cmd := exec.CommandContext(ctx, executable, args...)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// 直接绑定已校验的绝对路径和参数，不再按程序名搜索。协议输入只经 stdin 传输。
+	cmd := &exec.Cmd{Path: executable, Args: append([]string{executable}, args...)}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		stdin.Close()
 		return nil, err
 	}
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}
+	// 任一端超时就结束该轮的子进程，避免管道读取一直等待。回收由启动方统一执行。
+	context.AfterFunc(ctx, func() { _ = cmd.Process.Kill() })
 	out := bufio.NewScanner(stdout)
 	out.Buffer(nil, 256*1024)
 	return &device{cmd, stdin, out}, nil
+}
+
+// 另一端启动失败或协议提前中断时也要回收已启动的客户端，正常退出后无需再次等待。
+func (d *device) cleanup() {
+	if d.proc.ProcessState == nil {
+		_ = d.proc.Process.Kill()
+		_ = d.in.Close()
+		_ = d.proc.Wait()
+	}
 }
 
 // 只接收当前设备的 JSON 消息。网站密码是否匹配由接收设备在本地判定，绝不传出。
@@ -123,10 +137,12 @@ func check() bool {
 	if err != nil {
 		return false
 	}
+	defer writer.cleanup()
 	reader, err := launch(ctx, "reader", source == "windows")
 	if err != nil {
 		return false
 	}
+	defer reader.cleanup()
 	hosts := []*device{writer, reader}
 	input := bufio.NewScanner(os.Stdin)
 	input.Buffer(nil, 256*1024)
