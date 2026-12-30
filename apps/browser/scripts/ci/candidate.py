@@ -724,14 +724,41 @@ def summary(evidence):
     print(text)
 
 
+def candidate_matrix(env):
+    """Route dedicated builds by configuration, never by dispatch input."""
+    if env.get('GITHUB_REPOSITORY') != 'gcsagroup/aegis-browser' or env.get('AEGIS_BUILD_RUNNERS_READY') != 'true':
+        return []
+    targets = [('mac', 'macOS', 'ARM64'), ('windows', 'Windows', 'X64'), ('android', 'Linux', 'X64')]
+    reserved = {'self-hosted', 'aegis-upstream', 'linux', 'macos', 'windows', 'x86', 'x64', 'arm', 'arm64'}
+    matrix = []
+    for platform_name, system, arch in targets:
+        labels = ['self-hosted', system, arch, 'aegis-upstream']
+        if platform_name != 'mac':
+            key = 'AEGIS_' + platform_name.upper() + '_CANDIDATE_RUNNER'
+            label = env.get(key, '')
+            if not label:
+                continue
+            if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', label) or label in reserved:
+                raise ValueError('Invalid dedicated runner label in ' + key)
+            labels.append(label)
+        matrix.append({'platform': platform_name, 'labels': labels})
+    return matrix
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['build', 'summary', 'check-mac-config'])
+    parser.add_argument('command', choices=['build', 'summary', 'check-mac-config', 'plan'])
     parser.add_argument('--platform', choices=PLATFORMS)
     parser.add_argument('--mac-upstream', action='store_true')
     parser.add_argument('--evidence', type=Path, required=True)
     options = parser.parse_args()
-    if options.command == 'check-mac-config':
+    if options.command == 'plan':
+        include = candidate_matrix(os.environ)
+        skipped = sorted(set(PLATFORMS) - {entry['platform'] for entry in include})
+        print('matrix=' + json.dumps({'include': include}, separators=(',', ':')))
+        print('enabled=' + str(bool(include)).lower())
+        print('skipped=' + ', '.join(skipped))
+    elif options.command == 'check-mac-config':
         config = read_build_config(mac_upstream=True)
         mac_access_inputs(config, Path(config['sourceRoot']), options.evidence)
     elif options.command == 'build':

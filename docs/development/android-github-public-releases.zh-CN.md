@@ -47,6 +47,8 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 5. 保留既有 Play 相关 Environment：打包用 `aegis-release-android`，draft 上传与状态用 `aegis-play`，以及 `aegis-android-distribute`、`aegis-android-submit`，candidate-tag draft 用 `aegis-android-draft`。在 `AEGIS_ANDROID_RELEASE_RUNNERS_READY` 恰好为 `true` 之前，runner 保持关闭。
 6. 将 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用构建 runner 的注册名，并为它添加 `aegis-android-host-<runner-name>` 标签。名称由小写字母、数字和连字符组成，以字母或数字开头。
 
+只有生成新包的 `package`、`package-upload` 和 `draft` 使用专用构建机。未启用 `AEGIS_ANDROID_RELEASE_RUNNERS_READY`、未配置构建机名或 `AEGIS_ANDROID_RUNNER_ARCH`，或选择 ARM64 但未显式允许 `AEGIS_ANDROID_EXPERIMENTAL_ARM64=true` 时，托管准入步骤会说明跳过原因，后续编译、签名、制品记录和关联上传均不执行。配置错误及签名隔离校验失败仍阻断交付。状态查询和处理已有凭据无需编译机。必须以实际交付任务和制品凭据判定打包结果，Bot 仍核对必需任务。
+
 ### Alpha 仅打包，由运维在 VM 内签名
 
 1. 用宿主现有的 `quinn` 管理独立 Linux ARM64 VM。宿主侧保护 VM 磁盘与启动配置，普通 CI 进程和编译 VM 均无权修改。签名 VM 仅挂载下文第 2 步的只读 virtiofs 交接目录。VM 内使用无管理权限的 `quinn`、私有工具和上传密钥，先完成临时密钥小包演练，再移除编译机对真实密钥的访问。此模式无需把签名 VM 注册到 GitHub。

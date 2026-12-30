@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {parse} from 'yaml';
 
 const sha = 'a'.repeat(40);
@@ -330,4 +332,43 @@ test('operator VM Alpha only emits unsigned handoff evidence from Actions', () =
   assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {
     env: {...selector, AEGIS_ANDROID_HANDOFF_ROOT: ''}, stdio: 'pipe',
   }));
+});
+
+test('unconfigured Android producers skip only new packages, never dispatch a fallback signer or store', t => {
+  const {jobs} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8'));
+  const {steps} = jobs.admission;
+  const route = steps.find(step => step.id === 'runner');
+  const unused = steps.find(step => step.run?.endsWith('check-new-package'));
+  assert(steps.indexOf(route) > steps.findIndex(step => step.id === 'plan'));
+  assert(steps.indexOf(route) < steps.indexOf(unused));
+  assert.equal(unused.if, "${{ steps.runner.outputs.runner != '' }}");
+  assert.equal(steps.find(step => step.id === 'source').if, "${{ steps.runner.outputs.skipped != 'true' }}");
+  assert.deepEqual([...route.if.matchAll(/operation == '([^']+)'/gu)].map(match => match[1]), ['package', 'package-upload', 'draft']);
+  assert(jobs.compile.if.includes("needs.admission.outputs.runner != '' && ("));
+  for (const name of ['package', 'vm-handoff']) assert(jobs[name].if.includes("needs.compile.result == 'success'"));
+  assert(jobs.draft.if.includes("needs.record.result == 'success'"));
+  assert(jobs.store.if.includes("operation != 'package-upload' || needs.record.result == 'success'"));
+  assert.equal(jobs.query['runs-on'], 'ubuntu-24.04');
+  assert.deepEqual(jobs.query.needs, 'admission');
+  const base = {PATH: process.env.PATH, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
+    AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'android-builder-01'};
+  function run(extra) {
+    const dir = mkdtempSync(join(tmpdir(), 'aegis-route-'));
+    t.after(() => rmSync(dir, {recursive: true, force: true}));
+    const env = {...base, GITHUB_OUTPUT: join(dir, 'outputs'), GITHUB_STEP_SUMMARY: join(dir, 'summary'), ...extra};
+    const result = spawnSync('bash', ['-e', '-c', route.run], {env, encoding: 'utf8'});
+    return {result, env};
+  }
+  for (const disabled of [{ANDROID_RUNNERS_READY: 'false'}, {ANDROID_RUNNERS_READY: ''},
+    {AEGIS_ANDROID_RELEASE_RUNNER_NAME: ''}, {AEGIS_ANDROID_RUNNER_ARCH: ''}, {AEGIS_ANDROID_RUNNER_ARCH: 'arm64'}]) {
+    const {result, env} = run(disabled);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'skipped=true\n');
+    assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /未生成新包/u);
+  }
+  const {result, env} = run({});
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(env.GITHUB_OUTPUT, 'utf8'), /aegis-android-host-android-builder-01/u);
+  assert.notEqual(run({AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'invalid name'}).result.status, 0);
+  assert.notEqual(run({ANDROID_PACKAGE_SOURCE_SHA: sha}).result.status, 0);
 });
