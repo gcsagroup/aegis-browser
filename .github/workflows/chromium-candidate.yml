@@ -36,13 +36,6 @@ jobs:
           python-version: '3.12'
       - name: 验证编排脚本
         run: python -m unittest discover -s apps/browser/scripts/ci -p '*_test.py'
-      - name: 选择已配置的专用构建机
-        id: routes
-        env:
-          AEGIS_BUILD_RUNNERS_READY: ${{ vars.AEGIS_BUILD_RUNNERS_READY }}
-          AEGIS_WINDOWS_CANDIDATE_RUNNER: ${{ vars.AEGIS_WINDOWS_CANDIDATE_RUNNER }}
-          AEGIS_ANDROID_CANDIDATE_RUNNER: ${{ vars.AEGIS_ANDROID_CANDIDATE_RUNNER }}
-        run: python apps/browser/scripts/ci/candidate.py plan --evidence ci-evidence >> "$GITHUB_OUTPUT"
       - name: 获取本次官方版本证据
         run: python apps/browser/scripts/check-chromium-upstream.py --output ci-evidence/upstream
       - uses: actions/upload-artifact@v4
@@ -51,6 +44,13 @@ jobs:
           name: candidate-upstream
           path: ci-evidence/upstream
           if-no-files-found: error
+      - name: 选择已配置的专用构建机
+        id: routes
+        env:
+          AEGIS_BUILD_RUNNERS_READY: ${{ vars.AEGIS_BUILD_RUNNERS_READY }}
+          AEGIS_WINDOWS_CANDIDATE_RUNNER: ${{ vars.AEGIS_WINDOWS_CANDIDATE_RUNNER }}
+          AEGIS_ANDROID_CANDIDATE_RUNNER: ${{ vars.AEGIS_ANDROID_CANDIDATE_RUNNER }}
+        run: python apps/browser/scripts/ci/candidate.py plan --evidence ci-evidence >> "$GITHUB_OUTPUT"
   build:
     if: ${{ needs.preflight.outputs.enabled == 'true' }}
     needs: preflight

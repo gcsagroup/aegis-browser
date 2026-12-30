@@ -51,6 +51,9 @@ test('hosted upstream evidence is independent of dedicated runner availability',
   assert.equal(upload.with.path, 'ci-evidence/upstream');
   assert.equal(upload.with['if-no-files-found'], 'error');
   assert(steps.indexOf(check) < steps.indexOf(upload));
+  const route = steps.find(step => step.id === 'routes');
+  assert(steps.indexOf(upload) < steps.indexOf(route));
+  assert.equal(route['continue-on-error'], undefined);
 });
 
 test('Windows assistant checks use the runner default shell and fail independently', () => {
