@@ -81,6 +81,17 @@ class ProductResourceTests(unittest.TestCase):
         self.assertIn("account_proxy.js", str(error.exception))
         self.assertIn("account_settings.js", str(error.exception))
 
+    def test_android_xml_rejects_doctype_and_invalid_input(self):
+        # Android 构建资源无需 DTD，不能通过不同编码、实体或过大输入绕过校验。
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "icon.xml"
+            doc = '<!DOCTYPE icon [<!ENTITY image "old">]><icon>&image;</icon>'
+            for data in (doc.encode(), doc.encode("utf-16"), b"<icon>", b"x" * (1024 * 1024 + 1)):
+                with self.subTest(size=len(data)):
+                    path.write_bytes(data)
+                    with self.assertRaises(SystemExit):
+                        resources.android_xml(path)
+
     def test_android_launcher_variants_and_first_frame(self):
         # 仅看应用列表会漏掉圆形桌面、恢复标签和欢迎页动效。各入口须能独立阻止回退。
         with tempfile.TemporaryDirectory() as directory:

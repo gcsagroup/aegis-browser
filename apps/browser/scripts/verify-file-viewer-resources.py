@@ -6,10 +6,12 @@ import json
 import plistlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
-from xml.etree import ElementTree
+# 构建机仅需标准库。只允许下方禁用 DTD 的解析器读取限长的 Android 本地 XML。
+from xml.etree.ElementTree import ParseError, TreeBuilder, XMLParser  # nosec B405
 from zipfile import ZipFile
 
 VIEWER = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/resources/aegis/file_viewer"
@@ -69,6 +71,17 @@ def mac_resources(package, pin):
     return paths[0]
 
 
+def apply_resources(directory, patches, filters):
+    """重放本仓库资源。过滤器仅由脚本指定，补丁内容通过标准输入传递。"""
+    git = shutil.which("git.exe" if sys.platform == "win32" else "git")
+    if not git or not Path(git).is_absolute():
+        raise SystemExit("找不到构建机 Git。")
+    # 只执行固定的 Git apply，不允许补丁路径、内容或文件名进入 shell。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    subprocess.run([git, "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", *filters, "-"],  # nosec B603
+                   input=b"\n".join(patches), cwd=directory, check=True, shell=False)
+
+
 def android_resources(product=False):
     # 从仓库顺序还原，不使用可能滞后的 Chromium 增量构建目录作参照。
     patches = Path(__file__).resolve().parents[1] / "patches-android"
@@ -76,15 +89,13 @@ def android_resources(product=False):
     start = next(i for i, name in enumerate(series) if name.endswith("-offline-file-viewer-assets.patch"))
     # Windows 检出时二进制补丁头也可能变成 CRLF。按字节还原构建用的 LF，
     # 禁止 Git 在临时目录再次转换，保证核对的是实际打包的脚本内容。
-    apply = ["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn"]
     files = [(patches / name).read_bytes().replace(b"\r\n", b"\n")
              for name in series[start:] if name.endswith(".patch")]
     prefix = "chrome/browser/resources/aegis/"
     with tempfile.TemporaryDirectory() as temp:
-        subprocess.run([*apply, "--include=" + prefix + "files.*",
-                        "--exclude=" + prefix + "enhancements_shared/tests/*",
-                        "--include=" + prefix + "enhancements*", "-"],
-                       input=b"\n".join(files), cwd=temp, check=True)
+        apply_resources(temp, files, ["--include=" + prefix + "files.*",
+                                      "--exclude=" + prefix + "enhancements_shared/tests/*",
+                                      "--include=" + prefix + "enhancements*"])
         base = Path(temp) / prefix
         for name in ("files.js", "files.css", "files.html", "enhancements_shared/viewer.js"):
             if not (base / name).is_file():
@@ -108,8 +119,7 @@ def android_resources(product=False):
                     content = (patches / entry).read_bytes()
                     if any(pattern in content for pattern in patterns):
                         changes.append(content.replace(b"\r\n", b"\n"))
-            subprocess.run([*apply, *["--include=" + prefix + name for name in names], "-"],
-                           input=b"\n".join(changes), cwd=temp, check=True)
+            apply_resources(temp, changes, ["--include=" + prefix + name for name in names])
             for name in names:
                 yield name, base / name
 
@@ -160,13 +170,35 @@ def android_pak(package):
         return archive.read(entries[0])
 
 
+class AndroidResourceTree(TreeBuilder):
+    """图标和主题只需要元素树，在任何实体声明展开前拒绝整个文档类型。"""
+
+    def doctype(self, name, pubid, system):
+        raise SystemExit("Android 资源不允许声明 DTD。")
+
+
+def android_xml(path):
+    """只解析固定路径的小型构建资源，不解析外部实体或加载引用文件。"""
+    limit = 1024 * 1024
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise SystemExit(f"Android 资源过大：{path.name}")
+    parser = XMLParser(target=AndroidResourceTree())
+    try:
+        parser.feed(data)
+        return parser.close()
+    except ParseError as exc:
+        raise SystemExit(f"Android 资源格式错误：{path.name}") from exc
+
+
 def verify_android_icons(src):
     """检查已重放的 Android 构建树，避免圆形入口或冷启动主题单独回退到上游图标。"""
     java = src / "chrome/android/java"
     android = "{http://schemas.android.com/apk/res/android}"
     # 只比较图层引用。资源编号和 APK 内的文件名会在打包优化时改变。
     for name in ("ic_launcher", "ic_launcher_round"):
-        icon = ElementTree.parse(java / f"res_base/drawable/{name}.xml").getroot()
+        icon = android_xml(java / f"res_base/drawable/{name}.xml")
         layers = {item.tag: item.get(android + "drawable") for item in icon}
         if icon.tag != "adaptive-icon" or layers != {
             "background": "@mipmap/layered_app_icon_background",
@@ -176,13 +208,13 @@ def verify_android_icons(src):
             raise SystemExit(f"Android 自适应图标图层不一致：{name}")
 
     brand = java / "res_chromium_base"
-    foreground = ElementTree.parse(brand / "mipmap-nodpi/layered_app_icon_foreground.xml").getroot()
+    foreground = android_xml(brand / "mipmap-nodpi/layered_app_icon_foreground.xml")
     if (foreground.tag != "inset" or foreground.get(android + "drawable") != "@mipmap/layered_app_icon"
             or foreground.get(android + "inset") != "14%"):
         raise SystemExit("Android 启动图标未使用正式图稿或安全区不一致。")
 
     # 普通入口与已打开标签页使用不同主题，两者都应交给系统应用遮罩。
-    styles = ElementTree.parse(java / "res/values/styles.xml")
+    styles = android_xml(java / "res/values/styles.xml")
     for theme in ("LauncherTheme", "Base.Theme.Chromium.TabbedMode"):
         item = styles.find(f"./style[@name='{theme}']/item[@name='android:windowSplashScreenAnimatedIcon']")
         if item is None or item.text != "@drawable/ic_launcher":

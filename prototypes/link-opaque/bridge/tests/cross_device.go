@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -20,22 +22,51 @@ type device struct {
 	out  *bufio.Scanner
 }
 
+// 只允许测试机上预置的绝对路径，拒绝脚本、目录和相对路径查找。
+func testExecutable(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("absolute client path required")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("invalid test executable")
+	}
+	switch strings.ToLower(filepath.Ext(resolved)) {
+	case ".exe", "":
+		return exec.LookPath(resolved)
+	default:
+		return "", fmt.Errorf("unsupported test executable")
+	}
+}
+
+var emulatorSerial = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$`)
+
 // 从独立测试程序和已指定的模拟器启动进程，Android 使用无终端管道，避免回显会话数据。
 func launch(ctx context.Context, role string, phone bool) (*device, error) {
+	// adb 会把设备端参数交给 shell，只接受协议定义的两个角色和固定程序路径。
+	if role != "writer" && role != "reader" {
+		return nil, fmt.Errorf("invalid test role")
+	}
 	exe := os.Getenv("AEGIS_TEST_WINDOWS_CLIENT")
 	args := []string{role}
 	if phone {
 		exe = os.Getenv("AEGIS_TEST_ADB")
 		serial := os.Getenv("AEGIS_TEST_EMULATOR")
-		if serial == "" {
-			return nil, fmt.Errorf("missing emulator")
+		if !emulatorSerial.MatchString(serial) {
+			return nil, fmt.Errorf("invalid emulator serial")
 		}
 		args = []string{"-s", serial, "shell", "-T", "/data/local/tmp/aegis-vault-check", role}
 	}
-	if !filepath.IsAbs(exe) {
-		return nil, fmt.Errorf("absolute client path required")
+	executable, err := testExecutable(exe)
+	if err != nil {
+		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, exe, args...)
+	// 仅使用测试机启动环境中的已验证路径和受限参数，协议消息只能经 stdin 传输。
+	cmd := exec.CommandContext(ctx, executable, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

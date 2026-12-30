@@ -1,3 +1,27 @@
+From 1aa41276d3b2e45ea05cc7eeeac2eeecede8ab97 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Mon, 28 Dec 2026 10:18:04 +0800
+Subject: [PATCH] android link shared settings
+
+---
+ .../browser/settings/AegisSettings.java       |  17 ++
+ .../browser/signin/AegisWelcomePage.java      |   6 +-
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ .../browser/resources/aegis/account_auto.js   |  43 ++-
+ .../browser/resources/aegis/account_local.js  |   6 +-
+ .../browser/resources/aegis/account_proxy.js  |   6 +-
+ .../resources/aegis/account_settings.js       | 104 +++++++
+ .../resources/aegis/account_switches.js       |   8 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  11 +
+ .../ui/webui/aegis/aegis_ui_handler.cc        |  15 +
+ .../ui/webui/aegis/link_account_handler.cc    |  25 +-
+ .../ui/webui/aegis/link_sync_settings.cc      | 278 ++++++++++++++++++
+ .../ui/webui/aegis/link_sync_settings.h       |  26 ++
+ 13 files changed, 486 insertions(+), 60 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_settings.js
+ create mode 100644 chrome/browser/ui/webui/aegis/link_sync_settings.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_sync_settings.h
+
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java
 index 8e037a1505f771094080d1d1847a61d1a0e26958..a801e5201e5e3c9f32e14b4ebe4d21ff199c62f4 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/AegisSettings.java

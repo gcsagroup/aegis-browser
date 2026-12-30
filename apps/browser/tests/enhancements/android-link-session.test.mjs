@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
+import {runInContext} from 'node:vm';
 import {JSDOM} from 'jsdom';
 import ts from 'typescript';
 import {patchedResources} from './patch-resources.mjs';
@@ -75,7 +76,7 @@ async function fixture(t) {
       active = undefined;
     }
   };
-  w.eval(script + '\nglobalThis.init = initializeProxy;');
+  runInContext(script + '\nglobalThis.init = initializeProxy;', dom.getInternalVMContext());
   await w.init(doc.querySelector('main'), controller.signal);
   const panel = doc.querySelector('.link-sync');
   const identity = doc.getElementById('identity');
@@ -187,9 +188,10 @@ for (const action of ['退出登录', '隐藏页面', '离开分区']) {
 
 // 首次原生状态读取暂时失败时保留进度占位。只重发只读请求，恢复后不遗留延迟任务。
 test('账号首屏状态失败后自动读取，离开账号入口不重试其他设置', async t => {
-  const {window: w} = new JSDOM('', {
+  const dom = new JSDOM('', {
     runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://example.invalid/?native=1#account',
   });
+  const w = dom.window;
   t.after(() => w.close());
   const code = sources.get(page);
   const loading = code.slice(code.indexOf('async function waitForAccountRead'), code.indexOf('async function mountAccount'));
@@ -202,9 +204,10 @@ test('账号首屏状态失败后自动读取，离开账号入口不重试其�
     if (calls.length === 2) return {isAndroid: true};
     throw Error('unavailable');
   };
-  w.eval(ts.transpileModule(loading + '\nglobalThis.read = readInitialStatus;', {
+  // 仅读取补丁中的 WebUI 模块，保持每个用例的全局变量和计时器独立。
+  runInContext(ts.transpileModule(loading + '\nglobalThis.read = readInitialStatus;', {
     compilerOptions: {target: ts.ScriptTarget.ES2022},
-  }).outputText);
+  }).outputText, dom.getInternalVMContext());
   const first = w.read();
   await setImmediate();
   assert.deepEqual([...waits.keys()], [2000]);
@@ -218,9 +221,10 @@ test('账号首屏状态失败后自动读取，离开账号入口不重试其�
 
 test('账号首帧不显示防护中心，离页后的加载回包不能替换新页面或泄露上次身份', async t => {
   // 在原生状态返回前检查静态入口。模块失败在原地自动恢复，不能销毁原始表单。
-  const {window: w} = new JSDOM(sources.get(html), {
+  const dom = new JSDOM(sources.get(html), {
     runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://example.invalid/?native=1#account',
   });
+  const w = dom.window;
   t.after(() => w.close());
   // Chromium 在处理片段定位前可能先绘制一帧，预加载状态不能依赖 :target。
   const style = w.document.createElement('style');
@@ -247,11 +251,11 @@ test('账号首帧不显示防护中心，离页后的加载回包不能替换�
   const lifecycle = code.slice(code.indexOf('let accountLifecycle:'), code.indexOf('void initializeImageOcrSettings()'));
   w.initializeMobileSettings = (_, options) => { w.mount = options.onAccountActiveChange; };
   w.statusFixture = {accountQuotaAvailable: true};
-  w.eval(ts.transpileModule((status + lifecycle)
+  runInContext(ts.transpileModule((status + lifecycle)
       .replace('status.accountQuotaAvailable', 'statusFixture.accountQuotaAvailable')
       .replace("import('/' + 'proxy.js')", 'loadProxy()'), {
     compilerOptions: {target: ts.ScriptTarget.ES2022},
-  }).outputText);
+  }).outputText, dom.getInternalVMContext());
   w.mount(true);
   await setImmediate();
   assert.ok(pending().querySelector('progress'));
@@ -288,16 +292,17 @@ test('账号首帧不显示防护中心，离页后的加载回包不能替换�
 
 test('账号页只展示有效额度，五项开关读取原生选择，刷新套餐不显示旧账号', async t => {
   // 用真实布局检查已过期套餐、缺失用量和空选择，套餐状态不得控制同步权限。
-  const {window: w} = new JSDOM(sources.get(html), {
+  const dom = new JSDOM(sources.get(html), {
     runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://example.invalid/#account',
   });
+  const w = dom.window;
   const controller = new w.AbortController();
   t.after(() => { controller.abort(); w.close(); });
   const root = w.document.querySelector('#account-quota-settings');
   w.document.documentElement.lang = 'zh-CN';
   root.closest('main').dataset.detail = 'account';
   Object.assign(w, {TextEncoder, TextDecoder});
-  w.eval(script + '\nglobalThis.init = initializeProxy;');
+  runInContext(script + '\nglobalThis.init = initializeProxy;', dom.getInternalVMContext());
   const enabled = ['bookmark_tree', 'history_tabs', 'reading_list', 'addresses', 'settings'];
   let user = {id: 'a', email: 'a@example.invalid', proxyControls: false,
     sync: {enabled, firstLink: true, epoch: '1', status: 'done'}};
@@ -337,9 +342,10 @@ test('账号页只展示有效额度，五项开关读取原生选择，刷新�
 
 // 门户不可用不表示未登录。联网后由会话核验决定登录卡，自动恢复不能重放登录动作。
 test('Android 头像进入 Link 详情，断网静默等待，确认未登录后才接受用户登录', async t => {
-  const {window: w} = new JSDOM(sources.get(html), {
+  const dom = new JSDOM(sources.get(html), {
     url: 'https://aegis.test/?native=1#account', runScripts: 'outside-only', pretendToBeVisual: true,
   });
+  const w = dom.window;
   const controller = new w.AbortController();
   t.after(() => {
     controller.abort();
@@ -347,10 +353,10 @@ test('Android 头像进入 Link 详情，断网静默等待，确认未登录后
   });
   w.document.documentElement.lang = 'zh-CN';
   Object.assign(w, {URL, TextEncoder, TextDecoder, exports: {}});
-  w.eval(ts.transpileModule(sources.get(settings), {
+  runInContext(ts.transpileModule(sources.get(settings), {
     compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
-  }).outputText);
-  w.eval(script + '\nglobalThis.init = initializeProxy;');
+  }).outputText, dom.getInternalVMContext());
+  runInContext(script + '\nglobalThis.init = initializeProxy;', dom.getInternalVMContext());
   const calls = [];
   const first = Promise.withResolvers();
   // 只推进失败后立即安排的会话核验，不等待周期轮询。

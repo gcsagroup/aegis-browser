@@ -117,14 +117,14 @@ base::DictValue Snapshot(Profile* profile,
                          bool defaults) {
   auto* service = profile->GetPrefs();
   base::DictValue result;
-  auto read = [&](const char* key) -> const base::Value* {
+  auto read_writable_pref = [&](const char* key) -> const base::Value* {
     const auto* pref = service->FindPreference(key);
     if (!pref || !pref->IsUserModifiable())
       return nullptr;
     return defaults ? service->GetDefaultPrefValue(key) : pref->GetValue();
   };
   auto add = [&](const char* key) {
-    if (const auto* value = read(key); value && value->is_bool())
+    if (const auto* value = read_writable_pref(key); value && value->is_bool())
       result.Set(key, value->GetBool());
   };
   for (const char* key : kSwitches)
@@ -137,7 +137,7 @@ base::DictValue Snapshot(Profile* profile,
     add(universal_optout::prefs::kUniversalOptOutEnabled);
 
   // 预加载的历史值 1 与标准模式 0 同义。只在实际模式改变时写入。
-  if (const auto* mode = read(::prefs::kNetworkPredictionOptions);
+  if (const auto* mode = read_writable_pref(::prefs::kNetworkPredictionOptions);
       mode && mode->is_int() && mode->GetInt() >= 0 && mode->GetInt() <= 3) {
     result.Set(::prefs::kNetworkPredictionOptions,
                mode->GetInt() == 1 ? 0 : mode->GetInt());
@@ -151,7 +151,7 @@ base::DictValue Snapshot(Profile* profile,
 
 #if BUILDFLAG(IS_ANDROID)
   // 主页在 Java 侧还有独立开关。不能用桌面的默认值推断手机的用户选择。
-  if (!defaults && read(::prefs::kShowHomeButton)) {
+  if (!defaults && read_writable_pref(::prefs::kShowHomeButton)) {
     if (auto state = AndroidHomeButtonForSync())
       result.Set(::prefs::kShowHomeButton, *state);
   }
@@ -161,17 +161,17 @@ base::DictValue Snapshot(Profile* profile,
 #else
   add(::prefs::kShowHomeButton);
   add(bookmarks::prefs::kShowBookmarkBar);
-  if (const auto* size = read(::prefs::kWebKitDefaultFixedFontSize);
+  if (const auto* size = read_writable_pref(::prefs::kWebKitDefaultFixedFontSize);
       size && size->is_int() && size->GetInt() > 0 && size->GetInt() <= 100)
     result.Set(::prefs::kWebKitDefaultFixedFontSize, size->GetInt());
 #endif
 
   // 受管下载目录可能强制静默保存，不能仅检查询问偏好自身。
-  if (read(::prefs::kDownloadDefaultDirectory) &&
-      read(::prefs::kPromptForDownload)) {
+  if (read_writable_pref(::prefs::kDownloadDefaultDirectory) &&
+      read_writable_pref(::prefs::kPromptForDownload)) {
 #if BUILDFLAG(IS_ANDROID)
     if (UsesDownloadDialog()) {
-      const auto* status = read(::prefs::kPromptForDownloadAndroid);
+      const auto* status = read_writable_pref(::prefs::kPromptForDownloadAndroid);
       if (status && status->is_int() && status->GetInt() >= 0 &&
           status->GetInt() <
               static_cast<int>(DownloadPromptStatus::MAX_VALUE)) {

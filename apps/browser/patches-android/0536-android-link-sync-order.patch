@@ -1,3 +1,13 @@
+From cca072c868ea49c29fe225f13d1da4818d6c98f9 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Sun, 27 Dec 2026 20:41:17 +0800
+Subject: [PATCH] android link sync order
+
+---
+ chrome/browser/resources/aegis/account_switches.js | 3 ++-
+ chrome/browser/resources/aegis/aegis.css           | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
 diff --git a/chrome/browser/resources/aegis/account_switches.js b/chrome/browser/resources/aegis/account_switches.js
 index 0e9aa65d607418584df3ffd65b7fa54e79ad2cdf..7163fc154b9dddbc66da603813eff74507d77f5d 100644
 --- a/chrome/browser/resources/aegis/account_switches.js

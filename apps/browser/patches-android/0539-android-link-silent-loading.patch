@@ -1,3 +1,14 @@
+From 045ca4aeb03cf44dd326f0a08c55bb6d7a41b23a Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Mon, 28 Dec 2026 11:44:19 +0800
+Subject: [PATCH] android link silent loading
+
+---
+ .../browser/resources/aegis/account_proxy.js  |  56 ++++++---
+ chrome/browser/resources/aegis/aegis.css      |  54 +++++++++
+ chrome/browser/resources/aegis/aegis.ts       | 111 ++++++++++++------
+ 3 files changed, 169 insertions(+), 52 deletions(-)
+
 diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
 index 7ff72e5f0425b7d7e770da3073c28fe84d5fb83e..2e9965034623a5c90a70ac8685fae660a8097d77 100644
 --- a/chrome/browser/resources/aegis/account_proxy.js

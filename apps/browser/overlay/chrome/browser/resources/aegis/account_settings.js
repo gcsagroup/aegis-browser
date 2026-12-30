@@ -13,13 +13,13 @@ function bind(local, saved, session) {
   if (saved && !Array.isArray(saved.ids)) throw Error("invalid");
   if (saved?.epoch === epoch || legacy) return { ...saved, epoch };
   if (!saved && firstLink) return { epoch, ids: [] };
-  const value = {};
-  for (const [key, current] of Object.entries(local)) {
-    if (saved?.value?.[key] === current) value[key] = current;
-  }
+  // 只比较快照自身的字段，不继承原型属性或调用对象上的同名 setter。
+  const savedValues = new Map(Object.entries(saved?.value ?? {}));
+  const value = Object.fromEntries(Object.entries(local).filter(
+      ([key, current]) => savedValues.get(key) === current));
   // 保留此前已隔离的键，即使登录时该项因策略暂时不可见。
   const ids = new Set(saved?.ids ?? []);
-  for (const key of Object.keys(saved?.value ?? {})) {
+  for (const key of savedValues.keys()) {
     if (!Object.hasOwn(value, key)) ids.add(key);
   }
   return { epoch, ids: [...ids], value, restricted: true };
@@ -30,12 +30,12 @@ function bind(local, saved, session) {
 async function privateKeys(local, base, profile) {
   const hidden = new Set(base.ids.includes("settings") ? Object.keys(local) : base.ids);
   if (!base.restricted) return hidden;
-  const unbound = Object.keys(local).filter(key =>
+  const unbound = Object.entries(local).filter(([key]) =>
     !hidden.has(key) && !Object.hasOwn(base.value, key));
   if (!unbound.length) return hidden;
-  const defaults = await profile({ defaults: true });
-  for (const key of unbound) {
-    if (local[key] !== defaults[key]) hidden.add(key);
+  const defaults = new Map(Object.entries(await profile({ defaults: true })));
+  for (const [key, current] of unbound) {
+    if (current !== defaults.get(key)) hidden.add(key);
   }
   return hidden;
 }
@@ -43,25 +43,26 @@ async function privateKeys(local, base, profile) {
 // 仅接收本机可写的同类型值。未知、受管和另一端特有的字段仍由原信封保留。
 // 首次关联到已有账号时逐项采用云端值。旧快照缺少字段不表示用户删除了该偏好。
 async function merge(local, cloud, base, profile) {
-  const next = { ...local };
-  const remote = { ...cloud };
-  const prior = base.value ?? {};
-  const value = {};
+  // 用 Map 保存动态键，只在原生接口和加密信封边界还原为普通记录。
+  const next = new Map(Object.entries(local));
+  const remote = new Map(Object.entries(cloud ?? {}));
+  const prior = new Map(Object.entries(base.value ?? {}));
+  const value = new Map();
   const hidden = await privateKeys(local, base, profile);
   let deferred = false;
   for (const [key, current] of Object.entries(local)) {
-    const other = Object.hasOwn(remote, key) ? remote[key] : undefined;
+    const other = remote.get(key);
     if (hidden.has(key)) {
       if (other !== current) continue;
       hidden.delete(key);
     }
     if (other !== undefined && typeof other !== typeof current) throw Error("invalid");
-    const old = prior[key];
+    const old = prior.get(key);
     let chosen = current;
     if (other !== undefined && current !== other && other !== old) {
       if (old !== undefined && current !== old) {
         // 两端同时改了同一项，只有保留旧基线才能避免下轮误判为单边更新。
-        value[key] = old;
+        value.set(key, old);
         deferred = true;
         continue;
       }
@@ -69,11 +70,17 @@ async function merge(local, cloud, base, profile) {
       if (key === searchEngine && !(await profile({ searchCandidate: other })).available) continue;
       chosen = other;
     }
-    next[key] = chosen;
-    remote[key] = chosen;
-    value[key] = chosen;
+    next.set(key, chosen);
+    remote.set(key, chosen);
+    value.set(key, chosen);
   }
-  return { next, remote, value, ids: [...hidden], deferred };
+  return {
+    next: Object.fromEntries(next),
+    remote: Object.fromEntries(remote),
+    value: Object.fromEntries(value),
+    ids: [...hidden],
+    deferred,
+  };
 }
 
 /** 原生预检通过后由 write 加密、复核本机原像并按版本提交。回读确认后才保存共同基线。 */

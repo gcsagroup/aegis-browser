@@ -4,6 +4,7 @@ import {hkdfSync, randomBytes, randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
+import {runInContext} from 'node:vm';
 import {JSDOM} from 'jsdom';
 import {catalog} from '../../overlay/chrome/browser/resources/aegis/account_catalog.js';
 import {importAccountKey, seal, unseal} from '../../overlay/chrome/browser/resources/aegis/account_crypto.js';
@@ -407,7 +408,9 @@ function switchesFixture(t, call) {
   const controller = new w.AbortController();
   t.after(() => { controller.abort(); w.close(); });
   const main = w.document.querySelector('main');
-  w.eval(files.get(root + 'account_switches.js').replace('export function', 'globalThis.panel = function'));
+  // 仅在当前 JSDOM 环境加载仓库补丁生成的开关模块。
+  runInContext(files.get(root + 'account_switches.js').replace('export function', 'globalThis.panel = function'),
+      dom.getInternalVMContext());
   const show = w.panel(main, controller.signal, call, 'zh-CN', () => assert.fail('不应触发额外会话重试'));
   return {show, main, controller};
 }

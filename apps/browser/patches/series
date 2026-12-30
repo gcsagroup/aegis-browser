@@ -898,3 +898,5 @@
 0898-desktop-link-shared-settings.patch
 0899-link-settings-loading.patch
 0900-phish-lan-ip-scoring.patch
+0901-link-settings-field-handling.patch
+0902-complete-desktop-link-integration.patch

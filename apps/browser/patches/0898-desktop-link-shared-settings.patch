@@ -1,3 +1,25 @@
+From 937a30c9dd7a914093fdd7c0599bb974a9b9dfce Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Mon, 28 Dec 2026 10:18:04 +0800
+Subject: [PATCH] desktop link shared settings
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ .../resources/aegis/account_catalog.js        |   4 +-
+ .../browser/resources/aegis/account_local.js  |   6 +-
+ .../resources/aegis/account_settings.js       | 104 +++++++
+ .../browser/resources/aegis/account_sync.js   |  49 +--
+ .../settings/search_page/search_page.html.ts  |   7 +
+ .../settings/search_page/search_page.ts       |   5 +
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  11 +
+ .../ui/webui/aegis/link_personal_data.cc      |  51 +---
+ .../ui/webui/aegis/link_sync_settings.cc      | 278 ++++++++++++++++++
+ .../ui/webui/aegis/link_sync_settings.h       |  26 ++
+ 11 files changed, 474 insertions(+), 68 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_settings.js
+ create mode 100644 chrome/browser/ui/webui/aegis/link_sync_settings.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_sync_settings.h
+
 diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
 index d0602c8ae8e6744f11affb5ec4846954e6689ae4..8d57546f4c1044eb19a7b058bb17f4bc35145f5d 100644
 --- a/chrome/browser/resources/aegis/account_catalog.js

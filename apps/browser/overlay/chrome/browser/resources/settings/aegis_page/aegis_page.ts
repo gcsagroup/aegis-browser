@@ -261,11 +261,17 @@ export class SettingsAegisPageElement extends PolymerElement {
       timer = window.setTimeout(check, 30000);
     };
     let timer = window.setTimeout(check, 20000);
-    signal.addEventListener('abort', () => window.clearTimeout(timer), {once: true});
+    signal.addEventListener('abort', () => {
+      window.clearTimeout(timer);
+    }, {once: true});
   }
 
   private watchFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
-    if (frame.id === 'account-frame') return this.watchAccountFrame_(frame, signal);
+    // 账号页单独管理静默重连，不能同时启动普通设置页的超时提示。
+    if (frame.id === 'account-frame') {
+      this.watchAccountFrame_(frame, signal);
+      return;
+    }
     const notice = frame.parentElement?.querySelector<HTMLElement>('.frame-state');
     const message = notice?.querySelector('span');
     const retry = notice?.querySelector('button');

@@ -209,7 +209,8 @@ async function checkDevelopmentMigration(t, previousSyncOrigin) {
       },
       save(key) { assert.equal(key, old); },
     };
-    async function call(action, input) {
+    // 每个集合有独立信封与版本，模拟接口只捕获本轮夹具。
+    const call = async (action, input) => {
       if (action === "profile") {
         assert.equal(input.value, undefined);
         return value;
@@ -219,7 +220,7 @@ async function checkDevelopmentMigration(t, previousSyncOrigin) {
       assert.equal(input.change.expected_version, version);
       envelope = input.change.envelope;
       return {version: ++version};
-    }
+    };
     // 未明确配置迁移时，另一来源的信封即使账号相同也必须拒绝。
     await assert.rejects(synchronize(call, {...current, previousSyncOrigins: undefined}, kind, master, store), /invalid/);
     assert.equal(version, 7);

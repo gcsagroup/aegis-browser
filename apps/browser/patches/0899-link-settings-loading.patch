@@ -1,3 +1,14 @@
+From b947f785e7be0ac87ce8c06742b014ed8a712814 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Mon, 28 Dec 2026 11:09:04 +0800
+Subject: [PATCH] link settings loading
+
+---
+ chrome/browser/resources/aegis/account.js     | 41 +++++++++++++--
+ .../settings/aegis_page/aegis_page.html       | 35 ++++++++++++-
+ .../settings/aegis_page/aegis_page.ts         | 51 +++++++++++++++++--
+ 3 files changed, 119 insertions(+), 8 deletions(-)
+
 diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
 index fa60da824fd4c3c6c8ddae379aea52657fc2ab9c..c14c845dccdc319d663b1436b9f561eb1ba9fea0 100644
 --- a/chrome/browser/resources/aegis/account.js
