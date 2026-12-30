@@ -55,6 +55,12 @@ GCSA-aegis is a Chromium fork. The browser, network, storage, Blink, and selecte
 | Bytecode shadow | Disabled-by-default nested V8 instrumentation | Research-only; exact source identity does not qualify distribution |
 | Local automation | Loopback CDP controls and document authorization | Selected desktop paths have local evidence; signed-install and Android evidence are separate |
 
+### Phishing scores for LAN login pages
+
+The 35-point IP host rule skips RFC 1918 IPv4 addresses, IPv6 unique local addresses (`fc00::/7`), and link-local addresses (`169.254.0.0/16` and `fe80::/10`). IPv4-mapped IPv6 addresses follow the corresponding IPv4 rule. This check uses only the IP literal in the URL. It performs no DNS lookup and adds no allowlist entry.
+
+For example, `http://192.168.50.1/Main_Login.asp` scores 22 points (12 for HTTP and 10 for the login path). A cross-site password submission raises that score to 67, above the blocking threshold of 55. Password field, page text, and threat feed checks still apply.
+
 ## Patch delivery model
 
 `apps/browser/patches/series` orders the 108 Chromium patches. `apps/browser/patches/v8/series` orders the 2 patches applied in the nested V8 checkout. The replay script validates both bases before applying them.

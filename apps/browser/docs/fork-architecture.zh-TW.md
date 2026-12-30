@@ -55,6 +55,12 @@ GCSA-aegis 是 Chromium fork。瀏覽器、網路、儲存、Blink 和部分 V8 
 | Bytecode shadow | 預設關閉的巢狀 V8 插樁 | 僅研究；精確原始碼身分不等於散佈合格 |
 | 本機自動化 | Loopback CDP 控制和文件授權 | 部分桌面路徑有本機證據；簽署安裝與 Android 證據獨立 |
 
+### 區域網路登入頁的釣魚評分
+
+RFC 1918 私有 IPv4、IPv6 唯一本機位址（`fc00::/7`）和連結本機位址（`169.254.0.0/16`、`fe80::/10`）免計 IP 網址的 35 分。IPv4 對映位址按對應的 IPv4 判斷。規則只檢查網址中的 IP，不解析網域，也不加入允許清單。
+
+例如，`http://192.168.50.1/Main_Login.asp` 的網址評分為 22 分（HTTP 12 分、登入路徑 10 分）。網頁若向其他網站提交密碼，評分會升至 67 分，達到 55 分的攔截門檻。密碼欄位、網頁文字及威脅情資檢查繼續生效。
+
 ## 補丁交付模型
 
 `apps/browser/patches/series` 排列 108 個 Chromium 補丁，`apps/browser/patches/v8/series` 排列套用在巢狀 V8 checkout 中的 2 個補丁。重放指令碼會先驗證兩套基線。

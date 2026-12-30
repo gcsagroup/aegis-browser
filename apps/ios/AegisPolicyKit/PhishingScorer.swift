@@ -1,5 +1,8 @@
+// iOS 本地钓鱼评分与 Chromium、packages/core 同步，只分析网址和页面快照。
+import Darwin
 import Foundation
 
+/// 分开评估导航和页面信号，局域网地址仍执行页面检测。
 public enum PhishingScorer {
     public static let blockThreshold = 55
 
@@ -14,6 +17,7 @@ public enum PhishingScorer {
         "binance", "coinbase", "alipay", "taobao", "wechat",
     ]
 
+    /// 只计算网址风险，私网 IP 仅免除使用 IP 字面量的 35 分。
     public static func scoreURL(
         _ urlString: String,
         allowlist: [String] = []
@@ -49,7 +53,7 @@ public enum PhishingScorer {
             score += 12
             reasons.append(PhishReason(code: "insecure_http", weight: 12))
         }
-        if looksLikeIPAddress(host) {
+        if looksLikeIPAddress(host) && !isLANAddress(host) {
             score += 35
             reasons.append(PhishReason(code: "ip_hostname", weight: 35, detail: host))
         }
@@ -98,6 +102,7 @@ public enum PhishingScorer {
         return finish(url: urlString, score: score, reasons: reasons)
     }
 
+    /// 追加页面检测，密码表单按原始主机类型判断，不依赖网址加分理由。
     public static func assess(
         _ snapshot: PolicyPageSnapshot,
         allowlist: [String] = []
@@ -112,9 +117,10 @@ public enum PhishingScorer {
         let spoofBrand = reasons.first(where: {
             $0.code == "brand_spoof_host" || $0.code == "brand_lookalike_host"
         })?.detail
-        let isIP = reasons.contains { $0.code == "ip_hostname" }
+        let parsed = parse(snapshot.url)
+        let isIP = parsed.map { looksLikeIPAddress($0.host) } ?? false
         let isPunycode = reasons.contains { $0.code == "punycode_host" }
-        let isHTTP = parse(snapshot.url)?.scheme == "http"
+        let isHTTP = parsed?.scheme == "http"
 
         let text = "\(snapshot.title)\n\(snapshot.textSample)".lowercased()
         if let phrase = urgencyPhrases.first(where: { text.contains($0.lowercased()) }) {
@@ -241,6 +247,30 @@ public enum PhishingScorer {
             options: .regularExpression
         ) != nil
         return ipv4 || host.contains(":")
+    }
+
+    // 仅匹配有效的 IP 字面量。统一处理带方括号的 IPv6 和映射 IPv4，解析失败保留加分。
+    private static func isLANAddress(_ host: String) -> Bool {
+        var ipv4 = in_addr()
+        if inet_pton(AF_INET, host, &ipv4) == 1 {
+            return withUnsafeBytes(of: ipv4) { isLANIPv4($0[0], $0[1]) }
+        }
+        let literal = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        var ipv6 = in6_addr()
+        guard inet_pton(AF_INET6, literal, &ipv6) == 1 else { return false }
+        return withUnsafeBytes(of: ipv6) { bytes in
+            if bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
+                return isLANIPv4(bytes[12], bytes[13])
+            }
+            // IPv6 ULA fc00::/7 和链路本地 fe80::/10。
+            return (bytes[0] & 0xfe) == 0xfc || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80)
+        }
+    }
+
+    // 限定 RFC 1918 和链路本地地址，排除运营商共享、回环及其他保留网段。
+    private static func isLANIPv4(_ first: UInt8, _ second: UInt8) -> Bool {
+        first == 10 || (first == 172 && (16...31).contains(second))
+            || (first == 192 && second == 168) || (first == 169 && second == 254)
     }
 
     private static func registrableLabel(_ host: String) -> String {

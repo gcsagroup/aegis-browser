@@ -1,3 +1,4 @@
+// 本地网址与页面钓鱼评分，与 Chromium 和 iOS 共享风险规则，不发起网络请求。
 import type {
   PageSnapshot,
   PhishAssessment,
@@ -65,6 +66,28 @@ function severityFromScore(score: number): PhishSeverity {
 
 function looksLikeIpHost(host: string): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
+}
+
+// 只接收 URL.hostname 规范化的 IP 字面量。局域网仅免 IP 加分，不进入白名单。
+function isLanAddress(host: string): boolean {
+  if (host.startsWith("[")) {
+    // ULA fc00::/7 和链路本地 fe80::/10。映射 IPv4 会被 URL 写成两个十六进制段。
+    if (/^\[(?:f[cd][\da-f]{2}|fe[89ab][\da-f]):/.test(host)) return true;
+    const mapped = /^\[::ffff:([\da-f]{1,4}):[\da-f]{1,4}\]$/.exec(host)?.[1];
+    if (!mapped) return false;
+    const prefix = Number.parseInt(mapped, 16);
+    return isLanIPv4(prefix >> 8, prefix & 0xff);
+  }
+  const [first, second] = host.split(".");
+  return isLanIPv4(Number(first), Number(second));
+}
+
+// RFC 1918 和链路本地地址，不扩大到运营商共享、回环或其他保留网段。
+function isLanIPv4(first: number, second: number): boolean {
+  return first === 10 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 169 && second === 254);
 }
 
 function hasPunycode(host: string): boolean {
@@ -211,7 +234,7 @@ export function scorePhishingUrl(
     reasons.push({ code: "insecure_http", weight: 12 });
   }
 
-  if (looksLikeIpHost(host)) {
+  if (looksLikeIpHost(host) && !isLanAddress(host)) {
     score += 35;
     reasons.push({ code: "ip_hostname", weight: 35, detail: host });
   }
@@ -290,7 +313,6 @@ export function assessPhishing(
     urlOnly.reasons.find((r) =>
       r.code === "brand_spoof_host" || r.code === "brand_lookalike_host"
     )?.detail ?? null;
-  const isIp = urlOnly.reasons.some((r) => r.code === "ip_hostname");
   const isPunycode = urlOnly.reasons.some((r) => r.code === "punycode_host");
   let parsed: URL | null;
   try {
@@ -299,6 +321,8 @@ export function assessPhishing(
     parsed = null;
   }
   const isHttp = parsed?.protocol === "http:";
+  // 密码表单检查依据实际主机，不能依赖网址是否因使用 IP 加分。
+  const isIp = parsed !== null && looksLikeIpHost(parsed.hostname);
 
   // URL-only already counted @; page path reuses that score.
   const normalized = normalizeSecurityText(`${snapshot.title}\n${snapshot.textSample}`);

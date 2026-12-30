@@ -1,6 +1,6 @@
 // Copyright 2026 GCSA
 // Intended path: chrome/common/aegis/phish_score.h
-// Mirrors packages/core/src/phish/detector.ts scorePhishingUrl().
+// 与 packages/core 同步网址和页面评分。威胁情报及拦截动作由调用方处理。
 
 #ifndef CHROME_COMMON_AEGIS_PHISH_SCORE_H_
 #define CHROME_COMMON_AEGIS_PHISH_SCORE_H_
@@ -20,10 +20,13 @@ struct PhishReason {
   std::string detail;
 };
 
+// 评分理由只描述命中的规则，另存页面检测所需的原始网址特征。
 struct PhishAssessment {
   int score = 0;
   bool should_block = false;
   std::vector<PhishReason> reasons;
+  // 局域网 IP 不计网址分，仍须检查页面文本和密码表单。
+  bool is_ip_literal = false;
 };
 
 struct PageSignals {
@@ -34,12 +37,10 @@ struct PageSignals {
   int cross_site_form_actions = 0;
 };
 
-// URL-only heuristic score (no page body). Seed-host matching is applied by
-// the caller. |should_block| is true when score >= kPhishBlockThreshold.
+// 仅评估网址，达到阈值时建议拦截。局域网 IP 不单独加分，种子名单由调用方检查。
 PhishAssessment AssessPhishingUrl(const GURL& url);
 
-// Adds page-body features (urgency copy, password forms) and a lightweight
-// model nudge. Mirrors packages/core assessPhishing() + assessWithModel().
+// 保留主机类型并叠加紧迫文案、密码表单等页面线索和轻量模型评分。
 PhishAssessment ApplyPageSignals(PhishAssessment assessment,
                                  const PageSignals& page);
 

@@ -1,3 +1,4 @@
+// 覆盖本地 URL 与页面快照评分，按功能分别验证风险理由和拦截结果。
 import { describe, expect, it } from "vitest";
 import {
   assessPhishing,
@@ -6,6 +7,37 @@ import {
 } from "./detector.js";
 
 describe("scorePhishingUrl", () => {
+  it("路由器管理页仅去掉 IP 的 35 分，保留 HTTP 和登录路径", () => {
+    const result = scorePhishingUrl("http://192.168.50.1/Main_Login.asp");
+    expect(result.score).toBe(22);
+    expect(result.shouldBlock).toBe(false);
+    expect(result.reasons).toEqual([
+      { code: "insecure_http", weight: 12 },
+      { code: "credential_path", weight: 10, detail: "login" },
+    ]);
+  });
+
+  it.each([
+    "10.0.0.0", "10.255.255.255", "172.16.0.0", "172.31.255.255",
+    "192.168.0.0", "192.168.255.255", "169.254.1.1", "[fc00::1]",
+    "[fdff::1]", "[fe80::1]", "[febf::1]", "[::ffff:192.168.50.1]",
+  ])("局域网 IP %s 不产生网址风险理由", (host) => {
+    const result = scorePhishingUrl("https://" + host + ":8443/");
+    expect(result.score).toBe(0);
+    expect(result.reasons).toEqual([]);
+  });
+
+  it.each([
+    "8.8.8.8", "11.0.0.0", "172.15.255.255", "172.32.0.0", "192.167.255.255",
+    "192.169.0.0", "169.255.0.0", "100.64.0.1", "127.0.0.1", "[::1]",
+    "[2001:db8::1]", "[fe7f::1]", "[fec0::1]", "[::ffff:8.8.8.8]",
+  ])("局域网范围外的 IP %s 保留原有拦截和分值", (host) => {
+    const result = scorePhishingUrl("http://" + host + "/login");
+    expect(result.score).toBe(57);
+    expect(result.shouldBlock).toBe(true);
+    expect(result.reasons).toContainEqual(expect.objectContaining({ code: "ip_hostname", weight: 35 }));
+  });
+
   it("blocks brand+suspicious-TLD on URL features alone", () => {
     const result = scorePhishingUrl("http://paypal-secure-login.tk/signin");
     expect(result.shouldBlock).toBe(true);
@@ -55,6 +87,24 @@ describe("scorePhishingUrl", () => {
 });
 
 describe("assessPhishing", () => {
+  it("内网 HTTPS 的同站密码框仍计分，跨站提交仍拦截", () => {
+    const snapshot = {
+      url: "https://192.168.50.1/Main_Login.asp",
+      title: "Login",
+      textSample: "",
+      forms: 1,
+      passwordFields: 1,
+    };
+    const local = assessPhishing(snapshot);
+    expect(local.score).toBe(35);
+    expect(local.reasons.map((r) => r.code)).toEqual(["credential_path", "password_on_risky_origin"]);
+
+    const crossSite = assessPhishing({ ...snapshot, crossSiteFormActions: 1 });
+    expect(crossSite.score).toBe(55);
+    expect(crossSite.shouldBlock).toBe(true);
+    expect(crossSite.reasons.map((r) => r.code)).toEqual(["credential_path", "cross_site_credential_submit"]);
+  });
+
   it("flags brand spoof hosts with password fields", () => {
     const result = assessPhishing({
       url: "http://paypal-secure-login.tk/signin",

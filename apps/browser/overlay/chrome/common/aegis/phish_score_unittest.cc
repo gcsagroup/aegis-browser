@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 使用本地网址和页面快照验证导航拦截与页面评分，不访问真实设备。
 
 #include "chrome/common/aegis/phish_score.h"
 
@@ -92,6 +93,53 @@ TEST(PhishScoreTest, InvisibleSaltingCannotWeakenPageDetection) {
       PageSignals{.title = "研究", .text_sample = "普通\U000e0020文本"});
   EXPECT_FALSE(benign.should_block);
   EXPECT_EQ(benign.score, 0);
+}
+
+// 路由器登录页仅去掉 IP 分，HTTP、登录路径和跨站密码提交仍分别计分。
+TEST(PhishScoreTest, LanLoginKeepsOtherRiskSignals) {
+  const auto url =
+      AssessPhishingUrl(GURL("http://192.168.50.1/Main_Login.asp"));
+  EXPECT_EQ(url.score, 22);
+  EXPECT_FALSE(url.should_block);
+  EXPECT_FALSE(HasReason(url, "ip_hostname"));
+  EXPECT_TRUE(HasReason(url, "insecure_http"));
+  EXPECT_TRUE(HasReason(url, "credential_path"));
+
+  const auto page = ApplyPageSignals(
+      url, PageSignals{.password_fields = 1, .cross_site_form_actions = 1});
+  EXPECT_EQ(page.score, 67);
+  EXPECT_TRUE(page.should_block);
+  EXPECT_TRUE(HasReason(page, "cross_site_credential_submit"));
+}
+
+// HTTPS 内网首页可以为零分，密码表单仍按 IP 来源评估。
+TEST(PhishScoreTest, LanIpStillChecksPasswordFields) {
+  for (const char* spec :
+       {"https://10.0.0.1/", "https://172.16.0.1/", "https://172.31.255.255/",
+        "https://169.254.1.1/", "https://[fc00::1]/", "https://[fdff::1]/",
+        "https://[fe80::1]/", "https://[::ffff:192.168.1.1]/"}) {
+    SCOPED_TRACE(spec);
+    const auto url = AssessPhishingUrl(GURL(spec));
+    EXPECT_EQ(url.score, 0);
+    EXPECT_TRUE(url.reasons.empty());
+    const auto page = ApplyPageSignals(url, PageSignals{.password_fields = 1});
+    EXPECT_EQ(page.score, 25);
+    EXPECT_TRUE(HasReason(page, "password_on_risky_origin"));
+  }
+}
+
+// 网段边界外、共享空间及公网映射地址不能享受局域网减分。
+TEST(PhishScoreTest, NonLanIpLoginStillBlocks) {
+  for (const char* spec :
+       {"http://172.15.255.255/login", "http://172.32.0.0/login",
+        "http://192.169.0.1/login", "http://100.64.0.1/login",
+        "http://[2001:db8::1]/login", "http://[::ffff:8.8.8.8]/login"}) {
+    SCOPED_TRACE(spec);
+    const auto url = AssessPhishingUrl(GURL(spec));
+    EXPECT_EQ(url.score, 57);
+    EXPECT_TRUE(HasReason(url, "ip_hostname"));
+    EXPECT_TRUE(url.should_block);
+  }
 }
 
 TEST(PhishScoreTest, BlocksBrandSpoofOnSuspiciousTld) {
