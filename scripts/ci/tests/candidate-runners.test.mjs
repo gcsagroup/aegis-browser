@@ -42,6 +42,30 @@ test('candidate preflight only supplies configured, platform-constrained lanes t
   assert.notEqual(summary('false', 'skipped', 'failure'), 0);
 });
 
+test('hosted upstream evidence is independent of dedicated runner availability', () => {
+  const {steps} = jobs.preflight;
+  const check = steps.find(step => step.run?.includes('check-chromium-upstream.py'));
+  const upload = steps.find(step => step.with?.name === 'candidate-upstream');
+  assert.equal(check.if, undefined);
+  assert.equal(upload.if, 'always()');
+  assert.equal(upload.with.path, 'ci-evidence/upstream');
+  assert.equal(upload.with['if-no-files-found'], 'error');
+  assert(steps.indexOf(check) < steps.indexOf(upload));
+});
+
+test('Windows assistant checks use the runner default shell and fail independently', () => {
+  const {steps} = jobs.build;
+  const checks = steps.filter(step => step.run?.match(/(?:assistant_package_test|aegis_assistant)\.py/u));
+  assert.equal(checks.length, 2);
+  assert.match(checks[0].run, /assistant_package_test\.py$/u);
+  assert.match(checks[1].run, /aegis_assistant\.py$/u);
+  for (const check of checks) {
+    assert.equal(check.if, "matrix.platform == 'windows'");
+    assert.equal(check.shell, undefined);
+    assert.equal(check['continue-on-error'], undefined);
+  }
+});
+
 test('paid Windows trial needs a configured runner, an explicit request and the original first-attempt budget', () => {
   const trial = jobs['windows-hosted-trial'];
   assert.equal(jobs['windows-trial-preflight']['runs-on'], 'windows-2025');

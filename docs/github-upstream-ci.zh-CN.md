@@ -80,8 +80,8 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 
 上游的本机自托管 Mac 仅承接 macOS 和 iOS 作业。上游通用质量检查和 C++ 单测固定使用 GitHub 托管机，忽略 `AEGIS_SELF_HOSTED_TEST_REPOSITORY` 的自托管选项。其他托管检查保持原路由。专用构建按以下配置调度。
 
-- 核验专用机器、依赖和验收程序后，才将仓库变量 `AEGIS_BUILD_RUNNERS_READY` 设为 `true`。开关关闭时仍在托管机上验证编排脚本，跳过整个候选构建矩阵。
-- 开关开启时保留上表的 Mac 路由。Windows 和 Android 各自还需配置 `AEGIS_WINDOWS_CANDIDATE_RUNNER` 和 `AEGIS_ANDROID_CANDIDATE_RUNNER`，值为对应专用机在表中标签之外的一个自定义标签，例如 `windows-build-01` 和 `linux-build-01`。仅允许小写字母、数字和连字符，须以字母或数字开头，最长 64 字符。未配置的平台从矩阵省略，摘要列出缺失平台。部分构建成功不能作为三平台验收凭据。
+- 核验专用机器、依赖和验收程序后，才将仓库变量 `AEGIS_BUILD_RUNNERS_READY` 设为 `true`。开关关闭时仍在托管机上验证编排脚本、核查 Chromium 官方版本并上传核查证据，仅跳过候选构建矩阵。
+- 开关开启时保留上表的 Mac 路由。Windows 和 Android 各自还需配置 `AEGIS_WINDOWS_CANDIDATE_RUNNER` 和 `AEGIS_ANDROID_CANDIDATE_RUNNER`，值为对应专用机在表中标签之外的一个自定义标签，例如 `windows-build-01` 和 `linux-build-01`。仅允许小写字母、数字和连字符，须以字母或数字开头，最长 64 字符。不能复用系统、架构、`self-hosted` 或 `aegis-upstream` 标签。未配置的平台从矩阵省略，摘要列出缺失平台。部分构建成功不能作为三平台验收凭据。
 - Windows 付费试跑额外要求 `AEGIS_WINDOWS_TRIAL_RUNNER=aegis-windows-32`，仍须显式授权、首次尝试并通过标准 Windows 预检。未配置时仅运行托管预检。PR 覆盖率使用独立的 `AEGIS_WINDOWS_PR_RUNNER`，不授权付费试跑。
 - Android Delivery 单独使用 [Android 专用构建机配置](development/android-github-public-releases.zh-CN.md)。查询和处理既有制品仍走托管机。配置代表允许调度，无法保证机器实时在线。退役前须先关闭对应开关或清空专用标签变量。
 

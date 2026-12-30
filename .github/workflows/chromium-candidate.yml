@@ -44,10 +44,9 @@ jobs:
           AEGIS_ANDROID_CANDIDATE_RUNNER: ${{ vars.AEGIS_ANDROID_CANDIDATE_RUNNER }}
         run: python apps/browser/scripts/ci/candidate.py plan --evidence ci-evidence >> "$GITHUB_OUTPUT"
       - name: 获取本次官方版本证据
-        if: steps.routes.outputs.enabled == 'true'
         run: python apps/browser/scripts/check-chromium-upstream.py --output ci-evidence/upstream
       - uses: actions/upload-artifact@v4
-        if: always() && steps.routes.outputs.enabled == 'true'
+        if: always()
         with:
           name: candidate-upstream
           path: ci-evidence/upstream
@@ -76,15 +75,14 @@ jobs:
         with:
           go-version-file: apps/browser/access-android-core/go.mod
           cache-dependency-path: apps/browser/access-android-core/go.sum
+      - name: Test Windows assistant package
+        if: matrix.platform == 'windows'
+        run: python -B apps/browser/scripts/ci/assistant_package_test.py
       - name: Verify Windows assistant component
         if: matrix.platform == 'windows'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python -B apps/browser/scripts/ci/assistant_package_test.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
+        run: python -B apps/browser/overlay/chrome/tools/build/win/aegis_assistant.py
       - name: 核对源码、构建、测试及验收
         # 专用机器预装 Python 3.12+；配置由机器环境 AEGIS_CI_CONFIG 指定。
         env:

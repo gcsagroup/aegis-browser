@@ -435,8 +435,9 @@ class CandidateTests(unittest.TestCase):
             configured = {**env, key: 'builder-01'}
             self.assertEqual([row['platform'] for row in ci.candidate_matrix(configured)], ['mac', platform])
             self.assertEqual(ci.candidate_matrix(dict(configured, AEGIS_BUILD_RUNNERS_READY='false')), [])
-            for invalid in ('aegis-upstream', 'self-hosted', 'x64', 'builder\nenabled=true', 'mac,linux'):
-                with self.assertRaises(ValueError):
+            for invalid in ('aegis-upstream', 'self-hosted', 'linux', 'windows', 'macos', 'x64', 'x86',
+                            'arm64', 'arm', 'builder\nenabled=true', 'mac,linux'):
+                with self.subTest(platform=platform, label=invalid), self.assertRaises(ValueError):
                     ci.candidate_matrix({**env, key: invalid})
 
     def test_workflow_output_is_not_mistaken_for_dirty_source(self):

@@ -729,6 +729,7 @@ def candidate_matrix(env):
     if env.get('GITHUB_REPOSITORY') != 'gcsagroup/aegis-browser' or env.get('AEGIS_BUILD_RUNNERS_READY') != 'true':
         return []
     targets = [('mac', 'macOS', 'ARM64'), ('windows', 'Windows', 'X64'), ('android', 'Linux', 'X64')]
+    reserved = {'self-hosted', 'aegis-upstream', 'linux', 'macos', 'windows', 'x86', 'x64', 'arm', 'arm64'}
     matrix = []
     for platform_name, system, arch in targets:
         labels = ['self-hosted', system, arch, 'aegis-upstream']
@@ -737,7 +738,7 @@ def candidate_matrix(env):
             label = env.get(key, '')
             if not label:
                 continue
-            if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', label) or label in {s.lower() for s in labels}:
+            if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', label) or label in reserved:
                 raise ValueError('Invalid dedicated runner label in ' + key)
             labels.append(label)
         matrix.append({'platform': platform_name, 'labels': labels})
