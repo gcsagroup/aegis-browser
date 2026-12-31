@@ -111,6 +111,17 @@ class CandidateTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '清单为空'):
                 ci.run_workspace_tests(feature, 'mac', root, root, root, 0)
 
+    def test_android_link_requires_separate_account_and_vault_evidence(self):
+        features = ci.contract.load(ci.BROWSER)[0]['features']
+        rows = {row['id']: row for row in features}
+        self.assertIn('android-link-account-sync', rows)
+        mobile = rows['android-link-account-sync']
+        self.assertEqual(mobile['platforms'], ['android-arm64'])
+        self.assertNotIn('android-arm64', rows['aegis-link-desktop-sync']['platforms'])
+        for suite in ('auto', 'bookmarks', 'password-store', 'portal', 'session'):
+            self.assertIn(f'tests/enhancements/android-link-{suite}.test.mjs', mobile['regressionScripts'])
+        self.assertIn('tests/enhancements/android-interface.test.mjs', mobile['regressionScripts'])
+
     def test_link_requires_history_and_both_account_cases(self):
         feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'aegis-link-desktop-sync')
         cases = {
@@ -293,7 +304,14 @@ class CandidateTests(unittest.TestCase):
                  'AegisLaunchPolicyTest.Start', 'MiniInstallerConfigurationTest.HasInvalidSwitch',
                  'MiniInstallerTest.WorkDirTemp', 'SetupUnpackArchiveTest.Unpack',
                  'MiniInstallerConfigurationTest.AegisInteractiveInstall']
-        cases = {'browser_tests': browser, 'setup_unittests': setup,
+        phishing = ['PhishScoreTest.LanLoginKeepsOtherRiskSignals',
+                    'PhishScoreTest.LanIpStillChecksPasswordFields',
+                    'PhishScoreTest.NonLanIpLoginStillBlocks',
+                    'PhishScoreTest.BlocksCrossSitePasswordSubmission']
+        for platform, label in ci.RELEASE_PLATFORM.items():
+            self.assertIn(label, by_id['kAegisPhishInterstitial']['platforms'])
+            self.assertIn('aegis_unittests', ci.build_targets(platform, features))
+        cases = {'browser_tests': browser, 'setup_unittests': setup, 'aegis_unittests': phishing,
                  'p01_transport_unittests': ['CoreTlsTest.InvalidSocketCannotStartHandshake'],
                  'access_service_coordinator_unittests': ['AccessSiteProxyProductTest.Enable',
                                                          'AccessRetryNavigationProductTest.Retry'],
@@ -360,9 +378,16 @@ class CandidateTests(unittest.TestCase):
             binding = json.loads(path.read_text())['privateReceiptSha256']
             self.assertIn(binding, [ci.sha256(p) for p in dev.glob('receipt-*/inputs.json')])
             self.assertFalse(list(dev.rglob('node.json')))
-            self.assertEqual(set(report), {'desktop-page-translation', 'p01-two-hop-tls',
+            self.assertEqual(set(report), {'desktop-page-translation', 'kAegisPhishInterstitial', 'p01-two-hop-tls',
                                            'mac-access-site-proxy-session'})
             self.assertEqual(report['desktop-page-translation']['cases'], sorted(browser))
+            self.assertEqual(report['kAegisPhishInterstitial']['cases'], sorted(phishing))
+            # 即使其他评分用例通过，缺少任一局域网边界也必须阻断。
+            for case in list(phishing):
+                phishing.remove(case)
+                with self.assertRaisesRegex(ValueError, '未命中'):
+                    run_mac()
+                phishing.append(case)
             self.assertEqual(report['p01-two-hop-tls']['executed'], 1)
             self.assertEqual(report['mac-access-site-proxy-session']['executed'], 4)
             # 会话和弹窗都有结果，也不能漏掉失败后的重试导航。
@@ -377,6 +402,7 @@ class CandidateTests(unittest.TestCase):
                 run_mac()
             browser.extend([missing, 'AegisBrowserOnlyEntryTest.NoTaskPanelWithoutRuntime'])
             report = ci.run_desktop_entry_tests(features, 'windows', src, release, evidence, 0)
+            self.assertEqual(report['kAegisPhishInterstitial']['cases'], sorted(phishing))
             self.assertNotIn('p01-two-hop-tls', report)
             self.assertNotIn('mac-access-site-proxy-session', report)
             self.assertEqual(report['kAegisLegacyTaskPanel']['cases'], browser[-1:])

@@ -8,10 +8,10 @@ Source indicates code or contract coverage. Partial indicates a subset or a buil
 
 | Platform | Source | Partial | Not ported | System | N/A | Runtime records |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 74 | 6 | 2 | 1 | 6 | 64 |
-| Windows | 71 | 10 | 1 | 3 | 4 | 5 |
-| Android | 52 | 20 | 3 | 2 | 12 | 42 |
-| iOS | 17 | 41 | 6 | 10 | 15 | 59 |
+| macOS | 74 | 6 | 2 | 1 | 7 | 64 |
+| Windows | 71 | 10 | 1 | 3 | 5 | 5 |
+| Android | 53 | 20 | 3 | 2 | 12 | 42 |
+| iOS | 17 | 41 | 6 | 10 | 16 | 59 |
 
 Runtime records may cover older builds, simulators, isolated components, individual steps or failures. They overlap with implementation counts and do not measure a pass rate.
 
@@ -106,6 +106,7 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | 87 | [Legacy task panel](#item-kAegisLegacyTaskPanel) | Source | Source | N/A | N/A |
 | 88 | [Desktop page translation and original text restoration](#item-desktop-page-translation) | Source | Source | N/A | N/A |
 | 89 | [Android page translation preferences and consent](#item-android-page-translation) | N/A | N/A | Source | N/A |
+| 90 | [Android account sync and local password store](#item-android-link-account-sync) | N/A | N/A | Source | N/A |
 
 ## Implementation and verification by platform
 
@@ -1087,5 +1088,16 @@ Runtime records may cover older builds, simulators, isolated components, individ
 | Windows | **N/A** · Desktop browsers have separate page translation checks. The Android menu and preference migration tests apply only to the APK. | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | — |
 | Android | **Source** · The page menu and settings offer on-device, AI and Google translation. A one-time choice preserves the default. Sending text to a model requires confirmation. | [0518-android-page-translation-methods.patch](../apps/browser/patches-android/0518-android-page-translation-methods.patch) · [android-interface.test.mjs](../apps/browser/tests/enhancements/android-interface.test.mjs) | Android Emulator evidence · [android-page-translation-2026-12-23.zh-CN.md](../docs/audit/android-page-translation-2026-12-23.zh-CN.md) |
 | iOS | **N/A** · iOS uses WebKit and native menus. Its tests cover restoring the original text and remembering the default method. | [PageTranslationView.swift](../apps/ios/AegisApp/PageTranslationView.swift) · [AegisUITests.swift](../apps/ios/Tests/AegisUITests/AegisUITests.swift) | — |
+
+<a id="item-android-link-account-sync"></a>
+
+### Android account sync and local password store
+
+| `android-link-account-sync` | Implementation and verification by platform | Source | Validation evidence |
+| --- | --- | --- | --- |
+| macOS | **N/A** · Desktop account and profile sync has its own checks. | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Windows | **N/A** · Desktop account and profile sync has its own checks. | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Android | **Source** · Verify first run, avatar access, account switching, cross-device settings and the Android Keystore password store on the same release-signed build. | [0527-android-link-first-run.patch](../apps/browser/patches-android/0527-android-link-first-run.patch) · [0535-android-link-password-vault.patch](../apps/browser/patches-android/0535-android-link-password-vault.patch) · [0537-android-profile-password-store.patch](../apps/browser/patches-android/0537-android-profile-password-store.patch) · [0538-android-link-shared-settings.patch](../apps/browser/patches-android/0538-android-link-shared-settings.patch) · [0541-android-link-settings-field-handling.patch](../apps/browser/patches-android/0541-android-link-settings-field-handling.patch) · [android-link-sync.zh-CN.md](../docs/acceptance/android-link-sync.zh-CN.md) | No runtime record listed |
+| iOS | **N/A** · iOS account sync is checked separately. | [LinkBookmarkSync.swift](../apps/ios/AegisApp/LinkBookmarkSync.swift) | — |
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

@@ -391,7 +391,7 @@ def run_filtered_tests(feature, name, src, out, evidence, minimum, *, prefix, su
 
 def run_desktop_entry_tests(features, name, src, out, evidence, minimum, *, mac_inputs=None):
     by_id = {f['id']: f for f in features if RELEASE_PLATFORM[name] in f['platforms']}
-    required = ['desktop-page-translation']
+    required = ['desktop-page-translation', 'kAegisPhishInterstitial']
     if name == 'mac':
         required.extend(['p01-two-hop-tls', 'mac-access-site-proxy-session'])
     elif name == 'windows':

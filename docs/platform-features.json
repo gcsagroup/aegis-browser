@@ -6648,6 +6648,73 @@
           "evidence": []
         }
       }
+    },
+    {
+      "id": "android-link-account-sync",
+      "name": {
+        "zh-CN": "Android 账号同步与本机密码库",
+        "en": "Android account sync and local password store",
+        "zh-TW": "Android 帳號同步與本機密碼庫"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "桌面端通过桌面账号与资料同步项验收。",
+            "en": "Desktop account and profile sync has its own checks.",
+            "zh-TW": "桌面端透過桌面帳號與資料同步項目驗收。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "桌面端通过桌面账号与资料同步项验收。",
+            "en": "Desktop account and profile sync has its own checks.",
+            "zh-TW": "桌面端透過桌面帳號與資料同步項目驗收。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "首启和头像入口、账号切换、跨端设置合并与 Android Keystore 密码库须在同一正式签名包上验收。",
+            "en": "Verify first run, avatar access, account switching, cross-device settings and the Android Keystore password store on the same release-signed build.",
+            "zh-TW": "首次啟動和頭像入口、帳號切換、跨裝置設定合併與 Android Keystore 密碼庫須在同一正式簽署套件上驗收。"
+          },
+          "source": [
+            "apps/browser/patches-android/0527-android-link-first-run.patch",
+            "apps/browser/patches-android/0535-android-link-password-vault.patch",
+            "apps/browser/patches-android/0537-android-profile-password-store.patch",
+            "apps/browser/patches-android/0538-android-link-shared-settings.patch",
+            "apps/browser/patches-android/0541-android-link-settings-field-handling.patch",
+            "docs/acceptance/android-link-sync.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-applicable",
+          "reason": {
+            "zh-CN": "iOS 的账号资料同步入口独立验收。",
+            "en": "iOS account sync is checked separately.",
+            "zh-TW": "iOS 的帳號資料同步入口獨立驗收。"
+          },
+          "source": [
+            "apps/ios/AegisApp/LinkBookmarkSync.swift"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
     }
   ]
 }

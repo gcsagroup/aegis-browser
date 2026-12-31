@@ -8,10 +8,10 @@
 
 | 平台 | 原始碼接入 | 部分 | 未移植 | 系統 | 不適用 | 有執行紀錄 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 74 | 6 | 2 | 1 | 6 | 64 |
-| Windows | 71 | 10 | 1 | 3 | 4 | 5 |
-| Android | 52 | 20 | 3 | 2 | 12 | 42 |
-| iOS | 17 | 41 | 6 | 10 | 15 | 59 |
+| macOS | 74 | 6 | 2 | 1 | 7 | 64 |
+| Windows | 71 | 10 | 1 | 3 | 5 | 5 |
+| Android | 53 | 20 | 3 | 2 | 12 | 42 |
+| iOS | 17 | 41 | 6 | 10 | 16 | 59 |
 
 執行紀錄包括舊版、模擬器、獨立元件及部分流程，可能包含失敗結果。此欄與實作狀態重疊，不能相加或作為通過率。
 
@@ -106,6 +106,7 @@
 | 87 | [舊版任務側欄](#item-kAegisLegacyTaskPanel) | 原始碼接入 | 原始碼接入 | 不適用 | 不適用 |
 | 88 | [桌面網頁翻譯入口與原文還原](#item-desktop-page-translation) | 原始碼接入 | 原始碼接入 | 不適用 | 不適用 |
 | 89 | [Android 網頁翻譯偏好與傳送確認](#item-android-page-translation) | 不適用 | 不適用 | 原始碼接入 | 不適用 |
+| 90 | [Android 帳號同步與本機密碼庫](#item-android-link-account-sync) | 不適用 | 不適用 | 原始碼接入 | 不適用 |
 
 ## 四端實作與驗證
 
@@ -1087,5 +1088,16 @@
 | Windows | **不適用** · 桌面端單獨驗證原網頁翻譯。Android 的選單與偏好移轉檢查僅用於行動安裝套件。 | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | — |
 | Android | **原始碼接入** · 網頁選單和設定提供本機、AI 和 Google 翻譯。單次選擇會保留預設方式，使用模型服務須經確認。 | [0518-android-page-translation-methods.patch](../apps/browser/patches-android/0518-android-page-translation-methods.patch) · [android-interface.test.mjs](../apps/browser/tests/enhancements/android-interface.test.mjs) | Android 模擬器證據 · [android-page-translation-2026-12-23.zh-CN.md](../docs/audit/android-page-translation-2026-12-23.zh-CN.md) |
 | iOS | **不適用** · iOS 透過 WebKit 和原生選單翻譯網頁，單獨驗證原文還原和預設方式。 | [PageTranslationView.swift](../apps/ios/AegisApp/PageTranslationView.swift) · [AegisUITests.swift](../apps/ios/Tests/AegisUITests/AegisUITests.swift) | — |
+
+<a id="item-android-link-account-sync"></a>
+
+### Android 帳號同步與本機密碼庫
+
+| `android-link-account-sync` | 四端實作與驗證 | 原始碼 | 驗收依據 |
+| --- | --- | --- | --- |
+| macOS | **不適用** · 桌面端透過桌面帳號與資料同步項目驗收。 | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Windows | **不適用** · 桌面端透過桌面帳號與資料同步項目驗收。 | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Android | **原始碼接入** · 首次啟動和頭像入口、帳號切換、跨裝置設定合併與 Android Keystore 密碼庫須在同一正式簽署套件上驗收。 | [0527-android-link-first-run.patch](../apps/browser/patches-android/0527-android-link-first-run.patch) · [0535-android-link-password-vault.patch](../apps/browser/patches-android/0535-android-link-password-vault.patch) · [0537-android-profile-password-store.patch](../apps/browser/patches-android/0537-android-profile-password-store.patch) · [0538-android-link-shared-settings.patch](../apps/browser/patches-android/0538-android-link-shared-settings.patch) · [0541-android-link-settings-field-handling.patch](../apps/browser/patches-android/0541-android-link-settings-field-handling.patch) · [android-link-sync.zh-CN.md](../docs/acceptance/android-link-sync.zh-CN.md) | 未登記執行紀錄 |
+| iOS | **不適用** · iOS 的帳號資料同步入口獨立驗收。 | [LinkBookmarkSync.swift](../apps/ios/AegisApp/LinkBookmarkSync.swift) | — |
 
 維護方式：修改 JSON 後執行 `node scripts/check-platform-features.mjs --write` 產生三語頁面，再執行 `node scripts/check-platform-features.mjs` 檢查。現有發行合同新增功能時，缺少任意一端的說明會使儲存庫檢查失敗。
