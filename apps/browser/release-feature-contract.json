@@ -27,7 +27,17 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "nativeTargets": [
+        "aegis_unittests"
+      ],
+      "testFilters": [
+        "PhishScoreTest.LanLoginKeepsOtherRiskSignals",
+        "PhishScoreTest.LanIpStillChecksPasswordFields",
+        "PhishScoreTest.NonLanIpLoginStillBlocks",
+        "PhishScoreTest.BlocksCrossSitePasswordSubmission"
+      ],
+      "additionalChecks": "在实际产物上分别核对私网、链路本地和公网 IP 登录页。局域网页面仍须检查明文传输、登录路径、密码框、跨站提交和威胁情报。Android 在 ARM64 真机执行所列评分用例并验证警告页。"
     },
     {
       "id": "kAegisFingerprintGuard",
@@ -311,7 +321,7 @@
         "scripts/aegis-link-sync_test.mjs",
         "scripts/aegis_link_environment_test.py"
       ],
-      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。密码同步须单独授权。启用原生密码库的 Windows 包还须验证首次保存确认、已同步的相同密码不重复提示、改密前核对版本和会话隔离。",
+      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。在两个隔离资料验证首次合并、断网重试、按类别关闭同步、切换账号后的授权边界，以及书签和历史的去重。确认不会同步标签页、未经确认的旧账号资料或私密窗口记录。密码同步须单独授权。启用原生密码库的 Windows 包还须验证首次保存确认、已同步的相同密码不重复提示、改密前核对版本和会话隔离。 用两份隔离资料验证 22 项共享设置的双向同步。覆盖从旧版单项设置迁移、按字段合并、冲突保留、离线恢复、关闭后停止读写、受管设置和仅限本机的选项。Windows 另与本次 Android 包互验。",
       "nativeTargets": [
         "aegis_browser_unittests",
         "components_unittests"
@@ -321,6 +331,22 @@
         "AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView",
         "AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage"
       ]
+    },
+    {
+      "id": "android-link-account-sync",
+      "name": "Android 账号登录、自动同步与本机密码库",
+      "platforms": [
+        "android-arm64"
+      ],
+      "regressionScripts": [
+        "tests/enhancements/android-interface.test.mjs",
+        "tests/enhancements/android-link-portal.test.mjs",
+        "tests/enhancements/android-link-session.test.mjs",
+        "tests/enhancements/android-link-bookmarks.test.mjs",
+        "tests/enhancements/android-link-auto.test.mjs",
+        "tests/enhancements/android-link-password-store.test.mjs"
+      ],
+      "additionalChecks": "按 docs/acceptance/android-link-sync.zh-CN.md 在 ARM64 真机用正式签名包、隔离资料和测试账号验收。核对首启、头像、取消和隐私页。首次关联默认开启五类同步，密码另行授权。与本次 Windows 包互验 22 项设置的双向合并、冲突保留和断网重试。核对关闭后冷启动、退出和换号时的资料隔离、迟到回执拒绝、保存和改密确认、Keystore 密钥缺失时保留原库。日志不含账号凭据或个人资料。"
     },
     {
       "id": "desktop-assistant-workpage",

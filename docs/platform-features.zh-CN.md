@@ -8,10 +8,10 @@
 
 | 平台 | 源码接入 | 部分 | 未移植 | 系统 | 不适用 | 有运行记录 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| macOS | 74 | 6 | 2 | 1 | 6 | 64 |
-| Windows | 71 | 10 | 1 | 3 | 4 | 5 |
-| Android | 52 | 20 | 3 | 2 | 12 | 42 |
-| iOS | 17 | 41 | 6 | 10 | 15 | 59 |
+| macOS | 74 | 6 | 2 | 1 | 7 | 64 |
+| Windows | 71 | 10 | 1 | 3 | 5 | 5 |
+| Android | 53 | 20 | 3 | 2 | 12 | 42 |
+| iOS | 17 | 41 | 6 | 10 | 16 | 59 |
 
 运行记录包括旧版、模拟器、独立组件和部分流程，可能包含失败结果。此列与实现状态重叠，不能相加或作为通过率。
 
@@ -106,6 +106,7 @@
 | 87 | [旧版任务侧栏](#item-kAegisLegacyTaskPanel) | 源码接入 | 源码接入 | 不适用 | 不适用 |
 | 88 | [桌面网页翻译入口与原文恢复](#item-desktop-page-translation) | 源码接入 | 源码接入 | 不适用 | 不适用 |
 | 89 | [Android 网页翻译偏好与发送确认](#item-android-page-translation) | 不适用 | 不适用 | 源码接入 | 不适用 |
+| 90 | [Android 账号同步与本机密码库](#item-android-link-account-sync) | 不适用 | 不适用 | 源码接入 | 不适用 |
 
 ## 四端实现与验证
 
@@ -1087,5 +1088,16 @@
 | Windows | **不适用** · 桌面端单独验证原网页翻译。Android 的菜单与偏好迁移检查仅用于移动安装包。 | [webpage_capture_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/webpage_capture_browsertest.cc) · [aegis_agent_browsertest.cc](../apps/browser/overlay/chrome/browser/aegis/agent/aegis_agent_browsertest.cc) · [reading-workspace_test.mjs](../apps/browser/scripts/reading-workspace_test.mjs) | — |
 | Android | **源码接入** · 网页菜单和设置提供本机、AI 和 Google 翻译。单次选择保留默认方式，模型服务须经确认。 | [0518-android-page-translation-methods.patch](../apps/browser/patches-android/0518-android-page-translation-methods.patch) · [android-interface.test.mjs](../apps/browser/tests/enhancements/android-interface.test.mjs) | Android 模拟器证据 · [android-page-translation-2026-12-23.zh-CN.md](../docs/audit/android-page-translation-2026-12-23.zh-CN.md) |
 | iOS | **不适用** · iOS 通过 WebKit 和原生菜单翻译网页，单独验证原文恢复和默认方式。 | [PageTranslationView.swift](../apps/ios/AegisApp/PageTranslationView.swift) · [AegisUITests.swift](../apps/ios/Tests/AegisUITests/AegisUITests.swift) | — |
+
+<a id="item-android-link-account-sync"></a>
+
+### Android 账号同步与本机密码库
+
+| `android-link-account-sync` | 四端实现与验证 | 源码 | 验收依据 |
+| --- | --- | --- | --- |
+| macOS | **不适用** · 桌面端通过桌面账号与资料同步项验收。 | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Windows | **不适用** · 桌面端通过桌面账号与资料同步项验收。 | [release-feature-contract.json](../apps/browser/release-feature-contract.json) | — |
+| Android | **源码接入** · 首启和头像入口、账号切换、跨端设置合并与 Android Keystore 密码库须在同一正式签名包上验收。 | [0527-android-link-first-run.patch](../apps/browser/patches-android/0527-android-link-first-run.patch) · [0535-android-link-password-vault.patch](../apps/browser/patches-android/0535-android-link-password-vault.patch) · [0537-android-profile-password-store.patch](../apps/browser/patches-android/0537-android-profile-password-store.patch) · [0538-android-link-shared-settings.patch](../apps/browser/patches-android/0538-android-link-shared-settings.patch) · [0541-android-link-settings-field-handling.patch](../apps/browser/patches-android/0541-android-link-settings-field-handling.patch) · [android-link-sync.zh-CN.md](../docs/acceptance/android-link-sync.zh-CN.md) | 未登记运行记录 |
+| iOS | **不适用** · iOS 的账号资料同步入口独立验收。 | [LinkBookmarkSync.swift](../apps/ios/AegisApp/LinkBookmarkSync.swift) | — |
 
 维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。
