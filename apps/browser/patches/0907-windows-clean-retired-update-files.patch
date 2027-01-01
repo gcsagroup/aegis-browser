@@ -1,0 +1,290 @@
+From fa1c4765e76db4c0a6cb2ba9cb70afca031f27ba Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:16:26 +0800
+Subject: [PATCH] Retry retired user binaries after the native Windows
+ executable swap
+
+---
+ chrome/installer/setup/setup_main.cc          |  17 ++-
+ .../installer/util/self_cleaning_temp_dir.cc  | 108 ++++++++++++++++++
+ .../installer/util/self_cleaning_temp_dir.h   |   4 +
+ .../util/self_cleaning_temp_dir_unittest.cc   |  78 +++++++++++++
+ 4 files changed, 202 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
+index 69afbb8..25879e1 100644
+--- a/chrome/installer/setup/setup_main.cc
++++ b/chrome/installer/setup/setup_main.cc
+@@ -513,8 +513,9 @@ LONG OverwriteWindowsInstallerPropertiesAfterMsiexec(
+ // an old version of Chrome remain or when another process tries to acquire the
+ // SetupSingleton.
+ installer::InstallStatus RepeatDeleteOldVersions(
+-    const base::FilePath& install_dir,
++    const InstallerState& installer_state,
+     const installer::SetupSingleton& setup_singleton) {
++  const auto& install_dir = installer_state.target_path();
+   // The 99th percentile of the number of attempts it takes to successfully
+   // delete old versions is 2.75. The 75th percentile is 1.77. 98% of calls to
+   // this function will successfully delete old versions.
+@@ -556,8 +557,15 @@ installer::InstallStatus RepeatDeleteOldVersions(
+         ::SetThreadPriority(::GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+       }));
+     }
+-    const bool delete_old_versions_success =
+-        installer::DeleteOldVersions(install_dir);
++    bool delete_old_versions_success = installer::DeleteOldVersions(install_dir);
++#if defined(AEGIS_REGISTER_VERSION)
++    // 同内核更新时，旧 DLL 和 EXE 不在版本目录里。换版进程退出并
++    // 释放安装互斥锁后，在原生重试周期内清理，不依赖重启或管理员权限。
++    if (!installer_state.system_install() &&
++        !installer::SelfCleaningTempDir::DeleteRetiredUserBackups(install_dir)) {
++      delete_old_versions_success = false;
++    }
++#endif
+     ++num_attempts;
+ 
+     if (delete_old_versions_success) {
+@@ -1229,8 +1237,7 @@ bool HandleNonInstallCmdLineOptions(installer::ModifyParams& modify_params,
+     if (!setup_singleton) {
+       *exit_code = installer::SETUP_SINGLETON_ACQUISITION_FAILED;
+     } else if (cmd_line.HasSwitch(installer::switches::kDeleteOldVersions)) {
+-      *exit_code = RepeatDeleteOldVersions(installer_state->target_path(),
+-                                           *setup_singleton);
++      *exit_code = RepeatDeleteOldVersions(*installer_state, *setup_singleton);
+     } else {
+       DCHECK(cmd_line.HasSwitch(installer::switches::kRenameChromeExe));
+       *exit_code =
+diff --git a/chrome/installer/util/self_cleaning_temp_dir.cc b/chrome/installer/util/self_cleaning_temp_dir.cc
+index 427f161..2edf8d2 100644
+--- a/chrome/installer/util/self_cleaning_temp_dir.cc
++++ b/chrome/installer/util/self_cleaning_temp_dir.cc
+@@ -6,12 +6,120 @@
+ 
+ #include <windows.h>
+ 
++#include <string_view>
++
++#include "base/files/file_enumerator.h"
+ #include "base/files/file_util.h"
+ #include "base/logging.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/win/scoped_handle.h"
+ #include "chrome/installer/util/delete_after_reboot_helper.h"
++#include "chrome/installer/util/util_constants.h"
+ 
+ namespace installer {
+ 
++namespace {
++
++// FileConductor 用空前缀创建「进程号_随机数」目录。不要将用户自建的
++// 目录、解包目录或任意子树当作可删除的安装备份。
++bool IsBackupName(std::wstring_view name) {
++  const auto split = name.find(L'_');
++  unsigned int pid;
++  int nonce;
++  return split != name.npos && base::StringToUint(name.substr(0, split), &pid) &&
++         pid != 0 && base::StringToInt(name.substr(split + 1), &nonce) &&
++         nonce >= 0 && name == base::NumberToWString(pid) + L"_" +
++                                  base::NumberToWString(nonce);
++}
++
++// 持有目录句柄直到检查和删除结束，不共享写入和删除权限，防止目录被
++// 置换成联接点。遇到重解析点直接跳过，绝不跟随到安装目录之外。
++base::win::ScopedHandle OpenBackupDirectory(const base::FilePath& path) {
++  return base::win::ScopedHandle(::CreateFileW(
++      path.value().c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
++      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
++      nullptr));
++}
++
++bool IsOrdinaryDirectory(HANDLE directory) {
++  BY_HANDLE_FILE_INFORMATION info;
++  return ::GetFileInformationByHandle(directory, &info) &&
++         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
++         !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
++}
++
++// 每个备份目录只对应一次移动。遇到多余内容、目录或链接时保留原样。
++// 旧进程仍映射文件时返回失败，让原生清理进程按既有间隔重试。
++bool DeleteRetiredBackup(const base::FilePath& backup) {
++  auto directory = OpenBackupDirectory(backup);
++  if (!directory.is_valid()) {
++    return false;
++  }
++  if (!IsOrdinaryDirectory(directory.get())) {
++    return true;
++  }
++  using Enum = base::FileEnumerator;
++  Enum entries(backup, false, Enum::FILES | Enum::DIRECTORIES, {},
++               Enum::FolderSearchPolicy::ALL, Enum::ErrorPolicy::STOP_ENUMERATION);
++  const base::FilePath file = entries.Next();
++  if (file.empty()) {
++    return entries.GetError() == base::File::FILE_OK;
++  }
++  const auto name = file.BaseName();
++  if ((name.value() != kChromeDll && name.value() != kChromeOldExe &&
++       name.value() != kChromeProxyOldExe) ||
++      !entries.Next().empty()) {
++    return true;
++  }
++  if (entries.GetError() != base::File::FILE_OK) {
++    return false;
++  }
++  const DWORD attrs = ::GetFileAttributesW(file.value().c_str());
++  if (attrs == INVALID_FILE_ATTRIBUTES) {
++    return false;
++  }
++  if (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
++    return true;
++  }
++  if (!::DeleteFileW(file.value().c_str())) {
++    PLOG(WARNING) << "Cannot delete retired installer file " << file;
++    return false;
++  }
++  directory.Close();
++  // 只移除空目录，绝不因清理失败递归删除新出现的内容。
++  ::RemoveDirectoryW(backup.value().c_str());
++  return true;
++}
++
++}  // namespace
++
++// static
++bool SelfCleaningTempDir::DeleteRetiredUserBackups(
++    const base::FilePath& install_dir) {
++  const auto temp = install_dir.DirName().Append(kInstallTempDir);
++  auto directory = OpenBackupDirectory(temp);
++  if (!directory.is_valid()) {
++    const DWORD error = ::GetLastError();
++    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
++  }
++  if (!IsOrdinaryDirectory(directory.get())) {
++    return true;
++  }
++
++  using Enum = base::FileEnumerator;
++  Enum backups(temp, false, Enum::DIRECTORIES, {}, Enum::FolderSearchPolicy::ALL,
++               Enum::ErrorPolicy::STOP_ENUMERATION);
++  bool success = true;
++  for (auto path = backups.Next(); !path.empty(); path = backups.Next()) {
++    if (IsBackupName(path.BaseName().value()) && !DeleteRetiredBackup(path)) {
++      success = false;
++    }
++  }
++  directory.Close();
++  ::RemoveDirectoryW(temp.value().c_str());
++  return success && backups.GetError() == base::File::FILE_OK;
++}
++
+ // Populates |base_dir| with the topmost directory in the hierarchy of
+ // |temp_parent_dir| that does not exist.  If |temp_parent_dir| exists,
+ // |base_dir| is cleared.
+diff --git a/chrome/installer/util/self_cleaning_temp_dir.h b/chrome/installer/util/self_cleaning_temp_dir.h
+index b7ea213..bfba4f9 100644
+--- a/chrome/installer/util/self_cleaning_temp_dir.h
++++ b/chrome/installer/util/self_cleaning_temp_dir.h
+@@ -38,6 +38,10 @@ class SelfCleaningTempDir {
+   // cannot be deleted immediately are scheduled for deletion upon reboot.
+   bool Delete();
+ 
++  // 仅供用户级安装器在持有 SetupSingleton 且换版事务结束后调用。
++  // 仅清理应用目录旁的旧二进制备份，仍有文件占用时返回 false。
++  static bool DeleteRetiredUserBackups(const base::FilePath& install_dir);
++
+  private:
+   static void GetTopDirToCreate(const base::FilePath& temp_parent_dir,
+                                 base::FilePath* base_dir);
+diff --git a/chrome/installer/util/self_cleaning_temp_dir_unittest.cc b/chrome/installer/util/self_cleaning_temp_dir_unittest.cc
+index db3d7fa..9266f2e 100644
+--- a/chrome/installer/util/self_cleaning_temp_dir_unittest.cc
++++ b/chrome/installer/util/self_cleaning_temp_dir_unittest.cc
+@@ -12,6 +12,8 @@
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/test/file_path_reparse_point_win.h"
++#include "base/win/scoped_handle.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ namespace {
+@@ -174,4 +176,80 @@ TEST_F(SelfCleaningTempDirTest, LeaveUsedOnDestroy) {
+   EXPECT_FALSE(base::DirectoryExists(parent_temp_dir.DirName().DirName()));
+ }
+ 
++// 模拟换版后仍有进程占用旧 DLL。已解锁的 EXE 先清理，下一次调用
++// 只需重试 DLL；当前版本和用户资料不得受影响。
++TEST_F(SelfCleaningTempDirTest, RetiredUserBackupsRetryLockedFile) {
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  const auto app = root.GetPath().Append(L"Application");
++  const auto temp = root.GetPath().Append(L"Temp");
++  ASSERT_TRUE(base::CreateDirectory(app));
++  ASSERT_TRUE(base::CreateDirectory(temp));
++  const auto current = app.Append(L"chrome.dll");
++  ASSERT_TRUE(base::WriteFile(current, "548"));
++  base::FilePath first, second;
++  ASSERT_TRUE(base::CreateTemporaryDirInDir(temp, {}, &first));
++  ASSERT_TRUE(base::CreateTemporaryDirInDir(temp, {}, &second));
++  const auto dll = first.Append(L"chrome.dll");
++  ASSERT_TRUE(base::WriteFile(dll, "547"));
++  ASSERT_TRUE(base::WriteFile(second.Append(L"old_chrome.exe"), "547"));
++  base::win::ScopedHandle lock(::CreateFileW(dll.value().c_str(), GENERIC_READ,
++                                            FILE_SHARE_READ, nullptr,
++                                            OPEN_EXISTING, 0, nullptr));
++  ASSERT_TRUE(lock.is_valid());
++  EXPECT_FALSE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++  EXPECT_TRUE(base::PathExists(dll));
++  EXPECT_FALSE(base::PathExists(second));
++  lock.Close();
++  EXPECT_TRUE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++  EXPECT_FALSE(base::PathExists(temp));
++  EXPECT_TRUE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++  EXPECT_TRUE(base::PathExists(current));
++}
++
++// 只处理单文件事务备份，保留同名普通目录、多文件目录及未知内容。
++TEST_F(SelfCleaningTempDirTest, RetiredUserBackupsKeepUnrelatedFiles) {
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  const auto app = root.GetPath().Append(L"Application");
++  const auto temp = root.GetPath().Append(L"Temp");
++  const auto other = temp.Append(L"work").Append(L"chrome.dll");
++  const auto mixed = temp.Append(L"12_101").Append(L"old_chrome.exe");
++  const auto unknown = temp.Append(L"34_20").Append(L"data");
++  for (const auto& file : {other, mixed, unknown}) {
++    ASSERT_TRUE(base::CreateDirectory(file.DirName()));
++    ASSERT_TRUE(base::WriteFile(file, "keep"));
++  }
++  ASSERT_TRUE(base::WriteFile(mixed.DirName().Append(L"extra"), "keep"));
++  EXPECT_TRUE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++  for (const auto& file : {other, mixed, unknown}) {
++    EXPECT_TRUE(base::PathExists(file));
++  }
++}
++
++// 安装临时目录或子目录被替换成联接点时，不能清理外部的同名文件。
++TEST_F(SelfCleaningTempDirTest, RetiredUserBackupsSkipJunctions) {
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  const auto app = root.GetPath().Append(L"Application");
++  const auto temp = root.GetPath().Append(L"Temp");
++  const auto outside = root.GetPath().Append(L"outside");
++  const auto file = outside.Append(L"45_789").Append(L"chrome.dll");
++  ASSERT_TRUE(base::CreateDirectory(file.DirName()));
++  ASSERT_TRUE(base::WriteFile(file, "keep"));
++  ASSERT_TRUE(base::CreateDirectory(temp));
++  {
++    auto link = base::test::FilePathReparsePoint::Create(temp, outside);
++    ASSERT_TRUE(link);
++    EXPECT_TRUE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++    EXPECT_TRUE(base::PathExists(file));
++  }
++  const auto backup = temp.Append(L"123_456");
++  ASSERT_TRUE(base::CreateDirectory(backup));
++  auto link = base::test::FilePathReparsePoint::Create(backup, file.DirName());
++  ASSERT_TRUE(link);
++  EXPECT_TRUE(SelfCleaningTempDir::DeleteRetiredUserBackups(app));
++  EXPECT_TRUE(base::PathExists(file));
++}
++
+ }  // namespace installer

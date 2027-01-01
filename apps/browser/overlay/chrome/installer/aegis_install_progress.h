@@ -1,6 +1,6 @@
 // Copyright 2026 The GCSA Aegis Authors
-// mini_installer 与 setup 的单向展示通道；不传路径、命令或安装决策，不依赖
-// CRT。
+// mini_installer 与 setup 共用安装进度定义。单向展示通道不传路径、命令
+// 或安装决策，不依赖 CRT。
 #ifndef CHROME_INSTALLER_AEGIS_INSTALL_PROGRESS_H_
 #define CHROME_INSTALLER_AEGIS_INSTALL_PROGRESS_H_
 
@@ -37,6 +37,32 @@ struct Progress {
   Phase phase = Phase::kPreparing;
   int percent = -1;
 };
+
+// 各阶段占整体进度的区间，单位为百分之一百分点。耗时仅供交互安装窗
+// 平滑动画使用，静默升级只按已进入的阶段和实际完成量推进。
+struct PhaseRange {
+  int begin;
+  int end;
+  ULONGLONG expected_ms;
+};
+
+// 两种安装入口共用相同权重，解压占主要预算，配置和收尾保留独立区间。
+inline PhaseRange GetPhaseRange(Phase phase) {
+  switch (phase) {
+    case Phase::kDecompressing:
+      return {400, 6000, 30000};
+    case Phase::kUnpacking:
+      return {6000, 7800, 10000};
+    case Phase::kInstalling:
+      return {7800, 9400, 12000};
+    case Phase::kConfiguring:
+      return {9400, 9700, 3000};
+    case Phase::kFinishing:
+      return {9700, 10000, 5000};
+    default:
+      return {0, 400, 3000};
+  }
+}
 
 // 随机名称限于当前会话，沿用创建者默认 DACL；不放宽权限给 Everyone。
 // 每次安装使用独立的 128 位随机名称；UAC 之后无权连接时退回无百分比展示。

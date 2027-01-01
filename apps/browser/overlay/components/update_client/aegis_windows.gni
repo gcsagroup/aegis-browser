@@ -1,0 +1,11 @@
+# 只在 Windows x64 发行构建显式提供公开信任材料时启用，开发包保持原有更新方式。
+declare_args() {
+  aegis_update_public_keys = getenv("AEGIS_UPDATER_PUBLIC_KEYS")
+}
+aegis_native_updates = is_win && target_cpu == "x64" && current_cpu == "x64" &&
+                       aegis_update_public_keys != ""
+if (aegis_native_updates) {
+  aegis_update_pins = read_file(aegis_update_public_keys, "json")
+  assert(aegis_update_pins.crx != "" && aegis_update_pins.cup != "",
+         "Aegis requires both CRX and CUP public keys.")
+}

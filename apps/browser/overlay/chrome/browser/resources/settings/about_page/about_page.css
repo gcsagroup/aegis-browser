@@ -1,0 +1,146 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=../settings_shared_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
+ * #include=cr-shared-style-lit settings-shared-lit
+ * #css_wrapper_metadata_end */
+
+/* 仅约束关于页卡片，两行共用同一图标列，长版本或错误文本可自然换行。 */
+:host {
+  --about-page-image-space: 12px;
+  --about-page-logo-size: 32px;
+}
+
+settings-section::part(card) {
+  border: var(--cr-separator-line);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+}
+
+.info-sections {
+  line-height: 1.6;
+  padding: 16px var(--cr-section-padding);
+}
+
+.info-section + .info-section {
+  margin-top: 10px;
+}
+
+.product-title {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.product-heading,
+.cr-padded-text,
+.update-details {
+  min-width: 0;
+}
+
+#productLogo {
+  fill: var(--cr-link-color);
+  height: var(--about-page-logo-size);
+  margin-inline-end: var(--about-page-image-space);
+  width: var(--about-page-logo-size);
+}
+
+.icon-container {
+  align-items: center;
+  display: flex;
+  flex: 0 0 var(--about-page-logo-size);
+  justify-content: center;
+  margin-inline-end: var(--about-page-image-space);
+}
+
+cr-icon[icon='cr:check-circle'] {
+  fill: var(--cr-checked-color);
+}
+
+cr-icon[icon='cr:error-filled'] {
+  fill: var(--settings-error-color);
+}
+
+/* 固定弧长，旋转时不重绘 SVG 路径。短检查只预留位置，不闪现动画。 */
+#throbber {
+  border: 2px solid var(--cr-checked-color);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  box-sizing: border-box;
+  height: var(--cr-icon-size);
+  width: var(--cr-icon-size);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #throbber {
+    animation: show-progress 120ms ease-out 180ms backwards,
+        rotate-progress 1.1s linear 180ms infinite;
+  }
+}
+
+@keyframes show-progress {
+  from { opacity: 0; }
+}
+
+@keyframes rotate-progress {
+  to { transform: rotate(1turn); }
+}
+
+@media (forced-colors: active) {
+  settings-section::part(card) {
+    border: var(--cr-border-hcm);
+  }
+
+  #throbber {
+    border-color: CanvasText transparent CanvasText CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+.update-details {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+
+.version-info {
+  column-gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+cr-button {
+  white-space: nowrap;
+}
+
+.aegis-update-status,
+.aegis-update-message,
+.aegis-update-actions {
+  align-items: center;
+  display: flex;
+}
+
+.aegis-update-status,
+.aegis-update-actions {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.aegis-update-message {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.aegis-update-actions {
+  margin-inline-start: calc(var(--about-page-logo-size) + var(--about-page-image-space));
+  margin-top: 8px;
+}
+
+.product-heading,
+.info-section,
+.cr-padded-text {
+  overflow-wrap: anywhere;
+}

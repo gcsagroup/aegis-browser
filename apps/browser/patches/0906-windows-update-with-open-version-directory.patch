@@ -1,0 +1,224 @@
+From 1a673e474cbbb4574985dab3f3ed9012941306ad Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:38:47 +0800
+Subject: [PATCH] Preserve the open Windows version directory on same-kernel
+ user updates
+
+---
+ chrome/installer/setup/install_worker.cc      |  9 +++-
+ chrome/installer/util/move_tree_work_item.cc  | 53 +++++++++++++++++++
+ chrome/installer/util/move_tree_work_item.h   |  6 ++-
+ .../util/move_tree_work_item_unittest.cc      | 52 ++++++++++++++++++
+ chrome/installer/util/work_item.h             |  3 ++
+ 5 files changed, 121 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/installer/setup/install_worker.cc b/chrome/installer/setup/install_worker.cc
+index a8e1e6e..10a2b84 100644
+--- a/chrome/installer/setup/install_worker.cc
++++ b/chrome/installer/setup/install_worker.cc
+@@ -300,11 +300,18 @@ void AddChromeWorkItems(const InstallParams& install_params,
+       target_path.AppendASCII(new_version.GetString());
+   // Allow items in `src_path` to be left behind. It is in a temporary directory
+   // that will eventually be cleaned up.
++  // 用户级同内核升级时，运行中的浏览器可能持有整个版本目录。
++  // 保留该目录，仍由下方的原生流程处理 new_chrome.exe 与重启切换。
++  // 系统安装与跨内核安装继续使用原生整目录迁移。
++  const bool preserve_root = !installer_state.system_install() &&
++                             current_version.IsValid() &&
++                             current_version == new_version;
+   install_list->AddMoveTreeWorkItem(
+       src_path.AppendASCII(new_version.GetString()), target_version_dir,
+       temp_path,
+       WorkItem::MoveTreeOptions{.check_for_duplicates = true,
+-                                .lenient_deletion = true});
++                                .lenient_deletion = true,
++                                .preserve_existing_root = preserve_root});
+ 
+   // Compress the locale packs now that they are in their final location.
+   // Copying a WOF compressed file expands it, and the move above falls back to
+diff --git a/chrome/installer/util/move_tree_work_item.cc b/chrome/installer/util/move_tree_work_item.cc
+index 57cf9ba..1a1ca5b 100644
+--- a/chrome/installer/util/move_tree_work_item.cc
++++ b/chrome/installer/util/move_tree_work_item.cc
+@@ -4,6 +4,12 @@
+ 
+ #include "chrome/installer/util/move_tree_work_item.h"
+ 
++#include <windows.h>
++
++#include <vector>
++
++#include "base/files/file_enumerator.h"
++#include "base/files/file_util.h"
+ #include "chrome/installer/util/duplicate_tree_detector.h"
+ 
+ MoveTreeWorkItem::~MoveTreeWorkItem() = default;
+@@ -18,6 +24,9 @@ MoveTreeWorkItem::MoveTreeWorkItem(const base::FilePath& source_path,
+       options_(options) {}
+ 
+ bool MoveTreeWorkItem::DoImpl() {
++  if (options_.preserve_existing_root && base::DirectoryExists(dest_path_)) {
++    return ReplaceDirectoryEntries();
++  }
+   if (options_.check_for_duplicates &&
+       installer::IsIdenticalFileHierarchy(source_path_, dest_path_)) {
+     // `dest_path_` is identical to `source_path_`, so satisfy the move by
+@@ -32,6 +41,50 @@ bool MoveTreeWorkItem::DoImpl() {
+                                    options_.lenient_deletion);
+ }
+ 
++bool MoveTreeWorkItem::ReplaceDirectoryEntries() {
++  // 只合并普通目录，不能通过连接点把安装操作引向其他位置。
++  const auto plain_directory = [](const base::FilePath& path) {
++    const DWORD attributes = ::GetFileAttributesW(path.value().c_str());
++    return attributes != INVALID_FILE_ATTRIBUTES &&
++           (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
++           (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
++  };
++  if (!plain_directory(source_path_) || !plain_directory(dest_path_)) {
++    return false;
++  }
++
++  // 移动会使目录枚举失效。先收齐源包的直接子项，再按原生事务移动，
++  // 不删除被浏览器持有的根目录，也不忽略任何文件的共享冲突。
++  std::vector<base::FilePath> entries;
++  {
++    base::FileEnumerator it(
++        source_path_, false,
++        base::FileEnumerator::FILES | base::FileEnumerator::DIRECTORIES,
++        {}, base::FileEnumerator::FolderSearchPolicy::MATCH_ONLY,
++        base::FileEnumerator::ErrorPolicy::STOP_ENUMERATION);
++    for (auto path = it.Next(); !path.empty(); path = it.Next()) {
++      entries.push_back(path);
++    }
++    if (it.GetError() != base::File::FILE_OK || entries.empty()) {
++      return false;
++    }
++  }
++
++  for (const auto& source : entries) {
++    const auto target = dest_path_.Append(source.BaseName());
++    if (options_.check_for_duplicates &&
++        installer::IsIdenticalFileHierarchy(source, target)) {
++      continue;
++    }
++    if (!file_conductor_.DeleteEntry(target) ||
++        !file_conductor_.MoveEntry(source, target, options_.lenient_deletion)) {
++      return false;
++    }
++  }
++  // 剩余内容只有相同的副本。回滚时先恢复源目录，再撤销子项替换。
++  return file_conductor_.DeleteEntry(source_path_);
++}
++
+ void MoveTreeWorkItem::RollbackImpl() {
+   file_conductor_.Undo();
+ }
+diff --git a/chrome/installer/util/move_tree_work_item.h b/chrome/installer/util/move_tree_work_item.h
+index 74caeb1..eb20d29 100644
+--- a/chrome/installer/util/move_tree_work_item.h
++++ b/chrome/installer/util/move_tree_work_item.h
+@@ -30,7 +30,7 @@ class MoveTreeWorkItem : public WorkItem {
+   // they exist under dest_path. If `options.check_for_duplicates` is true, then
+   // DoImpl() will first check whether the directory tree in source_path is
+   // entirely contained in dest_path and all files in source_path are present
+-  // and of the same length in dest_path. If so, it will delete `source_path`
++  // identical in content in dest_path. If so, it will delete `source_path`
+   // and return true, otherwise it will attempt to move `source_path` to
+   // `dest_path` as stated above. If `options.lenient_deletion` is true, then
+   // `DoImpl()` will report success if `dest_path` is properly populated but
+@@ -44,6 +44,10 @@ class MoveTreeWorkItem : public WorkItem {
+   bool DoImpl() override;
+   void RollbackImpl() override;
+ 
++  // 保持现有版本根目录的句柄有效，目标独有的文件（如 Installer）由原有
++  // 安装步骤管理。任何子项无法替换时返回失败，由外层事务统一回滚。
++  bool ReplaceDirectoryEntries();
++
+   // Source path to move files from.
+   const base::FilePath source_path_;
+ 
+diff --git a/chrome/installer/util/move_tree_work_item_unittest.cc b/chrome/installer/util/move_tree_work_item_unittest.cc
+index c7b4235..0ee9528 100644
+--- a/chrome/installer/util/move_tree_work_item_unittest.cc
++++ b/chrome/installer/util/move_tree_work_item_unittest.cc
+@@ -16,6 +16,7 @@
+ #include "base/memory/ptr_util.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/win/scoped_handle.h"
+ #include "chrome/installer/util/work_item.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+@@ -56,6 +57,57 @@ const wchar_t kTextContent1[] = L"Gooooooooooooooooooooogle";
+ const wchar_t kTextContent2[] = L"Overwrite Me";
+ }  // namespace
+ 
++// 浏览器占用版本根目录时，其内部文件仍可更新。回滚须同时恢复旧文件
++// 和源包，不能删除单独维护的 Installer 或将原目录替换掉。
++TEST_F(MoveTreeWorkItemTest, UpdateInsideOpenVersionDirectory) {
++  const auto src = temp_from_dir_.GetPath().AppendASCII("payload");
++  const auto dst = temp_to_dir_.GetPath().AppendASCII("version");
++  ASSERT_TRUE(base::CreateDirectory(src));
++  ASSERT_TRUE(base::CreateDirectory(dst.AppendASCII("Installer")));
++  ASSERT_TRUE(base::WriteFile(src.AppendASCII("chrome.dll"), "548"));
++  ASSERT_TRUE(base::WriteFile(dst.AppendASCII("chrome.dll"), "547"));
++  ASSERT_TRUE(base::WriteFile(src.AppendASCII("added"), "new"));
++  base::win::ScopedHandle root(::CreateFileW(
++      dst.value().c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE,
++      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
++  ASSERT_TRUE(root.is_valid());
++  auto item = base::WrapUnique(WorkItem::CreateMoveTreeWorkItem(
++      src, dst, temp_from_dir_.GetPath(),
++      {.check_for_duplicates = true, .preserve_existing_root = true}));
++  ASSERT_TRUE(item->Do());
++  EXPECT_EQ(L"548", ReadTextFile(dst.AppendASCII("chrome.dll")));
++  EXPECT_TRUE(base::DirectoryExists(dst.AppendASCII("Installer")));
++  EXPECT_TRUE(base::PathExists(dst.AppendASCII("added")));
++  EXPECT_FALSE(base::PathExists(src));
++  item->Rollback();
++  EXPECT_EQ(L"547", ReadTextFile(dst.AppendASCII("chrome.dll")));
++  EXPECT_EQ(L"548", ReadTextFile(src.AppendASCII("chrome.dll")));
++  EXPECT_TRUE(base::PathExists(src.AppendASCII("added")));
++  EXPECT_FALSE(base::PathExists(dst.AppendASCII("added")));
++}
++
++// 根目录可保留，但实际文件不能替换时必须失败，禁止误报更新成功。
++TEST_F(MoveTreeWorkItemTest, LockedPayloadStillFails) {
++  const auto src = temp_from_dir_.GetPath().AppendASCII("payload");
++  const auto dst = temp_to_dir_.GetPath().AppendASCII("version");
++  ASSERT_TRUE(base::CreateDirectory(src));
++  ASSERT_TRUE(base::CreateDirectory(dst));
++  const auto file = dst.AppendASCII("chrome.dll");
++  ASSERT_TRUE(base::WriteFile(file, "547"));
++  ASSERT_TRUE(base::WriteFile(src.AppendASCII("chrome.dll"), "548"));
++  base::win::ScopedHandle locked(::CreateFileW(
++      file.value().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
++      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
++  ASSERT_TRUE(locked.is_valid());
++  auto item = base::WrapUnique(WorkItem::CreateMoveTreeWorkItem(
++      src, dst, temp_from_dir_.GetPath(),
++      {.check_for_duplicates = true, .preserve_existing_root = true}));
++  EXPECT_FALSE(item->Do());
++  item->Rollback();
++  EXPECT_EQ(L"547", ReadTextFile(file));
++  EXPECT_EQ(L"548", ReadTextFile(src.AppendASCII("chrome.dll")));
++}
++
+ // Move one directory from source to destination when destination does not
+ // exist.
+ TEST_F(MoveTreeWorkItemTest, MoveDirectory) {
+diff --git a/chrome/installer/util/work_item.h b/chrome/installer/util/work_item.h
+index 6fce8e7..9b17a5b 100644
+--- a/chrome/installer/util/work_item.h
++++ b/chrome/installer/util/work_item.h
+@@ -129,6 +129,9 @@ class WorkItem {
+     bool check_for_duplicates = false;
+     // If true, do not fail if source_path cannot be fully deleted.
+     bool lenient_deletion = false;
++    // 同内核用户级更新可保留已打开的版本目录。仅替换包中指定的子项，
++    // 每项仍由同一个 FileConductor 备份和回滚。
++    bool preserve_existing_root = false;
+   };
+   static MoveTreeWorkItem* CreateMoveTreeWorkItem(
+       const base::FilePath& source_path,

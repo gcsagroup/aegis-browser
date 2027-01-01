@@ -8,6 +8,7 @@ import {RestartType} from '../relaunch_mixin_lit.js';
 
 import type {SettingsAboutPageElement} from './about_page.js';
 
+// 关于页只展示本地版本和后端更新状态，下载、安装由各平台更新器负责。
 export function getHtml(this: SettingsAboutPageElement) {
   return html`<!--_html_template_start_-->
 <settings-section page-title="$i18n{aboutPageTitle}">
@@ -23,16 +24,13 @@ export function getHtml(this: SettingsAboutPageElement) {
     <img id="productLogo" @click="${this.onProductLogoClick_}"
         src="/aegis/account_icon.png"
         alt="$i18n{aboutProductLogoAlt}"
+        title="$i18n{aboutProductDescription}"
         role="presentation">
 </if>
     <div class="product-heading">
       <div class="product-title">$i18n{aboutProductTitle}</div>
-<if expr="not _google_chrome and not _is_chrome_for_testing">
-      <div class="secondary">$i18n{aegisProductVersion}</div>
-</if>
+<if expr="is_chromeos">
       <div class="secondary">$i18n{aboutBrowserVersion}</div>
-<if expr="not _google_chrome and not _is_chrome_for_testing">
-      <div class="secondary">$i18n{aboutProductDescription}</div>
 </if>
     </div>
   </div>
@@ -41,18 +39,16 @@ export function getHtml(this: SettingsAboutPageElement) {
 <if expr="not is_chromeos">
       <div class="aegis-update-status">
         <div class="aegis-update-message">
-          <div class="icon-container" ?hidden="${!this.shouldShowIcons_()}"
-              aria-hidden="true">
+          <div class="icon-container" aria-hidden="true">
             <cr-icon id="updateStatusIcon"
-                ?hidden="${this.shouldShowThrobber_()}"
+                ?hidden="${!this.shouldShowIcons_() || this.shouldShowThrobber_()}"
                 icon="${this.getUpdateStatusIcon_()}">
             </cr-icon>
-            <img id="throbber" src="chrome://resources/images/throbber_small.svg"
-                ?hidden="${!this.shouldShowThrobber_()}">
+            <span id="throbber" ?hidden="${!this.shouldShowThrobber_()}"></span>
           </div>
-          <div>
-            <div id="updateStatusMessage" ?hidden="${!this.showUpdateStatus_}">
-              <div role="alert" aria-live="polite"
+          <div class="update-details">
+            <div id="updateStatusMessage" ?hidden="${!this.shouldShowUpdateStatus_()}">
+              <div role="status"
                   .innerHTML="${this.getUpdateStatusMessage_()}">
               </div>
 <if expr="_google_chrome or _is_chrome_for_testing">
@@ -73,20 +69,33 @@ export function getHtml(this: SettingsAboutPageElement) {
               </a>
 </if>
             </span>
+            <div class="secondary version-info">
+<if expr="not _google_chrome and not _is_chrome_for_testing">
+              <span>$i18n{aegisProductVersion}</span>
+</if>
+              <span>$i18n{aboutBrowserVersion}</span>
+            </div>
           </div>
         </div>
 <if expr="not _google_chrome and not _is_chrome_for_testing">
+<if expr="is_macosx">
         <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
             ?disabled="${this.shouldShowThrobber_()}"
             ?hidden="${this.shouldShowAegisUpdate_()}">
           ${this.getAegisCheckLabel_()}
         </cr-button>
+</if>
         <cr-button id="aegisShowUpdate" @click="${this.onAegisShowUpdateClick_}"
             ?hidden="${!this.shouldShowAegisUpdate_()}">$i18n{aegisShowUpdate}</cr-button>
 </if>
+        <cr-button id="relaunch" class="action-button"
+            ?hidden="${!this.shouldShowRelaunch_()}" @click="${this.onRelaunchClick_}">
+          $i18n{aboutRelaunch}
+        </cr-button>
       </div>
 <if expr="not _google_chrome and not _is_chrome_for_testing">
-      <div class="aegis-update-actions">
+      <div class="aegis-update-actions"
+          ?hidden="${!this.showManualInstall_()}">
 <if expr="not is_macosx">
         <div class="secondary">$i18n{aegisUpdateHint}</div>
         <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
@@ -99,15 +108,6 @@ export function getHtml(this: SettingsAboutPageElement) {
 </if>
 </if>
     </div>
-<if expr="not is_chromeos">
-    <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
-    <span id="buttonContainer" ?hidden="${!this.showButtonContainer_}">
-      <cr-button id="relaunch" ?hidden="${!this.showRelaunch_}"
-          @click="${this.onRelaunchClick_}">
-        $i18n{aboutRelaunch}
-      </cr-button>
-    </span>
-</if>
   </div>
 <if expr="_google_chrome and is_macosx">
   ${!this.promoteUpdaterStatus_.hidden ? html`
@@ -152,11 +152,15 @@ export function getHtml(this: SettingsAboutPageElement) {
   </cr-link-row>
 </settings-section>
 
+<if expr="not _google_chrome and not _is_chrome_for_testing">
+<settings-section page-title="$i18n{aegisCreditsTitle}">
+</if>
+<if expr="_google_chrome or _is_chrome_for_testing">
 <settings-section>
+</if>
   <div class="info-sections">
     <div class="info-section">
 <if expr="not _google_chrome and not _is_chrome_for_testing">
-      <h2>$i18n{aegisCreditsTitle}</h2>
       <div class="secondary">$i18n{aegisCreditsDescription}</div>
 </if>
 <if expr="_google_chrome or _is_chrome_for_testing">

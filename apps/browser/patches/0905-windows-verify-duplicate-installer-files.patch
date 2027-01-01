@@ -1,0 +1,95 @@
+From b0d83bf1da9c90e864489726bca588671df95161 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:38:34 +0800
+Subject: [PATCH] Compare installer payloads before reusing an Aegis kernel
+ directory
+
+---
+ .../installer/util/duplicate_tree_detector.cc |  8 +++++---
+ .../installer/util/duplicate_tree_detector.h  |  8 ++------
+ .../util/duplicate_tree_detector_unittest.cc  | 20 +++++++++++++++++++
+ 3 files changed, 27 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/installer/util/duplicate_tree_detector.cc b/chrome/installer/util/duplicate_tree_detector.cc
+index e65e861..d71b7b5 100644
+--- a/chrome/installer/util/duplicate_tree_detector.cc
++++ b/chrome/installer/util/duplicate_tree_detector.cc
+@@ -37,7 +37,7 @@ bool IsIdenticalFileHierarchy(const base::FilePath& src_path,
+   }
+ 
+   if (!src_info.is_directory) {
+-    // Two files are "identical" if the file sizes are equivalent.
++    // 长度不同可直接排除。相同长度还需确认实际内容。
+     if (src_info.size != dest_info.size) {
+       VLOG(1) << "Files differ in size: " << src_path << "(" << src_info.size
+               << ") vs " << dest_path << "(" << dest_info.size << ")";
+@@ -54,8 +54,10 @@ bool IsIdenticalFileHierarchy(const base::FilePath& src_path,
+       return false;
+     }
+ #endif
+-    // The files are identical.
+-    return true;
++    // Aegis 允许多个产品版本使用同一个内核目录。可复现打包会固定时间戳，
++    // 等长的版本号变化也不会改变 DLL 大小。仅在逐字节相同时跳过替换，
++    // 否则走原生移动与回滚事务，不能把旧文件误认为已经升级。
++    return base::ContentsEqual(src_path, dest_path);
+   }
+ 
+   // Two directories are "identical" if dest_path contains entries that are
+diff --git a/chrome/installer/util/duplicate_tree_detector.h b/chrome/installer/util/duplicate_tree_detector.h
+index bb3ae4f..9785d29 100644
+--- a/chrome/installer/util/duplicate_tree_detector.h
++++ b/chrome/installer/util/duplicate_tree_detector.h
+@@ -15,12 +15,8 @@ class FilePath;
+ 
+ namespace installer {
+ 
+-// Returns true if |dest_path| contains all the files from |src_path| in the
+-// same directory structure and each of those files is of the same length.
+-// src_path_ and |dest_path| must either both be files or both be directories.
+-// Note that THIS IS A WEAK DEFINITION OF IDENTICAL and is intended only to
+-// catch cases of missing files or obvious modifications.
+-// It notably DOES NOT CHECKSUM the files.
++// 仅当目标包含源目录中的全部相对路径且对应文件内容相同时，才允许
++// 安装器复用现有目录。目标可以包含额外文件。无法读取时禁止跳过替换。
+ bool IsIdenticalFileHierarchy(const base::FilePath& src_path,
+                               const base::FilePath& dest_path);
+ 
+diff --git a/chrome/installer/util/duplicate_tree_detector_unittest.cc b/chrome/installer/util/duplicate_tree_detector_unittest.cc
+index c8b57c7..a818c79 100644
+--- a/chrome/installer/util/duplicate_tree_detector_unittest.cc
++++ b/chrome/installer/util/duplicate_tree_detector_unittest.cc
+@@ -14,6 +14,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/test/mock_log.h"
+ #include "base/test/test_file_util.h"
++#include "base/time/time.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+@@ -138,6 +139,25 @@ TEST_F(DuplicateTreeDetectorTest, TestIdenticalDirsDifferentFiles) {
+                                                    temp_dest_dir_.GetPath()));
+ }
+ 
++// 模拟同内核 547 升到 548。相同大小和打包时间不能掩盖版本目录的改动。
++TEST_F(DuplicateTreeDetectorTest, SameKernelDifferentProductVersion) {
++  const auto src = temp_source_dir_.GetPath().AppendASCII("chrome.dll");
++  const auto dst = temp_dest_dir_.GetPath().AppendASCII("chrome.dll");
++  const auto stamp = base::Time::Now();
++  ASSERT_TRUE(base::WriteFile(src, "12.0.0.548"));
++  ASSERT_TRUE(base::WriteFile(dst, "12.0.0.547"));
++  ASSERT_TRUE(base::TouchFile(src, stamp, stamp));
++  ASSERT_TRUE(base::TouchFile(dst, stamp, stamp));
++  EXPECT_FALSE(installer::IsIdenticalFileHierarchy(temp_source_dir_.GetPath(),
++                                                   temp_dest_dir_.GetPath()));
++
++  // 原样修复仍可复用文件，保留 Chromium 对相同安装的处理。
++  ASSERT_TRUE(base::WriteFile(dst, "12.0.0.548"));
++  ASSERT_TRUE(base::TouchFile(dst, stamp, stamp));
++  EXPECT_TRUE(installer::IsIdenticalFileHierarchy(temp_source_dir_.GetPath(),
++                                                  temp_dest_dir_.GetPath()));
++}
++
+ // Test when both file hierarchies are empty.
+ TEST_F(DuplicateTreeDetectorTest, TestEmptyDirs) {
+   EXPECT_TRUE(installer::IsIdenticalFileHierarchy(temp_source_dir_.GetPath(),

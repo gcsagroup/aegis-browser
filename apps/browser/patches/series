@@ -900,3 +900,11 @@
 0900-phish-lan-ip-scoring.patch
 0901-link-settings-field-handling.patch
 0902-complete-desktop-link-integration.patch
+0903-windows-native-aegis-updater.patch
+0904-windows-production-update-pins.patch
+0905-windows-verify-duplicate-installer-files.patch
+0906-windows-update-with-open-version-directory.patch
+0907-windows-clean-retired-update-files.patch
+0908-automatic-about-page-and-native-install-progress.patch
+0909-localize-about-version-and-omit-build-number.patch
+0910-show-full-about-product-name-and-version.patch

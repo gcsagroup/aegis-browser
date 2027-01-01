@@ -1,0 +1,76 @@
+From aaf5afecc364fbf2385b767f0dc58eaf409b8f6b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:16:45 +0800
+Subject: [PATCH] Show the full product name and version on the About page
+
+Use the full Aegis Browser brand next to the logo and include the build number as the fourth component of the localized version.
+---
+ .../settings_localized_strings_provider.cc        | 15 ++++++++-------
+ .../test/data/webui/settings/about_page_test.ts   | 10 +++++++---
+ 2 files changed, 15 insertions(+), 10 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 4edaf5f304bc272f534c14b835b18628a51626b1..c75498adf9f879c1c83170a3383ecf4d69831368 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -347,7 +347,6 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
+       {"aboutProductTitle", IDS_PRODUCT_NAME},
+ #else
+-      {"aboutProductTitle", IDS_AEGIS_SETTINGS_MENU},
+       {"aboutProductDescription", IDS_AEGIS_SETTINGS_ABOUT_DESCRIPTION},
+ #endif
+       {"aboutLearnMoreUpdatingErrors",
+@@ -364,6 +363,10 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+   };
+   html_source->AddLocalizedStrings(kLocalizedStrings);
+ 
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(CHROME_FOR_TESTING)
++  // 桌面语言包会将品牌名缩写为 Aegis。仅卡片标题使用构建配置中的产品全称。
++  html_source->AddString("aboutProductTitle", version_info::GetProductName());
++#endif
+   html_source->AddString("managementPage",
+                          GetDeviceManagedUiHelpLabel(profile));
+   html_source->AddString(
+@@ -389,14 +392,12 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+   // ChromeOS 沿用系统更新版本。
+   html_source->AddString("aegisProductVersion", browser_version);
+ #else
+-  // 发布版本固定为四段，末段是更新比较所需的构建号。关于页只展示前三段。
+-  constexpr std::string_view kVersion = aegis::kProductVersion;
+-  constexpr auto kDisplayVersion = kVersion.substr(0, kVersion.rfind('.'));
+-  const std::u16string version_label =
+-      l10n_util::GetStringUTF16(IDS_APP_MANAGEMENT_APP_VERSION_TITLE);
++  // 直接显示更新器使用的四段产品版本，便于区分同一系列的不同构建。
++  const std::string version_label =
++      l10n_util::GetStringUTF8(IDS_APP_MANAGEMENT_APP_VERSION_TITLE);
+   html_source->AddString(
+       "aegisProductVersion",
+-      base::StrCat({version_label, u" ", base::ASCIIToUTF16(kDisplayVersion)}));
++      base::StrCat({version_label, " ", aegis::kProductVersion}));
+ #endif
+   html_source->AddLocalizedStrings(
+       {{"aegisShowUpdate", IDS_AEGIS_SHOW_UPDATE},
+diff --git a/chrome/test/data/webui/settings/about_page_test.ts b/chrome/test/data/webui/settings/about_page_test.ts
+index ea505008b2477c7b89fb25d862b1cdb1a539b319..a539b5ee769aa9339db96336b3475ab4ae41056b 100644
+--- a/chrome/test/data/webui/settings/about_page_test.ts
++++ b/chrome/test/data/webui/settings/about_page_test.ts
+@@ -165,11 +165,15 @@ suite('AllBuilds', function() {
+   });
+ 
+   // <if expr="not _google_chrome and not _is_chrome_for_testing">
+-  test('AegisProductVersionOmitsBuildNumber', function() {
+-    // 只约束关于页的产品版本，不裁剪单独展示的 Chromium 内核版本。
++  test('AegisShowsFullProductNameAndFourPartVersion', function() {
++    // 卡片使用品牌全称，不能复用设置菜单里的简称。
++    const title = page.shadowRoot.querySelector('.product-title')!;
++    assertEquals('Aegis Browser', title.textContent.trim());
++
++    // 第四段随发版递增，必须与前三段用点连接，不能省略或单独标在括号内。
+     const label =
+         page.shadowRoot.querySelector('.version-info span')!.textContent.trim();
+-    assertTrue(/\s\d+\.\d+\.\d+$/.test(label));
++    assertTrue(/\s\d+\.\d+\.\d+\.\d+$/.test(label));
+     assertFalse(label.startsWith('Ver '));
+     if (document.documentElement.lang.startsWith('zh')) {
+       assertTrue(label.startsWith('版本 '));

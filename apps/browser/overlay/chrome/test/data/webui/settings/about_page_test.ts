@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+// 关于页只使用测试代理重放更新事件，不触发真实下载、安装或重启。
 // clang-format off
 import type {SettingsAboutPageElement} from 'chrome://settings/settings.js';
 import {AboutPageBrowserProxyImpl, LifetimeBrowserProxyImpl, loadTimeData, Router, routes} from 'chrome://settings/settings.js';
@@ -25,18 +26,21 @@ import type {PromoteUpdaterStatus} from 'chrome://settings/settings.js';
 import {UpdateStatus} from 'chrome://settings/settings.js';
 import {webUIListenerCallback} from 'chrome://resources/js/cr.js';
 import {assertNotEquals} from 'chrome://webui-test/chai_assert.js';
-import {isVisible, eventToPromise} from 'chrome://webui-test/test_util.js';
+import {isVisible} from 'chrome://webui-test/test_util.js';
 // </if>
 // clang-format on
 
 // <if expr="not is_chromeos">
-function fireStatusChanged(
-    status: UpdateStatus, options: {progress?: number, message?: string, aegisUpdateReady?: boolean} = {}) {
+function fireStatusChanged(status: UpdateStatus, options: {
+  progress?: number,
+  message?: string,
+  aegisNative?: boolean,
+  aegisUpdateReady?: boolean,
+} = {}) {
   webUIListenerCallback('update-status-changed', {
-    progress: options.progress === undefined ? 1 : options.progress,
-    message: options.message,
-    aegisUpdateReady: options.aegisUpdateReady,
-    status: status,
+    progress: 1,
+    ...options,
+    status,
   });
 }
 // </if>
@@ -85,19 +89,11 @@ suite('AllBuilds', function() {
   }
 
   // <if expr="not is_chromeos">
-  const SPINNER_ICON: string = 'chrome://resources/images/throbber_small.svg';
-
-  async function assertSpinnerVisible(visible: boolean) {
-    const img = page.shadowRoot.querySelector<HTMLImageElement>(
-        `img[src='${SPINNER_ICON}']`);
-    assertTrue(!!img);
-    if (img.complete) {
-      assertEquals(visible, isVisible(img));
-      return;
-    }
-
-    await eventToPromise('load', img);
-    assertEquals(visible, isVisible(img));
+  function assertSpinnerVisible(visible: boolean) {
+    // 短检查的动画延迟不影响图标占位，终态必须移除动画布局。
+    const spinner = page.shadowRoot.querySelector('#throbber');
+    assertTrue(!!spinner);
+    assertEquals(visible, isVisible(spinner));
   }
 
   /**
@@ -114,14 +110,14 @@ suite('AllBuilds', function() {
 
     fireStatusChanged(UpdateStatus.CHECKING);
     await microtasksFinished();
-    await assertSpinnerVisible(true);
+    assertSpinnerVisible(true);
     assertEquals('', icon.getAttribute('icon'));
     assertNotEquals(previousMessageText, statusMessageEl.textContent);
     previousMessageText = statusMessageEl.textContent;
 
     fireStatusChanged(UpdateStatus.UPDATING, {progress: 0});
     await microtasksFinished();
-    await assertSpinnerVisible(true);
+    assertSpinnerVisible(true);
     assertEquals('', icon.getAttribute('icon'));
     assertFalse(statusMessageEl.textContent.includes('%'));
     assertNotEquals(previousMessageText, statusMessageEl.textContent);
@@ -135,26 +131,26 @@ suite('AllBuilds', function() {
 
     fireStatusChanged(UpdateStatus.NEARLY_UPDATED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:check-circle', icon.icon);
     assertNotEquals(previousMessageText, statusMessageEl.textContent);
     previousMessageText = statusMessageEl.textContent;
 
     fireStatusChanged(UpdateStatus.DISABLED_BY_ADMIN);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr20:domain', icon.icon);
     assertEquals(0, statusMessageEl.textContent.trim().length);
 
     fireStatusChanged(UpdateStatus.FAILED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:error-filled', icon.icon);
     assertEquals(0, statusMessageEl.textContent.trim().length);
 
     fireStatusChanged(UpdateStatus.DISABLED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('', icon.getAttribute('icon'));
     assertEquals(0, statusMessageEl.textContent.trim().length);
   });
@@ -169,12 +165,26 @@ suite('AllBuilds', function() {
   });
 
   // <if expr="not _google_chrome and not _is_chrome_for_testing">
+  test('AegisShowsFullProductNameAndFourPartVersion', function() {
+    // 卡片使用品牌全称，不能复用设置菜单里的简称。
+    const title = page.shadowRoot.querySelector('.product-title')!;
+    assertEquals('Aegis Browser', title.textContent.trim());
+
+    // 第四段随发版递增，必须与前三段用点连接，不能省略或单独标在括号内。
+    const label =
+        page.shadowRoot.querySelector('.version-info span')!.textContent.trim();
+    assertTrue(/\s\d+\.\d+\.\d+\.\d+$/.test(label));
+    assertFalse(label.startsWith('Ver '));
+    if (document.documentElement.lang.startsWith('zh')) {
+      assertTrue(label.startsWith('版本 '));
+    }
+  });
+
   test('AegisDownloadProgressAndReadyDoesNotOfferRelaunch', async function() {
     fireStatusChanged(UpdateStatus.UPDATING,
         {message: '正在从 GitHub 下载 1.1.0.3…', progress: 42});
     await microtasksFinished();
     assertTrue(page.$.updateStatusMessage.textContent.includes('42%'));
-    assertTrue(page.shadowRoot.querySelector<HTMLButtonElement>('#aegisCheckUpdate')!.disabled);
     fireStatusChanged(UpdateStatus.DISABLED,
         {message: '安装包已下载并校验，请退出浏览器后安装。', aegisUpdateReady: true});
     await microtasksFinished();
@@ -182,11 +192,11 @@ suite('AllBuilds', function() {
     assertTrue(!!relaunch);
     assertTrue(relaunch.hidden);
     assertFalse(page.shadowRoot.querySelector<HTMLElement>('#aegisShowUpdate')!.hidden);
-    assertTrue(page.shadowRoot.querySelector<HTMLButtonElement>('#aegisCheckUpdate')!.disabled);
     assertTrue(page.$.updateStatusMessage.textContent.includes('请退出浏览器后安装'));
   });
 
-  test('AegisRetryUsesExistingBackend', async function() {
+  // <if expr="is_macosx">
+  test('AegisSparkleRetryUsesExistingBackend', async function() {
     fireStatusChanged(UpdateStatus.FAILED, {message: '无法检查 GitHub 更新。'});
     await microtasksFinished();
     aboutBrowserProxy.resetResolver('refreshUpdateStatus');
@@ -195,6 +205,76 @@ suite('AllBuilds', function() {
     assertEquals('https://github.com/gcsagroup/aegis-browser/releases',
         page.shadowRoot.querySelector<HTMLAnchorElement>('#aegisReleases')!.href);
   });
+  // </if>
+
+  // <if expr="not is_macosx">
+  test('AegisChecksOncePerPageWithoutManualButtons', async function() {
+    // 打开或刷新只发一次自动请求，失败不触发循环请求，也不显示检查按钮。
+    assertFalse(await aboutBrowserProxy.whenCalled('refreshUpdateStatus'));
+    fireStatusChanged(UpdateStatus.FAILED, {
+      message: '更新检查失败', aegisNative: true,
+    });
+    await microtasksFinished();
+    assertEquals(1, aboutBrowserProxy.getCallCount('refreshUpdateStatus'));
+    assertFalse(!!page.shadowRoot.querySelector('#aegisCheckUpdate'));
+    assertFalse(isVisible(page.shadowRoot.querySelector('#aegisReleases')));
+    assertTrue(page.$.updateStatusMessage.textContent.includes('更新检查失败'));
+    await initNewPage();
+    assertEquals(1, aboutBrowserProxy.getCallCount('refreshUpdateStatus'));
+    assertFalse(await aboutBrowserProxy.whenCalled('refreshUpdateStatus'));
+  });
+
+  test('AegisNativeProgressKeepsVersionAndSpinnerStable', async function() {
+    // 从检查到安装沿用同一动画和版本行。安装进度未知时清掉下载百分比，
+    // 重复事件不重建播报节点，收到完成事件后才开放重启。
+    fireStatusChanged(UpdateStatus.CHECKING, {aegisNative: true});
+    await microtasksFinished();
+    const versions = page.shadowRoot.querySelector('.version-info')!;
+    assertTrue(versions.textContent.includes(loadTimeData.getString('aegisProductVersion')));
+    assertTrue(versions.textContent.includes(loadTimeData.getString('aboutBrowserVersion')));
+    const top = versions.getBoundingClientRect().top;
+    const spinner = page.shadowRoot.querySelector('#throbber')!;
+    const animation = spinner.getAnimations().find(
+        a => a instanceof CSSAnimation && a.animationName === 'rotate-progress');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      assertEquals(0, spinner.getAnimations().length);
+    } else {
+      assertTrue(!!animation);
+      assertTrue(animation.effect!.getTiming().delay! > 0);
+    }
+    const message = page.$.updateStatusMessage.querySelector('[role=status]')!;
+    const download = {message: '正在下载', progress: 90, aegisNative: true};
+    fireStatusChanged(UpdateStatus.UPDATING, download);
+    await microtasksFinished();
+    assertTrue(message.textContent.includes('90%'));
+    const textNode = message.firstChild;
+    fireStatusChanged(UpdateStatus.UPDATING, download);
+    await microtasksFinished();
+    assertEquals(textNode, message.firstChild);
+    fireStatusChanged(UpdateStatus.UPDATING, {
+      message: '正在安装…', progress: 0, aegisNative: true,
+    });
+    await microtasksFinished();
+    assertEquals('正在安装…', message.textContent);
+    assertEquals(top, versions.getBoundingClientRect().top);
+    assertEquals(spinner, page.shadowRoot.querySelector('#throbber'));
+    if (animation) {
+      assertTrue(spinner.getAnimations().includes(animation));
+    }
+    const relaunch = page.shadowRoot.querySelector('#relaunch');
+    assertFalse(isVisible(relaunch));
+    fireStatusChanged(UpdateStatus.UPDATING, {
+      message: '正在安装…', progress: 56, aegisNative: true,
+    });
+    await microtasksFinished();
+    assertTrue(message.textContent.includes('56%'));
+    fireStatusChanged(UpdateStatus.NEARLY_UPDATED, {aegisNative: true});
+    await microtasksFinished();
+    assertSpinnerVisible(false);
+    assertTrue(isVisible(relaunch));
+    assertEquals(0, spinner.getAnimations().length);
+  });
+  // </if>
 
   test('DisabledWithMessage', async function() {
     fireStatusChanged(
@@ -250,21 +330,21 @@ suite('AllBuilds', function() {
 
     fireStatusChanged(UpdateStatus.CHECKING);
     await microtasksFinished();
-    await assertSpinnerVisible(true);
+    assertSpinnerVisible(true);
     assertEquals('', icon.getAttribute('icon'));
     assertFalse(page.$.deprecationWarning.hidden);
     assertFalse(page.$.updateStatusMessage.hidden);
 
     fireStatusChanged(UpdateStatus.UPDATING);
     await microtasksFinished();
-    await assertSpinnerVisible(true);
+    assertSpinnerVisible(true);
     assertEquals('', icon.getAttribute('icon'));
     assertFalse(page.$.deprecationWarning.hidden);
     assertFalse(page.$.updateStatusMessage.hidden);
 
     fireStatusChanged(UpdateStatus.NEARLY_UPDATED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:check-circle', icon.icon);
     assertFalse(page.$.deprecationWarning.hidden);
     assertFalse(page.$.updateStatusMessage.hidden);
@@ -292,21 +372,21 @@ suite('AllBuilds', function() {
 
     fireStatusChanged(UpdateStatus.CHECKING);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:error-filled', icon.icon);
     assertFalse(page.$.deprecationWarning.hidden);
     assertTrue(page.$.updateStatusMessage.hidden);
 
     fireStatusChanged(UpdateStatus.FAILED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:error-filled', icon.icon);
     assertFalse(page.$.deprecationWarning.hidden);
     assertTrue(page.$.updateStatusMessage.hidden);
 
     fireStatusChanged(UpdateStatus.UPDATED);
     await microtasksFinished();
-    await assertSpinnerVisible(false);
+    assertSpinnerVisible(false);
     assertEquals('cr:error-filled', icon.icon);
     assertFalse(page.$.deprecationWarning.hidden);
     assertTrue(page.$.updateStatusMessage.hidden);

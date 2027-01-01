@@ -3,8 +3,7 @@
 // found in the LICENSE file.
 
 /**
- * @fileoverview 'settings-about-page' contains version and OS related
- * information.
+ * @fileoverview 关于页展示版本及更新状态，下载、校验和安装归原生后端管理。
  */
 
 // <if expr="not is_chromeos">
@@ -27,7 +26,6 @@ import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
 // </if>
 import {sanitizeInnerHtml} from 'chrome://resources/js/parse_html_subset.js';
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
-import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {loadTimeData} from '../i18n_setup.js';
 import {RelaunchMixinLit, RestartType} from '../relaunch_mixin_lit.js';
@@ -88,9 +86,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
 
       // <if expr="not is_chromeos">
       obsoleteSystemInfo_: {type: Object},
-      showUpdateStatus_: {type: Boolean},
-      showButtonContainer_: {type: Boolean},
-      showRelaunch_: {type: Boolean},
       // </if>
 
       // <if expr="_google_chrome">
@@ -99,10 +94,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     };
   }
 
-  private accessor currentUpdateStatusEvent_: UpdateStatusChangedEvent|null = {
+  // 挂载即请求检查，首帧保留状态行，避免首条回调把版本信息向下挤。
+  private accessor currentUpdateStatusEvent_: UpdateStatusChangedEvent = {
     message: '',
     progress: 0,
-    status: UpdateStatus.DISABLED,
+    status: UpdateStatus.CHECKING,
   };
   protected accessor isManaged_: boolean = loadTimeData.getBoolean('isManaged');
   protected accessor managedByIcon_: string =
@@ -123,9 +119,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
         obsolete: loadTimeData.getBoolean('aboutObsoleteNowOrSoon'),
         endOfLine: loadTimeData.getBoolean('aboutObsoleteEndOfTheLine'),
       };
-  protected accessor showUpdateStatus_: boolean = false;
-  protected accessor showButtonContainer_: boolean = false;
-  protected accessor showRelaunch_: boolean = false;
   // </if>
 
   // <if expr="_google_chrome">
@@ -150,30 +143,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     // </if>
   }
 
-  // <if expr="not is_chromeos">
-  override willUpdate(changedProperties: PropertyValues<this>) {
-    super.willUpdate(changedProperties);
-
-    const changedPrivateProperties =
-        changedProperties as Map<PropertyKey, unknown>;
-
-    if (changedPrivateProperties.has('obsoleteSystemInfo_') ||
-        changedPrivateProperties.has('currentUpdateStatusEvent_')) {
-      this.updateShowUpdateStatus_();
-    }
-
-    if (changedPrivateProperties.has('currentUpdateStatusEvent_')) {
-      this.showRelaunch_ = this.checkStatus_(UpdateStatus.NEARLY_UPDATED);
-    }
-
-    if (changedPrivateProperties.has('showRelaunch_')) {
-      // Hide the button container if all buttons are hidden, otherwise the
-      // container displays an unwanted border (see separator class).
-      this.showButtonContainer_ = this.showRelaunch_;
-    }
-  }
-  // </if>
-
   protected getPromoteUpdaterClass_(): string {
     // <if expr="_google_chrome and is_macosx">
     if (this.promoteUpdaterStatus_.disabled) {
@@ -193,10 +162,21 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
         'promotion-state-changed',
         this.onPromoteUpdaterStatusChanged_.bind(this));
     // </if>
+    // 打开或刷新页面时只发起一次，先订阅以接住同步回放，不轮询或自动重试。
     this.aboutBrowserProxy_.refreshUpdateStatus();
   }
 
   private onUpdateStatusChanged_(event: UpdateStatusChangedEvent) {
+    // 旧下载器也可能连续上报同一个整数百分比。阶段或操作入口变化
+    // 仍需立即展示，不能仅按数字过滤安装开始、失败或待重启通知。
+    const previous = this.currentUpdateStatusEvent_;
+    if (event.status === UpdateStatus.UPDATING &&
+        event.status === previous.status && event.progress === previous.progress &&
+        event.message === previous.message &&
+        event.aegisNative === previous.aegisNative &&
+        event.aegisUpdateReady === previous.aegisUpdateReady) {
+      return;
+    }
     this.currentUpdateStatusEvent_ = event;
   }
   // </if>
@@ -229,52 +209,64 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     this.aboutBrowserProxy_.openHelpPage();
   }
 
+  // 等首个更新事件后再显示旧下载器说明，避免原生模式闪现错误操作。
+  protected showManualInstall_(): boolean {
+    return this.currentUpdateStatusEvent_.aegisNative === false;
+  }
+
   protected shouldShowAegisUpdate_(): boolean {
-    return !!this.currentUpdateStatusEvent_?.aegisUpdateReady;
+    return !!this.currentUpdateStatusEvent_.aegisUpdateReady;
   }
 
   protected onAegisShowUpdateClick_() {
     chrome.send('showAegisUpdate');
   }
 
+  // <if expr="is_macosx">
+  // Sparkle 的交互检查由用户触发，不能在页面挂载时主动弹出其窗口。
   protected getAegisCheckLabel_(): string {
-    return this.currentUpdateStatusEvent_?.status === UpdateStatus.FAILED ?
+    return this.currentUpdateStatusEvent_.status === UpdateStatus.FAILED ?
         this.i18n('retry') : this.i18n('aegisCheckUpdate');
   }
 
   protected onAegisCheckUpdateClick_() {
     this.aboutBrowserProxy_.refreshUpdateStatus(true);
   }
+  // </if>
 
   protected onRelaunchClick_() {
     this.performRestart(RestartType.RELAUNCH);
   }
 
   // <if expr="not is_chromeos">
-  private updateShowUpdateStatus_() {
-    if (this.obsoleteSystemInfo_.endOfLine) {
-      this.showUpdateStatus_ = false;
-      return;
-    }
-    this.showUpdateStatus_ =
-        this.currentUpdateStatusEvent_!.status !== UpdateStatus.DISABLED ||
-        !!this.currentUpdateStatusEvent_!.message;
+  protected shouldShowUpdateStatus_(): boolean {
+    const {status, message} = this.currentUpdateStatusEvent_;
+    return !this.obsoleteSystemInfo_.endOfLine &&
+        (status !== UpdateStatus.DISABLED || !!message);
+  }
+
+  protected shouldShowRelaunch_(): boolean {
+    return this.currentUpdateStatusEvent_.status === UpdateStatus.NEARLY_UPDATED;
   }
 
   protected shouldShowLearnMoreLink_(): boolean {
-    return this.currentUpdateStatusEvent_!.status === UpdateStatus.FAILED;
+    return this.currentUpdateStatusEvent_.status === UpdateStatus.FAILED;
   }
 
   protected getUpdateStatusMessage_(): TrustedHTML {
     // 产品更新消息由本地后端生成，渲染前仍执行 HTML 清洗。
     // <if expr="not _google_chrome and not _is_chrome_for_testing">
-    if (this.currentUpdateStatusEvent_!.message) {
-      const progress = this.currentUpdateStatusEvent_!.status === UpdateStatus.UPDATING ?
-          ` (${this.currentUpdateStatusEvent_!.progress}%)` : '';
-      return sanitizeInnerHtml(this.currentUpdateStatusEvent_!.message + progress, {tags: ['br', 'pre']});
+    const event = this.currentUpdateStatusEvent_;
+    if (event.message) {
+      // 旧版静默安装器可能没有进度。此时只显示本地化的阶段名称。
+      const percent = event.progress ?? 0;
+      const suffix = event.status === UpdateStatus.UPDATING && percent > 0 &&
+              percent <= 100 ?
+          ` (${percent}%)` : '';
+      return sanitizeInnerHtml(event.message + suffix, {tags: ['br', 'pre']});
     }
     // </if>
-    switch (this.currentUpdateStatusEvent_!.status) {
+    switch (this.currentUpdateStatusEvent_.status) {
       case UpdateStatus.CHECKING:
       case UpdateStatus.NEED_PERMISSION_TO_UPDATE:
         return this.i18nAdvanced('aboutUpgradeCheckStarted');
@@ -283,10 +275,10 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
       case UpdateStatus.UPDATED:
         return this.i18nAdvanced('aboutUpgradeUpToDate');
       case UpdateStatus.UPDATING:
-        assert(typeof this.currentUpdateStatusEvent_!.progress === 'number');
-        const progressPercent = this.currentUpdateStatusEvent_!.progress + '%';
+        assert(typeof this.currentUpdateStatusEvent_.progress === 'number');
+        const progressPercent = this.currentUpdateStatusEvent_.progress + '%';
 
-        if (this.currentUpdateStatusEvent_!.progress > 0) {
+        if (this.currentUpdateStatusEvent_.progress > 0) {
           // NOTE(dbeam): some platforms (i.e. Mac) always send 0% while
           // updating (they don't support incremental upgrade progress). Though
           // it's certainly quite possible to validly end up here with 0% on
@@ -299,11 +291,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
         return this.i18nAdvanced('aboutUpgradeUpdating');
       default:
         let result = '';
-        const message = this.currentUpdateStatusEvent_!.message;
+        const message = this.currentUpdateStatusEvent_.message;
         if (message) {
           result += message;
         }
-        const connectMessage = this.currentUpdateStatusEvent_!.connectionTypes;
+        const connectMessage = this.currentUpdateStatusEvent_.connectionTypes;
         if (connectMessage) {
           result += `<div>${connectMessage}</div>`;
         }
@@ -319,11 +311,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
       return 'cr:error-filled';
     }
 
-    switch (this.currentUpdateStatusEvent_!.status) {
+    switch (this.currentUpdateStatusEvent_.status) {
       case UpdateStatus.DISABLED_BY_ADMIN:
         return 'cr20:domain';
       case UpdateStatus.DISABLED:
-        return this.currentUpdateStatusEvent_!.message ? 'cr:info-outline' : '';
+        return this.currentUpdateStatusEvent_.message ? 'cr:info-outline' : '';
       case UpdateStatus.FAILED:
         return 'cr:error-filled';
       case UpdateStatus.UPDATED:
@@ -335,7 +327,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
   }
 
   protected isAegisDownloadActive_(): boolean {
-    return this.currentUpdateStatusEvent_?.status === UpdateStatus.UPDATING;
+    return this.currentUpdateStatusEvent_.status === UpdateStatus.UPDATING;
   }
 
   protected shouldShowThrobber_(): boolean {
@@ -343,7 +335,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
       return false;
     }
 
-    switch (this.currentUpdateStatusEvent_!.status) {
+    switch (this.currentUpdateStatusEvent_.status) {
       case UpdateStatus.CHECKING:
       case UpdateStatus.UPDATING:
         return true;
@@ -352,10 +344,6 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     }
   }
   // </if>
-
-  private checkStatus_(status: UpdateStatus): boolean {
-    return this.currentUpdateStatusEvent_!.status === status;
-  }
 
   protected onManagementPageClick_() {
     window.location.href = loadTimeData.getString('managementPageUrl');
@@ -387,7 +375,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
     if (this.obsoleteSystemInfo_.endOfLine) {
       return true;
     }
-    return this.showUpdateStatus_;
+    return this.shouldShowUpdateStatus_();
   }
   // </if>
 

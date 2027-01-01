@@ -1,0 +1,65 @@
+From e45526db4093bdfcd570027a81e8232dd18d1a11 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:54:45 +0800
+Subject: [PATCH] Show a localized three-part product version on the About page
+
+Keep the four-part product version for updates and diagnostics. Check the localized About label separately from the Chromium version.
+---
+ .../settings/settings_localized_strings_provider.cc  | 12 ++++++++++--
+ chrome/test/data/webui/settings/about_page_test.ts   | 11 +++++++++++
+ 2 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 92fb8bcdd870414e782cc1c0e82e0054db1255e9..4edaf5f304bc272f534c14b835b18628a51626b1 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -328,6 +328,7 @@ void AddA11yStrings(content::WebUIDataSource* html_source) {
+   AddCaptionSubpageStrings(html_source);
+ }
+ 
++// 仅为设置中的关于页提供展示文案，不改变更新器和诊断页的版本来源。
+ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+   // Top level About Page strings.
+   static constexpr webui::LocalizedString kLocalizedStrings[] = {
+@@ -385,10 +386,17 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+ 
+   html_source->AddString("aboutBrowserVersion", browser_version);
+ #if BUILDFLAG(IS_CHROMEOS)
+-  // ChromeOS沿用系统更新版本；桌面Aegis与更新检查使用同一产品版本。
++  // ChromeOS 沿用系统更新版本。
+   html_source->AddString("aegisProductVersion", browser_version);
+ #else
+-  html_source->AddString("aegisProductVersion", aegis::kProductVersionLabel);
++  // 发布版本固定为四段，末段是更新比较所需的构建号。关于页只展示前三段。
++  constexpr std::string_view kVersion = aegis::kProductVersion;
++  constexpr auto kDisplayVersion = kVersion.substr(0, kVersion.rfind('.'));
++  const std::u16string version_label =
++      l10n_util::GetStringUTF16(IDS_APP_MANAGEMENT_APP_VERSION_TITLE);
++  html_source->AddString(
++      "aegisProductVersion",
++      base::StrCat({version_label, u" ", base::ASCIIToUTF16(kDisplayVersion)}));
+ #endif
+   html_source->AddLocalizedStrings(
+       {{"aegisShowUpdate", IDS_AEGIS_SHOW_UPDATE},
+diff --git a/chrome/test/data/webui/settings/about_page_test.ts b/chrome/test/data/webui/settings/about_page_test.ts
+index 8b6c981604574ce2ff435c0ea11f47d43898e23c..ea505008b2477c7b89fb25d862b1cdb1a539b319 100644
+--- a/chrome/test/data/webui/settings/about_page_test.ts
++++ b/chrome/test/data/webui/settings/about_page_test.ts
+@@ -165,6 +165,17 @@ suite('AllBuilds', function() {
+   });
+ 
+   // <if expr="not _google_chrome and not _is_chrome_for_testing">
++  test('AegisProductVersionOmitsBuildNumber', function() {
++    // 只约束关于页的产品版本，不裁剪单独展示的 Chromium 内核版本。
++    const label =
++        page.shadowRoot.querySelector('.version-info span')!.textContent.trim();
++    assertTrue(/\s\d+\.\d+\.\d+$/.test(label));
++    assertFalse(label.startsWith('Ver '));
++    if (document.documentElement.lang.startsWith('zh')) {
++      assertTrue(label.startsWith('版本 '));
++    }
++  });
++
+   test('AegisDownloadProgressAndReadyDoesNotOfferRelaunch', async function() {
+     fireStatusChanged(UpdateStatus.UPDATING,
+         {message: '正在从 GitHub 下载 1.1.0.3…', progress: 42});

@@ -9,6 +9,11 @@ target_cpu = "x64"
 aegis_link_environment = "production"
 aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")
 
+# Windows x64 发行版固定使用随补丁交付的公开信任锚，避免环境变量缺失时回退旧下载器。
+if (aegis_link_environment == "production") {
+  aegis_update_public_keys = "//components/update_client/aegis_release_pins.json"
+}
+
 is_debug = false
 is_component_build = false
 is_official_build = false

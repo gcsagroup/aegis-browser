@@ -18,7 +18,9 @@
 #include "base/test/test_reg_util_win.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
+#include "base/win/registry.h"
 #include "chrome/common/chrome_paths.h"
+#include "chrome/install_static/aegis_update.h"
 #include "chrome/installer/setup/installer_state.h"
 #include "chrome/installer/util/initial_preferences.h"
 #include "chrome/installer/util/installation_state.h"
@@ -155,6 +157,89 @@ TEST(AegisInstallProgressTest, MeasuredStagesNeverDeclareOverallSuccess) {
   state.ReportInstallProgress(4, 4);
   ASSERT_TRUE(channel.Read(&progress));
   EXPECT_EQ(Phase::kManualLaunch, progress.phase);
+}
+
+TEST(AegisInstallProgressTest, SilentUpdatePublishesOnlyToItsClientState) {
+  // 模拟 Updater 在安装前准备的两个注册表视图。静默更新只能写回
+  // 同作用域的 InstallerProgress，兼容键和交互窗口都不能替代它。
+  registry_util::RegistryOverrideManager registry;
+  ASSERT_NO_FATAL_FAILURE(registry.OverrideRegistry(HKEY_CURRENT_USER));
+  ASSERT_NO_FATAL_FAILURE(registry.OverrideRegistry(HKEY_LOCAL_MACHINE));
+  for (bool system : {false, true}) {
+    base::win::RegKey target, other;
+    constexpr REGSAM access = KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_32KEY;
+    ASSERT_EQ(ERROR_SUCCESS,
+              target.Create(system ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER,
+                            aegis::kBrowserUpdateStateKey, access));
+    ASSERT_EQ(ERROR_SUCCESS,
+              other.Create(system ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE,
+                           aegis::kBrowserUpdateStateKey, access));
+    constexpr wchar_t name[] = L"InstallerProgress";
+    ASSERT_EQ(ERROR_SUCCESS, other.WriteValue(name, 42u));
+    base::CommandLine command(base::FilePath(L"setup.exe"));
+    command.AppendSwitch("silent");
+    command.AppendSwitch("aegis-update");
+    if (system) {
+      command.AppendSwitch("system-level");
+    }
+    installer::InitialPreferences preferences(command);
+    installer::InstallationState machine;
+    installer::InstallerState state;
+    state.Initialize(command, preferences, machine);
+    state.SetStage(installer::UNCOMPRESSING);
+    state.ReportUnpackProgress(50, 100);
+    auto read = [&]() {
+      DWORD value = 0;
+      EXPECT_EQ(ERROR_SUCCESS, target.ReadValueDW(name, &value));
+      return value;
+    };
+    EXPECT_EQ(32u, read());
+    state.ReportUnpackProgress(1, 100);
+    state.ReportUnpackProgress(1, 0);
+    EXPECT_EQ(32u, read());
+    state.SetStage(installer::UNPACKING);
+    state.ReportUnpackProgress(50, 100);
+    EXPECT_EQ(69u, read());
+    state.SetStage(installer::EXECUTING);
+    state.ReportInstallProgress(1, 2);
+    EXPECT_EQ(86u, read());
+    // 正常收尾不报 100%，回滚后即使走到清理阶段也不能继续推进。
+    if (system) {
+      state.SetStage(installer::ROLLINGBACK);
+    }
+    state.SetStage(installer::FINISHING);
+    EXPECT_EQ(system ? 86u : 97u, read());
+    // 非升级安装即使同样传入 --silent 也不能写入原生更新器的状态。
+    command.RemoveSwitch("aegis-update");
+    installer::InstallerState standalone;
+    standalone.Initialize(command, preferences, machine);
+    standalone.SetStage(installer::EXECUTING);
+    standalone.ReportInstallProgress(1, 1);
+    EXPECT_EQ(system ? 86u : 97u, read());
+    DWORD value = 0;
+    ASSERT_EQ(ERROR_SUCCESS, other.ReadValueDW(name, &value));
+    EXPECT_EQ(42u, value);
+  }
+}
+
+TEST(AegisInstallProgressTest, SilentUpdateDoesNotRegisterAnUpdater) {
+  // 旧安装或无权限时可以没有进度，setup 不得借展示进度新建应用状态。
+  registry_util::RegistryOverrideManager registry;
+  ASSERT_NO_FATAL_FAILURE(registry.OverrideRegistry(HKEY_CURRENT_USER));
+  ASSERT_NO_FATAL_FAILURE(registry.OverrideRegistry(HKEY_LOCAL_MACHINE));
+  base::CommandLine command(base::FilePath(L"setup.exe"));
+  command.AppendSwitch("silent");
+  command.AppendSwitch("aegis-update");
+  installer::InitialPreferences preferences(command);
+  installer::InstallationState machine;
+  installer::InstallerState state;
+  state.Initialize(command, preferences, machine);
+  state.SetStage(installer::EXECUTING);
+  state.ReportInstallProgress(1, 1);
+  base::win::RegKey key;
+  EXPECT_EQ(ERROR_FILE_NOT_FOUND,
+            key.Open(HKEY_CURRENT_USER, aegis::kBrowserUpdateStateKey,
+                     KEY_QUERY_VALUE | KEY_WOW64_32KEY));
 }
 
 TEST(AegisInstallProgressTest, FileAndMemoryUnpackReportActualPayload) {

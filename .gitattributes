@@ -1,3 +1,6 @@
+# 发行公钥文件与 Aegis Link 逐字节比对，Windows 检出时不能改写换行。
+apps/browser/overlay/components/update_client/aegis_release_pins.json -text
+
 # Exported mail patches contain their own diff markers and standard `-- `
 # footer. Preserve that byte stream and avoid treating nested patch syntax as
 # whitespace errors in the repository that stores it.

@@ -208,4 +208,4 @@ pnpm --filter @gcsa-aegis/browser package:android
 
 ### 浏览器自身更新
 
-“关于 Aegis Browser”检查 GitHub 正式版本，自动下载匹配的安装包并校验，安装需手动完成。见[更新流程](../../docs/github-browser-updates.zh-CN.md)及[Ver 1.1 (018) 本地验收](../../docs/ui-copy-acceptance.zh-CN.md)。
+Windows x64 正式构建内置发行公钥，安装版使用 [Chromium 原生更新器](../../docs/windows-native-updater.zh-CN.md)。沿用 GitHub Releases 的版本下载并校验安装包后，仍需手动安装。见[更新流程](../../docs/github-browser-updates.zh-CN.md)及[Ver 1.1 (018) 本地验收](../../docs/ui-copy-acceptance.zh-CN.md)。

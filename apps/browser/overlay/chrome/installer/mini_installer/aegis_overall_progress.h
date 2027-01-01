@@ -46,7 +46,7 @@ class AegisOverallProgress {
     last_tick_ = now;
     if (rolling_back_)
       return false;
-    Range range = CurrentRange();
+    const auto range = aegis_installer::GetPhaseRange(phase_);
     ULONGLONG elapsed = now >= phase_started_ ? now - phase_started_ : 0;
     if (elapsed > 3600000)
       elapsed = 3600000;
@@ -79,30 +79,6 @@ class AegisOverallProgress {
   bool rolling_back() const { return rolling_back_; }
 
  private:
-  struct Range {
-    int begin;
-    int end;
-    ULONGLONG expected_ms;
-  };
-  Range CurrentRange() const {
-    using aegis_installer::Phase;
-    // 解压占主要预算，文件提交次之；配置与收尾保留空间，阶段切换不回到零。
-    switch (phase_) {
-      case Phase::kDecompressing:
-        return {400, 6000, 30000};
-      case Phase::kUnpacking:
-        return {6000, 7800, 10000};
-      case Phase::kInstalling:
-        return {7800, 9400, 12000};
-      case Phase::kConfiguring:
-        return {9400, 9700, 3000};
-      case Phase::kFinishing:
-        return {9700, 10000, 5000};
-      default:
-        return {0, 400, 3000};
-    }
-  }
-
   aegis_installer::Phase phase_ = aegis_installer::Phase::kPreparing;
   ULONGLONG phase_started_;
   ULONGLONG last_tick_;

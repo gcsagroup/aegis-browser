@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import("//components/update_client/aegis_windows.gni")
 import("//build/config/chrome_build.gni")
 
 if (is_chrome_branded) {
@@ -108,4 +109,79 @@ if (is_chrome_branded) {
   } else {
     legacy_google_update_appid = "{8B2B92A3-1BA2-4154-A89C-DA74C9C505E4}"
   }
+}
+
+
+# 原生更新器使用独立的应用、COM、服务与锁身份，不改动 Chromium 和 Chrome 的安装状态。
+if (aegis_native_updates) {
+  assert(!is_chrome_branded)
+  browser_name = "Aegis"
+  browser_product_name = "Aegis Browser"
+  updater_company_full_name = "GCSA"
+  updater_company_short_name = "AegisBrowser"
+  updater_company_short_name_lowercase = "aegisbrowser"
+  updater_company_short_name_uppercase = "AEGISBROWSER"
+  updater_product_full_name = "AegisUpdater"
+  updater_product_full_name_dashed_lowercase = "aegis-updater"
+  updater_product_full_display_name = "Aegis Updater"
+  updater_metainstaller_name = "Aegis Installer"
+  crash_product_name = "AegisUpdater"
+  crash_upload_url = ""
+  updater_event_logging_url = ""
+  app_logo_url = ""
+  help_center_url = "https://github.com/gcsagroup/aegis-browser/releases"
+  update_check_url = "https://browser.hostacc.com/update"
+  crx_pkhash = aegis_update_pins.crx
+  browser_appid = "{be9ee2aa-0aa9-45a5-b83b-258214a6f60c}"
+  updater_appid = "{ffe36826-b288-4481-9f44-9091ce4bf5d2}"
+  qualification_appid = "{ecbe121a-7920-4a5e-90f6-9ec2fb4393fc}"
+  legacy_service_name_prefix = "aegisupdate"
+  platform_experience_helper_appid = "{F5BF9943-652F-5C24-88FB-63DFB882B149}"
+  prefs_access_mutex = "{5860D0BB-A742-5302-B6DD-B7BC5771F90A}"
+  setup_mutex_prefix = "{AB60AEAB-DD06-58B1-B648-44FEDBF63CBC}"
+  UpdaterLegacyLibGUID = "D89F4FA4-30FB-5A11-A592-A1987758B115"
+  GoogleUpdate3WebUserClassGUID = "54ECCB69-ACA1-500D-A3E4-6F726C8B9CEA"
+  GoogleUpdate3WebSystemClassGUID = "2B12AE97-1B34-57CE-B6EB-2ECD3CECBB38"
+  GoogleUpdate3WebServiceClassGUID = "BC37763B-6BA3-5E41-B6C5-4A15C8D9F0AC"
+  PolicyStatusUserClassGUID = "EB560220-2590-561D-B9D2-6DCA4F809BFD"
+  PolicyStatusSystemClassGUID = "568811AA-CBAE-5942-9A79-F6285B0882AA"
+  ProcessLauncherClassGUID = "A699FDB0-73F1-5056-A73F-A8C21263D30F"
+  IAppVersionWebGUID = "77DF7FD6-22F8-5E20-824D-53892A8CA44B"
+  IAppVersionWebUserGUID = "D8795E6C-24EF-5603-BEBF-554F96856CDA"
+  IAppVersionWebSystemGUID = "AE255BF4-BECA-5691-A2C2-66C8335F16A1"
+  ICurrentStateGUID = "AB3E5E82-470E-55F2-B950-E2DBFB12A27B"
+  ICurrentStateUserGUID = "8EF1F6FC-0D5F-5E79-9DFA-BB7439B0A4D7"
+  ICurrentStateSystemGUID = "8732BE2A-9893-53B1-9611-985EE7F1150B"
+  IGoogleUpdate3WebGUID = "7D11AA83-EC21-593F-BF35-56D25367D025"
+  IGoogleUpdate3WebUserGUID = "1DA6C00F-4EF7-5BD0-8FF2-94B21D63FCCC"
+  IGoogleUpdate3WebSystemGUID = "FF6B9038-2589-516A-84FA-3C0C9E5E7DF5"
+  IAppBundleWebGUID = "6C14DE17-BB58-5E21-9283-A7E41F83594B"
+  IAppBundleWebUserGUID = "3F32DD76-87B8-5455-B047-A07F18CFDDC7"
+  IAppBundleWebSystemGUID = "A283222D-1E53-535B-8D6A-D0F9734A0374"
+  IAppWebGUID = "E81882C2-6366-5FF1-BBF6-80984242371B"
+  IAppWebUserGUID = "7BAFF1D1-D4D8-5BD4-B3E7-CBA3D9EB7089"
+  IAppWebSystemGUID = "D899B630-1A0A-5D9E-9851-9B3232D4F2F5"
+  IAppCommandWebGUID = "6552BB71-3C82-5438-863A-5189E4568010"
+  IAppCommandWebUserGUID = "11502359-6300-503F-A352-88F83E5D5DFE"
+  IAppCommandWebSystemGUID = "B84ABCAA-FF40-5A8A-A4BC-A3EA337B6965"
+  IPolicyStatusGUID = "5FAC845D-EA6D-525B-BEFA-16C23F7CD12A"
+  IPolicyStatusUserGUID = "7CE558D1-0BA6-5F11-8640-67D0EB547740"
+  IPolicyStatusSystemGUID = "E601A6F9-4A8B-5F17-AF1E-98BB11317A37"
+  IPolicyStatus2GUID = "9947F95D-37A8-5CED-9591-4D7A7E3D46A1"
+  IPolicyStatus2UserGUID = "244081C6-A538-52FF-8AC8-2BFB206F8982"
+  IPolicyStatus2SystemGUID = "86DD273A-7CD7-586B-B512-41E4C11BC61E"
+  IPolicyStatus3GUID = "BDEF3849-F36A-5A5F-9367-B2B9946D1A6F"
+  IPolicyStatus3UserGUID = "49E75B3E-6879-561E-99CC-8A84E56F484D"
+  IPolicyStatus3SystemGUID = "1A445C3B-A9E3-5E64-9EEA-EA7A3F0CA330"
+  IPolicyStatus4GUID = "8DA2CA88-4D69-5239-9749-ADAFB3C1F300"
+  IPolicyStatus4UserGUID = "A2112F9C-0C2B-5375-8284-DF8C386A41E8"
+  IPolicyStatus4SystemGUID = "73A22110-0335-593E-A97D-4313B0E97300"
+  IPolicyStatusValueGUID = "FCDE90EA-7957-557D-9AD2-050AF03D1336"
+  IPolicyStatusValueUserGUID = "51C653DF-999C-5322-BA49-60CD2B4A1237"
+  IPolicyStatusValueSystemGUID = "7314BA1D-68F3-5B71-B2CA-3AEE4FCB8598"
+  IProcessLauncherGUID = "A98CFDAD-C086-5B38-A180-0A1FA0EB1D36"
+  IProcessLauncherSystemGUID = "7968481A-9ABD-5966-891E-49676A70F718"
+  IProcessLauncher2GUID = "E5142788-581B-5EE1-8D38-F5DA7D908E2F"
+  IProcessLauncher2SystemGUID = "C045DBF7-4271-5115-8F24-D6AB389FC7F4"
+  legacy_google_update_appid = "{0A31DC60-8C0A-5CEE-8E33-385745028555}"
 }
